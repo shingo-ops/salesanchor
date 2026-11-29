@@ -20,6 +20,8 @@ from android_parser import DATE, parse_android_export
 from device_session import AuthError, Session
 
 ENDPOINT = 'https://api.salesanchor.jp/api/v1/tcg/line-devices/import'
+# check()（定期点検）が新規ゼロでも送る「生きている」合図。本文なしPOST、応答は204。
+HEARTBEAT_ENDPOINT = 'https://api.salesanchor.jp/api/v1/tcg/line-devices/heartbeat'
 # send() は原本全体ではなく基準時刻-60分以降だけを切り出して送るため、送信ペイロードは
 # 20KB以下になる（docs/handoff/line-import-incremental-send/design.md「60分を採用」）。
 # この定数はもはやサーバー負荷の上限ではなく、端末側で壊れた/暴走した書き出しファイルを
@@ -38,6 +40,8 @@ NOTIFY_STALL = 4202
 # ここでは使わない。
 NOTIFY_NO_IMPORT = 4205
 JOB_ID = 4201
+# 端末通知の有効/無効。2026-11-26 に無効化した（経緯は Outbox._notify のコメント）。
+NOTIFY_ENABLED = False
 
 ORIGINAL_RE = re.compile(r'^[0-9a-f]{64}\.txt$')
 RECEIVED_RE = re.compile(r'^received-[A-Za-z0-9]{10}$')
@@ -109,6 +113,14 @@ class Outbox:
                 (self.clock(), digest, stage, result, reason, http_code, elapsed, detected_by))
 
     def _notify(self, nid, title, content, digest=None):
+        # 2026-11-26: 端末通知を廃止。2026-10-17 以降 Termux:API が無応答で 2844 回連続失敗し、
+        # 1 回ごとに約 10 秒（subprocess の timeout 待ち）を消費し、termux-notification の
+        # 孫プロセス termux-api が取り残されていた（subprocess.run の timeout は直接の子しか
+        # 殺さない）。15 分ごとの点検もリアルタイム取得への移行で廃止済みのため、通知を出す
+        # 理由が無い。記録は events 台帳に残るので、ここでは新しい記録先を足さない。
+        # 再開するときは NOTIFY_ENABLED を True に戻す（居残り対策を先に入れること）。
+        if not NOTIFY_ENABLED:
+            return
         try:
             ok = self.notifier(nid, title, content)
         except Exception:
@@ -498,7 +510,7 @@ class Outbox:
 
     # -- periodic check ----------------------------------------------------------
 
-    def check(self, transport=None):
+    def check(self, transport=None, heartbeat=None):
         self.prune()
         if (self.base / 'config.json').exists() and (self.base / 'device.json').exists():
             try:
@@ -509,7 +521,32 @@ class Outbox:
                 self._notify(NOTIFY_PROGRESS, 'LINE取込：失敗', f'{reason}（原本は保持）')
         self._check_stall()
         self._check_no_import()
+        self._send_heartbeat(heartbeat)
         self.record('check', 'ok', detected_by='check')
+
+    def _send_heartbeat(self, heartbeat=None):
+        # best-effort。新規ゼロの点検でも生きている合図を送るが、この合図は取り込み本体の
+        # 補助でしかないため、絶対に例外を外へ出さない／通知も出さない（端末通知は
+        # 2026-11-26 のPO判断で廃止方針。合図の失敗で通知を復活させない）。
+        try:
+            config = self._load_config()
+            if config.get('endpoint') != ENDPOINT or config.get('enabled') is not True:
+                return
+            if not (self.base / 'device.json').exists():
+                return
+            token = Session(self.base).token()
+            transport = heartbeat or post_heartbeat
+            code = transport(token)
+            if isinstance(code, int) and 200 <= code < 300:
+                self.record('heartbeat', 'ok', detected_by='check')
+            else:
+                self.record('heartbeat', 'failed', reason=None if code else '通信失敗',
+                            http_code=code or None, detected_by='check')
+        except Exception:
+            try:
+                self.record('heartbeat', 'failed', reason='例外', detected_by='check')
+            except Exception:
+                pass
 
     def _check_stall(self):
         stall_seconds = self._load_config().get('stall_seconds')
@@ -596,6 +633,20 @@ def post(raw, token):
             return error.code, ''
     except (OSError, urllib.error.URLError, TimeoutError):
         return 0, ''
+
+
+def post_heartbeat(token):
+    """本文なしPOST。戻りは応答コード。通信失敗は0（post()と同じ作法）。"""
+    request = urllib.request.Request(HEARTBEAT_ENDPOINT, data=b'',
+              headers={'Authorization': 'Bearer ' + token}, method='POST')
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=10) as response:
+            return response.status
+    except urllib.error.HTTPError as error:
+        error.close()
+        return error.code
+    except (OSError, urllib.error.URLError, TimeoutError):
+        return 0
 
 
 def main():

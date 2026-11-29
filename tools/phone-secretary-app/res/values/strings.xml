@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SA Phone Secretary</string>
+    <string name="watch_notification_text">不在着信の見張り（待ち受け中）</string>
+
+    <string name="request_permissions_button">権限を求める</string>
+    <string name="start_service_button">見張りを開始</string>
+    <string name="ignore_battery_button">省電力の除外を依頼</string>
+
+    <string name="status_service_running">サービス: 動作中</string>
+    <string name="status_service_stopped">サービス: 停止中</string>
+    <string name="status_call_log_granted">通話履歴の権限: 許可済み</string>
+    <string name="status_call_log_denied">通話履歴の権限: 未許可</string>
+    <string name="status_contacts_granted">連絡先の権限: 許可済み</string>
+    <string name="status_contacts_denied">連絡先の権限: 未許可</string>
+    <!-- 画面に電話番号は表示しない。トークンの値ではなく保存先のパスのみ表示する。 -->
+    <string name="status_token_path_format">トークンの保存先: %1$s</string>
+
+    <!-- 受付（VPS）へ「取りに行く」状態の表示。cloud.jsonの中身（prefix・device_token）は
+         絶対に表示しない。表示するのはファイルの場所と状態文のみ。 -->
+    <string name="status_cloud_config_present">受付への接続設定: 設定済み</string>
+    <string name="status_cloud_config_missing">受付への接続設定: 未設定</string>
+    <string name="status_cloud_config_path_format">cloud.jsonの場所: %1$s</string>
+    <string name="status_cloud_link_format">取りに行く状態: %1$s</string>
+    <string name="status_cloud_last_pulled_format">最後に取りに行けた: %1$s</string>
+    <string name="status_cloud_last_pulled_never">まだありません</string>
+    <string name="status_cloud_failures_format">連続失敗回数: %1$d</string>
+
+    <!-- 承認（許可/拒否）の画面・通知。電話番号は一切出さない。 -->
+    <string name="approval_channel_name">接続の許可</string>
+    <string name="approval_title">接続の許可を求めています</string>
+    <string name="approval_notification_title">接続の許可を求めています</string>
+    <string name="approval_notification_text_format">相手: %1$s</string>
+    <string name="approval_client_name_unknown">(名乗りなし)</string>
+    <string name="approval_client_name_format">相手の名乗り: %1$s</string>
+    <string name="approval_client_name_note">これは相手が自分で名乗った名前です。本人確認ではありません。</string>
+    <string name="approval_scope_format">求めている権限: %1$s</string>
+    <string name="approval_requested_at_format">要求時刻: %1$s</string>
+    <string name="approval_countdown_format">残り %1$d 秒</string>
+    <string name="approval_countdown_unknown">残り時間は受付から届いていません</string>
+    <string name="approval_expired">期限切れです</string>
+    <string name="approval_allow_button">許可</string>
+    <string name="approval_deny_button">拒否</string>
+    <string name="approval_sending">送信中…</string>
+    <string name="approval_result_allowed">許可しました</string>
+    <string name="approval_result_denied">拒否しました</string>
+    <string name="approval_result_expired">期限切れです。ChatGPT 側でやり直してください。</string>
+    <string name="approval_result_not_found">この承認はもうありません。</string>
+    <string name="approval_result_unconfigured">受付への接続設定がありません。管理者に確認してください。</string>
+    <string name="approval_result_network_error">通信に失敗しました。もう一度お試しください。</string>
+    <string name="approval_result_internal_error">内部エラーが発生しました。</string>
+    <string name="approval_result_unexpected_format">受付から想定外の応答がありました（status=%1$d）。</string>
+
+    <!-- かけ直しの通知。電話番号はマスク済みのみ表示する（生の番号は出さない）。 -->
+    <string name="callback_channel_name">かけ直しの準備</string>
+    <string name="callback_notification_title">かけ直す準備ができました</string>
+    <string name="callback_notification_text_with_name_format">%1$s（%2$s）</string>
+    <string name="callback_notification_text_masked_only_format">%1$s</string>
+</resources>
