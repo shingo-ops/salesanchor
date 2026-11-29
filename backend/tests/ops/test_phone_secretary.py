@@ -515,6 +515,51 @@ def test_approval_expired(tmp_path):
         srv.proc.wait(timeout=5)
 
 
+def test_approval_job_expires_in_seconds_matches_ttl_env(tmp_path):
+    """期限の正本は受付の SECRETARY_APPROVAL_TTL だけ。仕事票の
+    arguments.expires_in_seconds が設定値の近傍になり、内部項目 expires_at
+    （受付の絶対時刻）は端末に渡る線に出ないことを確かめる。
+    """
+    srv = _make_server(tmp_path, SECRETARY_APPROVAL_TTL="45")
+    try:
+        client = srv.register_client()
+        redirect_uri = client["redirect_uris"][0]
+        verifier = secrets.token_urlsafe(40)
+        challenge = (
+            base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest())
+            .rstrip(b"=")
+            .decode("ascii")
+        )
+        params = {
+            "response_type": "code",
+            "client_id": client["client_id"],
+            "redirect_uri": redirect_uri,
+            "scope": "calls:read",
+            "state": "xyz-state",
+            "resource": srv.canonical_resource,
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+        }
+        status, page = srv.get_authorize_page(**params)
+        assert status == 200, page
+        csrf = page.split('name="csrf_token" value="', 1)[1].split('"', 1)[0]
+
+        status, waiting_page = srv.post_authorize(csrf, PASSPHRASE, **params)
+        assert status == 200, waiting_page
+
+        status, pulled = srv.pull()
+        assert status == 200, pulled
+        assert len(pulled["jobs"]) == 1
+        job = pulled["jobs"][0]
+        assert job["kind"] == "approval"
+        assert "expires_at" not in job, job
+        expires_in = job["arguments"]["expires_in_seconds"]
+        assert 43 <= expires_in <= 45, job
+    finally:
+        srv.proc.terminate()
+        srv.proc.wait(timeout=5)
+
+
 # ---------------------------------------------------------------------------
 # 5. 端末の鍵が違う pull は 401、未設定なら 503
 # ---------------------------------------------------------------------------

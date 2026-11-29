@@ -48,11 +48,12 @@
 | 段 | 内容 | 誰が | 状態 |
 |---|---|---|---|
 | 0 | さくらで `secretary.salesanchor.jp` の A レコードを追加 | PO | 完了（2026-11-29・現物で解決を確認） |
-| 1 | 受付のコード・容器・取りに行く経路・二段構え | Claude | 本 ADR の便 |
-| 2 | 証明書の取得（`certbot certonly --webroot -w /var/www/certbot -d secretary.salesanchor.jp`） | PO | 未 |
-| 3 | nginx の入口と deploy の起動ステップを本番に入れる（証明書の存在を確認してからマージ） | Claude | 段2のあと |
-| 4 | 端末アプリに「取りに行く」と「許可」を実装 | Claude | 未 |
-| 5 | ChatGPT を固定の住所で登録し直す（これが最後の1回） | PO | 段4のあと |
+| 1 | 受付のコード・容器・取りに行く経路・二段構え | Claude | 完了（PR #5836・2026-11-29） |
+| 2 | 証明書の取得（`certbot certonly --webroot -w /var/www/certbot -d secretary.salesanchor.jp`） | PO | 完了（2026-11-29・期限 2027-02-27） |
+| 3 | nginx の入口と deploy の起動ステップを本番に入れる（証明書の存在を確認してからマージ） | Claude | 完了（PR #5836・本番で K2 と K3 を実測） |
+| 4 | 端末アプリに「取りに行く」と「許可」を実装 | Claude | 完了（`docs/handoff/phone-secretary-device-pull/design.md`・実機で D1〜D9 を実測） |
+| 4.5 | 受付の容器を起こす（`phone-secretary.env` に `SECRETARY_DEVICE_TOKEN` を置く・合言葉を設定する・経路名を端末に渡す） | PO | 未（これが無いと端末向け経路は 503） |
+| 5 | ChatGPT を固定の住所で登録し直す（これが最後の1回） | PO | 段4.5のあと |
 | 6 | Termux の受付とトンネルを撤去 | Claude | 段5のあと |
 
 ## 合格の基準（機械で測る）
@@ -64,6 +65,13 @@
 - K5: 合言葉が合っても、端末で「許可」が押されるまで code が出ない（拒否・期限切れは `access_denied`）
 - K6: 端末用の鍵が違う取りに行く要求は 401、鍵が未設定なら 503
 - K7: 証明書が `/etc/letsencrypt/live/secretary.salesanchor.jp/` に存在することを、nginx の設定を反映する前に確認する
+
+## 段4 の結果（2026-11-29・実機 SC-51G / Android 16）
+
+- 端末アプリ `tools/phone-secretary-app/` に「取りに行く」（`device/pull` → 道具の実行 → `device/result`）と承認の画面（通知 → 名乗り・権限・要求時刻＋残り時間 → 許可/拒否 → `device/approve`）を実装し、本番と同じ受付のコードを手元に立てて D1〜D9 を実測した（`docs/handoff/phone-secretary-device-pull/design.md` の表）。
+- K4（端末が取りに来ていないときは待たずに答える）と K5（人が押すまで code が出ない）と K6（鍵違いは401・未設定は503）を**端末込みで**実測できた。K5 は「誰も押さず122.8秒で `expired`」と「通知→許可で `allowed`」の両方を確認。
+- **かけ直しの不具合を1件直した**: 前景サービスからの `startActivity` は Android が黙って止める（`Background activity launch blocked!`）ため、「電話アプリを開きました」が嘘になっていた。常に通知を出し、直接開けなかったときは正直に答える形にした。
+- 自動のロック解除（LINE取込アプリの既存の仕組み）は**試験でのみ使い、秘書アプリからは呼ばない**。繋ぐと「人が押す」という最後の守りが消えるため（この ADR の Why）。
 
 ## 戻し方
 

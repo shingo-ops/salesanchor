@@ -806,6 +806,19 @@ def _maybe_expire(record: dict) -> bool:
     return False
 
 
+def approval_expires_at(approval_id: str) -> float | None:
+    """承認待ちの絶対期限（epoch 秒）を返す。無ければ None。
+
+    期限の正本はここ（`_approvals[...]["expires_at"]`）だけ。端末へ渡す
+    仕事票（server.py）はこの値から残り秒数を計算するために呼ぶ。
+    """
+    with _approval_lock:
+        record = _approvals.get(approval_id)
+        if record is None:
+            return None
+        return record["expires_at"]
+
+
 def get_approval(approval_id: str, build_redirect):
     """承認待ちの現在の状態を返す（dict のコピー）。無ければ None。
 

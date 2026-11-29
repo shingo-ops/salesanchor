@@ -492,13 +492,16 @@ def _enqueue_job(kind, name, arguments) -> str:
     return job_id
 
 
-def _enqueue_approval_job(approval_id, client_name, scope) -> None:
+def _enqueue_approval_job(approval_id, client_name, scope, expires_at) -> None:
     job = {
         "id": approval_id,
         "kind": "approval",
         "name": "authorize",
         "arguments": {"client_name": client_name, "scope": scope},
         "created_at": iso_jst(),
+        # 内部項目: 線に出さない（端末には _do_device_pull で残り秒数に
+        # 変換してから渡す。受付の絶対時刻そのものは端末に見せない）。
+        "expires_at": expires_at,
     }
     with _queue_cond:
         # 承認待ちは同時に1件まで: 古い承認の仕事票が残っていれば取り除く。
@@ -523,6 +526,26 @@ def _wait_for_job(timeout):
         if _job_queue:
             return _job_queue.pop(0)
         return None
+
+
+def _prepare_job_for_device(job):
+    """端末に送る直前に仕事票を仕上げる。
+
+    kind == "approval" のときだけ、内部項目 expires_at（受付の絶対時刻・
+    epoch 秒）を残り秒数 expires_in_seconds に変換して arguments に入れる。
+    expires_at 自体は線に出さない（受付の時計を端末に見せない・時計のずれを
+    比較する作りを設計から消す）。期限が取れない場合は expires_in_seconds を
+    入れない（既定値を作らない）。kind == "tool" の仕事票はそのまま返す。
+    """
+    if job is None or job.get("kind") != "approval":
+        return job
+    device_job = dict(job)
+    expires_at = device_job.pop("expires_at", None)
+    arguments = dict(device_job.get("arguments") or {})
+    if expires_at is not None:
+        arguments["expires_in_seconds"] = max(0, int(round(expires_at - time.time())))
+    device_job["arguments"] = arguments
+    return device_job
 
 
 def _deliver_result(job_id, payload) -> bool:
@@ -1287,7 +1310,7 @@ class Handler(BaseHTTPRequestHandler):
             return err_status
         _mark_pull()
         job = _wait_for_job(PULL_WAIT)
-        self._send_json(200, {"jobs": [job] if job else []})
+        self._send_json(200, {"jobs": [_prepare_job_for_device(job)] if job else []})
         return 200
 
     def _do_device_result(self, body):
@@ -1518,7 +1541,10 @@ class Handler(BaseHTTPRequestHandler):
         # 作り、端末向けの行列に積んで、待ち画面を返す。
         approval_id = oauth.create_pending_approval(client, normalized)
         _enqueue_approval_job(
-            approval_id, (client or {}).get("client_name") or "", normalized["scope"]
+            approval_id,
+            (client or {}).get("client_name") or "",
+            normalized["scope"],
+            oauth.approval_expires_at(approval_id),
         )
         oauth.log_auth_event(
             "authorize_ok",
