@@ -726,22 +726,26 @@ def revoke_all() -> None:
 
 
 def validate_access_token(token: str, expected_audience: str):
-    """戻り値: (ok: bool, scopes: list[str] | None, reason: str | None)"""
+    """戻り値: (ok: bool, scopes: list[str] | None, reason: str | None, client_id: str | None)
+
+    client_id は便B（人の許可が要る道具の承認画面）が「誰の依頼か」を表示する
+    ために足した。server.py が get_client(client_id) で client_name を引く。
+    """
     if not token:
-        return False, None, "not_found"
+        return False, None, "not_found", None
     token_hash = _sha256_hex(token)
     with _tokens_lock:
         # 間引き前の生データを見る（期限切れを「不明な鍵」と区別するため）。
         data = _load_tokens_raw()
         record = data["access_tokens"].get(token_hash)
     if record is None:
-        return False, None, "not_found"
+        return False, None, "not_found", None
     if time.time() > record.get("expires_at", 0):
-        return False, None, "expired"
+        return False, None, "expired", None
     if record.get("audience") != expected_audience:
-        return False, None, "wrong_audience"
+        return False, None, "wrong_audience", None
     scopes = (record.get("scope") or "").split()
-    return True, scopes, None
+    return True, scopes, None, record.get("client_id")
 
 
 # ---------------------------------------------------------------------------

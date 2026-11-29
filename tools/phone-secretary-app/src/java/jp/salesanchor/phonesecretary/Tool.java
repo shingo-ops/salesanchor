@@ -69,6 +69,23 @@ abstract class Tool {
         return json;
     }
 
+    /** requires_human かどうか（便B: CloudLinkWorker が実行直前にこれを見て止める）。 */
+    final boolean requiresHuman() {
+        return requiresHuman;
+    }
+
+    /**
+     * ADR-1094 便B: requires_human な道具の承認画面に出す「何をしようとして
+     * いるか」の日本語1行。道具が自分で説明を持つ＝正本は端末（受付や脳には
+     * 持たせない）。既定は title をそのまま使うが、引数を使った具体的な説明に
+     * したい道具は override する（電話番号など秘密は絶対に含めないこと）。
+     * 便Bでは既存3本すべて requires_human=false のため呼ばれない（便Cで
+     * 危ない道具を足すときに使う）。
+     */
+    String approvalSummary(JSONObject arguments) {
+        return title + "を実行します。";
+    }
+
     /** 実行本体。失敗は ToolException（素人にも分かる日本語）で表す。 */
     abstract JSONObject execute(Context context, JSONObject arguments) throws ToolException;
 }
