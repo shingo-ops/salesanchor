@@ -3,7 +3,7 @@
 > このファイルは `scripts/generate-adr-index.js` により自動生成されます。
 > **手動編集禁止。** ADR ファイルを追加・変更後に `node scripts/generate-adr-index.js` を実行してください。
 
-最終更新: 2026-11-28 / ADR 総数: 250 件
+最終更新: 2026-11-29 / ADR 総数: 251 件
 
 ## 維持ルール（整合性を保つ・必須）
 
@@ -269,6 +269,7 @@
 | [ADR-1091](./ADR-1091-customer-conversion-three-conditions.md) | ADR-1091: 「既存顧客」は 3 つの条件がそろったときだけ、自動で付く | Accepted | — | — |
 | [ADR-1092](./ADR-1092-line-export-app-maintenance-channel-selfrecovery.md) | ADR-1092: 端末の保守口は無線デバッグを使い、切れたらアプリ自身が開き直す（固定ポートは常用しない） | Accepted | — | — |
 | [ADR-1093](./ADR-1093-ai-dev-tenant001-writer.md) | ADR-1093: AI 用「試験用テナント（tenant_001）だけに書き込める道」— 本物のお客さまの行には DB の権限で届かない書き込み専用の鍵を作る | Proposed | — | — |
+| [ADR-1094](./ADR-1094-phone-secretary-vps-reception.md) | ADR-1094: 電話秘書の受付は本番VPSの容器に置いて固定の住所で受け、端末は「取りに行く」向きだけにし、鍵は端末で「許可」を押すまで出さない | Accepted | — | 2026-11-29 |
 
 ## ステータス凡例
 

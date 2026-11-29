@@ -177,11 +177,12 @@ def test_current_nginx_conf_passes_the_count():
     assert check_conf(_conf()) == []
 
 
-def test_there_are_five_other_tls_servers_and_one_case_api_server():
+def test_there_are_six_other_tls_servers_and_one_case_api_server():
+    """ADR-1094: secretary.salesanchor.jp を足して 5 -> 6 に増えた。"""
     blocks = server_blocks(_conf())
     tls = [b for b in blocks if listens_443(b)]
     assert len([b for b in tls if CASE_NAME in server_names(b)]) == 1
-    assert len([b for b in tls if CASE_NAME not in server_names(b)]) == 5
+    assert len([b for b in tls if CASE_NAME not in server_names(b)]) == 6
     assert all(SNI_LINE in b for b in tls if CASE_NAME not in server_names(b))
 
 
@@ -197,7 +198,7 @@ def test_removing_one_421_line_makes_the_count_fail():
 def test_removing_each_421_line_one_by_one_fails_every_time():
     conf = _conf()
     n = conf.count(SNI_LINE)
-    assert n == 5
+    assert n == 6
     for k in range(n):
         idx = -1
         for _ in range(k + 1):
