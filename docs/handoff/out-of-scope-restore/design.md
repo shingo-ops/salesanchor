@@ -1,6 +1,6 @@
 # design: 受信箱の「対象外」— 既存顧客の確認・アーカイブ表示・戻す道
 
-- 作成: 2026-11-30（Opus・設計担当）／調査: `recon.md`（同じフォルダ）
+- 作成: 2026-11-30（Opus・設計担当）／調査: `docs/handoff/out-of-scope-restore/recon.md`（同じフォルダ）
 - 関係 ADR: ADR-1091（既存顧客は 3 条件で自動・今回 What 9・10 を足す）、ADR-109（段階の名前）、ADR-027（i18n）、ADR-144（UI 金型）
 
 ## 1. KGI（PO 承認済み: テーマ「1」・確認の形「3」・戻し先「1」）
@@ -22,15 +22,15 @@
 ## 2. 対象と対象外
 
 - 対象: PC の会話メニュー・PC の一括・スマホの長押しと一括（確認の画面は共通の所に置くので、スマホのファイルは変えずに出る）。サーバーの「対象外から出るとき」の 3 条件の確かめ直し。
-- 対象外: スマホの画面のファイル（`InboxConversationListMobile.tsx`・`InboxThreadHeaderMobile.tsx`。Android 側の担当・recon §2-6）。スマホに戻すボタンを出すのは Android 側へ渡す。一括で戻すボタン。表の形（migration なし）。古い段階名を表示の定義から消すこと（`statusPresentation.ts:71-72` はそのまま）。
+- 対象外: スマホの画面のファイル（`frontend/src/pages/inbox/InboxConversationListMobile.tsx`・`frontend/src/pages/inbox/InboxThreadHeaderMobile.tsx`。Android 側の担当・recon §2-6）。スマホに戻すボタンを出すのは Android 側へ渡す。一括で戻すボタン。表の形（migration なし）。古い段階名を表示の定義から消すこと（`frontend/src/utils/statusPresentation.ts:71-72` はそのまま）。
 
 ## 3. 変更前と変更後
 
 ### 3-1. サーバー（`backend/app/routers/leads.py` `update_lead`）
 
 - 変更前: 対象外から他の段階へ変えても、3 条件は確かめない（recon §2-3）。
-- 変更後: 前の段階が `out_of_scope` で、新しい段階が `lead`・`negotiating`・`follow_up_short`・`follow_up_long` のどれかのとき、UPDATE（`leads.py:596-616` で `row` を得た所）の後・監査記録と commit（`leads.py:718-723`）の前に `promote_lead_if_customer(db, tenant_id, lead_id, actor_user_id=current_user.id, via="leave_out_of_scope")` を呼ぶ。True が返ったら、`row` を読み直した行で置き換える（`SELECT {_LEAD_COLUMNS} FROM {leads_t} WHERE id = :id`）。Discord 同期（:735）と返事（:770-774）はこの `row` を使う。
-- 失注（`lost`）へ変えるときは呼ばない（審査 H1）。理由: 失注は人が理由を付けて選ぶ段階で、理由の行（`leads.py:619-643`）を残したまま既存顧客に書き換えると、選んだ失注が黙って消える。既存顧客から失注へ変えるのも確かめ直さない（`leads.py:544-552`）ので、同じ扱いにそろえる。PO の 11/30「1」は「戻す」ときの決めで、失注を選ぶ場合はその外。
+- 変更後: 前の段階が `out_of_scope` で、新しい段階が `lead`・`negotiating`・`follow_up_short`・`follow_up_long` のどれかのとき、UPDATE（`backend/app/routers/leads.py:596-616` で `row` を得た所）の後・監査記録と commit（`backend/app/routers/leads.py:718-723`）の前に `promote_lead_if_customer(db, tenant_id, lead_id, actor_user_id=current_user.id, via="leave_out_of_scope")` を呼ぶ。True が返ったら、`row` を読み直した行で置き換える（`SELECT {_LEAD_COLUMNS} FROM {leads_t} WHERE id = :id`）。Discord 同期（:735）と返事（:770-774）はこの `row` を使う。
+- 失注（`lost`）へ変えるときは呼ばない（審査 H1）。理由: 失注は人が理由を付けて選ぶ段階で、理由の行（`backend/app/routers/leads.py:619-643`）を残したまま既存顧客に書き換えると、選んだ失注が黙って消える。既存顧客から失注へ変えるのも確かめ直さない（`backend/app/routers/leads.py:544-552`）ので、同じ扱いにそろえる。PO の 11/30「1」は「戻す」ときの決めで、失注を選ぶ場合はその外。
 - 判定の条件はここに写さない（ADR-1091 What 3）。呼ぶだけ。
 - 受信箱の戻すボタンも、リードの編集画面で対象外から段階を変えるのも、同じこの道を通る。道は 1 つ。
 
@@ -44,7 +44,7 @@
   - `handleBulkExclude()`: 選んだ人のうち既存顧客の数を数える。1 人以上なら `excludeConfirm` を入れて止まる。0 人なら送る。
   - `confirmExclude()`: `excludeConfirm.leadIds` に送る。`try/finally` で `excludeSaving` を必ず false に戻す。成功したら閉じて、下の「送ったあと」をする。失敗したら確認を閉じ、行は書き換えない（サーバーを正とする・審査 M3）。`cancelExclude()`: 閉じるだけ。
   - 送ったあとは行を消さず、その行の `lead_status` を `out_of_scope` に書き換える（アーカイブのタブにすぐ出す・すべてのタブは再読み込み後と同じ見え方になる）。開いていた会話が対象なら今までどおり閉じる。一括の選択を空にするのは `source === "bulk"` のときだけ（単独のときは今の `handleExclude` と同じく触らない）。確認を出さずに送る道（既存顧客がいない）も、同じ「送ったあと」をする。
-  - 新しい `handleRestore(target?)`: `PATCH /leads/{id} {status:"lead"}` を送り、返事の `status`（`lead` か `existing_customer`）でその行の `lead_status` を書き換える。開いている人なら `await loadLeadDetail(leadId)` もして、カルテのタブを `getKarteLayout(新しい段階).tabs[0]` に合わせる（`selectLead` の `useInboxState.ts:660-661` と同じ決め方・審査 M1）。商談化（`useInboxState.ts:998-1003`）と同じ作法。失敗は今までの対象外と同じく何もしない。
+  - 新しい `handleRestore(target?)`: `PATCH /leads/{id} {status:"lead"}` を送り、返事の `status`（`lead` か `existing_customer`）でその行の `lead_status` を書き換える。開いている人なら `await loadLeadDetail(leadId)` もして、カルテのタブを `getKarteLayout(新しい段階).tabs[0]` に合わせる（`selectLead` の `frontend/src/pages/inbox/useInboxState.ts:660-661` と同じ決め方・審査 M1）。商談化（`frontend/src/pages/inbox/useInboxState.ts:998-1003`）と同じ作法。失敗は今までの対象外と同じく何もしない。
 - `frontend/src/pages/inbox/inbox.types.ts:26` アーカイブのタブの段階を `["lost","out_of_scope"]` にする。`:37` 未返信から外す段階も同じにする（古い名前は本番 0 人・recon §2-4）。
 
 ### 3-3. 画面の部品
@@ -76,7 +76,7 @@
 
 - `handleExclude` / `handleBulkExclude` を呼ぶ所は recon §2-1 の 4 か所だけ。引数の形は変えない（スマホのファイルを変えずに済む）。
 - `update_lead` の PATCH を使う所: 受信箱・リードの編集画面・カルテ。対象外から出るときだけ動きが足される。他の段階どうしの変更は変わらない。
-- `STATUS_TABS` を読む所: `useInboxState.ts:755`・`InboxPage.tsx` のタブと絞り込みシート。`FOLLOWUP_EXCLUDED` を読む所: `useInboxState.ts:766`。
+- `STATUS_TABS` を読む所: `frontend/src/pages/inbox/useInboxState.ts:755`・`frontend/src/pages/inbox/InboxPage.tsx` のタブと絞り込みシート。`FOLLOWUP_EXCLUDED` を読む所: `frontend/src/pages/inbox/useInboxState.ts:766`。
 
 ## 5. 代わりの案と選んだ理由
 
@@ -89,8 +89,8 @@
 - 戻したとき 3 条件の確かめに失敗する: `promote_lead_if_customer` は SAVEPOINT だけ戻して False を返す。戻しそのものは残り、リードになる。記録にエラーが残る。
 - 確認を出したまま一覧が更新される: 送る相手は `excludeConfirm.leadIds` に固定する。選択が変わっても押した時の人に送る。
 - 一括の途中で一部が失敗: `Promise.all` は今までと同じ。確認を通った送信は失敗時に行を書き換えず、ボタンも戻す（K11）。
-- 確認は「画面が知っている段階」で出す（審査 L6）。一覧の段階は再読み込みまで最長 300 秒古いことがある（`inbox.types.ts:12-14`）。その間に入金で既存顧客になった人には確認が出ないことがある。PO の「3」は止める仕組みではなく注意の確認なので、これで足りる。
-- アーカイブのタブは読み込んだ分の中だけを絞る（`meta_inbox.py:982` の `LIMIT/OFFSET`・前からある形・審査 L4）。古い対象外の人を全部見せたい要望が出たら別の便にする。
+- 確認は「画面が知っている段階」で出す（審査 L6）。一覧の段階は再読み込みまで最長 300 秒古いことがある（`frontend/src/pages/inbox/inbox.types.ts:12-14`）。その間に入金で既存顧客になった人には確認が出ないことがある。PO の「3」は止める仕組みではなく注意の確認なので、これで足りる。
+- アーカイブのタブは読み込んだ分の中だけを絞る（`backend/app/routers/meta_inbox.py:982` の `LIMIT/OFFSET`・前からある形・審査 L4）。古い対象外の人を全部見せたい要望が出たら別の便にする。
 
 ## 7. 実装の計画
 
@@ -100,11 +100,13 @@
 
 ## 8. 維持の仕組み
 
-- 段階の名前のずれ: `inbox.types.test.ts` に「アーカイブと未返信の除外の段階はすべて `LEAD_STATUS_CODES` に含まれる」試験を足す。古い名前がまた入れば CI で落ちる。
+- 段階の名前のずれ: `frontend/src/pages/inbox/inbox.types.test.ts` に「アーカイブと未返信の除外の段階はすべて `LEAD_STATUS_CODES` に含まれる」試験を足す。古い名前がまた入れば CI で落ちる。
 - 判定の 1 か所: ADR-1091 受入条件「判定の条件が書かれているのは customer_conversion.py だけ」をそのまま守る（呼ぶだけ）。
 - i18n: 既存の ja/en キー一致の点検と ADR-027 の見張り。
 
-## 9. 外部事例
+守り手: frontend/src/pages/inbox/inbox.types.test.ts（段階の名前のずれ）、frontend/src/pages/inbox/useInboxState.excludeRestore.test.tsx（確認を出す・戻す・失敗で段階を変えない）、backend/tests/test_customer_conversion_pg.py（戻すときに 3 条件を確かめ直す・失注へは呼ばない）。どれも CI の必須チェックで毎回流れる。
+
+## 9. 外部・過去事例の参照と我々への応用
 
 - 参考にした型: メールの「アーカイブ」と「受信箱に戻す」（Gmail 等の一般的な UI）。外す操作を取り消せる形にすると、誤操作の害が小さくなる。
 - 数値の根拠となる外部事例は使わない。理由: 今回の判断は PO の選択と本番の記録（既存顧客から外した記録 0 件・対象外 0 人）で決まる。外の数字で成功を示す必要がない。
@@ -113,7 +115,7 @@
 
 ### 10-1. 第1回（architect・クラウド・2026-11-29）: REVISE
 
-- 記録: `review-architect.md`（同じフォルダ）。High 1・Medium 4・Low 6。
+- 記録: `docs/handoff/out-of-scope-restore/review-architect.md`（同じフォルダ）。High 1・Medium 4・Low 6。
 - H1（対象外→失注で失注が消える）: §3-1 で失注を呼ぶ条件から外した。ADR-1091 What 9 と受入条件、K10 を足した。U1 は設計担当が決めた。理由は §3-1 のとおり（PO の「1」は戻すときの決め・失注は既存顧客→失注と同じ扱い）。
 - M1: `handleRestore` に `loadLeadDetail` とカルテのタブ合わせを足した。K6 に足した。
 - M2: 段階の読み方と、分からないときは確認を出すことを §3-2 に足した。
