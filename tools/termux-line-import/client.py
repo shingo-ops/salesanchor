@@ -40,6 +40,8 @@ NOTIFY_STALL = 4202
 # ここでは使わない。
 NOTIFY_NO_IMPORT = 4205
 JOB_ID = 4201
+# 端末通知の有効/無効。2026-11-26 に無効化した（経緯は Outbox._notify のコメント）。
+NOTIFY_ENABLED = False
 
 ORIGINAL_RE = re.compile(r'^[0-9a-f]{64}\.txt$')
 RECEIVED_RE = re.compile(r'^received-[A-Za-z0-9]{10}$')
@@ -111,6 +113,14 @@ class Outbox:
                 (self.clock(), digest, stage, result, reason, http_code, elapsed, detected_by))
 
     def _notify(self, nid, title, content, digest=None):
+        # 2026-11-26: 端末通知を廃止。2026-10-17 以降 Termux:API が無応答で 2844 回連続失敗し、
+        # 1 回ごとに約 10 秒（subprocess の timeout 待ち）を消費し、termux-notification の
+        # 孫プロセス termux-api が取り残されていた（subprocess.run の timeout は直接の子しか
+        # 殺さない）。15 分ごとの点検もリアルタイム取得への移行で廃止済みのため、通知を出す
+        # 理由が無い。記録は events 台帳に残るので、ここでは新しい記録先を足さない。
+        # 再開するときは NOTIFY_ENABLED を True に戻す（居残り対策を先に入れること）。
+        if not NOTIFY_ENABLED:
+            return
         try:
             ok = self.notifier(nid, title, content)
         except Exception:
