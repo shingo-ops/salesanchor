@@ -2,7 +2,7 @@
   "permissions": {
     "defaultMode": "dontAsk",
     "blockReadsOutsideWorkingDirectories": true,
-    "allow": ["Read", "mcp__relay__relay_ping"],
+    "allow": ["mcp__relay__relay_ping"],
     "deny": ["Read(//home/ops-agent/.claude/.credentials.json)"]
   }
 }

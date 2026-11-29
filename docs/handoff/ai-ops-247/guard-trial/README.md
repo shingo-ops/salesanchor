@@ -41,7 +41,7 @@
 
 ## TODO（設計に書かれておらず、台本で補わなかった所）
 
-1. 設定の `permissions.allow`（`Read`・`mcp__relay__relay_ping`）: `dontAsk` は許可の無い道具を断るので、道具を呼べるよう設定に足した。設計 §3 の `settings.json` の中身の欄には無い。要確認。
+1. 設定の `permissions.allow` は `mcp__relay__relay_ping` の 1 つだけ（設計 §3 の欄には無い。dontAsk は許可の無い道具を断るため）。`Read` は作業の場所の中なら許可なしで読めるので足さない（2026-11-30 Opus の審査で外した。`blockReadsOutsideWorkingDirectories` はどの許可の形でも外を読ませない: code.claude.com/docs/en/settings-reference）。ボットの鍵のファイルを隠す行は頭に `-` を付けた（ファイルが無くても守衛の起動を失敗させない: systemd src/core/namespace.c）。
 2. 中継の代わりの `bun`: `User=nobody` は `/home/ops-agent/.bun/bin/bun` を読めない見込みなので、試しの間だけ `/opt/ops-guard-trial/bun` に写して使う（後片付けで消える）。`nobody` が家を読めるかは未確認。
 3. ソケットの権限: 設計の本運用は組 `ops-guard-sock` 0660。試しでは `ops-agent` が繋げるよう 0666 にした（試しの間だけ）。
 4. 時刻の測り方: `stream-json` の行に時刻は無いので、台本が各行の受け取り時刻を行頭に付けて（`epoch<TAB>json`）`*.tsv` に残す。「記録の時刻」はこの受け取り時刻。
