@@ -72,6 +72,24 @@ def test_approval_requires_existing_super_admin(client):
     assert approve.call_args.args[1].id == 1
 
 
+def test_heartbeat_returns_204_and_records_signal(client):
+    cli, app = client
+    app.dependency_overrides[routes.device_user] = lambda: SimpleNamespace(id=1, email='test@example.invalid', device_id='device')
+    with patch.object(svc, 'heartbeat', new=AsyncMock()) as heartbeat:
+        result = cli.post('/api/v1/tcg/line-devices/heartbeat')
+    assert result.status_code == 204
+    assert result.content == b''
+    assert result.headers['cache-control'] == 'no-store'
+    heartbeat.assert_awaited_once()
+    assert heartbeat.await_args.args[1] == 'device'
+
+
+def test_heartbeat_rejects_invalid_token_format(client):
+    cli, _ = client
+    result = cli.post('/api/v1/tcg/line-devices/heartbeat', headers={'Authorization': 'Bearer not-a-device-key'})
+    assert result.status_code == 401
+
+
 def test_upload_requires_valid_device_and_preserves_raw_text(client):
     cli, app = client
     app.dependency_overrides[routes.device_user] = lambda: SimpleNamespace(id=1, email='test@example.invalid', device_id='device')

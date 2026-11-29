@@ -20,6 +20,8 @@ from android_parser import DATE, parse_android_export
 from device_session import AuthError, Session
 
 ENDPOINT = 'https://api.salesanchor.jp/api/v1/tcg/line-devices/import'
+# check()（定期点検）が新規ゼロでも送る「生きている」合図。本文なしPOST、応答は204。
+HEARTBEAT_ENDPOINT = 'https://api.salesanchor.jp/api/v1/tcg/line-devices/heartbeat'
 # send() は原本全体ではなく基準時刻-60分以降だけを切り出して送るため、送信ペイロードは
 # 20KB以下になる（docs/handoff/line-import-incremental-send/design.md「60分を採用」）。
 # この定数はもはやサーバー負荷の上限ではなく、端末側で壊れた/暴走した書き出しファイルを
@@ -498,7 +500,7 @@ class Outbox:
 
     # -- periodic check ----------------------------------------------------------
 
-    def check(self, transport=None):
+    def check(self, transport=None, heartbeat=None):
         self.prune()
         if (self.base / 'config.json').exists() and (self.base / 'device.json').exists():
             try:
@@ -509,7 +511,32 @@ class Outbox:
                 self._notify(NOTIFY_PROGRESS, 'LINE取込：失敗', f'{reason}（原本は保持）')
         self._check_stall()
         self._check_no_import()
+        self._send_heartbeat(heartbeat)
         self.record('check', 'ok', detected_by='check')
+
+    def _send_heartbeat(self, heartbeat=None):
+        # best-effort。新規ゼロの点検でも生きている合図を送るが、この合図は取り込み本体の
+        # 補助でしかないため、絶対に例外を外へ出さない／通知も出さない（端末通知は
+        # 2026-11-26 のPO判断で廃止方針。合図の失敗で通知を復活させない）。
+        try:
+            config = self._load_config()
+            if config.get('endpoint') != ENDPOINT or config.get('enabled') is not True:
+                return
+            if not (self.base / 'device.json').exists():
+                return
+            token = Session(self.base).token()
+            transport = heartbeat or post_heartbeat
+            code = transport(token)
+            if isinstance(code, int) and 200 <= code < 300:
+                self.record('heartbeat', 'ok', detected_by='check')
+            else:
+                self.record('heartbeat', 'failed', reason=None if code else '通信失敗',
+                            http_code=code or None, detected_by='check')
+        except Exception:
+            try:
+                self.record('heartbeat', 'failed', reason='例外', detected_by='check')
+            except Exception:
+                pass
 
     def _check_stall(self):
         stall_seconds = self._load_config().get('stall_seconds')
@@ -596,6 +623,20 @@ def post(raw, token):
             return error.code, ''
     except (OSError, urllib.error.URLError, TimeoutError):
         return 0, ''
+
+
+def post_heartbeat(token):
+    """本文なしPOST。戻りは応答コード。通信失敗は0（post()と同じ作法）。"""
+    request = urllib.request.Request(HEARTBEAT_ENDPOINT, data=b'',
+              headers={'Authorization': 'Bearer ' + token}, method='POST')
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=10) as response:
+            return response.status
+    except urllib.error.HTTPError as error:
+        error.close()
+        return error.code
+    except (OSError, urllib.error.URLError, TimeoutError):
+        return 0
 
 
 def main():
