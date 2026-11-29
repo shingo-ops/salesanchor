@@ -21,7 +21,7 @@
    - `t == "read_page"` で batch でないときは、`bump` の直後に `refs_pending["<sid>:<tabId>"] = {"epoch": st.epoch(...), "ts": now.timestamp()}` を残す（tabId が無ければ残さない）。
    - `browser_batch` は今までどおり（中に区分2があれば止める）。batch は `tab_id=None` なので全体の `bump` になる。
 4. `docs/handoff/browser-operation-delegation/hooks/chrome_op_record.py` — `record()` の頭の `TARGET` だけの判定を分け、`read_page` のときは新しい `record_refs(hi, now, h)` を呼ぶ（`tabs_context_mcp` の扱いは変えない）。`record_refs` は §5「覚え方」のとおり。`refs_pending` の epoch が `st.epoch()` と同じときだけ `set_refs`、使った `refs_pending` の鍵は消す。jsonl は `ref_map` の行だけ（`decision` は付けない）。何があっても exit 0。
-5. `scripts/dev/chrome-guard-tests.py` — 試験 T-B1〜T-B21 を足す（出力の形 `PASS T-B<n> <名>`／`FAIL …`／最後の `DONE` は今のまま）。`read_page` の返事は `recmod.record({"tool_name": PFX+"read_page", "session_id":…, "tool_input":{"tabId":7,"filter":"interactive"}, "tool_response":[{"type":"text","text":…}]}, …)` で流す。押す前には今の `ctx_reply()` で確かめ済みにしておく。頭の説明文の試験の範囲に T-B を書き足す。
+5. `scripts/dev/chrome-guard-tests.py` — 試験 T-B1〜T-B23 を足す（出力の形 `PASS T-B<n> <名>`／`FAIL …`／最後の `DONE` は今のまま）。`read_page` の返事は `recmod.record({"tool_name": PFX+"read_page", "session_id":…, "tool_input":{"tabId":7,"filter":"interactive"}, "tool_response":[{"type":"text","text":…}]}, …)` で流す。押す前には今の `ctx_reply()` で確かめ済みにしておく。頭の説明文の試験の範囲に T-B を書き足す。
 6. `docs/adr/ADR-1085-browser-operation-delegation.md` は **Opus が書く**（実装役は触らない）。
 7. `docs/handoff/browser-operation-delegation/README-hooks.md` — 便B の説明を5行以内で足す。
 
