@@ -172,7 +172,6 @@ final class CloudLinkWorker implements Runnable {
     }
 
     private void handleJob(CloudConfig config, JSONObject job) {
-        String id = job.optString("id", "");
         String kind = job.optString("kind", "");
         String name = job.optString("name", "");
         JSONObject arguments = job.optJSONObject("arguments");
@@ -203,10 +202,58 @@ final class CloudLinkWorker implements Runnable {
             return;
         }
 
+        // ADR-1094 便B: 道具を実行する直前に、自分の名乗りの印
+        // （requires_human）を見る。印が立っていれば実行せずに承認待ちにし、
+        // 通知を出す（人が押せる画面へ）。受付が写しの印を落としても
+        // （requires_human を渡さなくても）、ここで立っていれば止まる＝
+        // 強制するのは端末（このToolインスタンスの実装）。
+        Tool tool = ToolCatalog.find(name);
+        if (tool != null && tool.requiresHuman()) {
+            long expiresInSeconds = arguments.optLong("expires_in_seconds", 0L);
+            long deadlineMillis = expiresInSeconds > 0
+                    ? System.currentTimeMillis() + expiresInSeconds * 1000L
+                    : 0L;
+            String summary;
+            try {
+                summary = tool.approvalSummary(arguments);
+            } catch (Exception e) {
+                Log.e(TAG, "approvalSummary failed: " + name, e);
+                summary = name;
+            }
+            try {
+                ToolApprovalManager.show(context, job, deadlineMillis, summary);
+            } catch (Exception e) {
+                Log.e(TAG, "tool approval notification failed", e);
+            }
+            // 実行も device/result の送信もしない（人が許可/拒否するまで保留）。
+            // 待っている間もpullを止めない（人を待つ間止めない作りは便A以前
+            // から入っている）。CloudLinkLoggerにはここで一度だけ記録する
+            // （結果が届くのはToolApprovalActivityが別スレッドから送った後）。
+            CloudLinkLogger.append("tool_approval", kind, name, 0, 0, 0);
+            Status.setAwaitingApproval(true);
+            return;
+        }
+
+        runAndPostToolResult(context, config, job);
+    }
+
+    /**
+     * 道具を実行し、device/result を送る（requires_human=false の道具の通常
+     * 経路。requires_human=true は許可された後にToolApprovalActivityの
+     * 背景スレッドから呼ぶ＝呼び出し元を1つにそろえる）。
+     */
+    static void runAndPostToolResult(Context context, CloudConfig config, JSONObject job) {
+        String id = job.optString("id", "");
+        String name = job.optString("name", "");
+        JSONObject arguments = job.optJSONObject("arguments");
+        if (arguments == null) {
+            arguments = new JSONObject();
+        }
+
         long toolStartedAt = System.currentTimeMillis();
         JSONObject resultBody = new JSONObject();
         try {
-            JSONObject data = runTool(name, arguments);
+            JSONObject data = runTool(context, name, arguments);
             if ("call_back".equals(name) && !data.optBoolean("opened", false)) {
                 // dataのopenedが実態（false）。受付には「開きました」と言わせない。
                 putErrorSafely(resultBody, id, ERROR_CALLBACK_NOT_OPENED);
@@ -229,7 +276,25 @@ final class CloudLinkWorker implements Runnable {
         long postElapsedMs = System.currentTimeMillis() - postStartedAt;
 
         // 404は「もう生きていない（時間切れ等）」だけで異常ではない。記録して次へ。
-        CloudLinkLogger.append("result", kind, name, postResult.status, toolElapsedMs + postElapsedMs, 0);
+        CloudLinkLogger.append("result", "tool", name, postResult.status, toolElapsedMs + postElapsedMs, 0);
+        Status.incrementJobsProcessed();
+    }
+
+    /**
+     * ADR-1094 便B: 人が「拒否」を押した道具の仕事票に、実行せずに拒否の
+     * device/result を送る（ToolApprovalActivityの背景スレッドから呼ぶ）。
+     */
+    static void postToolDenied(Context context, CloudConfig config, JSONObject job, String message) {
+        String id = job.optString("id", "");
+        String name = job.optString("name", "");
+        JSONObject resultBody = new JSONObject();
+        putErrorSafely(resultBody, id, message);
+
+        long postStartedAt = System.currentTimeMillis();
+        CloudClient.Result postResult =
+                CloudClient.post(context, config.resultUrl(), config.token(), resultBody.toString());
+        long postElapsedMs = System.currentTimeMillis() - postStartedAt;
+        CloudLinkLogger.append("result", "tool", name, postResult.status, postElapsedMs, 0);
         Status.incrementJobsProcessed();
     }
 
@@ -243,7 +308,7 @@ final class CloudLinkWorker implements Runnable {
         }
     }
 
-    private JSONObject runTool(String name, JSONObject arguments) throws ToolException {
+    private static JSONObject runTool(Context context, String name, JSONObject arguments) throws ToolException {
         // ADR-1094 便A: 一覧の正本はToolCatalog（登録された実装そのもの）。
         // ここで道具名をハードコードしないことで、道具を1本足すだけで
         // ローカルHTTP・device/hello・device/pullの3経路に同時に反映される。

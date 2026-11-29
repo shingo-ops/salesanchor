@@ -773,3 +773,260 @@ def test_tools_call_rejects_name_not_in_device_catalog(server: Server):
     status, h = server.health()
     assert status == 200, h
     assert h["queue_depth"] == 0
+
+
+# ---------------------------------------------------------------------------
+# 8. 便B（ADR-1094 危ない操作だけ人が端末で許可を押すまで実行しない）
+#
+# 強制そのもの（印を見て実行を止める）は端末（Java）側の実装なので、ここで
+# 確かめるのは受付側の二重の防壁の挙動だけ:
+#   - requires_human な道具の仕事票に「残り秒数」「誰の依頼か」が入ること
+#   - SECRETARY_HUMAN_WAIT の時間内に答えが来なければ、脳に正直に
+#     「人が許可しませんでした」と返すこと（実行された記録は無い）
+#   - 「拒否」の答えは待たずに即座に返ること
+#   - requires_human=false の道具は従来通り（SECRETARY_TOOL_WAIT・印無し）
+#   - SECRETARY_HUMAN_WAIT が未設定なら、待たずに理由が分かるエラーを返すこと
+# ---------------------------------------------------------------------------
+
+
+def test_human_required_tool_job_carries_expiry_and_client_name(tmp_path):
+    """F: 印の付いた仕事票の受け渡し。expires_in_seconds と client_name が
+
+    仕事票の arguments に入り、内部項目 expires_at は線に出ない（便Aの期限の
+    一本化と同じ作法）。client_name は tools/call に使われた OAuth クライアント
+    の名乗り（register_client の既定 "test-client"）。
+    """
+    srv = _make_server(tmp_path, SECRETARY_HUMAN_WAIT="5")
+    try:
+        tools = [_sample_tool_decl("label_caller", requires_human=True)]
+        status, resp = srv.hello("hash-human", tools)
+        assert status == 200, resp
+
+        token = srv.mint_access_token()
+        status, pulled = srv.pull()
+        assert status == 200 and pulled["jobs"] == []
+
+        outcome: dict[str, Any] = {}
+
+        def call_tool():
+            outcome["status"], outcome["resp"] = srv.mcp_call(
+                "tools/call",
+                {"name": "label_caller", "arguments": {"id": "c_1", "label": "important"}},
+                token=token,
+            )
+
+        th = threading.Thread(target=call_tool)
+        th.start()
+
+        deadline = time.monotonic() + 5
+        job = None
+        while time.monotonic() < deadline:
+            status, pulled = srv.pull()
+            assert status == 200, pulled
+            if pulled["jobs"]:
+                job = pulled["jobs"][0]
+                break
+        assert job is not None, "job was not queued in time"
+        assert job["kind"] == "tool"
+        assert job["name"] == "label_caller"
+        assert "expires_at" not in job, job
+        expires_in = job["arguments"]["expires_in_seconds"]
+        assert 3 <= expires_in <= 5, job
+        assert job["arguments"]["client_name"] == "test-client", job
+
+        status, result = srv.result(job["id"], ok=True, data={})
+        assert status == 200, result
+        th.join(timeout=5)
+        assert outcome["status"] == 200
+        tool_result = outcome["resp"]["result"]
+        assert tool_result["isError"] is False
+        assert "ラベルを更新しました" in tool_result["content"][0]["text"]
+    finally:
+        srv.proc.terminate()
+        srv.proc.wait(timeout=5)
+
+
+def test_human_required_tool_times_out_without_approval(tmp_path):
+    """F7: 待ち時間が設定どおり。SECRETARY_HUMAN_WAIT の秒数で、実行された
+
+    記録を残さず「人が許可しませんでした」が脳に返る（黙って実行しない・
+    成功と答えない）。
+    """
+    srv = _make_server(tmp_path, SECRETARY_HUMAN_WAIT="1")
+    try:
+        tools = [_sample_tool_decl("label_caller", requires_human=True)]
+        status, resp = srv.hello("hash-human-timeout", tools)
+        assert status == 200, resp
+
+        token = srv.mint_access_token()
+        # 端末が生きている体にする（_device_stale 判定）。この仕事票自体は
+        # 誰も取りに来ない＝人待ちが時間切れになる状況を作る。
+        status, pulled = srv.pull()
+        assert status == 200 and pulled["jobs"] == []
+
+        started = time.monotonic()
+        status, resp = srv.mcp_call(
+            "tools/call",
+            {"name": "label_caller", "arguments": {"id": "c_1", "label": "important"}},
+            token=token,
+        )
+        elapsed = time.monotonic() - started
+        assert status == 200, resp
+        result = resp["result"]
+        assert result["isError"] is True
+        assert "人が許可しませんでした" in result["content"][0]["text"]
+        # SECRETARY_HUMAN_WAIT=1秒の近傍で返ること（SECRETARY_TOOL_WAIT=2秒
+        # を使っていないこと）。
+        assert 0.9 <= elapsed <= 3.0, f"elapsed={elapsed}"
+
+        status, h = srv.health()
+        assert status == 200, h
+        assert h["queue_depth"] == 0
+    finally:
+        srv.proc.terminate()
+        srv.proc.wait(timeout=5)
+
+
+def test_human_required_tool_deny_returns_immediately(tmp_path):
+    """F3: 拒否は待たずに返る。SECRETARY_HUMAN_WAIT を長く設定しても、
+
+    device/result に ok=false（拒否）が届いた時点で即座に脳へ返る
+    （端末のToolApprovalActivityが拒否ボタンでdevice/resultへ直接送る形を
+    受付側から演じる）。
+    """
+    srv = _make_server(tmp_path, SECRETARY_HUMAN_WAIT="30")
+    try:
+        tools = [_sample_tool_decl("label_caller", requires_human=True)]
+        status, resp = srv.hello("hash-human-deny", tools)
+        assert status == 200, resp
+
+        token = srv.mint_access_token()
+        status, pulled = srv.pull()
+        assert status == 200 and pulled["jobs"] == []
+
+        outcome: dict[str, Any] = {}
+
+        def call_tool():
+            outcome["status"], outcome["resp"] = srv.mcp_call(
+                "tools/call",
+                {"name": "label_caller", "arguments": {"id": "c_1", "label": "important"}},
+                token=token,
+            )
+
+        th = threading.Thread(target=call_tool)
+        started = time.monotonic()
+        th.start()
+
+        deadline = time.monotonic() + 5
+        job = None
+        while time.monotonic() < deadline:
+            status, pulled = srv.pull()
+            assert status == 200, pulled
+            if pulled["jobs"]:
+                job = pulled["jobs"][0]
+                break
+        assert job is not None, "job was not queued in time"
+
+        status, result = srv.result(job["id"], ok=False, error="人が許可しませんでした（拒否）。")
+        assert status == 200, result
+
+        th.join(timeout=5)
+        elapsed = time.monotonic() - started
+        assert outcome["status"] == 200
+        tool_result = outcome["resp"]["result"]
+        assert tool_result["isError"] is True
+        assert "拒否" in tool_result["content"][0]["text"]
+        # SECRETARY_HUMAN_WAIT=30秒を待たずに返っていること。
+        assert elapsed < 5.0, f"elapsed={elapsed}"
+    finally:
+        srv.proc.terminate()
+        srv.proc.wait(timeout=5)
+
+
+def test_non_dangerous_tool_bypasses_human_wait(tmp_path):
+    """F5: 危なくない道具（requires_human=false）は素通り。SECRETARY_HUMAN_WAIT
+
+    を長く設定しても使われず、仕事票に expires_in_seconds・client_name が
+    入らない（従来どおり SECRETARY_TOOL_WAIT・印無しのまま）。
+    """
+    srv = _make_server(tmp_path, SECRETARY_HUMAN_WAIT="30")
+    try:
+        tools = [_sample_tool_decl("label_caller", requires_human=False)]
+        status, resp = srv.hello("hash-human-bypass", tools)
+        assert status == 200, resp
+
+        token = srv.mint_access_token()
+        status, pulled = srv.pull()
+        assert status == 200 and pulled["jobs"] == []
+
+        outcome: dict[str, Any] = {}
+
+        def call_tool():
+            outcome["status"], outcome["resp"] = srv.mcp_call(
+                "tools/call",
+                {"name": "label_caller", "arguments": {"id": "c_1", "label": "important"}},
+                token=token,
+            )
+
+        th = threading.Thread(target=call_tool)
+        started = time.monotonic()
+        th.start()
+
+        deadline = time.monotonic() + 5
+        job = None
+        while time.monotonic() < deadline:
+            status, pulled = srv.pull()
+            assert status == 200, pulled
+            if pulled["jobs"]:
+                job = pulled["jobs"][0]
+                break
+        assert job is not None, "job was not queued in time"
+        assert "expires_in_seconds" not in job["arguments"], job
+        assert "client_name" not in job["arguments"], job
+
+        status, result = srv.result(job["id"], ok=True, data={})
+        assert status == 200, result
+        th.join(timeout=5)
+        elapsed = time.monotonic() - started
+        assert outcome["status"] == 200
+        assert outcome["resp"]["result"]["isError"] is False
+        # SECRETARY_HUMAN_WAIT=30秒どころかSECRETARY_TOOL_WAIT=2秒も待たない
+        # （道具を取りに行った直後に答えている）こと。
+        assert elapsed < 5.0, f"elapsed={elapsed}"
+    finally:
+        srv.proc.terminate()
+        srv.proc.wait(timeout=5)
+
+
+def test_human_wait_unset_returns_clear_error_without_waiting(server: Server):
+    """SECRETARY_HUMAN_WAIT が未設定（既定値で埋めない＝PO の決まり
+
+    「ハードコード禁止」）なら、待たずに理由が分かるエラーを返す。既存の
+    `server` fixture は SECRETARY_HUMAN_WAIT を設定しない（_make_server が
+    SECRETARY_* を一度全部消してから明示した項目だけ入れるため）。
+    """
+    tools = [_sample_tool_decl("label_caller", requires_human=True)]
+    status, resp = server.hello("hash-human-unset", tools)
+    assert status == 200, resp
+
+    token = server.mint_access_token()
+    status, pulled = server.pull()
+    assert status == 200 and pulled["jobs"] == []
+
+    started = time.monotonic()
+    status, resp = server.mcp_call(
+        "tools/call",
+        {"name": "label_caller", "arguments": {"id": "c_1", "label": "important"}},
+        token=token,
+    )
+    elapsed = time.monotonic() - started
+    assert status == 200, resp
+    result = resp["result"]
+    assert result["isError"] is True
+    assert "SECRETARY_HUMAN_WAIT" in result["content"][0]["text"]
+    assert "未設定" in result["content"][0]["text"]
+    assert elapsed < 1.0, f"elapsed={elapsed}"
+
+    status, h = server.health()
+    assert status == 200, h
+    assert h["queue_depth"] == 0

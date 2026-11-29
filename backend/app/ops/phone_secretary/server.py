@@ -87,6 +87,15 @@ TOOL_WAIT = float(os.environ.get("SECRETARY_TOOL_WAIT", "30"))
 # とみなし、道具は待たずに即エラーを返す。
 DEVICE_STALE_SECONDS = float(os.environ.get("SECRETARY_DEVICE_STALE", "60"))
 
+# 便B（ADR-1094 危ない操作だけ人が端末で許可を押すまで実行しない）: 人が通知に
+# 気づいて押すための待ち時間。SECRETARY_TOOL_WAIT（既定30秒）とは別の設定にする
+# （人には短すぎる）。PO の決まり「ハードコード禁止」に従い、既定値はコードに
+# 埋め込まない（os.environ.get の第二引数を使わない）。requires_human な道具を
+# 実際に呼ぶまでは使われないため、未設定でも既存3本の道具（すべて false）は
+# 今まで通り動く。値は _human_wait_seconds() で都度読む（起動時に固定しない＝
+# 試験・運用で変えたら次の呼び出しから効く）。
+SECRETARY_HUMAN_WAIT_ENV = "SECRETARY_HUMAN_WAIT"
+
 MAX_BODY_BYTES = 1024 * 1024  # 1 MiB
 
 PROTOCOL_VERSION_DEFAULT = "2025-06-18"
@@ -103,6 +112,14 @@ ERROR_DEVICE_NOT_PULLING = (
 )
 ERROR_DEVICE_TIMEOUT = "端末が時間内に答えませんでした。しばらくしてからもう一度試してください。"
 ERROR_INTERNAL = "内部エラーが発生しました。しばらくしてからもう一度お試しください。"
+# 便B: requires_human な道具が時間内に押されなかったときの正直な答え（黙って
+# 実行しない・成功と答えない）。F7 の基準文。
+ERROR_HUMAN_NOT_APPROVED = "人が許可しませんでした（時間切れ）。"
+# 便B: SECRETARY_HUMAN_WAIT が未設定・不正な値のときの答え。既定値で埋めない
+# （PO の決まり「ハードコード禁止」）。
+ERROR_HUMAN_WAIT_UNSET = (
+    f"人の許可を待つ時間（{SECRETARY_HUMAN_WAIT_ENV}）が未設定です。管理者に設定を依頼してください。"
+)
 ERROR_ID_REQUIRED = (
     "id を指定してください。missed_calls の結果にある [id: ...] を渡して"
     "ください。"
@@ -417,6 +434,34 @@ def _device_catalog_tool_names() -> set:
     }
 
 
+def _tool_requires_human(name) -> bool:
+    """写し（device_catalog_tools）の requires_human を見る（便Bの二重の防壁の
+
+    受付側）。強制そのものは端末（ToolCatalog/Tool.requiresHuman）が行うので、
+    ここが false を返しても端末は印が立っていれば止まる。写しに名前が無ければ
+    false（D15 の _tool_call_rejection_reason が既に拒否しているはずの状況）。
+    """
+    for t in device_catalog_tools():
+        if isinstance(t, dict) and t.get("name") == name:
+            return bool(t.get("requires_human"))
+    return False
+
+
+def _human_wait_seconds() -> float | None:
+    """SECRETARY_HUMAN_WAIT を都度読む。未設定・不正な値・0以下なら None
+
+    （既定値で埋めない。PO の決まり「ハードコード禁止」）。
+    """
+    raw = os.environ.get(SECRETARY_HUMAN_WAIT_ENV)
+    if raw is None or not raw.strip():
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
 def _tool_call_rejection_reason(name) -> str | None:
     """tools/call の名前チェック（D15）。拒否なら理由文、通すなら None。
 
@@ -479,7 +524,12 @@ def _queue_depth() -> int:
         return len(_job_queue)
 
 
-def _enqueue_job(kind, name, arguments) -> str:
+def _enqueue_job(kind, name, arguments, expires_at=None) -> str:
+    """expires_at（受付の絶対時刻・epoch秒）を渡すと、_prepare_job_for_device が
+
+    端末に渡す直前に残り秒数へ変換する（便Bで kind=="tool" にも使う。便Aの
+    承認と同じ作法＝端末に決め打ちを持たせない）。省略時（None）は従来通り。
+    """
     job_id = secrets.token_urlsafe(12)
     job = {
         "id": job_id,
@@ -488,6 +538,8 @@ def _enqueue_job(kind, name, arguments) -> str:
         "arguments": arguments,
         "created_at": iso_jst(),
     }
+    if expires_at is not None:
+        job["expires_at"] = expires_at
     with _queue_cond:
         _job_queue.append(job)
         _queue_cond.notify_all()
@@ -533,13 +585,14 @@ def _wait_for_job(timeout):
 def _prepare_job_for_device(job):
     """端末に送る直前に仕事票を仕上げる。
 
-    kind == "approval" のときだけ、内部項目 expires_at（受付の絶対時刻・
-    epoch 秒）を残り秒数 expires_in_seconds に変換して arguments に入れる。
-    expires_at 自体は線に出さない（受付の時計を端末に見せない・時計のずれを
-    比較する作りを設計から消す）。期限が取れない場合は expires_in_seconds を
-    入れない（既定値を作らない）。kind == "tool" の仕事票はそのまま返す。
+    内部項目 expires_at（受付の絶対時刻・epoch 秒）を持つ仕事票だけ、残り秒数
+    expires_in_seconds に変換して arguments に入れる。expires_at 自体は線に
+    出さない（受付の時計を端末に見せない・時計のずれを比較する作りを設計から
+    消す）。便A（kind=="approval"）・便B（kind=="tool" で requires_human）の
+    どちらも expires_at を持つときだけ変換される同じ経路を通る（期限の一本化
+    の作法を1か所にする）。expires_at を持たない仕事票はそのまま返す。
     """
-    if job is None or job.get("kind") != "approval":
+    if job is None or "expires_at" not in job:
         return job
     device_job = dict(job)
     expires_at = device_job.pop("expires_at", None)
@@ -564,29 +617,50 @@ def _deliver_result(job_id, payload) -> bool:
     return True
 
 
-def call_device_tool(name, arguments):
+def call_device_tool(name, arguments, client_name=None):
     """道具の仕事票を積んで、端末からの結果を待つ。
 
     戻り値: (data, error_message_or_None)。error が None なら成功で、
     data が端末の返した "data" フィールド。
+
+    便B: 写し（requires_human）が立っている道具は、待ち時間を
+    SECRETARY_TOOL_WAIT ではなく SECRETARY_HUMAN_WAIT にし、仕事票の
+    arguments に「残り秒数（expires_in_seconds）」と「誰の依頼か
+    （client_name）」を入れる（便Aの期限の一本化と同じ作法）。実行するか
+    どうかの最後の判断は端末（ToolCatalog/Tool.requiresHuman）が行うので、
+    ここでの requires_human 判定は二重の防壁の受付側に過ぎない（受付が印を
+    落としても端末が止まる）。時間内に答えが来なければ、脳には正直に
+    「人が許可しませんでした」と答える（黙って実行しない・成功と答えない）。
     """
     if not os.environ.get("SECRETARY_DEVICE_TOKEN", ""):
         return None, ERROR_DEVICE_TOKEN_UNSET
     if _device_stale():
         return None, ERROR_DEVICE_NOT_PULLING
 
-    job_id = _enqueue_job("tool", name, arguments)
+    human_required = _tool_requires_human(name)
+    job_arguments = dict(arguments or {})
+    wait_seconds = TOOL_WAIT
+    expires_at = None
+    if human_required:
+        human_wait = _human_wait_seconds()
+        if human_wait is None:
+            return None, ERROR_HUMAN_WAIT_UNSET
+        wait_seconds = human_wait
+        expires_at = time.time() + human_wait
+        job_arguments["client_name"] = client_name or ""
+
+    job_id = _enqueue_job("tool", name, job_arguments, expires_at=expires_at)
     event = threading.Event()
     with _results_lock:
         _pending_results[job_id] = {"event": event, "result": None}
 
-    got = event.wait(TOOL_WAIT)
+    got = event.wait(wait_seconds)
     with _results_lock:
         entry = _pending_results.pop(job_id, None)
 
     if not got:
         _dequeue_job(job_id)
-        return None, ERROR_DEVICE_TIMEOUT
+        return None, ERROR_HUMAN_NOT_APPROVED if human_required else ERROR_DEVICE_TIMEOUT
 
     result = entry["result"] if entry else None
     if not isinstance(result, dict):
@@ -797,8 +871,8 @@ def _tool_result(text, is_error=False):
     return {"content": [{"type": "text", "text": text}], "isError": is_error}
 
 
-def tool_missed_calls():
-    data, err = call_device_tool("missed_calls", {})
+def tool_missed_calls(client_name=None):
+    data, err = call_device_tool("missed_calls", {}, client_name=client_name)
     if err:
         return _tool_result(err, True)
     try:
@@ -808,13 +882,13 @@ def tool_missed_calls():
     return _tool_result(text, False)
 
 
-def tool_call_back(arguments):
+def tool_call_back(arguments, client_name=None):
     args = arguments or {}
     call_id = args.get("id")
     if not isinstance(call_id, str) or not call_id.strip():
         return _tool_result(ERROR_ID_REQUIRED, True)
 
-    data, err = call_device_tool("call_back", {"id": call_id})
+    data, err = call_device_tool("call_back", {"id": call_id}, client_name=client_name)
     if err:
         return _tool_result(err, True)
 
@@ -833,7 +907,7 @@ def tool_call_back(arguments):
     return _tool_result(text, False)
 
 
-def tool_label_caller(arguments):
+def tool_label_caller(arguments, client_name=None):
     args = arguments or {}
     call_id = args.get("id")
     label = args.get("label")
@@ -843,7 +917,9 @@ def tool_label_caller(arguments):
     if label not in LABEL_JA:
         return _tool_result(ERROR_LABEL_INVALID, True)
 
-    data, err = call_device_tool("label_caller", {"id": call_id, "label": label})
+    data, err = call_device_tool(
+        "label_caller", {"id": call_id, "label": label}, client_name=client_name
+    )
     if err:
         return _tool_result(err, True)
 
@@ -851,20 +927,25 @@ def tool_label_caller(arguments):
     return _tool_result(text, False)
 
 
-def handle_tool_call(name, arguments):
+def handle_tool_call(name, arguments, client_name=None):
     """写しに名前がある（_tool_call_rejection_reason が通した）道具の実行。
 
     便Aでは3本（missed_calls/call_back/label_caller）だけ受付側に実行コード
     がある。写しに名前はあるが受付がまだ実行コードを持たない道具（将来、
     端末だけ先に増やした場合）は ERROR_TOOL_NOT_IMPLEMENTED で答える
     （端末には投げない・新しい道具を足すのは便Cの範囲）。
+
+    client_name は便B用（呼び出しに使われた OAuth クライアントの名乗り）。
+    requires_human な道具のときだけ call_device_tool が仕事票に入れて端末の
+    承認画面「誰の依頼か」に渡す。既存3本はすべて requires_human=false の
+    ため今は使われない（便Cで危ない道具を足したときに効く）。
     """
     if name == "missed_calls":
-        return tool_missed_calls()
+        return tool_missed_calls(client_name=client_name)
     if name == "call_back":
-        return tool_call_back(arguments)
+        return tool_call_back(arguments, client_name=client_name)
     if name == "label_caller":
-        return tool_label_caller(arguments)
+        return tool_label_caller(arguments, client_name=client_name)
     return _tool_result(ERROR_TOOL_NOT_IMPLEMENTED, True)
 
 
@@ -998,10 +1079,12 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json(403, body, extra_headers={"WWW-Authenticate": www})
         return 403
 
-    def _handle_mcp_rpc(self, raw_body: bytes, scopes):
+    def _handle_mcp_rpc(self, raw_body: bytes, scopes, client_name=None):
         """戻り値: (http_status, rpc_method_for_log, tool_for_log)
 
         scopes: この要求の利用の鍵が持つスコープのリスト（認証済みのもの）。
+        client_name: 使われた OAuth クライアントの名乗り（便B。tools/call の
+        中で requires_human な道具を呼ぶときだけ使われる）。
         """
         ua = self._ua()
         remote = self._remote()
@@ -1095,7 +1178,11 @@ class Handler(BaseHTTPRequestHandler):
             arguments = params.get("arguments") or {}
             # 便A D15: 写しに無い名前は端末に投げる前に拒否する。
             rejection = _tool_call_rejection_reason(name)
-            result = _tool_result(rejection, True) if rejection else handle_tool_call(name, arguments)
+            result = (
+                _tool_result(rejection, True)
+                if rejection
+                else handle_tool_call(name, arguments, client_name=client_name)
+            )
             resp = {"jsonrpc": "2.0", "id": rpc_id, "result": result}
             record_call(method, name, rpc_id, ua, remote, None)
             self._send_json(200, resp)
@@ -1290,7 +1377,7 @@ class Handler(BaseHTTPRequestHandler):
             print_access_line("POST", masked, 401, ua=ua)
             return
 
-        ok, scopes, reason = oauth.validate_access_token(token, CANONICAL_RESOURCE)
+        ok, scopes, reason, client_id = oauth.validate_access_token(token, CANONICAL_RESOURCE)
         if not ok:
             event = {
                 "expired": "denied_expired",
@@ -1314,7 +1401,15 @@ class Handler(BaseHTTPRequestHandler):
         if body is None:
             return
 
-        status, rpc_method, tool = self._handle_mcp_rpc(body, scopes)
+        # 便B: requires_human な道具の承認画面「誰の依頼か」に使う。鍵に
+        # client_id が紐づいていなければ None（名乗りなし扱い。端末側が
+        # 「(名乗りなし)」を出す）。
+        client_name = None
+        if client_id:
+            client = oauth.get_client(client_id)
+            client_name = (client or {}).get("client_name") or None
+
+        status, rpc_method, tool = self._handle_mcp_rpc(body, scopes, client_name=client_name)
 
         record_access("POST", path, status, ua, remote, len(body))
         print_access_line("POST", masked, status, rpc_method=rpc_method, tool=tool, ua=ua)
