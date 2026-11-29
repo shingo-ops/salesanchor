@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SA Phone Secretary - 不在着信の見張り・かけ直し準備のみを行う最小アプリ。
+  正本: 発注時の指示（Android アプリを新規に作る／対象: 不在着信の抽出とかけ直し準備）。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="jp.salesanchor.phonesecretary"
+    android:versionCode="5"
+    android:versionName="0.2.3">
+
+    <uses-sdk
+        android:minSdkVersion="23"
+        android:targetSdkVersion="24" />
+
+    <!-- 通話履歴から不在着信を読むために必要。 -->
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+
+    <!-- 発信者名の解決（PhoneLookup）に必要。 -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+
+    <!--
+      ADR-1094: 127.0.0.1専用のServerSocket（ServerSocketもINTERNET権限が無いと
+      開けない）と、受付（VPS、https://secretary.salesanchor.jp）へ「外向きに取りに
+      行く」ためのHttpURLConnection（CloudClient）の両方に必要。受け口（着信を待つ
+      ポート）は増やしていない＝127.0.0.1:8781のローカルHTTPのみで、外部から直接
+      この端末に接続できる経路は無い。CloudLinkWorkerは常に端末側から受付へPOSTで
+      取りに行くだけで、受付側から端末への着信は一切発生しない。
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- 再起動後にSecretaryServiceを起動し直すために必要。 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- SecretaryServiceをフォアグラウンドサービスとして起動するために必要。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+
+    <!-- token.txt・salt.txt・access.logを/sdcard配下に書くために必要。 -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+
+    <!-- 省電力による見張りの間引きを避けるための除外依頼に必要。 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <!-- 他のアプリの上に描くためではなく、前景サービスから電話アプリ（ACTION_DIAL）を
+         開く許可（背景起動の制限の除外）を得るために宣言する。画面に何も描かない。
+         2026-11-29実測: この宣言が無いと前景サービスからのstartActivity(ACTION_DIAL)
+         がAndroidの背景起動制限で黙って止まる（goo.gle/android-bal）。 -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <!-- CALL_PHONEは意図的に宣言しない。発信は人がダイヤラの発信ボタンを押す
+         （ACTION_DIALのみ使用。ACTION_CALLは使わない）。 -->
+
+    <application
+        android:label="@string/app_name"
+        android:allowBackup="false">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 127.0.0.1:8781 のローカルHTTPサーバ本体。外部からの起動は想定しないため
+             exported=false。 -->
+        <service
+            android:name=".SecretaryService"
+            android:exported="false" />
+
+        <!-- 承認（許可/拒否）の画面。外部アプリからの起動は想定しないためexported=false。
+             最近使ったアプリの一覧には出さない（承認待ちの内容を人目に残さないため。
+             画面自体には電話番号を一切表示しない）。launchMode=singleTopで、通知
+             タップの多重起動によるActivity積み重ねを防ぐ。 -->
+        <activity
+            android:name=".ApprovalActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:label="@string/approval_title" />
+
+        <!-- 外部アプリからの起動は想定しないためexported=false（BOOT_COMPLETEDはシステム
+             送信者からはexported=falseでも届く）。 -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+    </application>
+</manifest>
