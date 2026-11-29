@@ -81,8 +81,8 @@ AUTH_LOG_FILE = Path(
 # call_back が ACTION_CALL を持たず発信画面を出すまでしかしないこと／
 # 生の電話番号を返さないことなので、1区分化してもそこは変わらない。
 #
-# スコープ不足の仕組み（TOOL_REQUIRED_SCOPE・403+insufficient_scope）自体は
-# 削除しない。将来区分を増やすときに、そのまま効く状態で残しておく。
+# スコープ不足の仕組み（required_scope_for_tool・403+insufficient_scope）
+# 自体は削除しない。将来区分を増やすときに、そのまま効く状態で残しておく。
 
 SCOPES = ["calls:read"]
 
@@ -101,13 +101,18 @@ SCOPE_CAPABILITIES_JA = {
     ],
 }
 
-# 道具の名前 -> 必要なスコープ（3本とも calls:read に統合。この仕組み自体は
-# 将来区分を増やしたときのために残している）。
-TOOL_REQUIRED_SCOPE = {
-    "missed_calls": "calls:read",
-    "call_back": "calls:read",
-    "label_caller": "calls:read",
-}
+def required_scope_for_tool(name) -> str | None:
+    """道具（name）に必要なスコープ。
+
+    便A（ADR-1094 道具一覧カタログ化）: 道具の一覧の正本は端末側に移った
+    ため、受付は道具名を並べた表を持たない。いまは SCOPES が1つしか無い
+    ので、申告された道具が何であれ（名前を見ずに）その1つに対応させる。
+    SCOPES が空（設定ミス）なら None を返す。
+
+    name 引数は将来区分を増やして道具ごとに割り振りが分かれたときのために
+    残している（いまは使わない）。
+    """
+    return SCOPES[0] if SCOPES else None
 
 # ---------------------------------------------------------------------------
 # 有効期限
@@ -1004,6 +1009,24 @@ def render_locked_page(retry_after_seconds) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _cli_set_passphrase_from_env() -> None:
+    """対話せずに、環境変数 SECRETARY_PASSPHRASE から合言葉を設定する。
+
+    配備（deploy.yml）が GitHub の秘密から渡すために使う。人が VPS に入って
+    対話で打つ道を残さないための入口。平文は保存せず、ハッシュだけを置く
+    （set_passphrase と同じ）。値は画面に出さない。
+    """
+    value = os.environ.get("SECRETARY_PASSPHRASE", "")
+    if not value:
+        print(
+            "環境変数 SECRETARY_PASSPHRASE が空です（合言葉は設定しません）。",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    set_passphrase(value)
+    print("合言葉を設定しました（値は出しません）")
+
+
 def _cli_set_passphrase() -> None:
     import getpass
 
@@ -1026,11 +1049,17 @@ def _cli_revoke_all() -> None:
 
 def main() -> None:
     if len(sys.argv) < 2:
-        print("使い方: python3 oauth.py [set-passphrase|revoke-all]", file=sys.stderr)
+        print(
+            "使い方: python3 oauth.py [set-passphrase [--from-env]|revoke-all]",
+            file=sys.stderr,
+        )
         sys.exit(1)
     cmd = sys.argv[1]
     if cmd == "set-passphrase":
-        _cli_set_passphrase()
+        if len(sys.argv) > 2 and sys.argv[2] == "--from-env":
+            _cli_set_passphrase_from_env()
+        else:
+            _cli_set_passphrase()
     elif cmd == "revoke-all":
         _cli_revoke_all()
     else:

@@ -7,18 +7,18 @@ import android.net.Uri;
 import android.os.PowerManager;
 import android.util.Log;
 
+import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * missed_calls/call_back/label_callerの実行本体。ローカルHTTP（RequestRouter経由の
- * /missed・/callback・/label）と、受付（VPS）からの仕事票（CloudLinkWorker経由）の
- * 両方が同じコードを通るようにするための切り出し。
+ * call_back: id を受け取り、電話アプリを番号入りで開く（発信はしない。
+ * ACTION_DIALのみ使用・ACTION_CALLは使わない＝発信ボタンは人が押す）。
  *
- * 失敗はToolExceptionで表す。メッセージは素人にも分かる日本語（受付のdevice/result
- * のerror欄にそのまま載る）。生の電話番号はメッセージにもdataにも絶対に入れない
- * （マスク済みのみ）。
+ * 名乗りは移植元（backend/app/ops/phone_secretary/server.py の旧
+ * TOOL_CALL_BACK）からそのまま移した（ADR-1094 便A）。
  */
-final class ToolExecutor {
+final class CallBackTool extends Tool {
 
     private static final String TAG = "SAPhoneSecretary";
 
@@ -28,26 +28,55 @@ final class ToolExecutor {
             "id を指定してください。missed_calls の結果にある [id: ...] を渡してください。";
     private static final String ERROR_ID_NOT_FOUND =
             "その id の相手が見つかりませんでした。もう一度 missed_calls から選び直してください。";
-    private static final String ERROR_LABEL_INVALID =
-            "label は important（重要） / noise（雑音） / clear（ラベル解除） の"
-                    + "いずれかで指定してください。";
 
-    private ToolExecutor() {
+    private static final String TITLE = "Open dialer for a missed caller";
+
+    private static final String DESCRIPTION =
+            "Opens the phone app's dial screen pre-filled with the number for the "
+                    + "caller identified by id (an id returned by missed_calls). Use this "
+                    + "when the user wants to call someone back after reviewing missed "
+                    + "calls. IMPORTANT: this does NOT place the call — it only opens the "
+                    + "dial screen; the user must tap the call button themselves. Requires "
+                    + "the id from a recent missed_calls call; raw phone numbers are never "
+                    + "passed in or returned. "
+                    + "（電話を発信するのではなく、番号入りで電話アプリを開くだけ。発信は"
+                    + "本人がタップする。idはmissed_callsで取得したものを使う。）";
+
+    CallBackTool() {
+        super("call_back", TITLE, DESCRIPTION, buildInputSchema(),
+                /* readOnlyHint= */ false,
+                /* destructiveHint= */ false,
+                /* idempotentHint= */ false,
+                /* openWorldHint= */ false,
+                /* requiresHuman= */ false);
     }
 
-    static JSONObject missedCalls(Context context, int days) throws ToolException {
+    private static JSONObject buildInputSchema() {
         try {
-            return new JSONObject(CallLogRepository.buildMissedSummaryJson(context, days));
-        } catch (SecurityException e) {
-            throw new ToolException(403, ERROR_PERMISSION_DENIED);
-        } catch (Exception e) {
-            Log.e(TAG, "missed call summary failed", e);
-            throw new ToolException(500, "不在着信の集計に失敗しました。しばらくしてからもう一度お試しください。");
+            JSONObject idProperty = new JSONObject();
+            idProperty.put("type", "string");
+            idProperty.put(
+                    "description", "The caller id returned by missed_calls (e.g. 'c_ab12cd34').");
+
+            JSONObject properties = new JSONObject();
+            properties.put("id", idProperty);
+
+            JSONObject schema = new JSONObject();
+            schema.put("type", "object");
+            schema.put("properties", properties);
+            schema.put("required", new JSONArray().put("id"));
+            schema.put("additionalProperties", false);
+            return schema;
+        } catch (JSONException e) {
+            // リテラルのみを put しているため、ここに来ることは無い。
+            throw new RuntimeException(e);
         }
     }
 
-    static JSONObject callBack(Context context, String id) throws ToolException {
-        if (id == null || id.length() == 0) {
+    @Override
+    JSONObject execute(Context context, JSONObject arguments) throws ToolException {
+        String id = arguments != null ? arguments.optString("id", "") : "";
+        if (id.length() == 0) {
             throw new ToolException(400, ERROR_ID_REQUIRED);
         }
         try {
@@ -119,33 +148,6 @@ final class ToolExecutor {
         } catch (Exception e) {
             Log.w(TAG, "screen state check failed: " + e);
             return false;
-        }
-    }
-
-    static JSONObject labelCaller(Context context, String id, String label) throws ToolException {
-        if (id == null || id.length() == 0) {
-            throw new ToolException(400, ERROR_ID_REQUIRED);
-        }
-        if (!"important".equals(label) && !"noise".equals(label) && !"clear".equals(label)) {
-            throw new ToolException(400, ERROR_LABEL_INVALID);
-        }
-        try {
-            String salt = SecretFiles.getOrCreateSalt();
-            CallIdResolver.ResolvedNumber resolved = CallIdResolver.resolveNumberById(context, id, salt);
-            if (resolved == null) {
-                throw new ToolException(404, ERROR_ID_NOT_FOUND);
-            }
-            LabelStore.setLabel(context, resolved.normalizedNumber, label);
-            JSONObject json = new JSONObject();
-            json.put("saved", true);
-            return json;
-        } catch (ToolException e) {
-            throw e;
-        } catch (SecurityException e) {
-            throw new ToolException(403, ERROR_PERMISSION_DENIED);
-        } catch (Exception e) {
-            Log.e(TAG, "label save failed", e);
-            throw new ToolException(500, "ラベルの保存に失敗しました。しばらくしてからもう一度お試しください。");
         }
     }
 }
