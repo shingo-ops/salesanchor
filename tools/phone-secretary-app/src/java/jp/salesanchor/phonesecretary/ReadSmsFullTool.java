@@ -106,12 +106,19 @@ final class ReadSmsFullTool extends Tool {
             }
             String name = ContactNameResolver.resolveName(context, resolved.normalizedNumber, null);
             String masked = PhoneNumberUtil.maskOrUnknown(resolved.normalizedNumber);
+            String who = (name != null) ? name : masked;
+            String body = resolved.body == null ? "" : resolved.body;
 
             JSONObject json = new JSONObject();
             json.put("name", name == null ? JSONObject.NULL : name);
             json.put("masked", masked);
             json.put("at", CallLogRepository.formatIso8601(resolved.dateMillis));
-            json.put("body", resolved.body == null ? "" : resolved.body);
+            json.put("body", body);
+            // 便D追記（design.md「答えの作り方を端末側に寄せる」）: 受付の
+            // 汎用の経路がそのまま答えにするための日本語文。全文はここでは
+            // 伏せない（道具の目的どおり）。
+            json.put("text", who + " からのSMS（" + CallLogRepository.formatIso8601(resolved.dateMillis)
+                    + "）の全文:\n" + body);
             return json;
         } catch (ToolException e) {
             throw e;

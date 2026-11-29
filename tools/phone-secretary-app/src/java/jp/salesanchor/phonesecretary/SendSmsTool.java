@@ -137,6 +137,7 @@ final class SendSmsTool extends Tool {
             }
             String name = ContactNameResolver.resolveName(context, target.normalizedNumber, null);
             String masked = PhoneNumberUtil.maskOrUnknown(target.normalizedNumber);
+            String who = (name != null) ? name : masked;
 
             SmsSender.send(target.normalizedNumber, body);
 
@@ -144,6 +145,10 @@ final class SendSmsTool extends Tool {
             json.put("sent", true);
             json.put("name", name == null ? JSONObject.NULL : name);
             json.put("masked", masked);
+            // 便D追記（design.md「答えの作り方を端末側に寄せる」）: 受付の
+            // 汎用の経路がそのまま答えにするための日本語文。本文・番号は
+            // 入れない（結果だけを正直に伝える）。
+            json.put("text", who + "（" + masked + "）にSMSを送信しました。");
             return json;
         } catch (ToolException e) {
             throw e;

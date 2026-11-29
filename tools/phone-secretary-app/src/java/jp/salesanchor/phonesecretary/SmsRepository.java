@@ -91,15 +91,39 @@ final class SmsRepository {
             }
         }
 
+        int total = known.size() + check.size() + notice.size();
+
         JSONObject root = new JSONObject();
         root.put("window_days", days);
         root.put("generated_at", CallLogRepository.formatIso8601(nowMillis));
         root.put("known", toJsonArray(known));
         root.put("check", toJsonArray(check));
         root.put("notice", toJsonArray(notice));
-        root.put("total", known.size() + check.size() + notice.size());
+        root.put("total", total);
         root.put("redacted_count", redactedCount);
+        root.put("text", buildSummaryText(days, known.size(), check.size(), notice.size(), total, redactedCount));
         return root.toString();
+    }
+
+    /**
+     * 便D追記（design.md「答えの作り方を端末側に寄せる」）: 人向けの日本語
+     * 1〜数行。受付の汎用の経路（tool_generic）はこの text があればそのまま
+     * 答えにするため、件数を省略しない（missed_callsの「伝え方」と同じ方針）。
+     * 本文・番号は一切含めない（件数とidの使い方の案内のみ）。
+     */
+    private static String buildSummaryText(
+            int days, int knownCount, int checkCount, int noticeCount, int total, int redactedCount) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("直近").append(days).append("日の受信SMS: 合計").append(total).append("件\n");
+        sb.append("内訳 → 心当たりのある相手 ").append(knownCount).append("件 / 要確認 ")
+                .append(checkCount).append("件 / お知らせの可能性 ").append(noticeCount).append("件\n");
+        if (redactedCount > 0) {
+            sb.append("うち").append(redactedCount)
+                    .append("件は認証コードらしき数字を伏せています（金額・日付が伏せられていることもあります）。\n");
+        }
+        sb.append("全文が必要なら read_sms_full、返信するなら send_sms に、"
+                + "各通の id を渡してください（番号は扱いません）。");
+        return sb.toString();
     }
 
     private static JSONArray toJsonArray(List<JSONObject> items) {

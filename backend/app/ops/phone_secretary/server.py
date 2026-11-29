@@ -8,14 +8,20 @@ phone-secretary-mcp: ChatGPT から「不在着信の確認」「かけ直しの
 = MCP のやり取り・CORS・エラー処理・記録・ランダム経路・起動時の出力 をそのまま
 踏襲し、端末アプリへの連携を追加したもの）。
 
-道具は3本（missed_calls・call_back・label_caller）。便A（ADR-1094 道具一覧
-カタログ化）以降、道具の名乗り（name・title・description・inputSchema・
-annotations・requires_human）の正本は端末側（tools/phone-secretary-app の
-Tool 実装・ToolCatalog）に移した。受付はここに表を持たない。端末が
-POST /<PREFIX>/device/hello で申告した一覧を「写し」として保存し
-（save_device_catalog）、tools/list はその写しから返す（写しが無ければ空）。
-tools/call は写しに無い名前を端末に投げる前に拒否する（_tool_call_rejection_
-reason）。実行本体（道具が実際にすること）は依然 端末側にある。
+便A（ADR-1094 道具一覧カタログ化）以降、道具の名乗り（name・title・
+description・inputSchema・annotations・requires_human）の正本は端末側
+（tools/phone-secretary-app の Tool 実装・ToolCatalog）に移した。受付は
+ここに表を持たない。端末が POST /<PREFIX>/device/hello で申告した一覧を
+「写し」として保存し（save_device_catalog）、tools/list はその写しから
+返す（写しが無ければ空）。tools/call は写しに無い名前を端末に投げる前に
+拒否する（_tool_call_rejection_reason）。実行本体（道具が実際にすること）
+は依然 端末側にある。
+
+便D追記（2026-11-30）: 実行の振り分け（handle_tool_call）も汎用にした
+（tool_generic）。missed_calls・call_back・label_caller の3本だけ読み上げ
+向けの整形コードを受付に残し、それ以外の名前（写しにあるもの）は端末の
+答え（data.text があればそれ、無ければ中身をそのまま文字にしたもの）を
+返す。道具を1本足すだけで受付を触らずに使えるのはこのため。
 
 ADR-1094 の肝（移植元との違い）:
   VPS からは端末に届かない（端末に穴を開けないのが本設計の価値）。だから
@@ -134,10 +140,6 @@ ERROR_UNKNOWN_TOOL = (
     "その道具は端末が申告していません。端末のアプリを確認するか、"
     "最新の一覧を取得し直してください。"
 )
-# 写しに名前はあるが、受付側にまだその道具の実行コード（handle_tool_call）が
-# 無いとき（便Aの範囲外・将来道具を増やしたときの受け皿）。
-ERROR_TOOL_NOT_IMPLEMENTED = "その道具は申告されていますが、受付側に実行の対応がまだありません。"
-
 LABEL_JA = {"important": "重要", "noise": "雑音", "clear": "ラベル解除"}
 
 # アプリ側 NumberKind.java の種別値 -> 読み上げ用の日本語名。
@@ -967,15 +969,20 @@ def tool_label_caller(arguments, client_name=None):
 def handle_tool_call(name, arguments, client_name=None):
     """写しに名前がある（_tool_call_rejection_reason が通した）道具の実行。
 
-    便Aでは3本（missed_calls/call_back/label_caller）だけ受付側に実行コード
-    がある。写しに名前はあるが受付がまだ実行コードを持たない道具（将来、
-    端末だけ先に増やした場合）は ERROR_TOOL_NOT_IMPLEMENTED で答える
-    （端末には投げない・新しい道具を足すのは便Cの範囲）。
+    便Aでは3本（missed_calls/call_back/label_caller）だけ受付側に読み上げ
+    向けの整形コードがあり、それ以外の名前は「受付側に実行の対応がまだ
+    ありません」を返していた＝一覧の正本は端末に移ったのに、実行の振り分け
+    表が受付に残っていた（便Aのやり残し）。
+
+    追記（2026-11-30、PO指示「やれることを増やしても変わらず使える状態に」）:
+    既存3本の整形はそのまま残し（いまの振る舞いを変えない）、それ以外の
+    名前はすべて汎用の経路（tool_generic）へ渡す。道具を1本足すだけで
+    受付を触らずに使えるようにするのが狙い（design.md「追記」参照）。
 
     client_name は便B用（呼び出しに使われた OAuth クライアントの名乗り）。
     requires_human な道具のときだけ call_device_tool が仕事票に入れて端末の
-    承認画面「誰の依頼か」に渡す。既存3本はすべて requires_human=false の
-    ため今は使われない（便Cで危ない道具を足したときに効く）。
+    承認画面「誰の依頼か」に渡す（写し（requires_human）を見るのは
+    call_device_tool 自身なので、ここで道具名を見分ける必要はない）。
     """
     if name == "missed_calls":
         return tool_missed_calls(client_name=client_name)
@@ -983,7 +990,24 @@ def handle_tool_call(name, arguments, client_name=None):
         return tool_call_back(arguments, client_name=client_name)
     if name == "label_caller":
         return tool_label_caller(arguments, client_name=client_name)
-    return _tool_result(ERROR_TOOL_NOT_IMPLEMENTED, True)
+    return tool_generic(name, arguments, client_name=client_name)
+
+
+def tool_generic(name, arguments, client_name=None):
+    """便D追記: 専用の整形コードを持たない道具向けの汎用実行。
+
+    端末の答え（data の text）があればそれをそのまま答えにする。無ければ
+    受け取った中身をそのまま文字にして答える（答えの作り方の正本を端末側に
+    寄せる＝道具を1本足すとき、受付のこの関数は一切変えずに済む）。
+    """
+    data, err = call_device_tool(name, arguments or {}, client_name=client_name)
+    if err:
+        return _tool_result(err, True)
+    if isinstance(data, dict):
+        text = data.get("text")
+        if isinstance(text, str) and text:
+            return _tool_result(text, False)
+    return _tool_result(json.dumps(data, ensure_ascii=False), False)
 
 
 # ---------------------------------------------------------------------------
