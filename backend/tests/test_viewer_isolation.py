@@ -28,6 +28,9 @@ _PUBLIC_NO_AUTH_ROUTES: frozenset[tuple[str, str]] = frozenset(
     {
         ("GET", "/"),
         ("GET", "/api/health"),
+        # LINE取込 端末の合図の鮮度。外形監視（Uptime Kuma）が叩く公開ルートで、
+        # 閲覧者のトークンを見ない。返すのは時刻と経過分だけで顧客データを含まない
+        ("GET", "/api/health/line-import"),
         ("GET", "/api/public/staff-avatars/{token}.webp"),
         ("GET", "/api/v1/discord/oauth/callback"),
         ("GET", "/api/v1/google-calendar/connect/callback"),
