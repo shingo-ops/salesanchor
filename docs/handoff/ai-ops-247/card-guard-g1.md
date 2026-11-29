@@ -1,4 +1,3 @@
-<!-- バッククォート内のパスはリポジトリルートからのフルパスのみ。このPRに含まれない新しいファイルにはバッククォートを付けない。 -->
 # 実装カード 守衛 便 G1 — 保守 API に守衛の鍵と 5 つの口を足す
 
 > この文書は何か: 監視のサーバーの守衛（Opus）と中継が使う、保守 API の新しい口 5 つの段取り表です。鍵と下限の値が空のまま本番に出すと、口は全部閉じたまま（401 か 0 件）で、AI は 1 回も起きません。中継（便 G2）と守衛（便 G3）は、この便に入れません。
@@ -8,8 +7,19 @@
 - 前の便の形: `docs/handoff/ai-ops-247/stage4-design.md` §2（:44-54。札をサーバーが作り /fire の文で渡す）・`docs/handoff/ai-ops-247/card-stage4-bin4.md:47-50`（/fire の書き方）
 - 対象ADR: ADR-1012（段階4・守衛）、ADR-1052（相談係の伏せた窓）、ADR-135・ADR-136（migrations と deploy.yml を含む PR の GO）、ADR-155（migration で過去の行に値を書かない）
 - 状態: 設計案作成済み。設計審査は未実施。PO の実装承認は未取得。実装は未着手
-- 危険便: はい（migrations/ と .github/workflows/deploy.yml を含む。GO #番号が要る。POの委任に基づくClaude Opus発行）
+- 危険便: はい（migrations/・.github/workflows/deploy.yml・scripts/run_all_migrations.sh を含む。GO #番号が要る。POの委任に基づくClaude Opus発行）
 - 実装担当: クラウドの Sonnet（RemoteTrigger の一回実行）。new-worktree.sh で場所を作り、push して止まる。PR は Opus が作る
+
+## 読んだ節（docs/handoff/design-partner-card-ops/ のもの）
+
+- guards/00-common.md: 命令は作業場所の絶対パスで始め、1 手順 1 命令。報告に無い出力を成功と扱わない（git log で確かめる）。○
+- guards/03-file.md: 直す中身と行番号をこのカードに書いた。○
+- guards/07-migration.md: 冪等・過去の行に値を書かない・戻しの migration を付ける（§2-1）。○
+- guards/10-executor.md: ここに無い分岐は補わずに止まって報告する（§3）。○
+
+## 受領確認
+
+実装役は報告の 1 行目に「受領確認: card-guard-g1 を読んだ」と書く。
 
 ## 0. 前提の事実（origin/main 808f8b88d で行番号を確かめた）
 
@@ -33,7 +43,7 @@
 - 分類の無い列は、型が timestamptz・int4 なら「そのまま」、それ以外は伏せる（`migrations/20261024_100000_create_ai_cloud_meta.sql:111-130`）。この便で足す 2 列（時刻と数）は、相談係から見える。値は時刻と回数だけで、個人の情報は入らない。
 
 /fire（`docs/handoff/ai-ops-247/card-stage4-bin4.md:47-50`・:138。Context7 で 2026-11-13・11-26 に確かめ済み）:
-- POST `https://api.anthropic.com/v1/claude_code/routines/<routine の id>/fire`。ヘッダ `Authorization: Bearer <鍵>`・`anthropic-beta: experimental-cc-routine-2026-04-01`・`anthropic-version: 2023-06-01`。本文 `{"text": ...}`。止まった routine は 400「Routine is paused.」。
+- POST `https://api.anthropic.com/v1/claude_code/routines/ROUTINE_ID/fire`（ROUTINE_ID は routine の id）。ヘッダ `Authorization: Bearer FIRE_TOKEN`（FIRE_TOKEN は /fire の鍵）・`anthropic-beta: experimental-cc-routine-2026-04-01`・`anthropic-version: 2023-06-01`。本文 `{"text": ...}`。止まった routine は 400「Routine is paused.」。
 - 今の origin/main に /fire を呼ぶコードは無い（`git grep -n "routines/" -- backend scripts` で 0 件）。
 - HTTP の道具は `httpx==0.28.1`（`backend/requirements.txt:18`）。
 
@@ -67,7 +77,7 @@
 
 触らない:
 - `backend/app/routers/ops.py` の中身（import されるだけ。変えない）
-- `migrations/` の既存のファイル・`.github/workflows/workflow-lint.yml`・`scripts/`
+- `migrations/` の既存のファイル・`.github/workflows/workflow-lint.yml`・`scripts/` の中で `scripts/run_all_migrations.sh` の 1 行以外
 
 ## 2. 作り方（ブランチ release/ai-ops-guard-g1）
 
@@ -91,7 +101,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_ops_incident_events_guard_step
 
 - `ADD COLUMN ... DEFAULT 0` は PostgreSQL 11 以降で表を書き直さない（定数の既定値）。ロック待ちは既存の lock_timeout の決まり（ADR-1037）に従う。
 - 戻しの migration（migrations/20261201_100001_add_ops_guard_handout_down.sql）: 索引と 2 列と count の決まりを外す。actor の決まりは戻さない（前例 `migrations/20261113_200001_add_ops_case_report_kind_down.sql:2` と同じ理由）。
-- `.github/workflows/migration-test.yml:1005-1039` の表の写しに 2 列を足すかは、その workflow の試験が新しい migration を通すかで決める（足さなくても通るなら触らない。触るなら workflow の変更として PR 本文に書く）。
+- 登録: `scripts/run_all_migrations.sh:1504` の後に、新しい migration の `run_sql` を 1 行足す（戻しの migration は登録しない。前例 :1468 と同じ）。
+- 試験の前もっての手順: `.github/workflows/migration-test.yml:1425-1433` と同じ形の段を 1 つ足す。条件は changed_sql に新しい 2 本のどちらかが入ること。先に流すのは `migrations/20261016_100000_create_ops_incident_tables.sql`・`migrations/20261031_210000_create_ops_case.sql`・`migrations/20261113_200000_add_ops_case_report_kind.sql`（actor の決まりを今の 4 値にしてから足すため）。workflow の変更として PR 本文の触るファイルに書く。
 
 ### 2-2. 札を作る部品（`backend/app/routers/ops_case.py`）
 
@@ -123,7 +134,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_ops_incident_events_guard_step
 （３）下限 `OPS_GUARD_FLOOR` を読む。空・読めない・時差が無い（`datetime.fromisoformat` の結果の tzinfo が None）なら 0 件・`no_floor`。
 （４）数え: 前 60 分の数 = `guard_handed_at >= now() - 60 分` の行の `guard_handed_count` の合計。日本時間の今日の数 = `guard_handed_at >= 日本時間の今日 0:00` の行の `guard_handed_count` の合計。前 60 分が 20 以上なら `limit_hour`、今日が 20 以上なら `limit_day`（両方なら `limit_day`）。
   - この数え方は、渡し直した件の 1 回目の時刻を残さないので、多めに数える側に寄る（1 回目が窓の外でも 2 と数える）。多めに数えると AI が起きる回数は減る側なので、上限の守りは破れない。列 2 つで済ませる設計（§3-3 の表の変更）を変えないために選ぶ。
-（５）渡し直しを先に探す: `guard_handed_count = 1 AND ai_started_at IS NULL AND guard_handed_at < now() - 15 分 AND first_notified_at >= 下限` の行のうち、下の札の順で 1 件。あれば count を 2 にし、`guard_handed_at = now()` にして `rehanded`。
+（５）渡し直しを先に探す: `guard_handed_count = 1 AND ai_started_at IS NULL AND guard_handed_at が now() の 15 分前より古い AND first_notified_at が下限以後` の行のうち、下の札の順で 1 件。あれば count を 2 にし、`guard_handed_at = now()` にして `rehanded`。
 （６）初めて渡す件: `guard_handed_count = 0 AND first_notified_at >= 下限 AND coalesce(labels->>'source','') <> 'discord' AND alertname IN (指示書の 12 種)` で、札ごとの条件に合う行:
   - `labels->>'tier' = 'page'`: 条件なし
   - `'auto'`: `first_aid_result IN ('not_recovered','escalated')`
@@ -165,7 +176,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_ops_incident_events_guard_step
 | 分岐 | すること |
 |---|---|
 | 1. PR 5800 が未合流のまま | 実装を始めない。Opus が 5800 の扱い（合流か、G1 の後へ回すか）を決めてから土台を決める |
-| 2. migration-test.yml の写しに列が要る | 写しに 2 列を足す。workflow の変更として PR 本文の触るファイルに書く |
+| 2. migration-test.yml の前もっての段を足しても新しい migration が落ちる | 直さずに止めて、落ちた行と文面を報告 |
 | 3. 一意の索引の作成で既存の行と当たる | 起きない（actor ops_guard の行は今 0）。起きたら止めて報告 |
 | 4. `issue_ticket` の切り出しで相談係の試験が落ちる | 切り出しを直す。相談係の試験は変えない |
 | 5. 本物の PostgreSQL の試験が飛ばされる（環境変数なし） | 合格と見なさない。CI の実行記録で skip でなく pass を確かめる |
@@ -230,3 +241,5 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_ops_incident_events_guard_step
 
 - 指示書に種類を足すと G1-4 の試験が落ち、定数の直し忘れを止める。
 - 鍵の取り消しは secrets を消して本番反映（§6）。点検は便 G2 以降の毎日の確かめに入れる。
+
+END OF CARD
