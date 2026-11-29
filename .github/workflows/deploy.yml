@@ -807,6 +807,13 @@ jobs:
               exit 0
             fi
             mkdir -p /home/ubuntu/.config/salesanchor/phone-secretary/data
+            # ADR-1055 と同じ考え方: 容器は appuser で動くので、置き場の所有者を appuser に
+            # 合わせる（host 側の mkdir は ssh の利用者の所有になるため、そのままだと受付が
+            # path.txt を1文字も書けずに起動を繰り返す）。
+            docker run --rm -u 0 \
+              -v /home/ubuntu/.config/salesanchor/phone-secretary/data:/d \
+              "${_ps_img}" sh -c 'chown -R appuser:appgroup /d && chmod 700 /d' \
+              || echo "::warning::置き場の所有者を直せませんでした（受付が書けずに落ちる可能性があります）"
             docker compose -p astro-webapp-phonesecretary -f docker-compose.phone-secretary.yml up -d --force-recreate --no-build \
               || echo "::warning::phone-secretary-mcp を起こせませんでした（アプリの反映には影響しません）"
             exit 0

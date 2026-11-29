@@ -270,8 +270,18 @@ def _load_or_create_prefix() -> str:
         except OSError:
             pass
     value = secrets.token_urlsafe(16)
-    PATH_FILE.parent.mkdir(parents=True, exist_ok=True)
-    PATH_FILE.write_text(value, encoding="utf-8")
+    try:
+        PATH_FILE.parent.mkdir(parents=True, exist_ok=True)
+        PATH_FILE.write_text(value, encoding="utf-8")
+    except OSError as exc:
+        # ADR-1094: 置き場は容器の bind mount 先。所有者が容器の実行利用者
+        # （appuser）でないと1文字も書けず、ここで落ち続けることになる。
+        # 原因が分かる形で止める（deploy.yml の起動ステップが所有者を直す）。
+        sys.stderr.write(
+            f"置き場（{DATA_DIR}）に書けません: {exc}\n"
+            "容器の実行利用者（appuser）が所有しているか確かめてください。\n"
+        )
+        sys.exit(1)
     try:
         os.chmod(PATH_FILE, 0o600)
     except OSError:

@@ -569,3 +569,27 @@ def test_only_one_pending_approval_at_a_time(server: Server):
     status, st_b = server.status(approval_b)
     assert status == 200, st_b
     assert st_b["state"] == "pending"
+
+def test_unwritable_data_dir_fails_fast_with_a_readable_reason(tmp_path):
+    """ADR-1094: 置き場に書けないときは、理由が分かる1行を出して終了コード1で止まる。
+
+    容器は appuser で動くので、bind mount 先の所有者がずれていると1文字も
+    書けない。黙って落ちると原因が追えないため、文面と終了コードを固定する。
+    """
+    blocker = tmp_path / "afile"
+    blocker.write_text("", encoding="utf-8")
+    env = dict(os.environ)
+    env["SECRETARY_DATA_DIR"] = str(blocker / "data")  # ファイルの下は作れない
+    env["SECRETARY_DEVICE_TOKEN"] = DEVICE_TOKEN
+    env["PYTHONPATH"] = str(BACKEND_DIR)
+    proc = subprocess.run(
+        [sys.executable, "-m", "app.ops.phone_secretary.server"],
+        cwd=str(BACKEND_DIR),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 1
+    assert "置き場" in proc.stderr
+    assert "appuser" in proc.stderr
