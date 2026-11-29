@@ -102,10 +102,13 @@ final class RunScheduler {
     /**
      * 使用中は短く見送る（design.md追補 2026-11-28 その2「使用中は短く見送る（画面の
      * 取り合いを減らす）」、PO決定）。見送れる上限。これを超えたら見送らず強行する
-     * （強行した回は遮断しない。{@link UnlockAccessibilityService#requestRunAll(Context, String,
-     * boolean)}参照）。
+     * （強行した回は遮断する。{@link UnlockAccessibilityService#requestRunAll(Context, String,
+     * boolean)}参照）。design.md追補「2026-11-29 使用中の見送りを2分に縮め、強行時は遮断に
+     * 戻す」（PO決定）: 実機実測で3分以内に手が空いた区切りが0/12だった一方、覆いを外した
+     * 強行回の失敗率が30%（v29前の3.0%比）に悪化したため、10分→2分に縮める
+     * （DEFER_RECHECK_MSは変えないため見送りは最大2回）。
      */
-    static final long DEFER_MAX_MS = 10L * 60L * 1000L;
+    static final long DEFER_MAX_MS = 2L * 60L * 1000L;
     /** 使用中の見送りを再確認する間隔（通知・再試行のみ。補完は再武装しない）。 */
     static final long DEFER_RECHECK_MS = 60L * 1000L;
     /**
