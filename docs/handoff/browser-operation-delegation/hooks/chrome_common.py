@@ -63,6 +63,18 @@ def load_tiers(path=None):
         re.compile(x["path_regex"])
     for p in t["secret_patterns"]:
         re.compile(p)
+    ra = t.get("ref_allow")
+    if not isinstance(ra, dict):
+        raise ValueError("tiers: ref_allow")
+    for k in ("hosts", "button_names", "link_paths", "deny_words", "keep_tools"):
+        if not _is_str_list(ra.get(k)):
+            raise ValueError("tiers: ref_allow." + k)
+    for k in ("max_age_sec", "max_entries", "max_name_len"):
+        v = ra.get(k)
+        if not isinstance(v, int) or isinstance(v, bool) or v < 1:
+            raise ValueError("tiers: ref_allow." + k)
+    if not isinstance(ra.get("allow_tab_role"), bool):
+        raise ValueError("tiers: ref_allow.allow_tab_role")
     return t
 
 
@@ -348,6 +360,11 @@ class State:
             d["tabs"] = {}
         if not isinstance(d.get("session_all_unknown"), dict):
             d["session_all_unknown"] = {}
+        for k in ("refs", "refs_pending", "epochs"):
+            if not isinstance(d.get(k), dict):
+                d[k] = {}
+        for k in [k for k, v in d["epochs"].items() if not isinstance(v, int) or isinstance(v, bool)]:
+            del d["epochs"][k]
         return d
 
     # 住所の覚え
@@ -355,21 +372,67 @@ class State:
     def key(sid, tab_id):
         return "%s:%s" % (sid, tab_id)
 
-    def mark_unknown(self, sid, tab_id):
-        """ページに効く操作の後。tabId があればそのタブ、無ければセッションの全タブを不明にする。"""
+    def mark_unknown(self, sid, tab_id, now_ts=None):
+        """ページに効く操作の後。tabId があればそのタブ、無ければセッションの全タブを不明にする。ref の覚えも捨てる。"""
+        ts = time.time() if now_ts is None else now_ts
         tabs = self.data["tabs"]
         if isinstance(tab_id, int) and not isinstance(tab_id, bool):
-            tabs[self.key(sid, tab_id)] = {"status": "unknown", "url": None, "ts": time.time()}
+            tabs[self.key(sid, tab_id)] = {"status": "unknown", "url": None, "ts": ts}
         else:
             for k in list(tabs):
                 if k.startswith(str(sid) + ":"):
-                    tabs[k] = {"status": "unknown", "url": None, "ts": time.time()}
+                    tabs[k] = {"status": "unknown", "url": None, "ts": ts}
             self.data["session_all_unknown"][str(sid)] = True
         self.dirty = True
+        self.bump(sid, tab_id)
 
-    def set_verified(self, sid, tab_id, url_text):
-        self.data["tabs"][self.key(sid, tab_id)] = {"status": "verified", "url": url_text, "ts": time.time()}
+    def set_verified(self, sid, tab_id, url_text, now_ts=None):
+        ts = time.time() if now_ts is None else now_ts
+        self.data["tabs"][self.key(sid, tab_id)] = {"status": "verified", "url": url_text, "ts": ts}
         self.dirty = True
+
+    # ref の覚え（便B・ADR-1085）
+    def bump(self, sid, tab_id):
+        """ref の覚えを捨て、epoch を1つ進める。tabId が1以上の整数ならそのタブ、そうでなければセッション全体。"""
+        refs, epochs = self.data["refs"], self.data["epochs"]
+        if isinstance(tab_id, int) and not isinstance(tab_id, bool) and tab_id >= 1:
+            k = self.key(sid, tab_id)
+            epochs[k] = epochs.get(k, 0) + 1
+            refs.pop(k, None)
+        else:
+            pre = str(sid) + ":"
+            for k in [k for k in refs if k.startswith(pre)]:
+                del refs[k]
+            for k in [k for k in epochs if k.startswith(pre)]:
+                epochs[k] += 1
+            star = pre + "*"
+            epochs[star] = epochs.get(star, 0) + 1
+        self.dirty = True
+
+    def epoch(self, sid, tab_id):
+        """[そのタブの番号, セッション全体の番号]。list どうしで比べる（JSON で戻すと tuple は list になる）。"""
+        e = self.data["epochs"]
+        return [e.get(self.key(sid, tab_id), 0), e.get(str(sid) + ":*", 0)]
+
+    def set_refs(self, sid, tab_id, url_text, entries, now_ts, ep, max_age):
+        refs, pend = self.data["refs"], self.data["refs_pending"]
+        limit = now_ts - max_age
+        for k in [k for k, v in refs.items() if not isinstance(v, dict) or not isinstance(v.get("ts"), (int, float))
+                  or v["ts"] < limit]:
+            del refs[k]
+        for k in [k for k, v in pend.items() if not isinstance(v, dict) or not isinstance(v.get("ts"), (int, float))
+                  or v["ts"] < limit]:
+            del pend[k]
+        refs[self.key(sid, tab_id)] = {"url": url_text, "ts": now_ts, "epoch": ep, "entries": entries}
+        self.dirty = True
+
+    def refs(self, sid, tab_id):
+        r = self.data["refs"].get(self.key(sid, tab_id))
+        if not isinstance(r, dict) or not isinstance(r.get("entries"), dict) or not isinstance(r.get("url"), str) \
+                or not isinstance(r.get("epoch"), list) or isinstance(r.get("ts"), bool) \
+                or not isinstance(r.get("ts"), (int, float)):
+            return None
+        return r
 
     def clear_all_unknown_if_done(self, sid):
         """そのセッションの「不明」のタブが無くなったら session_all_unknown の印を外す。"""
@@ -387,3 +450,31 @@ class State:
         if self.data["session_all_unknown"].get(str(sid)):
             return True
         return any(v.get("status") == "unknown" for k, v in self.data["tabs"].items() if k.startswith(pre))
+
+
+# ── 捨て損ねの印（ロックの要らない1行の時刻・便B） ─────────────────
+
+def _stale_path(h=None):
+    return os.path.join(logs_dir(h), "chrome-refs-stale")
+
+
+def mark_refs_stale(now_ts, h=None):
+    """ref の覚えを捨て損ねたときの印。書けたら True、失敗は握りつぶして False。"""
+    try:
+        d = logs_dir(h)
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        with open(_stale_path(h), "w", encoding="utf-8") as f:
+            f.write("%r\n" % float(now_ts))
+        return True
+    except Exception:
+        return False
+
+
+def refs_stale_ts(h=None):
+    """印の時刻（float）。無い・壊れていれば None。"""
+    try:
+        with open(_stale_path(h), encoding="utf-8") as f:
+            v = float(f.read().strip())
+        return v if v == v and v not in (float("inf"), float("-inf")) else None
+    except Exception:
+        return None
