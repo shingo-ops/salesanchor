@@ -1050,6 +1050,90 @@ async def _mark_failed(db: AsyncSession, tenant_id: int, row_id: int, clear_ids:
     await _commit(db, tenant_id)
 
 
+def _google_status(e: BaseException) -> Optional[int]:
+    """包んだ失敗の元（googleapiclient の HttpError）の HTTP の番号。読めなければ None。"""
+    cause = e.__cause__
+    return getattr(getattr(cause, "resp", None), "status", None)
+
+
+async def _send_occurrence_cancel(
+    db: AsyncSession,
+    tenant_id: int,
+    row_id: int,
+    row_gid: Optional[str],
+    master_gid: str,
+    occ: datetime,
+    all_day: bool,
+    show_deleted: bool = False,
+) -> bool:
+    """繰り返しの 1 回の取り消しを Google へ送る（便7・design §15）。届いたら送り終えた印、届かなければ送れなかった印。
+
+    Google が「既に消えている」（410）と返したとき・消した形の回が返ったときは届いたとみなす。
+    回の Google の id がほかの行に既にあれば、書かずに送れなかった印にする（重なり禁止）。
+    """
+    from app.services import google_calendar as gcal
+
+    try:
+        gid = row_gid
+        if not gid:
+            instance = await gcal.get_instance(
+                db, tenant_id, master_gid, occ, all_day, show_deleted=show_deleted
+            )
+            gid = instance["id"]
+            if await _google_id_taken(db, gid):
+                logger.warning("回の Google の id を持つ行が既にあるため印を付けませんでした (event_id=%s)", row_id)
+                await _mark_failed(db, tenant_id, row_id)
+                return False
+            if instance.get("status") == "cancelled":
+                await _mark_synced(db, tenant_id, row_id, gid)
+                return True
+        try:
+            await gcal.update_event(db, tenant_id, gid, {"status": "cancelled"})
+        except Exception as e:
+            if _google_status(e) != 410:
+                raise
+            logger.info("Google の回は既に消えていました (event_id=%s)", row_id)
+        await _mark_synced(db, tenant_id, row_id, None if row_gid else gid)
+        return True
+    except Exception as e:
+        logger.warning("Google の回の取り消しに失敗 (event_id=%s): %s", row_id, e)
+        await _mark_failed(db, tenant_id, row_id)
+        return False
+
+
+_RESEND_DAYS = 30
+_RESEND_LIMIT = 50
+
+
+async def resend_cancelled_occurrences(
+    db: AsyncSession, tenant_id: int, now: Optional[datetime] = None
+) -> int:
+    """アプリで消した繰り返しの回のうち、Google へ届いていないものを送り直す（便7・design §15）。届いた数を返す。
+
+    取り込みの鍵（advisory lock 1059）の中で、Google を読む前に呼ぶ。回の始まりが 30 日より前のものは送らない。
+    """
+    now = now or datetime.now(timezone.utc)
+    rows = (
+        await db.execute(
+            text(
+                "SELECT e.id, e.google_event_id, e.original_start_datetime, m.google_event_id, m.is_all_day"
+                " FROM calendar_events e JOIN calendar_events m ON m.id = e.recurring_event_id"
+                " WHERE e.is_cancelled = true AND e.sync_status IN ('pending', 'failed')"
+                " AND m.google_event_id IS NOT NULL AND e.original_start_datetime >= :since"
+                " ORDER BY e.original_start_datetime, e.id LIMIT :lim"
+            ),
+            {"since": now - timedelta(days=_RESEND_DAYS), "lim": _RESEND_LIMIT},
+        )
+    ).fetchall()
+    done = 0
+    for row_id, row_gid, orig, master_gid, all_day in rows:
+        if await _send_occurrence_cancel(
+            db, tenant_id, row_id, row_gid, master_gid, orig, bool(all_day), show_deleted=True
+        ):
+            done += 1
+    return done
+
+
 async def _exception_google_ids(db: AsyncSession, master_id: int, from_occ: Optional[datetime] = None) -> list[str]:
     """消える例外の行の Google の id（消した印でないもの）。表を変える前に読む。"""
     sql = (
@@ -1416,10 +1500,13 @@ async def delete_recurring_event(
         scope = "all"
 
     if scope == "this":
+        send = await _send_ok(db, tenant_id, master)
         row = event if is_exc else await _find_exception(db, master["id"], occ)
         if row is not None:
+            # 送る会社では送り終えるまで送り中にする（取り込みで戻されない・便7）
+            pending = ", sync_status = 'pending'" if send else ""
             await db.execute(
-                text("UPDATE calendar_events SET is_cancelled = true WHERE id = :id"),
+                text(f"UPDATE calendar_events SET is_cancelled = true{pending} WHERE id = :id"),
                 {"id": row["id"]},
             )
             row_id, row_gid = row["id"], row.get("google_event_id")
@@ -1438,25 +1525,10 @@ async def delete_recurring_event(
             )
             row_gid = None
         await _commit(db, tenant_id)
-        if await _send_ok(db, tenant_id, master):
-            try:
-                gid = row_gid
-                found_here = False
-                if not gid:
-                    instance = await gcal.get_instance(
-                        db, tenant_id, master["google_event_id"], occ, m_all_day
-                    )
-                    gid = instance["id"]
-                    found_here = True
-                await gcal.update_event(db, tenant_id, gid, {"status": "cancelled"})
-                if found_here:
-                    await db.execute(
-                        text("UPDATE calendar_events SET google_event_id = :gid, sync_origin_id = :oid WHERE id = :id"),
-                        {"gid": gid, "oid": _build_sync_origin_id(tenant_id, row_id), "id": row_id},
-                    )
-                    await _commit(db, tenant_id)
-            except Exception as e:
-                logger.warning("Google の回の取り消しに失敗 (event_id=%s): %s", row_id, e)
+        if send:
+            await _send_occurrence_cancel(
+                db, tenant_id, row_id, row_gid, master["google_event_id"], occ, m_all_day
+            )
         return
 
     if scope == "following":
@@ -1610,6 +1682,7 @@ async def _update_app_origin_from_google(
 
     - Google で消したら（別のカレンダーへ移したときも同じ形で届く）、送り終えた単発の行を消す（"deleted"）。
       自分だけの予定も会社の予定も同じ（ADR-1059 改訂 2026-11-25）。
+    - 単発の行が無く、送り終えた繰り返しの元の行なら、元の行を消す（ADR-1075 改訂 2026-11-27）。
     - アプリから送り終えた行（sync_status='synced'）で、中身が違う列だけを書く。
     - 見せ方・持ち主・起源・Meet の URL には触らない。Google へは書かない。
     - 色は Google の名札がアプリの色に当たるときだけ入れる（名札が表に無いときは触らない）。
@@ -1630,7 +1703,25 @@ async def _update_app_origin_from_google(
             ),
             {"gid": google_event["id"]},
         )
-        return "deleted" if (res.rowcount or 0) > 0 else "skipped"
+        if (res.rowcount or 0) > 0:
+            return "deleted"
+        # 元の予定の id で消した形が届いた（繰り返しの「すべて」を消した）。届いた予定そのものが消した形なので、
+        # Google には聞き直さない（ADR-1075 改訂 2026-11-27）
+        master_row = await db.execute(
+            text(
+                "SELECT id FROM calendar_events"
+                " WHERE google_event_id = :gid"
+                " AND sync_origin_id LIKE 'app:" + str(int(tenant_id)) + ":%'"
+                " AND sync_status = 'synced'"
+                " AND recurrence_rule IS NOT NULL"
+                " AND recurring_event_id IS NULL"
+            ),
+            {"gid": google_event["id"]},
+        )
+        found_master = master_row.first()
+        if found_master is None:
+            return "skipped"
+        return await _delete_app_series_from_google(db, tenant_id, found_master[0])
     if not _has_times(google_event):
         return "skipped"
 
@@ -1735,6 +1826,50 @@ async def _google_id_taken(db: AsyncSession, google_event_id: str) -> bool:
     return res.first() is not None
 
 
+async def _delete_app_series_from_google(
+    db: AsyncSession,
+    tenant_id: int,
+    master_id: int,
+    series_cache: Optional[dict] = None,
+) -> str:
+    """Google で繰り返しの「すべて」を消したとき、アプリの元の行を消す（ADR-1075 改訂 2026-11-27）。
+
+    - 例外の行に送り中（pending）・送れなかった（failed）の行が 1 つでもあれば消さない（"skipped"）。
+      警告は 1 回の取り込みで元 1 つにつき 1 回だけ残す。
+    - 消すのは、アプリから送り終えた繰り返しの元の行だけ。例外の行とチームの対応は外部キーで一緒に消える。
+    Google へは書かない。commit は呼び元。戻り値は "deleted" | "skipped"。
+    """
+    cache = series_cache if series_cache is not None else {}
+    held = await db.execute(
+        text(
+            "SELECT id FROM calendar_events"
+            " WHERE recurring_event_id = :mid AND sync_status <> 'synced' LIMIT 1"
+        ),
+        {"mid": master_id},
+    )
+    if held.first() is not None:
+        key = f"held:{master_id}"
+        if key not in cache:
+            cache[key] = True
+            logger.warning(
+                "Google で繰り返しを消しましたが、送り中の回があるのでアプリでは消しません (event_id=%s)",
+                master_id,
+            )
+        return "skipped"
+    res = await db.execute(
+        text(
+            "DELETE FROM calendar_events"
+            " WHERE id = :id"
+            " AND sync_origin_id LIKE 'app:" + str(int(tenant_id)) + ":%'"
+            " AND sync_status = 'synced'"
+            " AND recurrence_rule IS NOT NULL"
+            " AND recurring_event_id IS NULL"
+        ),
+        {"id": master_id},
+    )
+    return "deleted" if (res.rowcount or 0) > 0 else "skipped"
+
+
 async def _apply_app_instance_from_google(
     db: AsyncSession,
     tenant_id: int,
@@ -1746,6 +1881,7 @@ async def _apply_app_instance_from_google(
     - 元の行は、アプリから送り終えた（synced）繰り返しの元の行だけ。無ければ "skipped"。
     - Google の元の予定を 1 回の取り込みに 1 回だけ読み（series_cache）、アプリの元の行と違えば
       「これ以降」「すべて」の直し・消しとみなして "skipped"（アプリは今のまま）。
+    - 回も Google の元の予定も消した形なら「すべて」を消したとみなし、_delete_app_series_from_google で元の行を消す（ADR-1075 改訂 2026-11-27）。
     - 回は originalStartTime で決める。アプリの決まりの回でなければ "skipped"。
     - 例外の行が送り中（pending）・送れなかった（failed）ときは触らない。
     - 消した回: 例外の行に消した印を付ける（無ければ作る）。
@@ -1781,6 +1917,11 @@ async def _apply_app_instance_from_google(
         except Exception as e:
             logger.warning("Google の繰り返しの元の予定を読めませんでした (google_event_id=%s): %s", master_gid, e)
             cache[master_gid] = None
+    g_master = cache[master_gid]
+    # Google で「すべて」を消した: 回も元の予定も消した形で届く（ADR-1075 改訂 2026-11-27）。
+    # 読めなかったとき（None）・「これ以降」・「すべて」を直したときは、今のまま下で飛ばす
+    if google_event.get("status") == "cancelled" and isinstance(g_master, dict) and g_master.get("status") == "cancelled":
+        return await _delete_app_series_from_google(db, tenant_id, master["id"], cache)
     if not _same_series(master, cache[master_gid]):
         return "skipped"
 
@@ -1911,16 +2052,16 @@ async def upsert_from_google(
             db, tenant_id, google_event, label_colors=label_colors
         )
 
-    # 削除済みイベントの処理
+    # 削除済みイベントの処理。消す行が無ければ数えない（繰り返しを消した後の残りの回など・便6 2026-11-27）
     if google_event.get("status") == "cancelled":
-        await db.execute(
+        res = await db.execute(
             text(
                 "DELETE FROM calendar_events WHERE google_event_id = :gid"
                 " AND source = 'google'"
             ),
             {"gid": google_event_id},
         )
-        return "deleted"
+        return "deleted" if (res.rowcount or 0) > 0 else "skipped"
 
     title = google_event.get("summary", "")
     description = google_event.get("description")

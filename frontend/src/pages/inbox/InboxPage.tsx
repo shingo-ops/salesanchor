@@ -21,6 +21,7 @@ import { useIsMobile } from "../../hooks/useIsMobile";
 import { useHideMobileTabbar } from "../../hooks/useMobileTabbarHidden";
 import { SelectControl } from "../../components/Select";
 import { Sheet } from "../../components/Sheet";
+import ConfirmModal from "../../components/ConfirmModal";
 import { ICON } from "../../constants/iconSizes";
 import { useInboxState } from "./useInboxState";
 import { STATUS_TABS } from "./inbox.types";
@@ -206,6 +207,7 @@ export default function InboxPage() {
                 handleAvatarError={handleAvatarError}
                 handleMarkUnread={state.handleMarkUnread}
                 handleExclude={state.handleExclude}
+                handleRestore={state.handleRestore}
                 handleDeleteLead={state.handleDeleteLead}
                 showKartePanel={showKartePanel}
                 openKartePanel={openKartePanel}
@@ -272,6 +274,22 @@ export default function InboxPage() {
           />
         </div>
       </PageLayout>
+
+      {/* 既存顧客を対象外にする前の確認（ADR-1091 What 10）。一覧・会話メニューの両方が共通で使う */}
+      <ConfirmModal
+        open={state.excludeConfirm !== null}
+        danger
+        title={t("inbox.confirmExcludeExistingTitle")}
+        message={
+          state.excludeConfirm?.source === "bulk"
+            ? t("inbox.confirmBulkExcludeExistingMessage", { count: state.excludeConfirm.existingCount })
+            : t("inbox.confirmExcludeExistingMessage")
+        }
+        confirmLabel={t("inbox.exclude")}
+        confirmLoading={state.excludeSaving}
+        onConfirm={state.confirmExclude}
+        onCancel={state.cancelExclude}
+      />
 
       {/* スマホの絞り込みシート（2026-10-13・PO 指定）
           帯を開くのではなく下から出るシートで選び、選んだら閉じる。

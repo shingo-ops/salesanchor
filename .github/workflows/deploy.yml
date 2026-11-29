@@ -764,6 +764,134 @@ jobs:
               || echo "::warning::secretary-agent を起こせませんでした（アプリの反映には影響しません）"
             exit 0
 
+      # ADR-1094: 電話秘書の受付が読む鍵のファイルを、GitHub の秘密から置く。
+      # 受付は env_file でこのファイルを読むので、無いと起動できない（起こす段が自分で飛ばす）。
+      # 人が VPS に入って作る形を残さないための段（先例は上の design-site の htpasswd）。
+      # 書くのは ssh の利用者（ubuntu）の権限のまま: root で作ると配備の -r 判定と
+      # docker compose が読めず、同じ警告に戻る。値は画面に出さない。
+      # 秘密が未登録のときは何もしない（いまの振る舞いのまま＝起こす段が警告を出して飛ぶ）。
+      - name: Setup phone-secretary.env from secret (ADR-1094)
+        if: ${{ success() }}
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1
+        env:
+          SECRETARY_DEVICE_TOKEN: ${{ secrets.SECRETARY_DEVICE_TOKEN }}
+          SECRETARY_PREFIX: ${{ secrets.SECRETARY_PREFIX }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          envs: SECRETARY_DEVICE_TOKEN,SECRETARY_PREFIX
+          command_timeout: 2m
+          script: |
+            set -e
+            ENV_FILE=/home/ubuntu/.config/salesanchor/phone-secretary.env
+            if [ -z "${SECRETARY_DEVICE_TOKEN}" ]; then
+              echo "::warning::SECRETARY_DEVICE_TOKEN が未登録のため phone-secretary.env は作りません（受付は起きません）"
+              exit 0
+            fi
+            mkdir -p "$(dirname "${ENV_FILE}")"
+            umask 077
+            printf 'SECRETARY_DEVICE_TOKEN=%s\n' "${SECRETARY_DEVICE_TOKEN}" > "${ENV_FILE}.new"
+            # 経路名（秘密の通り道）。未登録なら受付が自分で作るが、その値を知るには
+            # VPS に入る必要が生じるので、人が VPS に入らない運用では登録しておく。
+            if [ -n "${SECRETARY_PREFIX}" ]; then
+              printf 'SECRETARY_PREFIX=%s\n' "${SECRETARY_PREFIX}" >> "${ENV_FILE}.new"
+            fi
+            if [ -f "${ENV_FILE}" ] && cmp -s "${ENV_FILE}.new" "${ENV_FILE}"; then
+              rm -f "${ENV_FILE}.new"
+              echo "phone-secretary.env は最新（変更なし）"
+            else
+              mv "${ENV_FILE}.new" "${ENV_FILE}"
+              chmod 600 "${ENV_FILE}"
+              echo "phone-secretary.env を更新しました（値は出しません）"
+            fi
+
+      # ADR-1094: 電話秘書の受付（phone-secretary-mcp）を作って起こす。backend と同じ完成品を
+      # 別コマンドで起こすだけ（docker-compose.ai-reader-http.yml と同じ考え方）。付け足しの機能
+      # なので、どの手順が失敗してもアプリの反映は止めない（警告だけ出して exit 0。
+      # continue-on-error と command_timeout も secretary-agent と同じ）。
+      - name: Start phone-secretary-mcp (ADR-1094)
+        if: ${{ success() }}
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          command_timeout: 10m
+          script: |
+            cd /home/ubuntu/salesanchor
+            df -h / | tail -1
+            _ps_img="$(grep -m1 '^BACKEND_IMAGE=' .env | cut -d= -f2-)"
+            if [ -z "${_ps_img}" ] || ! docker image inspect "${_ps_img}" >/dev/null 2>&1; then
+              echo "::warning::backend の完成品が prod1 にありません（phone-secretary-mcp は起こしません。アプリの反映には影響しません）"
+              exit 0
+            fi
+            probe_rc=0
+            docker run --rm --network astro-webapp_frontnet --read-only --cap-drop ALL --security-opt no-new-privileges:true "${_ps_img}" python -c "
+            import socket, sys
+            reached = False
+            for host, port in (('postgres', 5432), ('redis', 6379)):
+                try:
+                    socket.create_connection((host, port), timeout=3).close()
+                    reached = True
+                except OSError:
+                    pass
+            sys.exit(1 if reached else 0)
+            " || probe_rc=$?
+            if [ "$probe_rc" -eq 1 ]; then
+              echo "::warning::K4 不合格: phone-secretary-mcp から DB か redis に届きました"
+            elif [ "$probe_rc" -ne 0 ]; then
+              echo "::warning::phone-secretary-mcp の probe を流せませんでした（終了コード $probe_rc）"
+            fi
+            if [ ! -r /home/ubuntu/.config/salesanchor/phone-secretary.env ]; then
+              echo "::warning::phone-secretary.env が読めないため phone-secretary-mcp を起こしません"
+              exit 0
+            fi
+            mkdir -p /home/ubuntu/.config/salesanchor/phone-secretary/data
+            # ADR-1055 と同じ考え方: 容器は appuser で動くので、置き場の所有者を appuser に
+            # 合わせる（host 側の mkdir は ssh の利用者の所有になるため、そのままだと受付が
+            # path.txt を1文字も書けずに起動を繰り返す）。
+            docker run --rm -u 0 \
+              -v /home/ubuntu/.config/salesanchor/phone-secretary/data:/d \
+              "${_ps_img}" sh -c 'chown -R appuser:appgroup /d && chmod 700 /d' \
+              || echo "::warning::置き場の所有者を直せませんでした（受付が書けずに落ちる可能性があります）"
+            docker compose -p astro-webapp-phonesecretary -f docker-compose.phone-secretary.yml up -d --force-recreate --no-build \
+              || echo "::warning::phone-secretary-mcp を起こせませんでした（アプリの反映には影響しません）"
+            exit 0
+
+      # ADR-1094: 受付の合言葉（認可画面で人が打つもの）を GitHub の秘密から設定する。
+      # 合言葉のハッシュは容器の置き場（/data）に置かれるので、容器が起きた後に実行する。
+      # 平文は VPS にも記録にも残らない（ハッシュだけ・値は出さない）。
+      # 秘密が未登録のときは何もしない（認可画面は常に拒否のまま＝いまの振る舞い）。
+      - name: Setup phone-secretary passphrase from secret (ADR-1094)
+        if: ${{ success() }}
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1
+        env:
+          SECRETARY_PASSPHRASE: ${{ secrets.SECRETARY_PASSPHRASE }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          envs: SECRETARY_PASSPHRASE
+          command_timeout: 3m
+          script: |
+            set -e
+            if [ -z "${SECRETARY_PASSPHRASE}" ]; then
+              echo "::warning::SECRETARY_PASSPHRASE が未登録のため合言葉は設定しません（認可画面は拒否のままです）"
+              exit 0
+            fi
+            if ! docker ps --format '{{.Names}}' | grep -qx phone-secretary-mcp; then
+              echo "::warning::phone-secretary-mcp が動いていないため合言葉を設定できません"
+              exit 0
+            fi
+            docker exec -e SECRETARY_PASSPHRASE="${SECRETARY_PASSPHRASE}" phone-secretary-mcp \
+              python -m app.ops.phone_secretary.oauth set-passphrase --from-env \
+              || echo "::warning::合言葉を設定できませんでした（受付は動いていますが認可画面は拒否のままです）"
+            exit 0
+
       # ADR-1058 段3: ChatGPT の秘書の容器（secretary-codex）を作って起こす。secretary-agent と同じく付け足しの機能なので、
       # どの手順が失敗してもアプリの反映は止めない（警告だけ出して exit 0。continue-on-error と command_timeout も同じ）。
       # 秘密のファイルは持たない（ログインの鍵は名前付きボリューム secretary-codex-home の中。PO が scripts/ops/secretary-codex-login.sh で入れる）。

@@ -38,5 +38,16 @@
     {"host":"secure.sakura.ad.jp","path_regex":"^/","why":"サーバーの契約"},
     {"host":"console.cloud.google.com","path_regex":"^/billing","why":"請求"}
   ],
-  "secret_patterns": ["sk-ant-[A-Za-z0-9_-]{10,}","sk-[A-Za-z0-9]{20,}","ghp_[A-Za-z0-9]{30,}","github_pat_[A-Za-z0-9_]{20,}","gho_[A-Za-z0-9]{30,}","AKIA[0-9A-Z]{16}","xox[abpr]-[A-Za-z0-9-]{10,}","AIza[0-9A-Za-z_-]{35}","-----BEGIN [A-Z ]*PRIVATE KEY-----"]
+  "secret_patterns": ["sk-ant-[A-Za-z0-9_-]{10,}","sk-[A-Za-z0-9]{20,}","ghp_[A-Za-z0-9]{30,}","github_pat_[A-Za-z0-9_]{20,}","gho_[A-Za-z0-9]{30,}","AKIA[0-9A-Z]{16}","xox[abpr]-[A-Za-z0-9-]{10,}","AIza[0-9A-Za-z_-]{35}","-----BEGIN [A-Z ]*PRIVATE KEY-----"],
+  "ref_allow": {
+    "hosts": ["app.salesanchor.jp"],
+    "max_age_sec": 60,
+    "max_entries": 400,
+    "max_name_len": 80,
+    "button_names": ["前のページ","次のページ","お知らせ","ユーザーメニューを開く","一覧に戻る"],
+    "allow_tab_role": true,
+    "link_paths": ["/","/schedule","/lead-chat","/inventory","/quotes","/crm","/orders","/sales","/commissions","/management-center","/super-admin/analysis-rules","/buyback-prices","/super-admin/users","/super-admin/settings","/crm/leads","/crm/companies","/crm/archive"],
+    "deny_words": ["削除","統合","マージ","保存","送信","送る","登録","確定","承認","適用","支払","購入","決済","解除","退会","ログアウト","実行","更新","招待","追加","作成","発行","変更","公開","取り消","キャンセル","リセット","同期","案件化","返信"],
+    "keep_tools": ["tabs_context_mcp","computer:screenshot","computer:zoom","computer:wait"]
+  }
 }
