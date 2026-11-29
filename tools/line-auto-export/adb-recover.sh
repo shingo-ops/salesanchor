@@ -44,7 +44,8 @@
 #   1  = 走査自体が失敗した（adb-discover.sh exit=1、python3が無い等）
 #   10 = 合図ファイルを置けない（書き込み経路そのものの故障。アプリの生死とは無関係）
 #   11 = cycle後も待ち受けゼロ
-#   12 = 待ち受けはあるが device にならない（ペア設定失効の疑い＝人の手が必要）
+#   12 = 待ち受けはあるが device にならない（SCAN_RETRY_MAX回試しても同じ結果＝
+#        ペア設定失効の疑い、人の手が必要）
 #   13 = 合図を置く直前の最終確認で手元のadbサーバーがまだ不健康（人の手が必要）
 #   14 = SIGNAL_WAIT_SEC内に合図が消費されなかった（合図は消さずに残す＝次回の
 #        scheduleAt で消費される見込みなので、これ自体は異常終了ではない）
@@ -66,6 +67,13 @@ SIGNAL=/sdcard/Download/sa-line-notify/maintenance-open
 SIGNAL_WAIT_SEC=${SIGNAL_WAIT_SEC:-2400}
 # 待ちの刻み。40分を15秒刻みで回す必要はないため30秒に広げた。
 SIGNAL_POLL_SEC=${SIGNAL_POLL_SEC:-30}
+# adb-discover.sh が exit 3（待ち受けはあるが device にならない）を返したときの再試行回数と
+# 待ち時間。2026-11-29 23:42実機: exit3は立ち上がり途中のadbdを1回見ただけでも起こり得る
+# （23:43:43にexit3でpairing_expiredにしたが、ペア設定は切れておらず、同じ手順を23:48:10に
+# 走らせたら recovered_by_scan で普通に復旧した）。1サンプルで「人の手が必要」と判定しない
+# よう再試行する。走査自体が60〜80秒かかるので、既定3回（初回+再試行2回）＝最悪4分強。
+SCAN_RETRY_MAX=${SCAN_RETRY_MAX:-3}
+SCAN_RETRY_WAIT_SEC=${SCAN_RETRY_WAIT_SEC:-10}
 
 # 二重起動防止。既に動いていれば静かに抜ける。
 # 「already_running」はログに書かない（毎回同じ理由で埋まり、他の結果を読みにくくするため）。
@@ -79,6 +87,33 @@ log() {
 # $1=接続先(host:port) の adb devices 上の状態（device/offline/unauthorized等、無ければ空）を返す。
 state_of() {
   timeout 10 adb devices 2>/dev/null | awk -v d="$1" '$1==d{print $2}'
+}
+
+# adb-discover.sh を実行し、exit 3 のときだけ SCAN_RETRY_WAIT_SEC 秒待って
+# SCAN_RETRY_MAX 回まで試す（exit 0/1/2 はその場で確定、再試行しない）。
+# 標準エラー（adb-discover.sh がexit3のとき候補ポートを書く "candidates: ..." 行）は
+# 捨てずに一時ファイルで受け取り、グローバル変数 DISCOVER_ERR に残す。
+# 呼び出し元が使うグローバル変数: scan_out（標準出力）, scan_rc（最終exit）,
+# DISCOVER_ERR（最終試行の標準エラー）, DISCOVER_TRIES（実際に試した回数）。
+run_discover() {
+  local errfile
+  errfile=$(mktemp)
+  trap 'rm -f "$errfile"' RETURN
+  DISCOVER_TRIES=0
+  while :; do
+    DISCOVER_TRIES=$((DISCOVER_TRIES + 1))
+    scan_out=$("$DISCOVER" 2>"$errfile")
+    scan_rc=$?
+    if [ "$scan_rc" -ne 3 ]; then
+      break
+    fi
+    if [ "$DISCOVER_TRIES" -ge "$SCAN_RETRY_MAX" ]; then
+      break
+    fi
+    sleep "$SCAN_RETRY_WAIT_SEC"
+  done
+  DISCOVER_ERR=$(cat "$errfile" 2>/dev/null)
+  return "$scan_rc"
 }
 
 # 手順0: 手元の adb サーバー自体の健康診断。timeout 10 adb devices が時間切れ(exit 124)
@@ -114,8 +149,8 @@ if [ -s "$ENDPOINT" ]; then
   fi
 fi
 
-# 手順2: 保存先がだめなら走査し直す。
-scan_out=$("$DISCOVER" 2>/dev/null)
+# 手順2: 保存先がだめなら走査し直す（exit3のときは run_discover 内部で再試行済み）。
+run_discover
 scan_rc=$?
 
 if [ "$scan_rc" -eq 0 ]; then
@@ -127,7 +162,8 @@ if [ "$scan_rc" -eq 1 ]; then
   exit 1
 fi
 if [ "$scan_rc" -eq 3 ]; then
-  log pairing_expired "adb-discover.sh exit=3"
+  # 3回試しても device にならない場合だけ「人の手が必要」と判定する。
+  log pairing_expired "adb-discover.sh exit=3 $DISCOVER_ERR retried=$((DISCOVER_TRIES - 1))"
   exit 12
 fi
 if [ "$scan_rc" -ne 2 ]; then
@@ -184,9 +220,10 @@ if [ "$consumed" -ne 1 ]; then
 fi
 
 # 合図の消費(ファイル削除)とcycle本体(0→約2秒待ち→1)は同じ処理の中で順に起きるため、
-# 消えた直後に走査すると間に合わないことがある。5秒待ってから再走査する。
+# 消えた直後に走査すると間に合わないことがある。5秒待ってから再走査する
+# （ここも exit3 のときは run_discover 内部で再試行する＝同じ「1サンプルで断定しない」考え方）。
 sleep 5
-scan_out=$("$DISCOVER" 2>/dev/null)
+run_discover
 scan_rc=$?
 waited=$(( $(date +%s) - started_at ))
 
@@ -195,7 +232,7 @@ if [ "$scan_rc" -eq 0 ]; then
   exit 0
 fi
 if [ "$scan_rc" -eq 3 ]; then
-  log pairing_expired "adb-discover.sh exit=3 after cycle, waited=${waited}s"
+  log pairing_expired "adb-discover.sh exit=3 after cycle, $DISCOVER_ERR retried=$((DISCOVER_TRIES - 1)) waited=${waited}s"
   exit 12
 fi
 if [ "$scan_rc" -eq 1 ]; then
