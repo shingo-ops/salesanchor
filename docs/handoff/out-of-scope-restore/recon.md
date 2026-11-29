@@ -18,7 +18,7 @@
 - `frontend/src/pages/inbox/useInboxState.ts:1105-1111` `handleBulkExclude`: 選んだ全員に同じ PATCH を確認なしで送る。
 - 削除は `window.confirm` で聞く（`useInboxState.ts:1058-1067`・`:1113-1120`）。対象外は聞かない。
 - 押せる所: PC の会話の上のメニュー `frontend/src/pages/inbox/InboxMessageThread.tsx:501-505`、PC の一括 `frontend/src/pages/inbox/InboxConversationList.tsx:138-140`、スマホの長押しメニュー `frontend/src/pages/inbox/InboxConversationListMobile.tsx:53-56`、スマホの一括 `InboxConversationListMobile.tsx:161-163`。どれも同じ `handleExclude` / `handleBulkExclude` を呼ぶ（`frontend/src/pages/inbox/InboxPage.tsx:142`・`:154`・`:208`）。
-- サーバー `backend/app/routers/leads.py:543-551`: 既存顧客「へ」手で変えるのは 422。既存顧客「から」他へ変えるのは通す（ADR-1091 What 6 の「自動で戻さない」と、手で外すのを禁じない設計）。
+- サーバー `backend/app/routers/leads.py:544-552`: 既存顧客「へ」手で変えるのは 422。既存顧客「から」他へ変えるのは通す（ADR-1091 What 6 の「自動で戻さない」と、手で外すのを禁じない設計）。
 
 ### 2-2. 対象外にした人がどこに出るか
 
@@ -30,7 +30,7 @@
 
 ### 2-3. 戻す道
 
-- 受信箱に対象外から戻すボタンは無い（`git grep -n "out_of_scope" frontend/src` の結果は §2-2 の 2 行と表示の定義だけ）。
+- 受信箱の画面の部品に、対象外から戻すボタンは無い。`git grep -n "out_of_scope" frontend/src` で出る行は、§2-2 の 2 行・送る値（`useInboxState.ts:1051`・`:1107`）・段階の正本（`leadStatus.ts:16`）・注釈（`InboxKartePanel.tsx:385`）・試験（`karteLayout.test.ts:57`・`InboxKartePanel.actionBar.test.tsx:65`）・表示の定義（`statusPresentation.ts:70-72`）・言葉（`locales/ja.json:1114`・`:1128` と en の同じ行）・見た目（`pages-layout.css:435`）。どれも戻す操作ではない（審査 L2）。
 - リードの編集画面は段階を手で選べる（`MANUAL_LEAD_STATUS_CODES`・`frontend/src/constants/leadStatus.ts`）。対象外から「リード」に戻しても 3 条件は確かめ直さない（`leads.py:494-776` の `update_lead` は `promote_lead_if_customer` を呼ばない）。
 - 3 条件の判定は `backend/app/services/customer_conversion.py:75-148` `promote_lead_if_customer` の 1 か所。SAVEPOINT の中で確かめ、そろえば `existing_customer` にし、監査記録 `auto_convert` を残す。失敗しても呼び元は止めない。
 
@@ -51,7 +51,7 @@
 ### 2-5. 使える金型
 
 - 確認の画面: `frontend/src/components/ConfirmModal.tsx`（`danger`・`confirmLoading` あり）。受信箱でも商談化の確認に使っている（`frontend/src/pages/inbox/InboxKartePanel.tsx:15`・`:282`）。
-- 絵: `frontend/src/constants/icons.tsx:355-370` `INBOX_ACTION_ICONS`。戻す絵は未登録。heroicons solid の取り込み（`icons.tsx:32-54`）に `ArrowUturnLeftIcon` を足せば登録できる。
+- 絵: `frontend/src/constants/icons.tsx:355-371` `INBOX_ACTION_ICONS`。戻す絵は未登録。heroicons solid の取り込み（`icons.tsx:32-54`）に `ArrowUturnLeftIcon` を足せば登録できる。
 
 ### 2-6. 触らない範囲の根拠
 
