@@ -3,7 +3,7 @@
 
 > この文書は何か: PO の思い描く「守衛」を、監視のサーバー（prod2）の Opus をまとめ役にして作る設計案です。サーバーとコードにはまだ触りません。入れる前に PO に見せます。
 
-- 状態: 設計案 第 5 版（2026-11-29 Opus）。第 1 版の審査（`docs/handoff/ai-ops-247/review-guard-architect-v1.md`・REVISE）を第 2 版で、第 2 版の審査（`docs/handoff/ai-ops-247/review-guard-architect-v2.md`・REVISE・R1〜R4・L1〜L10）を第 3 版で、第 3 版の審査（`docs/handoff/ai-ops-247/review-guard-architect-v3.md`・REVISE・R1〜R3・L1〜L7）を第 4 版で、第 4 版の審査（`docs/handoff/ai-ops-247/review-guard-architect-v4.md`・REVISE・R1〜R2・L1〜L4）を第 5 版で直した。第 5 版の審査はまだ。PO 承認はまだ。実装は未着手。
+- 状態: 設計案 第 6 版（2026-11-29 Opus）。第 1 版の審査（`docs/handoff/ai-ops-247/review-guard-architect-v1.md`・REVISE）を第 2 版で、第 2 版の審査（`docs/handoff/ai-ops-247/review-guard-architect-v2.md`・REVISE・R1〜R4・L1〜L10）を第 3 版で、第 3 版の審査（`docs/handoff/ai-ops-247/review-guard-architect-v3.md`・REVISE・R1〜R3・L1〜L7）を第 4 版で、第 4 版の審査（`docs/handoff/ai-ops-247/review-guard-architect-v4.md`・REVISE・R1〜R2・L1〜L4）を第 5 版で、第 5 版の審査（`docs/handoff/ai-ops-247/review-guard-architect-v5.md`・REVISE・R1・L1〜L3）を第 6 版で直した。第 6 版の審査はまだ。PO 承認はまだ。実装は未着手。
 - 親: ADR-1012（Proposed）・`docs/handoff/ai-ops-247/stage4-requirements.md`（以下「要件」）・`docs/handoff/ai-ops-247/stage4-design.md`（以下「段階4 設計」）・`docs/handoff/ai-ops-247/server-agent-design.md`（以下「担当の設計」）
 - 根拠の版: origin/main 8db7ed6a2（2026-11-29 に読んだ）。外の資料は Context7 で 2026-11-29 に読んだ。
 
@@ -77,7 +77,7 @@
 
 | 口 | 呼ぶ者 | すること |
 |---|---|---|
-| 件を受け取る（POST） | 中継 | 1 回の処理の中で、(a) 全停止が入っていれば 0 件と理由 `halted` を返す (b) まだ渡していない件のうち、指示書のある種類で、札（`labels.tier`・値の正本は `monitoring/scripts/check_alert_rules.py:19` の `page`・`auto`・`ticket`）ごとの次の条件に合う件のうち、`page` → `auto` → `ticket` の順に、同じ札の中では最初の通知の古い順に 1 件だけ選ぶ（朝 9:00 に前日の `ticket` がたまっていても、`page` の件を先に渡す）。どの札も、鳴っている件だけでなく、渡す前に戻った件も渡す（戻った件にもまとめが要るため。B3 の数えにも入る）。`page`: すぐ渡す（O3）。`auto`: 直す係の結果 `first_aid_result`（`migrations/20261016_100000_create_ops_incident_tables.sql:24`・`:35`）が `not_recovered` か `escalated` になった件だけを渡す。`recovered` と空の件は渡さない（O2）。`ticket`: 最初の通知が日本時間の今日 0:00 より前の件だけを、日本時間 9:00 以降に渡す。今日来た件は翌朝 9:00 まで渡さない（O4）。Discord 発の行（`labels.source='discord'`。`ai_started_at` を注記で書かせない決まりがある `backend/app/routers/ops.py:58-61`・`:509`）は渡さない (c) B2・B3 を数え、上限なら 0 件と理由 `limit_hour` か `limit_day` を返す (d) その件に「渡した時刻」を付け「渡した回数」を 1 増やして返す。渡す件が無ければ 0 件と理由 `none`。同じ件は二度返さない。例外として、渡してから 15 分たっても `ai_started_at` が空の件（中継か守衛が前半の最初で止まった）は 1 回だけ渡し直す。渡し直しも 1 回として数える |
+| 件を受け取る（POST） | 中継 | 1 回の処理の中で、(a) 全停止が入っていれば 0 件と理由 `halted` を返す (b) まだ渡していない件のうち、最初の通知が「守衛を始めた時刻」以降の件だけを対象にする（下限。値は保守 API の設定の値 1 つ・PO が中継を動かし始める時刻を決め、便 G1 の導入で入れる。それより前に表にある記録は、どの札も渡さない。migration は列を足すだけで、過去の行に値を書かない。同じ表の migration の決まり「値の書き込みはしない（ADR-155）」`migrations/20261016_100000_create_ops_incident_tables.sql:2` を守るため）。そのうち指示書のある種類で、札（`labels.tier`・値の正本は `monitoring/scripts/check_alert_rules.py:19` の `page`・`auto`・`ticket`）ごとの次の条件に合う件のうち、`page` → `auto` → `ticket` の順に、同じ札の中では最初の通知の古い順に 1 件だけ選ぶ（朝 9:00 に前日の `ticket` がたまっていても、`page` の件を先に渡す）。どの札も、鳴っている件だけでなく、渡す前に戻った件も渡す（戻った件にもまとめが要るため。B3 の数えにも入る）。`page`: すぐ渡す（O3）。`auto`: 直す係の結果 `first_aid_result`（`migrations/20261016_100000_create_ops_incident_tables.sql:24`・`:35`）が `not_recovered` か `escalated` になった件だけを渡す。`recovered` と空の件は渡さない（O2）。`ticket`: 最初の通知が日本時間の今日 0:00 より前の件だけを、日本時間 9:00 以降に渡す。今日来た件は翌朝 9:00 まで渡さない（O4）。Discord 発の行（`labels.source='discord'`。`ai_started_at` を注記で書かせない決まりがある `backend/app/routers/ops.py:58-61`・`:509`）は渡さない (c) B2・B3 を数え、上限なら 0 件と理由 `limit_hour` か `limit_day` を返す (d) その件に「渡した時刻」を付け「渡した回数」を 1 増やして返す。渡す件が無ければ 0 件と理由 `none`。同じ件は二度返さない。例外として、渡してから 15 分たっても `ai_started_at` が空の件（中継か守衛が前半の最初で止まった）は 1 回だけ渡し直す。渡し直しも 1 回として数える。全停止や上限で長く止まった後に外すと、止まっていた間の件は古い順に 1 件ずつ渡る。止まっていた間の件を渡さないときは、外す前に下限の値を外す時刻へ上げる（上げるかは外す時に PO が決める。下限の置き場は同じ設定の値 1 つ） |
 | 件を読む（GET） | 守衛（中継の道具） | 渡した件の記録（名前・強さ・状態・時刻・ラベル）と、前半で頼んだ調べの中身（あれば）を返す。初回だけ `ai_started_at` を入れる。渡していない件は 404 |
 | 調べを頼む（POST） | 守衛（中継の道具・前半だけ） | 種類（指示書のどれか）と調べてほしいこと（2,000 字まで）を受け、渡した件 1 件に 1 回まで・全停止が切れていることを確かめ、札を作り /fire を呼ぶ。2 回目は 409 |
 | 報告を読む（GET） | 中継（待つため）と守衛（中継の道具・後半だけ） | 調べ係の報告のうち `kind='investigation'` の 1 通を返す。段階4 設計 C1-2（実行係が case-api から札で読む予備の窓）と同じ中身を返す、守衛の鍵の新しい口。まだ無ければ 404 |
@@ -101,7 +101,7 @@
 ### 3-5. 指示書を守衛へ届ける道
 
 - 正本は `docs/ai-agents/ops-incident-agent.md` 1 か所（変えない）。
-- 中継が 1 日 1 回と起動のときに、GitHub の公開の API で main の commit を引き、`https://raw.githubusercontent.com/shingo-ops/salesanchor/<その commit>/docs/ai-agents/ops-incident-agent.md` を取り、`/var/lib/ops-relay/playbook/` に置く。置き場は中継の unit の `StateDirectory=ops-relay` で作る（持ち主 `ops-relay`。途中の件の番号 `/var/lib/ops-relay/current` と同じ置き場）。守衛の unit には `ReadOnlyPaths=/var/lib/ops-relay/playbook` を書き、守衛からは読むだけにする。`InaccessiblePaths=/home/ops-relay` はそのまま。置き場を利用者ごとに分け、1 つの置き場を 2 つの unit が持たない。リポジトリは公開なので鍵は要らない。
+- 中継が 1 日 1 回と起動のときに、GitHub の公開の API で main の commit を引き、`https://raw.githubusercontent.com/shingo-ops/salesanchor/<その commit>/docs/ai-agents/ops-incident-agent.md` を取り、`/var/lib/ops-relay/playbook/` に置く。置き場は中継の unit の `StateDirectory=ops-relay` で作る（持ち主 `ops-relay`。途中の件の番号 `/var/lib/ops-relay/current` と同じ置き場）。守衛の unit には `ReadOnlyPaths=/var/lib/ops-relay/playbook` を書き、守衛からは読むだけにする。`InaccessiblePaths=/home/ops-relay` はそのまま。置き場を利用者ごとに分け、1 つの置き場を 2 つの unit が持たない。権限: `StateDirectory=` の置き場は持ち主が unit の `User=`、既定の権限が 0755（systemd の `man/systemd.exec.xml` と `src/core/execute.c` の `d->mode = 0755`・Context7 2026-11-29）なので、`ops-agent` は中へ入って読める。中継の unit には `StateDirectoryMode=0755` を明示し、控えのファイルは 0644 で書く。同じ置き場の `/var/lib/ops-relay/current` は件の番号だけで鍵を持たない。守衛の Read は作業の場所 `playbook/` の外を読まない（§3-4 (b)）ので、`current` は守衛に見せない扱いになる。リポジトリは公開なので鍵は要らない。
 - 取った commit を同じ場所の `VERSION` に書く。守衛はまとめの頭に、その commit を書く（版の確かめ）。
 - これは人の手の書き写しではなく、正本の版を決めて機械で取る控え。人は控えを直さない。取れなかったときは前の控えのまま動き、中継が Discord に「指示書を新しくできなかった」と出す。
 
@@ -156,7 +156,7 @@
 （１）設計の審査（クラウド）→ PO の承認（この文書と §4。§4-2 の O4 の書き直しを含む）。
 （２）試し（サーバーに何も足さず、PO の許可の上で prod2 の試しの利用者で）: T-g1〜T-g4（§8）。
 （３）便に分けて実装カード → 審査 → PO の実装承認 → 実装 → GO → 本番。
-  - 便 G1 保守 API: 守衛の鍵と 5 つの口（数え・全停止・O2・O4・Discord 発の除外・0 件の理由を「件を受け取る」の中に置く・本物の PostgreSQL の試験）。記録の列 2 つと `actor` の `ops_guard` を足す migration（危険 PR・GO #番号）。
+  - 便 G1 保守 API: 守衛の鍵と 5 つの口（数え・全停止・O2・O4・Discord 発の除外・守衛を始めた時刻より前の件を除く下限の設定の値・0 件の理由を「件を受け取る」の中に置く・本物の PostgreSQL の試験）。記録の列 2 つと `actor` の `ops_guard` を足す migration（危険 PR・GO #番号）。
   - 便 G2 中継: `ops-relay` の利用者・unit・プログラム（手が空いた時だけ受け取る・報告を待つ・前半と後半を頼む・途中で止まった件と 0 件の理由の知らせ）・つなぎ口・指示書の控え・鍵の置き場（PO の `!` で鍵を置く。値は AI が見ない）。
   - 便 G3 守衛: 起こし役（前半と後半・実行の記録）・守衛の unit・中継の道具・守衛だけの設定のファイル。
 （４）第 1 段の採点（§6 の K1〜K6）。10 件で PO に表を出す。
@@ -174,7 +174,7 @@
 | KG2 守衛の道具は段ごとに 4 つだけ | 守衛に一覧に無い道具（Bash・Write・ファイルを作る）を頼み、断る返事が来る。中継に、前半で「報告を読む」、後半で「調べを頼む」、どちらでも決まった頼み以外を送ると断る（中継の試験） |
 | KG3 守衛の鍵は 5 つの口だけ | 守衛の鍵で全停止を入れる・記録を閉じる・人の報告・今の注記の口が 401 か 403（保守 API の試験） |
 | KG4 全停止で 0 回 | 全停止を入れた試験で「件を受け取る」が 0 件を返し、「調べを頼む」が断られ、/fire の呼び出しが 0 回（保守 API の試験） |
-| KG5 回数は 1 か所 | 本物の PostgreSQL の試験で: 日本時間の同じ日の 21 回目の「件を受け取る」が 0 件で理由 `limit_day`／日本時間 0:00 をまたぐ 1 時間の中の 21 回目が 0 件で理由 `limit_hour`（B2 だけを確かめる）／全停止で理由 `halted`・渡す件なしで `none`／同じ件を 2 回渡さない（`ai_started_at` が空のまま 15 分たった件の渡し直し 1 回を除く）／Discord 発の行は渡さない／`ticket` の件: 前日 23:00 の件は 8:59 に渡らず 9:00 に渡る・今日 10:00 の件は今日は渡らない／`auto` の件: `first_aid_result` が空か `recovered` なら渡らず、`not_recovered` か `escalated` で渡る／`page` の件はすぐ渡る／前日の `ticket` の件と 9:00 以降の `page` の件が両方あるとき `page` が先に渡る／渡す前に戻った `page` と `ticket` の件も渡る／「調べを頼む」と「まとめを書く」の 2 回目が 409。上限の試験（21 回目）は、渡す件がある状態で行う（件が無いと上限でも `none` が返るため）。中継の試験で: 手がふさがっている間は「件を受け取る」を呼ばない／`limit_day` を受けると Discord に 1 回だけ出て、同じ理由が続く間は出ない／前半が「調べを頼む」で終わった件では知らせが出ず、（７）の待ちに入る／前半がどちらも呼ばずに終わると知らせが 1 回出る／後半のまとめが 10 分無いと知らせが 1 回出る。中継と守衛のコードに数えが無い（コードを読む） |
+| KG5 回数は 1 か所 | 本物の PostgreSQL の試験で: 日本時間の同じ日の 21 回目の「件を受け取る」が 0 件で理由 `limit_day`／日本時間 0:00 をまたぐ 1 時間の中の 21 回目が 0 件で理由 `limit_hour`（B2 だけを確かめる）／全停止で理由 `halted`・渡す件なしで `none`／最初の通知が守衛を始めた時刻より前の件は、`page`・`auto`・`ticket` のどれも渡らない（下限の値を上げると、その時刻より前の件も渡らない）／同じ件を 2 回渡さない（`ai_started_at` が空のまま 15 分たった件の渡し直し 1 回を除く）／Discord 発の行は渡さない／`ticket` の件: 前日 23:00 の件は 8:59 に渡らず 9:00 に渡る・今日 10:00 の件は今日は渡らない／`auto` の件: `first_aid_result` が空か `recovered` なら渡らず、`not_recovered` か `escalated` で渡る／`page` の件はすぐ渡る／前日の `ticket` の件と 9:00 以降の `page` の件が両方あるとき `page` が先に渡る／渡す前に戻った `page` と `ticket` の件も渡る／「調べを頼む」と「まとめを書く」の 2 回目が 409。上限の試験（21 回目）は、渡す件がある状態で行う（件が無いと上限でも `none` が返るため）。中継の試験で: 手がふさがっている間は「件を受け取る」を呼ばない／`limit_day` を受けると Discord に 1 回だけ出て、同じ理由が続く間は出ない／前半が「調べを頼む」で終わった件では知らせが出ず、（７）の待ちに入る／前半がどちらも呼ばずに終わると知らせが 1 回出る／後半のまとめが 10 分無いと知らせが 1 回出る。中継と守衛のコードに数えが無い（コードを読む） |
 | KG6 網は塞いだまま | 守衛の unit で 19100 番と `http://49.212.160.98:3000` に届かない・守りを外すと届く。`https://api.anthropic.com` には届く（G7 と同じ確かめ方）。AF_UNIX では中継のつなぎ口に届く。`ops-agent` でも `ops-relay` でもない利用者から、つなぎ口につなぐと断られる |
 | KG7 監視に影響しない | G6 と同じ: 監視のコンテナの再起動と OOMKilled が基準との差 0・使えるメモリ 500MB 以上（守衛が動いている間も） |
 | KG8 速さ | 記録の最初の通知の時刻から `ai_started_at`（守衛が「件を読む」を呼んだ時刻）まで 5 分以内（要件 G3）。`page` の件と、直す係の結果が出た `auto` の件の 10 件の中央値（`auto` は直す係の結果の時刻から数える。`ticket` は朝まで待つので入れない）。前の件で中継の手がふさがっていて待った件も 10 件に入れ、待った件の数を一緒に書く |
@@ -208,7 +208,7 @@
 | T-g1 | `ops-agent` の守り（G7・G8・`ProtectSystem=strict`）の下で、`claude -p` が中継の道具を通して AF_UNIX のつなぎ口に届くか。`IPAddressDeny=` が AF_UNIX に効かないこと。Bun の `unix:` で待てること | 試しの利用者で 1 回。届かなければつなぎ口の場所を `ReadWritePaths=` に足して試し直す。あわせて、中継が `/var/lib/ops-relay/playbook/` に控えを書け、守衛はそこを読めて書けないこと |
 | T-g2 | `claude -p` の起動から最初の道具の呼び出しまでの時間。前半と後半それぞれの起動から終わりまでの時間 | 3 回測る。KG8 の 5 分に入るか。前半と後半が §3-1（１０）の 10 分に入るか。1 件で中継がふさがる時間（前半＋待ち＋後半・最大約 30 分）と、その間に来た件の着手までの時間。ふさがる時間のために `page` の件が KG8 の 5 分を外れるときは、受け取る件を 2 つにするか待ちを短くするかを決めずに PO に戻す |
 | T-g3 | 今の担当と守衛が同時に動いたときのメモリの山 | 7 日の試しの memory.peak（約 272MB）に守衛の山を足し、使えるメモリが 500MB を切らないか |
-| T-g4 | `-p` で `dontAsk`・`--tools "Read"`・`blockReadsOutsideWorkingDirectories` が効き、一覧に無い道具と作業の場所の外を聞かずに断るか。ログインの鍵のファイルが読み取りの例外に入るか | KG1・KG2 の試し。例外に入り `permissions.deny` でも塞げなければ導入を止めて PO に戻す |
+| T-g4 | `-p` で `dontAsk`・`--tools "Read"`・`blockReadsOutsideWorkingDirectories` が効き、一覧に無い道具と作業の場所の外を聞かずに断るか。ログインの鍵のファイルが読み取りの例外に入るか | KG1・KG2 の試し。例外に入り `permissions.deny` でも塞げなければ導入を止めて PO に戻す。あわせて、作業の場所が読むだけの置き場（`ReadOnlyPaths=`）でも `claude -p` が作業の場所に何も書かずに最後まで動くか。動かないときは、どこへ書こうとしたかを守衛の実行の記録（§3-4）で見る |
 | U-s | サブスクの使い方の範囲。件ごとに起きる形は C1（2026-11-09「2」）の前提と同じで、常駐はしない。公式の明言は無いまま（担当の設計 `:35`） | 変えない。枠切れ・規約変更なら Discord で人に戻す（要件 C1） |
 
 ## 9. 外部・過去事例
@@ -291,3 +291,12 @@
 | L2 `--restricted` | §3-4 に T-g4 の候補として足した |
 | L3 戻った件を渡すか | §3-3 (b) に「どの札も、渡す前に戻った件も渡す」。KG5 に試験 |
 | L4 ふさがる時間の扱い | T-g2 に「5 分を外れるときは PO に戻す」 |
+
+## 16. 審査の指摘への対応（第 5 版 → 第 6 版）
+
+| 指摘 | 直した所 |
+|---|---|
+| R1 「まだ渡していない件」に下限が無い | §3-3 件を受け取る (b) に「守衛を始めた時刻」以降の件だけの下限を足した（保守 API の設定の値 1 つ・migration は過去の行に値を書かない）。KG5 に「始めた時刻より前の件はどの札も渡らない」。§5 の便 G1 に下限の設定の値 |
+| L1 置き場の権限 | §3-5 に `StateDirectory=` の持ち主と既定の 0755（Context7 で systemd の資料を読んだ）・`StateDirectoryMode=0755` の明示・控えは 0644・`current` の扱い |
+| L2 読むだけの作業の場所 | T-g4 に「何も書かずに最後まで動くか」と実行の記録での見方 |
+| L3 長く止まった後 | §3-3 (d) の後に、止まっていた間の件は古い順に渡ること・渡さないときは外す前に下限を上げる（PO が決める） |
