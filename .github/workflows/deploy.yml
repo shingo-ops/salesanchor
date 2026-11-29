@@ -776,11 +776,12 @@ jobs:
         uses: appleboy/ssh-action@v1
         env:
           SECRETARY_DEVICE_TOKEN: ${{ secrets.SECRETARY_DEVICE_TOKEN }}
+          SECRETARY_PREFIX: ${{ secrets.SECRETARY_PREFIX }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
-          envs: SECRETARY_DEVICE_TOKEN
+          envs: SECRETARY_DEVICE_TOKEN,SECRETARY_PREFIX
           command_timeout: 2m
           script: |
             set -e
@@ -792,6 +793,11 @@ jobs:
             mkdir -p "$(dirname "${ENV_FILE}")"
             umask 077
             printf 'SECRETARY_DEVICE_TOKEN=%s\n' "${SECRETARY_DEVICE_TOKEN}" > "${ENV_FILE}.new"
+            # 経路名（秘密の通り道）。未登録なら受付が自分で作るが、その値を知るには
+            # VPS に入る必要が生じるので、人が VPS に入らない運用では登録しておく。
+            if [ -n "${SECRETARY_PREFIX}" ]; then
+              printf 'SECRETARY_PREFIX=%s\n' "${SECRETARY_PREFIX}" >> "${ENV_FILE}.new"
+            fi
             if [ -f "${ENV_FILE}" ] && cmp -s "${ENV_FILE}.new" "${ENV_FILE}"; then
               rm -f "${ENV_FILE}.new"
               echo "phone-secretary.env は最新（変更なし）"

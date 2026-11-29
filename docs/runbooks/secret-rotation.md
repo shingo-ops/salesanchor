@@ -17,6 +17,7 @@ GitHub Actions で使用している Secret の更新手順です。
 | `GHA_APP_KEY_PATH`（GitHub App PEM: gha-exporter） | GitHub Actions メトリクス収集用 GitHub App 秘密鍵 | VPS `/home/ubuntu/salesanchor/secrets/gha-exporter-key.pem` |
 | `SECRETARY_DEVICE_TOKEN` | 電話秘書の受付と Android 端末が互いを確かめる鍵（ADR-1094）。配備が VPS の `/home/ubuntu/.config/salesanchor/phone-secretary.env` に書き出す | GitHub Secrets（正本）／端末側の接続設定に同じ値を転記 |
 | `SECRETARY_PASSPHRASE` | 電話秘書の認可画面で人が打つ合言葉（ADR-1094）。配備が容器の中でハッシュにして置く（平文は残らない） | GitHub Secrets（正本） |
+| `SECRETARY_PREFIX` | 電話秘書の受付の秘密の経路名（ADR-1094）。未登録なら受付が自分で作るが、その値を知るには VPS に入る必要が生じるため登録する運用 | GitHub Secrets（正本）／端末側の接続設定に同じ値を転記 |
 
 ## 手順
 
@@ -72,6 +73,7 @@ https://github.com/shingo-ops/salesanchor/settings/secrets/actions
 
 - `SECRETARY_DEVICE_TOKEN` を入れ替えたら、**端末側の接続設定も同じ値に直す**（直さないと端末が 401 になり、10分待ちに入って通知が出る）。
 - `SECRETARY_PASSPHRASE` は入れ替えるだけでよい（次の配備で設定され、既に発行済みの鍵は切れない）。
+- `SECRETARY_PREFIX` を入れ替えたら、**端末側の接続設定と、AI（脳）に登録した URL の両方**を直す（経路が変わるため、直さないと 404 になる）。
 - どちらも配備を流すまで反映されない。
 
 ### 4. 動作確認

@@ -713,3 +713,63 @@ def test_set_passphrase_from_env_refuses_empty(tmp_path):
     assert proc.returncode == 1
     assert "SECRETARY_PASSPHRASE" in proc.stderr
     assert not (data_dir / "passphrase.hash").exists()
+
+
+def test_prefix_from_env_is_used_and_persisted(tmp_path):
+    """経路名を環境変数から渡せる（ADR-1094）。
+
+    経路名は秘密の通り道なので、容器の中で自動生成すると値を知るために VPS に
+    入る必要が生じる（端末の接続設定に同じ値が要る）。配備が GitHub の秘密から
+    渡せることと、置き場にも書かれて容器を作り直しても同じ経路名で復帰できることを見る。
+    """
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    env = dict(os.environ)
+    env["SECRETARY_DATA_DIR"] = str(data_dir)
+    env["SECRETARY_PUBLIC_BASE"] = "https://example.test"
+    env["SECRETARY_PREFIX"] = "abcdefghij1234567890"
+    env["PYTHONPATH"] = str(BACKEND_DIR)
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from app.ops.phone_secretary import server;"
+            "print(server.PREFIX);"
+            "print(server.PATH_FILE.read_text(encoding='utf-8').strip())",
+        ],
+        cwd=str(BACKEND_DIR),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    used, persisted = proc.stdout.strip().splitlines()[:2]
+    assert used == "abcdefghij1234567890"
+    assert persisted == "abcdefghij1234567890"
+
+
+def test_prefix_from_env_rejects_bad_shape(tmp_path):
+    """形が不正な経路名は使わない（経路が壊れて全部 404 になるのを防ぐ）。"""
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    env = dict(os.environ)
+    env["SECRETARY_DATA_DIR"] = str(data_dir)
+    env["SECRETARY_PUBLIC_BASE"] = "https://example.test"
+    env["SECRETARY_PREFIX"] = "bad/one"
+    env["PYTHONPATH"] = str(BACKEND_DIR)
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from app.ops.phone_secretary import server; print(server.PREFIX)",
+        ],
+        cwd=str(BACKEND_DIR),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() != "bad/one"
+    assert "SECRETARY_PREFIX" in proc.stderr
