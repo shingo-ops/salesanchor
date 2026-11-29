@@ -11,7 +11,7 @@
 | 共有部品 | `hooks/chrome_common.py` |
 | 区分の正本 | `hooks/tiers.json`（文書に書き写さない） |
 | 同意票の1行を作る台本 | `chrome-consent-line.py` |
-| 試験 | `scripts/dev/chrome-guard-tests.py`（T1〜T15・T17〜T19・T-B1〜T-B30） |
+| 試験 | `scripts/dev/chrome-guard-tests.py`（T1〜T15・T17〜T19・T-B1〜T-B33） |
 | 週次点検 | `scripts/dev/consent-audit.py --audit` の「5. 画面操作」（G2〜G4） |
 
 取り付け後の本物: `~/.claude/scripts/chrome-op-guard/`（4ファイル・権限 555）。同意の判定は取り付け済みの `~/.claude/scripts/consent_check.py` を使う。
@@ -38,4 +38,10 @@ python3 docs/handoff/browser-operation-delegation/chrome-consent-line.py '<tool_
 
 - 安全な一覧は `hooks/tiers.json` の `ref_allow`（書き写さない）。`read_page`（`filter: interactive`）の返事を記録係が覚え、見張りが ref の `left_click` を条件0〜6で見て、通れば `reason=ref_allow`。
 - 覚えは60秒・同じ住所・同じタブだけ。ページに効く操作と `keep_tools` 以外の道具の後は捨てる。捨て損ねの印は `~/.claude/logs/chrome-refs-stale`。
-- 試験は `scripts/dev/chrome-guard-tests.py` の T-B1〜T-B30。調べた記録は [impl-ref-click-audit.md](impl-ref-click-audit.md)。
+- 試験は `scripts/dev/chrome-guard-tests.py` の T-B1〜T-B33。調べた記録は [impl-ref-click-audit.md](impl-ref-click-audit.md)。
+- 押す順（2026-11-30 本番 T20B で実測。この順を外すと「1」を求められる）:
+  1. 開いた直後・画面が移った後は、先に `tabs_context_mcp` で住所を確かめる（確かめ前の `read_page` は覚えが0件になる）。
+  2. `read_page`（`tabId` と `filter: "interactive"` だけ）を1回。同じタブへ60秒の中で2回読むと、覚えが0件になる（設計 §5 審査3回目 M2）。
+  3. もう一度 `tabs_context_mcp`（読んだ後の確かめ。条件3(d)）。`read_page` と並べて出さず、返事を受けてから出す。
+  4. 60秒の中で `computer` `left_click`（`ref`・`tabId`・`action_summary` だけ）。間に他の Chrome の道具を挟まない（`keep_tools` は可）。
+- 止まったときの文は条件0〜6のどれで落ちても「同意票に…『1』を」と同じ。理由は `~/.claude/logs/chrome-ops.jsonl` の直前の `ref_map` の `ref_count` と時刻で見分ける。

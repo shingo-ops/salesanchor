@@ -126,7 +126,7 @@
 
 ## 9. 維持の仕組み
 
-守り手: `scripts/dev/chrome-guard-tests.py`（T-B1〜T-B30。CI の `.github/workflows/agent-hooks-test.yml` が PR のたびに流す）
+守り手: `scripts/dev/chrome-guard-tests.py`（T-B1〜T-B33。CI の `.github/workflows/agent-hooks-test.yml` が PR のたびに流す）
 
 | 何を | 誰が | いつ |
 |---|---|---|
