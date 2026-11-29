@@ -1,6 +1,6 @@
 # 設計: 見張りがボタンの名前を読み、安全な一覧のボタンだけ「1」なしで通す（ADR-1085 便B）
 
-状態: 設計案 第3版（Opus・2026-11-29）。PO 2026-11-29「1」で成功条件1〜6を承認済み。第1版・第2版は審査役が REVISE（`review-ref-click-architect.md`・`review-ref-click-architect-r2.md`）。第3版で全件に当てた（§11）。安全な一覧はこの文書 §5 が初版で、PO に見せてから取り付ける。
+状態: 設計 第3版・審査3回目 APPROVE（Opus・2026-11-29・`review-ref-click-architect-r3.md`）。PO 2026-11-29「1」で成功条件1〜6を承認済み。第1版・第2版は審査役が REVISE（`review-ref-click-architect.md`・`review-ref-click-architect-r2.md`）。第3版で全件に当てた（§11）。安全な一覧はこの文書 §5 が初版で、PO に見せてから取り付ける。
 
 ## 1. 目的（PO の言葉）
 
@@ -68,7 +68,7 @@
 - ページに効く操作（`tiers.json` の `page_affecting`）: 今の `mark_unknown()` の中で、同じタブ（無ければセッション全体）の refs を捨て、epoch を1つ進める。`ref_allow` で通した押す操作もこれに入る（押した後は読み直すまで次は通らない）。
 - `ref_allow.keep_tools` 以外の全部の道具: 見張り（PreToolUse）が、そのタブ（`tabId` が無ければセッション全体）の refs を捨て、epoch を1つ進める。`keep_tools` の初版は `tabs_context_mcp`・`computer:screenshot`・`computer:zoom`・`computer:wait` の4つだけ（番号を振らない・ページを変えない道具）。`find`・`get_page_text`・`read_page` は捨てる側（R-B11）。
 - 読む道具は今までどおり止めない（R-B16・便1の決まりを壊さない）。状態のロックが取れない・書けないで捨て損ねたときは、道具を通し、ロックの要らない印 `~/.claude/logs/chrome-refs-stale`（中身は時刻 `now.timestamp()` の1行）を書く。条件3(e) でそれより前の覚えは使わない。印も書けなければ、それでも道具は通す（覚えは60秒で切れる。ページに効く操作は今までどおり `state_write_failed` で止まる）。理由の名は記録の行の `refs_clear` 鍵（`ok`／`marked`／`failed`）だけに残し、`decision` は変えない。
-- `read_page` は、見張りが捨てた直後の epoch を `refs_pending["<sid>:<tabId>"]` に残す。記録係はその値が今の epoch と同じときだけ覚える（並んだ呼び出しで、読む途中に押した場合の古い覚えを防ぐ。審査 M1）。
+- `read_page` は、見張りが捨てた直後の epoch を `refs_pending["<sid>:<tabId>"]` に残す。記録係はその値が今の epoch と同じときだけ覚える（並んだ呼び出しで、読む途中に押した場合の古い覚えを防ぐ。審査 M1）。書くのは `bump` と同じロックの中。同じ鍵に期限内の値が既にあれば、`{"epoch": null, "ts": …}`（使えない印）にする（同じタブへの読みが2つ並べば、どちらも覚えない・審査3回目 M2）。
 
 ### 安全な一覧の初版（PO に見せてから取り付ける）
 
@@ -84,7 +84,8 @@
 - 対象は、単独の `read_page` で、入力の鍵が `{tabId, filter}` だけ（`max_chars` は可）、`filter == "interactive"` のものだけ。`ref_id`・`depth` 等の他の鍵があれば覚えない（R-B15）。`find`・全体読み・`browser_batch` の返事は使わない。
 - 返事の text の塊を全部つないだ文で、`ref_[0-9]+` の出る回数を、`ref_` を含めた文字列のまま番号ごとに数える（`int()` にしない。`\d` は全角の数字にも当たるため使わない）。
 - 行に分け、行全体が `^\s*(button|tab) "([^"\n]*)" \[(ref_[0-9]+)\]( .*)?$` か `^\s*link( "[^"\n]*")? \[(ref_[0-9]+)\] href="([^"\n]*)"( .*)?$` のものだけ拾う。他の行は読まない（link は名前があってもなくても href だけを使う。R-B15）。
-- 次のどれかなら、その返事では1件も覚えない: 拾った行が `ref_allow.max_entries`（400）を超える（切らない）。そのタブが確かめ済みでない。ホストが `ref_allow.hosts` に無い。`refs_pending` の epoch が今と違う。
+- 返事の text の塊は `"\n".join(...)` でつなぐ。行は `split("\n")` だけで分ける（`splitlines()` は使わない）。
+- 次のどれかなら、その返事では1件も覚えない: 返事の全部の文字に CR・U+000B・U+000C・U+001C〜U+001E・U+0085・U+2028・U+2029 のどれかがある（LF 以外の改行の書かれ方は未実測のため・審査3回目 M1）。同じタブの `refs_pending` が「使えない」印（`epoch` が list でない）。拾った行が `ref_allow.max_entries`（400）を超える（切らない）。そのタブが確かめ済みでない。ホストが `ref_allow.hosts` に無い。`refs_pending` の epoch が今と違う。
 - 次の行は覚えない: 番号が全部の文字で2回以上出る。名前か href に `\` を含む。行の中に `[ref_` が2回以上出る。名前が80文字を超える（R-B14）。
 - 覚える中身は ref・役割・名前・href と、時刻（`now.timestamp()`）・そのときの住所・epoch。覚えるとき、`max_age_sec` を過ぎた他の覚えと `refs_pending` を全部消す。
 - 記録の jsonl には `{"type":"ref_map","session","tabId","ref_count"}` だけを書く（名前は書かない。`decision` の鍵は付けない。週次点検 G4 が `decision` のある行を数えるため・`scripts/dev/consent-audit.py:2050`）。
@@ -139,4 +140,4 @@
 |---|---|---|---|
 | 1 | 審査役（クラウド・2026-11-29・`review-ref-click-architect.md`） | REVISE（High 4・Medium 5・Low 4） | H1: §5-4 と覚え方で番号を全部の文字で数える・`\` と400超と全体読みを落とす。H2: 読む道具でも覚えを捨てる・R-B10 の実測・max_age を60秒へ・§7-3。H3: 条件0（agent_id）・§8 手順1で ADR に例外2。H4: 試験を `scripts/dev/chrome-guard-tests.py` へ。M1: epoch と `refs_pending`。M2: T20B は未読0件のとき。M3: タブは名前を残さず長さと止める語の確かめだけ・FedexEtdSetupGuide も数える。M4: カードに置き場・鍵の部分集合・入れる場所・壊れた時・時刻の単位を書いた。M5: T-B15〜T-B21。L1〜L4: 覚え方と §7-6 に書いた |
 | 2 | 審査役（クラウド・2026-11-29・`review-ref-click-architect-r2.md`） | REVISE（High 1・Medium 3・Low 4） | H1: 手元の試しの画面で書き方を実測し R-B14・R-B15 を事実にした。覚えるのは鍵が `{tabId, filter}`（と `max_chars`）で interactive の読みだけ。行に `[ref_` が2回出る行も落とす。M1: 読む道具は止めない（捨て損ねは印 `chrome-refs-stale` と条件3(e)）。M2: 条件3(d) 読む→確かめ直し→押すの順。時刻は `now.timestamp()` にそろえる。M3: epoch は list。L1: T-B24。L2: `[0-9]`・文字のまま数える。L3: `refs_pending` も期限で消す。L4: hosts を足すときは ADR も直す |
-| 3 | （第3版の審査の後に書く） | | |
+| 3 | 審査役（クラウド・2026-11-29・`review-ref-click-architect-r3.md`） | APPROVE（High 0・Medium 2・Low 6） | M1: LF 以外の改行の文字があれば覚えない・`split("\n")` だけ・T-B29・測り直しに U+2028 と CR を足す。M2: 同じタブへの読みが並べば使えない印・T-B30。L1〜L6 はカードに書き足し、実装で当てる |

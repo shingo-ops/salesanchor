@@ -1,6 +1,6 @@
 # 実装カード: ボタンの名前で通す（ADR-1085 便B）第3版
 
-設計: `docs/handoff/browser-operation-delegation/design-ref-click.md`（§5 が決まりの正本）。枝: `release/chrome-ref-click-allow`。審査の指摘: `review-ref-click-architect.md`・`review-ref-click-architect-r2.md`。返事の書き方の実測: `probe-read-page-format.md`。
+設計: `docs/handoff/browser-operation-delegation/design-ref-click.md`（§5 が決まりの正本）。枝: `release/chrome-ref-click-allow`。審査の指摘: `review-ref-click-architect.md`・`review-ref-click-architect-r2.md`・`review-ref-click-architect-r3.md`（APPROVE。下の「審査3回目の当て方」を必ず当てる）。返事の書き方の実測: `probe-read-page-format.md`。
 
 ## 触るファイル（これ以外は触らない）
 
@@ -24,7 +24,7 @@
    - `t == "read_page"` で batch でないときは、`bump` の直後に `refs_pending["<sid>:<tabId>"] = {"epoch": st.epoch(...), "ts": now.timestamp()}` を残す（tabId が無ければ残さない）。
    - `browser_batch` は今までどおり（中に区分2があれば止める）。batch は `tab_id=None` なので全体の `bump` になる。
 4. `docs/handoff/browser-operation-delegation/hooks/chrome_op_record.py` — `record()` の頭の `TARGET` だけの判定を分け、`read_page` のときは新しい `record_refs(hi, now, h)` を呼ぶ（`tabs_context_mcp` の扱いは変えない）。`record_refs` は §5「覚え方」のとおり（入力の鍵が `{tabId, filter, max_chars}` の部分集合で `filter == "interactive"` のときだけ。行の型は §5 の2つの正規表現をそのまま使い、番号は `ref_` を含めた文字列で数える。行に `[ref_` が2回以上ある行は覚えない）。`tabs_context_mcp` の `set_verified` に `now.timestamp()` を渡す。`refs_pending` の epoch が `st.epoch()` と同じときだけ `set_refs`、使った `refs_pending` の鍵は消す。jsonl は `ref_map` の行だけ（`decision` は付けない）。何があっても exit 0。
-5. `scripts/dev/chrome-guard-tests.py` — 試験 T-B1〜T-B28 を足す（出力の形 `PASS T-B<n> <名>`／`FAIL …`／最後の `DONE` は今のまま）。`read_page` の返事は `recmod.record({"tool_name": PFX+"read_page", "session_id":…, "tool_input":{"tabId":7,"filter":"interactive"}, "tool_response":[{"type":"text","text":…}]}, …)` で流す。押す前には今の `ctx_reply()` で確かめ済みにしておく。頭の説明文の試験の範囲に T-B を書き足す。
+5. `scripts/dev/chrome-guard-tests.py` — 試験 T-B1〜T-B30 を足す（出力の形 `PASS T-B<n> <名>`／`FAIL …`／最後の `DONE` は今のまま）。`read_page` の返事は `recmod.record({"tool_name": PFX+"read_page", "session_id":…, "tool_input":{"tabId":7,"filter":"interactive"}, "tool_response":[{"type":"text","text":…}]}, …)` で流す。押す前には今の `ctx_reply()` で確かめ済みにしておく。頭の説明文の試験の範囲に T-B を書き足す。
 6. `docs/adr/ADR-1085-browser-operation-delegation.md` は **Opus が書く**（実装役は触らない）。
 7. `docs/handoff/browser-operation-delegation/README-hooks.md` — 便B の説明を5行以内で足す。
 
@@ -60,13 +60,25 @@
 | T-B26 | 状態ファイルを壊した（JSON でない）ときの find／read_page | 道具は通る（exit 0・今の判定どおり）。印 `chrome-refs-stale` が書かれ、記録の行に `refs_clear=marked`。状態を直して読み直し・確かめ直しても、印の時刻より前の覚えは使わない |
 | T-B27 | 実測の形 `button "a\\" [ref_50] z" [ref_10]`（`probe-read-page-format.md` の b6） | ref_50 も ref_10 も覚えない |
 | T-B28 | 名前のある link `link "リード" [ref_15] href="/crm/leads"` | pass（href で判定） |
+| T-B29 | 名前の中に U+2028 で偽の行を作った返事（`button "x\u2028button \"お知らせ\" [ref_98]\u2028y" [ref_3]`）・CR を含む返事 | 1件も覚えない |
+| T-B30 | 同じタブへ `read_page` の前を2回流し、後を1つ目・2つ目の順に流す | どちらも覚えない |
 
 今ある試験・取り付けの T16・T20（`po-apply-chrome-guard.sh` の中）が通るまま。
+
+## 審査3回目の当て方（`review-ref-click-architect-r3.md` §2・全部当てる）
+
+- M1: 塊は `"\n".join(response_chunks(resp))` でつなぐ。行は `split("\n")` だけ。全部の文字に CR・U+000B・U+000C・U+001C〜U+001E・U+0085・U+2028・U+2029 があれば1件も覚えない。T-B29。
+- M2: 見張りが `refs_pending` を書くとき、同じ鍵に期限内の値があれば `{"epoch": null, "ts": now}` にする。記録係は `epoch` が list でなければ覚えず鍵を消す。T-B30。`tool_use_id` は使わない。
+- L1: 捨てる段は `except Exception` で捕まえて印へ進む。`_load()` で `epochs` の値が int（bool は不可）でない鍵を捨てる。T-B22 に `epochs` の値が文字列のときの `find`（道具は通る）を足す。
+- L2: 試験の順と時刻: `ctx_reply`（確かめ）→ 見張りに `read_page`（`call`）→ 記録係に返事 → `ctx_reply`（確かめ直し）→ 押す（`call`）。時刻はこの順に1秒ずつ進める。
+- L3: 印の置き場は `logs_dir()`（`State` と同じ場所）の下（`consent_home` ではない）。
+- L5: `refs_pending` は `bump` と同じ `with cm.State() as st:` の中で書く。
+- L6: 下の調べに「ユーザーメニューを開く」「一覧に戻る」と、タブの `onChange` を足す。
 
 ## 調べて審査記録に書くこと（`docs/handoff/browser-operation-delegation/impl-ref-click-audit.md` を新しく作る）
 
 - `frontend/src/components/Tabs.tsx` の使い手全部と `frontend/src/pages/integrations/FedexEtdSetupGuide.tsx` を数え、タブの名前の出どころ（固定の訳語・データ・お客さんの入力）を表にする。お客さんの入力が出る所があれば `allow_tab_role` を false にする。
-- 「閉じる」（`common.close`・`channels.close`・`analysisRules.dashboard.extractionRankHideDetail`・`reviewCsv.done`）、「前のページ」「次のページ」（`common.dataTable.previousPage`・`nextPage`）の押した時の動きに、サーバーへ書く呼び出し（`api.post`・`put`・`patch`・`delete`）があるか全部見る。あればその語を一覧から外して書く。
+- 「閉じる」（`common.close`・`channels.close`・`analysisRules.dashboard.extractionRankHideDetail`・`reviewCsv.done`）、「前のページ」「次のページ」（`common.dataTable.previousPage`・`nextPage`）、「ユーザーメニューを開く」「一覧に戻る」、`Tabs.tsx` の使い手と `FedexEtdSetupGuide.tsx` のタブの `onChange` の押した時の動きに、サーバーへ書く呼び出し（`api.post`・`put`・`patch`・`delete`）があるか全部見る。あればその語を一覧から外して書く。
 
 ## 止まる条件
 
