@@ -394,3 +394,18 @@
 - 高2: T1 の `getByLabelText("Country")` は、required のときラベルの文字が「Country*」になり完全一致で当たらない（@testing-library/dom は aria-hidden の子の文字もつなげる）。`/^Country\*?$/` にした。前例は frontend/src/pages/viewer/Password.test.tsx:24。
 - 低1: 行番号を直した（`return (` は :89・外側の div は :90）。
 - 低2: error を渡すと外側に `comp-field--error` が付き入力欄の枠も赤くなる（FormField.css:116〜:121）。ラベルの見た目も `.form-group label` から `comp-field__label` に変わる。どちらもほかの欄と同じ形にそろう差で、目的に沿う。限界2 に足す。
+
+## 2026-11-28 便2-2c2b 直し2 の指示書（設計担当 Opus の自己審査。独立した審査ではない）
+
+判定: APPROVE（自己審査）。マージ前に審査役 Opus の審査を受ける。電話の形（card-2-2c2b-fix2.md D3）と実装の開始は、PO 2026-11-28「1」（「+81 9060727767」と出す。この答えで作り始める）で決まった。審査役 Opus は f0c9c1006 で APPROVE（低い指摘3件は 7e3ccbbdc で直した）。
+- きっかけ: 2026-11-28 に本番で国内用を入れた。今の組み立て（issuer.py:35〜:39）では、海外用に英語の番地を入れると見積書に「〒444-2141 愛知県Okazaki8-312 Ryokuyoudai, Kuwabara」と出る。PO 2026-11-28「1」で、海外用の書類では英語名の都道府県と英語の順に直す。
+- 決めたこと（design.md §3-4e・card の D1〜D6）: 書類の文字の組み立てだけを変える。表・入力の決まり・画面は変えない。都道府県の英語名と国番号は、すでにある public.prefectures.name_en と public.countries.dial_code から読む。新しい置き場所は作らない。
+- 照合: 基準 045abb209 の写しで §0-3 の P1〜P6 を数えた（114・352・1・1・1・0）。get_issuer を呼ぶのは invoices.py の3か所だけ。format_issuer_address を呼ぶのは issuer.py:95 だけ。name_en・dial_code は NOT NULL（移行のファイルの行で確かめた）。本番の値は Japan・+81・Aichi（読み取り専用の鍵）。card-lint は違反 0（L24 の長い行の警告だけ）。
+- 限界1: 本番の見積書で英語の住所が出たかは、反映のあと海外用を入れて Opus が Chrome で見るまで分からない。
+- 限界2: 海外用に日本語の番地を入れた会社では、英語の順に日本語が並ぶ。今、本番で海外用の行を持つ会社は無い。
+
+## 2026-11-28 便2-2c2b 直し2 の指示書の直し（設計担当 Opus。独立した審査ではない）
+- 起きたこと: クラウドの1回目（05:27 UTC 開始）は、手順1〜3（場所づくり・§0-3 の数 114・352・1・1・1・0 の一致・2ファイルの編集）まで進んだ。手順4の `pip install` が見張り py312-guard に止められて BLOCKED で終わった。環境の python3 は 3.11.18 だった。commit・push はしていない。
+- 原因: 指示書の手順4に、本番と同じ Python 3.12 の venv を作る手順を入れ忘れた（先例 docs/handoff/auth-new-device-approval/stageW-card.md:163〜:164 にある手順を写さなかった）。
+- 直したこと: 手順4を `python3.12 -m venv /tmp/fix2-venv` と、その中の pip・python・ruff で流す形にした。§4 に「python3.12 が無い・venv か pip が失敗したら停止」を足した。§0 #8 に先例を書いた。§1・§2・§0-3 は変えていない。
+- 照合: card-lint は exit 0（L24 の警告だけ）。

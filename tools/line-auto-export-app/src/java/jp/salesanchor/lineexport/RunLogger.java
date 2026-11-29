@@ -303,6 +303,87 @@ final class RunLogger {
         append(context, json);
     }
 
+    /**
+     * 実行の合図が黙って捨てられた（実行ログに何も残らず、再試行も張られなかった）ときに
+     * 呼ぶ（design.md追補 2026-11-28「合図が黙って捨てられる穴」。51日分の端末ログで
+     * fire 4,645回中6回、最大59.6分の遅れが確認された。{@link UnlockAccessibilityService}の
+     * requestRunAll／requestRun／requestExportのsInstance==null分岐と、
+     * startUnlockFlow()の「既に走っている」分岐から呼ばれる）。{@link #logSchedulerEvent}
+     * と同じ「単発行・runIdに紐づかない」扱い。メッセージ本文は一切含めない。
+     *
+     * @param triggerLabel 捨てられた合図のラベル（{@link RunScheduler#labelFor}の日本語ラベル
+     *     や"RUN(手動)"等）。nullなら空文字
+     * @param reason 捨てられた理由。"service_unbound"（ユーザー補助サービスが未接続）／
+     *     "already_running"（前の回が走っている）。nullなら項目自体を出さない
+     */
+    static void logTriggerDropped(Context context, String triggerLabel, String reason) {
+        JSONObject json = new JSONObject();
+        try {
+            json.put("at", formatIso8601(System.currentTimeMillis()));
+            json.put("flow", "scheduler");
+            json.put("phase", "trigger_dropped");
+            json.put("trigger", triggerLabel == null ? "" : triggerLabel);
+            if (reason != null) {
+                json.put("reason", reason);
+            }
+        } catch (JSONException e) {
+            Log.w(TAG, "run log trigger dropped build failed: " + e);
+            return;
+        }
+        append(context, json);
+    }
+
+    /**
+     * 使用中で見送った（defer_in_use）ときに呼ぶ（design.md追補 2026-11-28 その2「使用中は
+     * 短く見送る（画面の取り合いを減らす）」、PO決定。{@link RunScheduler#onAlarmFired}参照）。
+     * {@link #logTriggerDropped}と同じ「runIdに紐づかない単発行」扱い。メッセージ本文は
+     * 一切含めない。
+     *
+     * @param triggerLabel {@link RunScheduler#labelFor}の日本語ラベル（"通知"/"補完"/"再試行"）
+     * @param rearmedAtMs 再武装した発火予定時刻（絶対epoch ms）。補完（再武装しない）はnull
+     * @param deferredSinceMs 初回見送りからの経過ms
+     */
+    static void logDeferInUse(Context context, String triggerLabel, Long rearmedAtMs, long deferredSinceMs) {
+        JSONObject json = new JSONObject();
+        try {
+            json.put("at", formatIso8601(System.currentTimeMillis()));
+            json.put("flow", "scheduler");
+            json.put("phase", "defer_in_use");
+            json.put("trigger", triggerLabel == null ? "" : triggerLabel);
+            if (rearmedAtMs != null) {
+                json.put("rearmedAt", formatIso8601(rearmedAtMs.longValue()));
+            }
+            json.put("deferredSinceMs", deferredSinceMs);
+        } catch (JSONException e) {
+            Log.w(TAG, "run log defer in use build failed: " + e);
+            return;
+        }
+        append(context, json);
+    }
+
+    /**
+     * 使用中の見送りの上限（{@link RunScheduler#DEFER_MAX_MS}）に達し、見送らず強行した
+     * （forced_in_use）ときに呼ぶ（design.md追補 2026-11-28 その2、同上）。{@link
+     * #logTriggerDropped}と同じ「runIdに紐づかない単発行」扱い。
+     *
+     * @param triggerLabel {@link RunScheduler#labelFor}の日本語ラベル
+     * @param deferredMs 待った合計ms
+     */
+    static void logForcedInUse(Context context, String triggerLabel, long deferredMs) {
+        JSONObject json = new JSONObject();
+        try {
+            json.put("at", formatIso8601(System.currentTimeMillis()));
+            json.put("flow", "scheduler");
+            json.put("phase", "forced_in_use");
+            json.put("trigger", triggerLabel == null ? "" : triggerLabel);
+            json.put("deferredMs", deferredMs);
+        } catch (JSONException e) {
+            Log.w(TAG, "run log forced in use build failed: " + e);
+            return;
+        }
+        append(context, json);
+    }
+
     private static void append(Context context, JSONObject json) {
         try {
             File dir = LineNotifyListenerService.resolveStorageDir(context);
