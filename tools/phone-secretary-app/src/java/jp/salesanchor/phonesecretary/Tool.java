@@ -81,8 +81,12 @@ abstract class Tool {
      * したい道具は override する（電話番号など秘密は絶対に含めないこと）。
      * 便Bでは既存3本すべて requires_human=false のため呼ばれない（便Cで
      * 危ない道具を足すときに使う）。
+     *
+     * 便D（recon.md）: 相手（連絡先の名前か伏せた番号）を承認画面に出すには
+     * 連絡先・通話履歴・SMSの照会が必要なため、Context を引数に加える
+     * （既存3本は override していないので引き続き呼ばれない）。
      */
-    String approvalSummary(JSONObject arguments) {
+    String approvalSummary(Context context, JSONObject arguments) {
         return title + "を実行します。";
     }
 

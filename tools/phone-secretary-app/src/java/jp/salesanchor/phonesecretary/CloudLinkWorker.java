@@ -215,7 +215,7 @@ final class CloudLinkWorker implements Runnable {
                     : 0L;
             String summary;
             try {
-                summary = tool.approvalSummary(arguments);
+                summary = tool.approvalSummary(context, arguments);
             } catch (Exception e) {
                 Log.e(TAG, "approvalSummary failed: " + name, e);
                 summary = name;
