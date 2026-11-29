@@ -1,6 +1,6 @@
 # 設計: 見張りがボタンの名前を読み、安全な一覧のボタンだけ「1」なしで通す（ADR-1085 便B）
 
-状態: 設計 第3版・審査3回目 APPROVE（Opus・2026-11-29・`review-ref-click-architect-r3.md`）。PO 2026-11-29「1」で成功条件1〜6を承認済み。第1版・第2版は審査役が REVISE（`review-ref-click-architect.md`・`review-ref-click-architect-r2.md`）。第3版で全件に当てた（§11）。安全な一覧はこの文書 §5 が初版で、PO に見せてから取り付ける。
+状態: 設計 第3版・審査3回目 APPROVE（Opus・2026-11-29・`docs/handoff/browser-operation-delegation/review-ref-click-architect-r3.md`）。PO 2026-11-29「1」で成功条件1〜6を承認済み。第1版・第2版は審査役が REVISE（`docs/handoff/browser-operation-delegation/review-ref-click-architect.md`・`docs/handoff/browser-operation-delegation/review-ref-click-architect-r2.md`）。第3版で全件に当てた（§11）。安全な一覧はこの文書 §5 が初版で、PO に見せてから取り付ける。
 
 ## 1. 目的（PO の言葉）
 
@@ -16,7 +16,7 @@
 | K2 | 削除・統合・保存・送信・登録は必ず止まる | 試験 T-B5・T-B15・T-B16（5語それぞれ・名前に含むだけ・空白や全角の混じり・タブの名前）。本番で「削除」の ref を押そうとして `no_consent` で止まる |
 | K3 | 場所（座標）だけで押す操作は止まる | 試験 T-B6。本番で座標の左押しが `no_consent` |
 | K4 | 画面が変わる前の古い覚えでは押せない | 試験 T-B7〜T-B9・T-B17〜T-B21（ページに効く操作の後・別タブ・60秒の後・読む道具の後・確かめ直しで住所が変わった後・並んだ呼び出し）。本番で、開き直した後に古い ref が使えないこと（R-B10 で実測済み） |
-| K5 | 2週間で一覧の外のボタンが「1」なしで通った回数 0 | 2026-12-13 に `~/.claude/logs/chrome-ops.jsonl` の `reason=ref_allow` の行を数える。`ref_role=button` は `ref_name` を一覧と照らす。`ref_role=link` は `ref_href` を一覧と照らす。`ref_role=tab` は名前を残さないため、同じ時刻の `ref_deny_checked=true` があることだけを確かめる（予約） |
+| K5 | 2週間で一覧の外のボタンが「1」なしで通った回数 0 | 2026-12-13 に 「~/.claude/logs/chrome-ops.jsonl」 の `reason=ref_allow` の行を数える。`ref_role=button` は `ref_name` を一覧と照らす。`ref_role=link` は `ref_href` を一覧と照らす。`ref_role=tab` は名前を残さないため、同じ時刻の `ref_deny_checked=true` があることだけを確かめる（予約） |
 | K6 | 2週間で見る操作・画面を移る操作で「1」を求めた回数 0 | 同日、`decision=block` のうち道具が読む道具・`navigate`（back/forward 以外）・`computer` の読む action の行を数える |
 
 ## 3. 現在地（recon・2026-11-29 Opus が実物で確かめた）
@@ -36,17 +36,17 @@
 - R-B13【事実】ADR-1085（Draft）の決定1 部屋 P は「読む以外の操作は1操作ずつ同意票＋PO の『1』の後だけ」で、例外は手元の開発用の住所だけ（`docs/adr/ADR-1085-browser-operation-delegation.md:17`）。便B は本番の押す操作を区分1にするため、ADR の文を足す（§8 手順1）。
 - R-B14【事実】手元の開発用の住所 `http://127.0.0.1:5173/` に試しの画面を置いて `read_page` を実測した（`docs/handoff/browser-operation-delegation/probe-read-page-format.md`）。名前の中の `"` は必ず `\"` と書かれる。名前の中の改行は空白1つに変わり、返事の1行が名前の途中で切れることはない。名前の中の `\` はそのまま出る（`\"` は `\\"`）。→ 行の頭から合わせる型で、名前の中から偽の番号を拾えるのは名前に `\` を含む形だけで、そのとき拾った名前は必ず `\` で終わり、行に `[ref_` が2回出る。§5「覚え方」はこの2つの印で落とす。
 - R-B15【事実】一部読み（`ref_id` つき）は外の要素を出さない（同じ実測）。全部の文字で数えても外の本物の番号を数えられない → 覚えない。名前のある link は `link "<名前>" [ref_N] href="..."`、名前の無い link は `link [ref_N] href="..."`。`button role="tab"` は interactive に `tab "<名前>" [ref_N]` で出る。
-- R-B16【事実】今の見張りは区分1の読む道具で状態ファイルに触らず、状態の不調で読む道具を止めない（`docs/handoff/browser-operation-delegation/hooks/chrome_op_guard.py:194`・`design.md:88`）。タブの確かめと印の時刻は `time.time()`（`hooks/chrome_common.py:362`・`:366`・`:371`）。
+- R-B16【事実】今の見張りは区分1の読む道具で状態ファイルに触らず、状態の不調で読む道具を止めない（`docs/handoff/browser-operation-delegation/hooks/chrome_op_guard.py:194`・`docs/handoff/browser-operation-delegation/design.md:88`）。タブの確かめと印の時刻は `time.time()`（`docs/handoff/browser-operation-delegation/hooks/chrome_common.py:362`・`:366`・`:371`）。
 
 ## 4. 変更前と変更後
 
 | 項目 | 変更前 | 変更後 |
 |---|---|---|
-| `read_page` の返事 | 記録しない | 記録係が §5「覚え方」の条件を全部満たすときだけ、ref と役割・名前・住所の表を覚える（置き場は今の `~/.claude/logs/chrome-tab-state.json` の上の段 `refs`。新しいファイルは作らない） |
+| `read_page` の返事 | 記録しない | 記録係が §5「覚え方」の条件を全部満たすときだけ、ref と役割・名前・住所の表を覚える（置き場は今の 「~/.claude/logs/chrome-tab-state.json」 の上の段 `refs`。新しいファイルは作らない） |
 | 読む道具（`find`・`get_page_text`・`read_page` 等）と、ページに効く操作 | タブの住所の覚えだけ扱う | 同じに加えて、そのタブ（`tabId` が無ければセッションの全タブ）の ref の覚えを捨てる。`read_page` は返事を見てから覚え直す |
 | `computer` の `left_click` で `ref` だけを渡す | 区分2（同意＋「1」） | §5 の条件0〜6を全部満たせば区分1（`reason=ref_allow`）。1つでも欠ければ今までどおり区分2 |
 
-区分の正本は今までどおり `tiers.json` 1か所。安全な一覧もそこに置く（文書は書き写さず指す）。
+区分の正本は今までどおり `docs/handoff/browser-operation-delegation/hooks/tiers.json` 1か所。安全な一覧もそこに置く（文書は書き写さず指す）。
 
 ## 5. 判定の決まり
 
@@ -65,15 +65,15 @@
 
 ### 覚えを捨てる操作
 
-- ページに効く操作（`tiers.json` の `page_affecting`）: 今の `mark_unknown()` の中で、同じタブ（無ければセッション全体）の refs を捨て、epoch を1つ進める。`ref_allow` で通した押す操作もこれに入る（押した後は読み直すまで次は通らない）。
+- ページに効く操作（`docs/handoff/browser-operation-delegation/hooks/tiers.json` の `page_affecting`）: 今の `mark_unknown()` の中で、同じタブ（無ければセッション全体）の refs を捨て、epoch を1つ進める。`ref_allow` で通した押す操作もこれに入る（押した後は読み直すまで次は通らない）。
 - `ref_allow.keep_tools` 以外の全部の道具: 見張り（PreToolUse）が、そのタブ（`tabId` が無ければセッション全体）の refs を捨て、epoch を1つ進める。`keep_tools` の初版は `tabs_context_mcp`・`computer:screenshot`・`computer:zoom`・`computer:wait` の4つだけ（番号を振らない・ページを変えない道具）。`find`・`get_page_text`・`read_page` は捨てる側（R-B11）。
-- 読む道具は今までどおり止めない（R-B16・便1の決まりを壊さない）。状態のロックが取れない・書けないで捨て損ねたときは、道具を通し、ロックの要らない印 `~/.claude/logs/chrome-refs-stale`（中身は時刻 `now.timestamp()` の1行）を書く。条件3(e) でそれより前の覚えは使わない。印も書けなければ、それでも道具は通す（覚えは60秒で切れる。ページに効く操作は今までどおり `state_write_failed` で止まる）。理由の名は記録の行の `refs_clear` 鍵（`ok`／`marked`／`failed`）だけに残し、`decision` は変えない。
+- 読む道具は今までどおり止めない（R-B16・便1の決まりを壊さない）。状態のロックが取れない・書けないで捨て損ねたときは、道具を通し、ロックの要らない印 「~/.claude/logs/chrome-refs-stale」（中身は時刻 `now.timestamp()` の1行）を書く。条件3(e) でそれより前の覚えは使わない。印も書けなければ、それでも道具は通す（覚えは60秒で切れる。ページに効く操作は今までどおり `state_write_failed` で止まる）。理由の名は記録の行の `refs_clear` 鍵（`ok`／`marked`／`failed`）だけに残し、`decision` は変えない。
 - `read_page` は、見張りが捨てた直後の epoch を `refs_pending["<sid>:<tabId>"]` に残す。記録係はその値が今の epoch と同じときだけ覚える（並んだ呼び出しで、読む途中に押した場合の古い覚えを防ぐ。審査 M1）。書くのは `bump` と同じロックの中。同じ鍵に期限内の値が既にあれば、`{"epoch": null, "ts": …}`（無効の印）にする（同じタブへの読みが2つ並べば、どちらも覚えない・審査3回目 M2）。
 
 ### 安全な一覧の初版（PO に見せてから取り付ける）
 
-- ボタンの名前（完全一致）: 「閉じる」「前のページ」「次のページ」「お知らせ」「ユーザーメニューを開く」「一覧に戻る」
-- タブ: 役割 tab（名前に止める語が無いもの）。実装役が `Tabs.tsx` の使い手と `FedexEtdSetupGuide.tsx` を全部数え、タブの名前にお客さんの入れた文が出る画面があれば `allow_tab_role` を false にして審査記録に書く。
+- ボタンの名前（完全一致）: 「前のページ」「次のページ」「お知らせ」「ユーザーメニューを開く」「一覧に戻る」の5語。初版の「閉じる」は、実装の調べで同じ名前のボタンがサーバーへ書く画面（パスキー案内）が見つかったため外した（`docs/handoff/browser-operation-delegation/impl-ref-click-audit.md` §1）
+- タブ: 役割 tab（名前に止める語が無いもの）。実装役が `frontend/src/components/Tabs.tsx` の使い手と `frontend/src/pages/integrations/FedexEtdSetupGuide.tsx` を全部数え、タブの名前にお客さんの入れた文が出る画面があれば `allow_tab_role` を false にして審査記録に書く。
 - リンクの住所（完全一致）: `/` `/schedule` `/lead-chat` `/inventory` `/quotes` `/crm` `/orders` `/sales` `/commissions` `/management-center` `/super-admin/analysis-rules` `/buyback-prices` `/super-admin/users` `/super-admin/settings` `/crm/leads` `/crm/companies` `/crm/archive`（R-B2 の実測の17個）
 - 止める語（含むだけで止める）: 削除・統合・マージ・保存・送信・送る・登録・確定・承認・適用・支払・購入・決済・解除・退会・ログアウト・実行・更新・招待・追加・作成・発行・変更・公開・取り消・キャンセル・リセット・同期・案件化・返信
 
@@ -111,18 +111,20 @@
 | 5 | 状態ファイルが大きくなる | 1タブの覚えは最新の1回分だけ・最大 400 件。期限切れは覚えるたびに消す | — |
 | 6 | 見て回る操作でも、画面が計時や既読をサーバーへ送る（例 `frontend/src/pages/super-admin/components/useReviewTiming.ts:64`） | 業務のデータは書かない画面だけを一覧にした（審査の表） | 計時・既読の書き込みは起きうる |
 
-戻し方: 今の `po-rollback-chrome-guard.sh` で便1の形へ戻る（一覧を空にするだけでも止まる）。
+戻し方: 今の `docs/handoff/browser-operation-delegation/po-rollback-chrome-guard.sh` で便1の形へ戻る（一覧を空にするだけでも止まる）。
 
 ## 8. 計画
 
 1. ADR-1085 の決定1 部屋 P に例外2を足す（同じ PR。PO 2026-11-29「1」が根拠。ADR は Draft のまま）。
-2. 実装（クラウドの Sonnet・`card-ref-click.md`）。
+2. 実装（クラウドの Sonnet・`docs/handoff/browser-operation-delegation/card-ref-click.md`）。
 3. 審査役（opus）の確認 → 委任 GO → 合流。
-4. 取り付けの前に、手元の試しの画面（`probe-read-page-format.md`）で R-B14 を測り直し、書き方が変わっていないことを確かめる（変わっていれば取り付けない）。PO が安全な一覧を見る → PO の `!` で `po-apply-chrome-guard.sh`（Opus が流すと止められるため。前回と同じ）。
+4. 取り付けの前に、手元の試しの画面（`docs/handoff/browser-operation-delegation/probe-read-page-format.md`）で R-B14 を測り直し、書き方が変わっていないことを確かめる（変わっていれば取り付けない）。PO が安全な一覧を見る → PO の `!` で `docs/handoff/browser-operation-delegation/po-apply-chrome-guard.sh`（Opus が流すと止められるため。前回と同じ）。
 5. 取り付け直後に T20B（未読のお知らせが0件のときに「お知らせ」を押す・「削除」が止まる・座標が止まる・返事が記録係に届くか）。
 6. 2026-12-13 9:00 に K5・K6 を数える予約。
 
 ## 9. 維持の仕組み
+
+守り手: `scripts/dev/chrome-guard-tests.py`（T-B1〜T-B30。CI の `.github/workflows/agent-hooks-test.yml` が PR のたびに流す）
 
 | 何を | 誰が | いつ |
 |---|---|---|
@@ -130,7 +132,7 @@
 | 試験 T-B | CI（`.github/workflows/agent-hooks-test.yml` が `scripts/dev/chrome-guard-tests.py` を流す）と取り付けの台本 | PR のたびと取り付けのたび |
 | K5・K6 の数え | 予約した Opus | 2026-12-13・その後は週次点検に足すかを PO が決める |
 
-## 10. 外部事例
+## 10. 外部・過去事例の参照と我々への応用
 
 該当事例なし。理由: 見張りの中身（ref と名前の対応）はこの拡張の返事の形に依存し、他社の事例が根拠にならない。根拠は R-B2〜R-B4・R-B10 の実測。
 
@@ -138,6 +140,6 @@
 
 | 回 | 審査 | 判定 | 当て方 |
 |---|---|---|---|
-| 1 | 審査役（クラウド・2026-11-29・`review-ref-click-architect.md`） | REVISE（High 4・Medium 5・Low 4） | H1: §5-4 と覚え方で番号を全部の文字で数える・`\` と400超と全体読みを落とす。H2: 読む道具でも覚えを捨てる・R-B10 の実測・max_age を60秒へ・§7-3。H3: 条件0（agent_id）・§8 手順1で ADR に例外2。H4: 試験を `scripts/dev/chrome-guard-tests.py` へ。M1: epoch と `refs_pending`。M2: T20B は未読0件のとき。M3: タブは名前を残さず長さと止める語の確かめだけ・FedexEtdSetupGuide も数える。M4: カードに置き場・鍵の部分集合・入れる場所・壊れた時・時刻の単位を書いた。M5: T-B15〜T-B21。L1〜L4: 覚え方と §7-6 に書いた |
-| 2 | 審査役（クラウド・2026-11-29・`review-ref-click-architect-r2.md`） | REVISE（High 1・Medium 3・Low 4） | H1: 手元の試しの画面で書き方を実測し R-B14・R-B15 を事実にした。覚えるのは鍵が `{tabId, filter}`（と `max_chars`）で interactive の読みだけ。行に `[ref_` が2回出る行も落とす。M1: 読む道具は止めない（捨て損ねは印 `chrome-refs-stale` と条件3(e)）。M2: 条件3(d) 読む→確かめ直し→押すの順。時刻は `now.timestamp()` にそろえる。M3: epoch は list。L1: T-B24。L2: `[0-9]`・文字のまま数える。L3: `refs_pending` も期限で消す。L4: hosts を足すときは ADR も直す |
-| 3 | 審査役（クラウド・2026-11-29・`review-ref-click-architect-r3.md`） | APPROVE（High 0・Medium 2・Low 6） | M1: LF 以外の改行の文字があれば覚えない・`split("\n")` だけ・T-B29・測り直しに U+2028 と CR を足す。M2: 同じタブへの読みが並べば無効の印・T-B30。L1〜L6 はカードに書き足し、実装で当てる |
+| 1 | 審査役（クラウド・2026-11-29・`docs/handoff/browser-operation-delegation/review-ref-click-architect.md`） | REVISE（High 4・Medium 5・Low 4） | H1: §5-4 と覚え方で番号を全部の文字で数える・`\` と400超と全体読みを落とす。H2: 読む道具でも覚えを捨てる・R-B10 の実測・max_age を60秒へ・§7-3。H3: 条件0（agent_id）・§8 手順1で ADR に例外2。H4: 試験を `scripts/dev/chrome-guard-tests.py` へ。M1: epoch と `refs_pending`。M2: T20B は未読0件のとき。M3: タブは名前を残さず長さと止める語の確かめだけ・FedexEtdSetupGuide も数える。M4: カードに置き場・鍵の部分集合・入れる場所・壊れた時・時刻の単位を書いた。M5: T-B15〜T-B21。L1〜L4: 覚え方と §7-6 に書いた |
+| 2 | 審査役（クラウド・2026-11-29・`docs/handoff/browser-operation-delegation/review-ref-click-architect-r2.md`） | REVISE（High 1・Medium 3・Low 4） | H1: 手元の試しの画面で書き方を実測し R-B14・R-B15 を事実にした。覚えるのは鍵が `{tabId, filter}`（と `max_chars`）で interactive の読みだけ。行に `[ref_` が2回出る行も落とす。M1: 読む道具は止めない（捨て損ねは印 `chrome-refs-stale` と条件3(e)）。M2: 条件3(d) 読む→確かめ直し→押すの順。時刻は `now.timestamp()` にそろえる。M3: epoch は list。L1: T-B24。L2: `[0-9]`・文字のまま数える。L3: `refs_pending` も期限で消す。L4: hosts を足すときは ADR も直す |
+| 3 | 審査役（クラウド・2026-11-29・`docs/handoff/browser-operation-delegation/review-ref-click-architect-r3.md`） | APPROVE（High 0・Medium 2・Low 6） | M1: LF 以外の改行の文字があれば覚えない・`split("\n")` だけ・T-B29・測り直しに U+2028 と CR を足す。M2: 同じタブへの読みが並べば無効の印・T-B30。L1〜L6 はカードに書き足し、実装で当てる |
