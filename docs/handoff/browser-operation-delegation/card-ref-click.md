@@ -1,6 +1,6 @@
-# 実装カード: ボタンの名前で通す（ADR-1085 便B）第2版
+# 実装カード: ボタンの名前で通す（ADR-1085 便B）第3版
 
-設計: `docs/handoff/browser-operation-delegation/design-ref-click.md`（§5 が決まりの正本）。枝: `release/chrome-ref-click-allow`。審査1回目の指摘: `review-ref-click-architect.md`。
+設計: `docs/handoff/browser-operation-delegation/design-ref-click.md`（§5 が決まりの正本）。枝: `release/chrome-ref-click-allow`。審査の指摘: `review-ref-click-architect.md`・`review-ref-click-architect-r2.md`。返事の書き方の実測: `probe-read-page-format.md`。
 
 ## 触るファイル（これ以外は触らない）
 
@@ -10,18 +10,21 @@
 2. `docs/handoff/browser-operation-delegation/hooks/chrome_common.py` — `State` に足す。
    - `_load()`: `d["refs"]`・`d["refs_pending"]`・`d["epochs"]` が dict でなければ `{}` にする。
    - `bump(sid, tab_id)`: `tab_id` が1以上の int なら `epochs["<sid>:<tabId>"]` を +1 し、`refs` のその鍵を消す。None ならそのセッションの全部の鍵について同じことをし、`epochs["<sid>:*"]` も +1。`dirty=True`。
-   - `epoch(sid, tab_id)`: `epochs` の `"<sid>:<tabId>"` と `"<sid>:*"` の値の組（無ければ 0）を返す。
+   - `epoch(sid, tab_id)`: `[epochs の "<sid>:<tabId>" の値, epochs の "<sid>:*" の値]` の **list**（無ければ 0）を返す。比べは list どうし（JSON で書き戻すと tuple は list になるため tuple は使わない）。
    - `set_refs(sid, tab_id, url_text, entries, now_ts, ep, max_age)`: `refs["<sid>:<tabId>"] = {"url":…,"ts":now_ts,"epoch":ep,"entries":{"ref_N":{"role","name","href"}}}`。同時に `ts` が `now_ts - max_age` より古い他の覚えを全部消す。
    - `refs(sid, tab_id)`: 覚えを返す。形が違えば None。
    - `mark_unknown()` の終わりで `bump(sid, tab_id)` を呼ぶ。
+   - `mark_unknown(sid, tab_id, now_ts=None)`・`set_verified(sid, tab_id, url_text, now_ts=None)`: 引数 `now_ts` を足し、None のときだけ今の `time.time()`。見張りと記録係は `now.timestamp()` を渡す（試験の偽の時刻と比べるため）。
+   - `set_refs` で期限切れを消すとき、`refs_pending` の `ts` が `now_ts - max_age` より古い物も消す。
+   - 新しい関数 `mark_refs_stale(now_ts)`（State の外・ロックなし）: `~/.claude/logs/chrome-refs-stale`（`consent_home` の下）に時刻1行を書く。失敗は握りつぶして False。`refs_stale_ts()`: 読めれば float、無い・壊れていれば None。
 3. `docs/handoff/browser-operation-delegation/hooks/chrome_op_guard.py`
-   - 新しい関数 `ref_allow_check(hi, t, ti, st, sid, tab_id, tiers, now)` → `(True, info)` か `(False, None)`。§5 の条件0〜6をこの順で見る（6は5より先）。中で例外が出たら `(False, None)`。
+   - 新しい関数 `ref_allow_check(hi, t, ti, st, sid, tab_id, tiers, now)` → `(True, info)` か `(False, None)`。§5 の条件0〜6をこの順で見る（6は5より先）。条件3は (a)〜(e) 全部（(d) はタブの `ts` > 覚えの `ts`、(e) は `refs_stale_ts()` が None か覚えの `ts` より前）。中で例外が出たら `(False, None)`。
    - 入れる場所: batch でない枝の `if tier == 2:` の `with cm.State() as st:` の中、`verified_local` の判定の直後で `unsure` の前。`verified_local` が False で `ref_allow_check` が True なら `tier, reason = 1, "ref_allow"` にして `rec` に `ref_role` と §5「覚え方」の最後の項の鍵を足す。
-   - 覚えを捨てる: `_decide()` の終わり（`if affecting:` の前）で、`page_affecting_key(t, ti)` が `ref_allow.keep_tools` に無ければ `with cm.State() as st: st.bump(sid, tab_id)`。ロックが取れない・書けないなら `done(2, …, "block", "refs_clear_failed")`。`affecting` のときは `mark_unknown` が `bump` を呼ぶので二重でよい。
+   - 覚えを捨てる: `_decide()` の終わり（`if affecting:` の前）で、`page_affecting_key(t, ti)` が `ref_allow.keep_tools` に無ければ `with cm.State() as st: st.bump(sid, tab_id)`。**止めない**: `LockTimeout`・`OSError`・`ValueError` なら `mark_refs_stale(now.timestamp())` を呼び、`rec["refs_clear"]` を `marked`（印を書けた）か `failed` にして、そのまま今までの判定へ進む。うまくいけば `rec["refs_clear"]="ok"`。`affecting` のときは `mark_unknown` が `bump` を呼ぶので二重でよい（`mark_unknown` の失敗は今までどおり `state_write_failed` で止める）。
    - `t == "read_page"` で batch でないときは、`bump` の直後に `refs_pending["<sid>:<tabId>"] = {"epoch": st.epoch(...), "ts": now.timestamp()}` を残す（tabId が無ければ残さない）。
    - `browser_batch` は今までどおり（中に区分2があれば止める）。batch は `tab_id=None` なので全体の `bump` になる。
-4. `docs/handoff/browser-operation-delegation/hooks/chrome_op_record.py` — `record()` の頭の `TARGET` だけの判定を分け、`read_page` のときは新しい `record_refs(hi, now, h)` を呼ぶ（`tabs_context_mcp` の扱いは変えない）。`record_refs` は §5「覚え方」のとおり。`refs_pending` の epoch が `st.epoch()` と同じときだけ `set_refs`、使った `refs_pending` の鍵は消す。jsonl は `ref_map` の行だけ（`decision` は付けない）。何があっても exit 0。
-5. `scripts/dev/chrome-guard-tests.py` — 試験 T-B1〜T-B23 を足す（出力の形 `PASS T-B<n> <名>`／`FAIL …`／最後の `DONE` は今のまま）。`read_page` の返事は `recmod.record({"tool_name": PFX+"read_page", "session_id":…, "tool_input":{"tabId":7,"filter":"interactive"}, "tool_response":[{"type":"text","text":…}]}, …)` で流す。押す前には今の `ctx_reply()` で確かめ済みにしておく。頭の説明文の試験の範囲に T-B を書き足す。
+4. `docs/handoff/browser-operation-delegation/hooks/chrome_op_record.py` — `record()` の頭の `TARGET` だけの判定を分け、`read_page` のときは新しい `record_refs(hi, now, h)` を呼ぶ（`tabs_context_mcp` の扱いは変えない）。`record_refs` は §5「覚え方」のとおり（入力の鍵が `{tabId, filter, max_chars}` の部分集合で `filter == "interactive"` のときだけ。行の型は §5 の2つの正規表現をそのまま使い、番号は `ref_` を含めた文字列で数える。行に `[ref_` が2回以上ある行は覚えない）。`tabs_context_mcp` の `set_verified` に `now.timestamp()` を渡す。`refs_pending` の epoch が `st.epoch()` と同じときだけ `set_refs`、使った `refs_pending` の鍵は消す。jsonl は `ref_map` の行だけ（`decision` は付けない）。何があっても exit 0。
+5. `scripts/dev/chrome-guard-tests.py` — 試験 T-B1〜T-B28 を足す（出力の形 `PASS T-B<n> <名>`／`FAIL …`／最後の `DONE` は今のまま）。`read_page` の返事は `recmod.record({"tool_name": PFX+"read_page", "session_id":…, "tool_input":{"tabId":7,"filter":"interactive"}, "tool_response":[{"type":"text","text":…}]}, …)` で流す。押す前には今の `ctx_reply()` で確かめ済みにしておく。頭の説明文の試験の範囲に T-B を書き足す。
 6. `docs/adr/ADR-1085-browser-operation-delegation.md` は **Opus が書く**（実装役は触らない）。
 7. `docs/handoff/browser-operation-delegation/README-hooks.md` — 便B の説明を5行以内で足す。
 
@@ -40,7 +43,7 @@
 | T-B9 | 61 秒後 | 同意へ |
 | T-B10 | 住所が example.com で同じ名前 | 同意へ |
 | T-B11 | 同じ番号が返事の中に2回（2回目は拾わない形の行 `generic "x" [ref_7]`） | 同意へ |
-| T-B12 | 名前に `\` を含む行・`find` の返事・`browser_batch` の返事・filter 無しの read_page | 覚えない（ref_map の ref_count=0 か行が無い） |
+| T-B12 | 名前に `\` を含む行・`find` の返事・`browser_batch` の返事・filter 無しの read_page・`ref_id` つき・`depth` つき | 覚えない（ref_map の ref_count=0 か行が無い） |
 | T-B13 | tiers.json の `ref_allow` が壊れている | exit 2 |
 | T-B14 | jsonl に名前の一覧が出ない（ref_map は数だけ・decision 無し） | ○ |
 | T-B15 | 止める語を含むタブ「削除済み」 | 同意へ |
@@ -52,6 +55,11 @@
 | T-B21 | read_page の PreToolUse の後・PostToolUse の前に同じタブへ navigate | 覚えない |
 | T-B22 | 状態ファイルの refs が list など形違い | 例外にならず同意へ |
 | T-B23 | 拾う行が 401 | 1件も覚えない |
+| T-B24 | `tabId` 無しで ref だけの left_click | 同意へ |
+| T-B25 | read_page で覚えた後、`tabs_context_mcp` で確かめ直さずに押す（確かめは読む前だけ） | 同意へ。確かめ直した後は pass |
+| T-B26 | 状態ファイルを壊した（JSON でない）ときの find／read_page | 道具は通る（exit 0・今の判定どおり）。印 `chrome-refs-stale` が書かれ、記録の行に `refs_clear=marked`。状態を直して読み直し・確かめ直しても、印の時刻より前の覚えは使わない |
+| T-B27 | 実測の形 `button "a\\" [ref_50] z" [ref_10]`（`probe-read-page-format.md` の b6） | ref_50 も ref_10 も覚えない |
+| T-B28 | 名前のある link `link "リード" [ref_15] href="/crm/leads"` | pass（href で判定） |
 
 今ある試験・取り付けの T16・T20（`po-apply-chrome-guard.sh` の中）が通るまま。
 
