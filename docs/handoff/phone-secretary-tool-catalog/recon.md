@@ -10,7 +10,7 @@
 | 受付 | 道具3本の定義（名前・題・英語の説明・引数の形・読み取り専用の印）をコードに直接書いている | `backend/app/ops/phone_secretary/server.py:131`（`TOOL_MISSED_CALLS`）・`:166`（`TOOL_CALL_BACK`）・`:203`（`TOOL_LABEL_CALLER`） |
 | 受付 | その3つを並べた一覧 | `backend/app/ops/phone_secretary/server.py:247`（`TOOL_DEFS`） |
 | 受付 | 脳に見せる `tools/list` はこの一覧から作る（権限で絞る） | `backend/app/ops/phone_secretary/server.py:1064-1072` |
-| 受付 | 道具ごとに要る権限の表 | `backend/app/ops/phone_secretary/oauth.py` の `TOOL_REQUIRED_SCOPE`（`server.py:1067` から参照） |
+| 受付 | 道具ごとに要る権限の表 | `backend/app/ops/phone_secretary/oauth.py` の `TOOL_REQUIRED_SCOPE`（`backend/app/ops/phone_secretary/server.py:1067` から参照） |
 | 端末 | 3本の実行本体（ローカル窓口と受付からの仕事票の両方が同じコードを通る） | `tools/phone-secretary-app/src/java/jp/salesanchor/phonesecretary/ToolExecutor.java:37` 以降 |
 
 → **宣言（受付）と実装（端末）が別の場所にある**。片方だけ増やしても検査は何も言わないので、
@@ -29,8 +29,9 @@
 ## 受付の状態の置き場
 
 - `SECRETARY_DATA_DIR`（既定 `/data`）配下の1か所にまとめる作法（`backend/app/ops/phone_secretary/server.py:62`）。
-  既にある: `path.txt` / `calls.jsonl` / `access.jsonl`（同 `:63-67`）、`passphrase.hash` / `tokens.json` /
-  `authz-lockout.json` / `auth.jsonl`（`backend/app/ops/phone_secretary/oauth.py:57-69`）。
+  既にある置き場のファイル: path.txt / calls.jsonl / access.jsonl（同 `:63-67`）、passphrase.hash /
+  tokens.json / authz-lockout.json / auth.jsonl（`backend/app/ops/phone_secretary/oauth.py:57-69`）。
+  （置き場のファイル名はリポジトリ内のパスではないので、関所に実在を調べられないよう囲まない）
   いずれも環境変数で場所を変えられる（決め打ちしていない）。
 
 ## 脳（AI）の付け替えについて確認したこと
