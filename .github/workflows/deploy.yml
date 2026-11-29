@@ -764,6 +764,43 @@ jobs:
               || echo "::warning::secretary-agent を起こせませんでした（アプリの反映には影響しません）"
             exit 0
 
+      # ADR-1094: 電話秘書の受付が読む鍵のファイルを、GitHub の秘密から置く。
+      # 受付は env_file でこのファイルを読むので、無いと起動できない（起こす段が自分で飛ばす）。
+      # 人が VPS に入って作る形を残さないための段（先例は上の design-site の htpasswd）。
+      # 書くのは ssh の利用者（ubuntu）の権限のまま: root で作ると配備の -r 判定と
+      # docker compose が読めず、同じ警告に戻る。値は画面に出さない。
+      # 秘密が未登録のときは何もしない（いまの振る舞いのまま＝起こす段が警告を出して飛ぶ）。
+      - name: Setup phone-secretary.env from secret (ADR-1094)
+        if: ${{ success() }}
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1
+        env:
+          SECRETARY_DEVICE_TOKEN: ${{ secrets.SECRETARY_DEVICE_TOKEN }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          envs: SECRETARY_DEVICE_TOKEN
+          command_timeout: 2m
+          script: |
+            set -e
+            ENV_FILE=/home/ubuntu/.config/salesanchor/phone-secretary.env
+            if [ -z "${SECRETARY_DEVICE_TOKEN}" ]; then
+              echo "::warning::SECRETARY_DEVICE_TOKEN が未登録のため phone-secretary.env は作りません（受付は起きません）"
+              exit 0
+            fi
+            mkdir -p "$(dirname "${ENV_FILE}")"
+            umask 077
+            printf 'SECRETARY_DEVICE_TOKEN=%s\n' "${SECRETARY_DEVICE_TOKEN}" > "${ENV_FILE}.new"
+            if [ -f "${ENV_FILE}" ] && cmp -s "${ENV_FILE}.new" "${ENV_FILE}"; then
+              rm -f "${ENV_FILE}.new"
+              echo "phone-secretary.env は最新（変更なし）"
+            else
+              mv "${ENV_FILE}.new" "${ENV_FILE}"
+              chmod 600 "${ENV_FILE}"
+              echo "phone-secretary.env を更新しました（値は出しません）"
+            fi
+
       # ADR-1094: 電話秘書の受付（phone-secretary-mcp）を作って起こす。backend と同じ完成品を
       # 別コマンドで起こすだけ（docker-compose.ai-reader-http.yml と同じ考え方）。付け足しの機能
       # なので、どの手順が失敗してもアプリの反映は止めない（警告だけ出して exit 0。
