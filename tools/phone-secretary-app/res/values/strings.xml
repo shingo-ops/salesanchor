@@ -51,6 +51,22 @@
     <string name="approval_result_internal_error">内部エラーが発生しました。</string>
     <string name="approval_result_unexpected_format">受付から想定外の応答がありました（status=%1$d）。</string>
 
+    <!-- 危ない操作の承認（許可/拒否）の画面・通知（便B）。OAuthの承認（接続の許可）
+         とは文言・チャネル・アイコンを分ける（押し間違い防止）。電話番号は一切出さない。 -->
+    <string name="tool_approval_channel_name">危ない操作の許可</string>
+    <string name="tool_approval_title">危ない操作の許可を求めています</string>
+    <string name="tool_approval_irreversible_note">元に戻せない操作です。内容を確認してから押してください。</string>
+    <string name="tool_approval_notification_title">危ない操作の許可を求めています</string>
+    <string name="tool_approval_notification_text_format">依頼した相手: %1$s</string>
+    <string name="tool_approval_summary_format">何をしようとしているか: %1$s</string>
+    <string name="tool_approval_client_name_format">誰の依頼か: %1$s</string>
+    <string name="tool_approval_result_allowed">許可しました。実行します。</string>
+    <string name="tool_approval_result_denied">拒否しました。実行していません。</string>
+    <!-- device/result の error にそのまま使う文（受付→脳に届く）。「人が許可
+         しませんでした」は時間切れ側（受付のSECRETARY_HUMAN_WAIT）の文言と
+         揃える。 -->
+    <string name="tool_approval_denied_message">人が許可しませんでした（拒否）。</string>
+
     <!-- かけ直しの通知。電話番号はマスク済みのみ表示する（生の番号は出さない）。 -->
     <string name="callback_channel_name">かけ直しの準備</string>
     <string name="callback_notification_title">かけ直す準備ができました</string>

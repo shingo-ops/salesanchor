@@ -45,6 +45,7 @@ import {
   ReceiptPercentIcon,
   UserCircleIcon, LockClosedIcon, PhoneIcon,
   ArchiveBoxIcon,
+  ArrowUturnLeftIcon,
   LanguageIcon,
   PaperAirplaneIcon,
   PaperClipIcon,
@@ -128,6 +129,7 @@ const UserCircle    = hi(UserCircleIcon);
 const Lock          = hi(LockClosedIcon);
 const Phone         = hi(PhoneIcon);
 const ArchiveBox    = hi(ArchiveBoxIcon);
+const ArrowUturnLeft = hi(ArrowUturnLeftIcon);
 const Languages     = hi(LanguageIcon);
 const PaperAirplane = hi(PaperAirplaneIcon);
 const Paperclip     = hi(PaperClipIcon);
@@ -356,6 +358,7 @@ export const INBOX_ACTION_ICONS = {
   markRead:   Envelope,        // EnvelopeOpenIcon  — 開封済み封筒
   markUnread: EnvelopeClosed,  // EnvelopeIcon      — 未開封封筒（完全ソリッド）
   exclude:    ArchiveBox,      // ArchiveBoxIcon    — アーカイブ
+  restore:    ArrowUturnLeft,  // ArrowUturnLeftIcon — 対象外から戻す
   delete:     Trash,           // TrashIcon         — 削除
   translate:  Languages,       // LanguageIcon      — AI翻訳（ADR-088）
   send:       PaperAirplane,   // PaperAirplaneIcon — 送信ボタン（solid）

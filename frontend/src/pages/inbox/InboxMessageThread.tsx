@@ -37,6 +37,7 @@ interface Props {
   handleAvatarError: (id: number) => void;
   handleMarkUnread: (targetLeadId?: number) => Promise<void>;
   handleExclude: (targetLeadId?: number) => Promise<void>;
+  handleRestore: (targetLeadId?: number) => Promise<void>;
   handleDeleteLead: (targetLeadId?: number) => Promise<void>;
   showKartePanel: boolean;
   openKartePanel: () => void;
@@ -90,7 +91,7 @@ export function InboxMessageThread({
   onBackToList, onOpenSettings,
   selectedLeadId, selectedConversation, leadDetail, messagesData, msgLoading, msgError,
   avatarErrors, handleAvatarError,
-  handleMarkUnread, handleExclude, handleDeleteLead,
+  handleMarkUnread, handleExclude, handleRestore, handleDeleteLead,
   showKartePanel, openKartePanel, closeKartePanel, inboxSettings,
   messageListRef,
   draft, setDraft, sending, sendError, sendErrorReason, sendErrorCode, sendDisabled, canSend, discordChannelMissing,
@@ -498,11 +499,19 @@ export function InboxMessageThread({
                 <INBOX_ACTION_ICONS.markUnread size={ICON.base} weight="fill" aria-hidden="true" />
                 {t("inbox.markUnread")}
               </button>
-              <button role="menuitem" className="inbox-header-menu-item"
-                onClick={() => { handleExclude(); setMenuOpen(false); }}>
-                <INBOX_ACTION_ICONS.exclude size={ICON.base} weight="fill" aria-hidden="true" />
-                {t("inbox.exclude")}
-              </button>
+              {(selectedConversation?.lead_status ?? leadDetail?.status) === "out_of_scope" ? (
+                <button role="menuitem" className="inbox-header-menu-item"
+                  onClick={() => { handleRestore(); setMenuOpen(false); }}>
+                  <INBOX_ACTION_ICONS.restore size={ICON.base} weight="fill" aria-hidden="true" />
+                  {t("inbox.restoreFromOutOfScope")}
+                </button>
+              ) : (
+                <button role="menuitem" className="inbox-header-menu-item"
+                  onClick={() => { handleExclude(); setMenuOpen(false); }}>
+                  <INBOX_ACTION_ICONS.exclude size={ICON.base} weight="fill" aria-hidden="true" />
+                  {t("inbox.exclude")}
+                </button>
+              )}
               <button role="menuitem" className="inbox-header-menu-item danger"
                 onClick={() => { handleDeleteLead(); setMenuOpen(false); }}>
                 <INBOX_ACTION_ICONS.delete size={ICON.base} weight="fill" aria-hidden="true" />
