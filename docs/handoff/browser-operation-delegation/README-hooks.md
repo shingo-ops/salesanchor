@@ -44,4 +44,4 @@ python3 docs/handoff/browser-operation-delegation/chrome-consent-line.py '<tool_
   2. `read_page`（`tabId` と `filter: "interactive"` だけ。`max_chars` は足してもよい）を1回。返事を待たずに同じタブへ `read_page` を2つ並べると、どちらも覚えない（設計 §5 審査3回目 M2・試験 T-B30）。
   3. もう一度 `tabs_context_mcp`（読んだ後の確かめ。条件3(d)）。`read_page` と並べて出さず、返事を受けてから出す。
   4. 60秒の中で `computer` `left_click`（`ref`・`tabId`・`action_summary` だけ）。間に他の Chrome の道具を挟まない（`keep_tools` は可）。
-- 止まったときの文は、タブの住所が未確認なら「前のページ操作の後の住所が未確認です…」（`reason=tab_unverified`）。それ以外は条件0〜6のどれで落ちても「同意票に…『1』を」（`reason=no_consent`）で同じ。止められた行には ref・名前は残らない。理由の手がかりは `~/.claude/logs/chrome-ops.jsonl` の直前の `ref_map` の `ref_count` と時刻。
+- 止まったときの文は、タブの住所が未確認なら「前のページ操作の後の住所が未確認です…」（`reason=tab_unverified`）。条件0（サブエージェント）で落ちると「サブエージェントは区分2の操作ができません」（`reason=agent_id`）。`action_summary` が空なら `reason=no_action_summary`。それ以外で条件1〜6のどれで落ちても「同意票に…『1』を」（`reason=no_consent`）で同じ。止められた行には ref・名前は残らない。理由の手がかりは `~/.claude/logs/chrome-ops.jsonl` の直前の `ref_map` の `ref_count` と時刻。
