@@ -773,3 +773,136 @@ def test_tools_call_rejects_name_not_in_device_catalog(server: Server):
     status, h = server.health()
     assert status == 200, h
     assert h["queue_depth"] == 0
+def test_set_passphrase_from_env_sets_and_verifies(tmp_path):
+    """配備が人の手を借りずに合言葉を設定できる（ADR-1094）。
+
+    環境変数 SECRETARY_PASSPHRASE から設定し、置き場にはハッシュだけが
+    600 で置かれ、同じ値で照合が通り、違う値では通らないことを見る。
+    """
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    env = dict(os.environ)
+    env["SECRETARY_DATA_DIR"] = str(data_dir)
+    env["SECRETARY_PASSPHRASE"] = "pass-for-test-1234"
+    env["PYTHONPATH"] = str(BACKEND_DIR)
+    proc = subprocess.run(
+        [sys.executable, "-m", "app.ops.phone_secretary.oauth", "set-passphrase", "--from-env"],
+        cwd=str(BACKEND_DIR),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    # 値そのものは出力に出さない
+    assert "pass-for-test-1234" not in proc.stdout
+    assert "pass-for-test-1234" not in proc.stderr
+
+    hash_file = data_dir / "passphrase.hash"
+    assert hash_file.exists()
+    assert oct(hash_file.stat().st_mode & 0o777) == "0o600"
+    saved = hash_file.read_text(encoding="utf-8")
+    assert "pass-for-test-1234" not in saved  # 平文は保存しない
+
+    verify = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from app.ops.phone_secretary import oauth;"
+            "print(oauth.has_passphrase(),"
+            "oauth.verify_passphrase('pass-for-test-1234'),"
+            "oauth.verify_passphrase('wrong-value'))",
+        ],
+        cwd=str(BACKEND_DIR),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert verify.returncode == 0, verify.stderr
+    assert verify.stdout.strip() == "True True False"
+
+
+def test_set_passphrase_from_env_refuses_empty(tmp_path):
+    """秘密が未登録（空）のときは設定せずに終了コード1で止まる。
+
+    配備側はこの段を continue-on-error で囲んでおり、ここで黙って
+    空の合言葉を置くと「誰でも通る認可画面」になるため、必ず拒否する。
+    """
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    env = dict(os.environ)
+    env["SECRETARY_DATA_DIR"] = str(data_dir)
+    env["SECRETARY_PASSPHRASE"] = ""
+    env["PYTHONPATH"] = str(BACKEND_DIR)
+    proc = subprocess.run(
+        [sys.executable, "-m", "app.ops.phone_secretary.oauth", "set-passphrase", "--from-env"],
+        cwd=str(BACKEND_DIR),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 1
+    assert "SECRETARY_PASSPHRASE" in proc.stderr
+    assert not (data_dir / "passphrase.hash").exists()
+
+
+def test_prefix_from_env_is_used_and_persisted(tmp_path):
+    """経路名を環境変数から渡せる（ADR-1094）。
+
+    経路名は秘密の通り道なので、容器の中で自動生成すると値を知るために VPS に
+    入る必要が生じる（端末の接続設定に同じ値が要る）。配備が GitHub の秘密から
+    渡せることと、置き場にも書かれて容器を作り直しても同じ経路名で復帰できることを見る。
+    """
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    env = dict(os.environ)
+    env["SECRETARY_DATA_DIR"] = str(data_dir)
+    env["SECRETARY_PUBLIC_BASE"] = "https://example.test"
+    env["SECRETARY_PREFIX"] = "abcdefghij1234567890"
+    env["PYTHONPATH"] = str(BACKEND_DIR)
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from app.ops.phone_secretary import server;"
+            "print(server.PREFIX);"
+            "print(server.PATH_FILE.read_text(encoding='utf-8').strip())",
+        ],
+        cwd=str(BACKEND_DIR),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    used, persisted = proc.stdout.strip().splitlines()[:2]
+    assert used == "abcdefghij1234567890"
+    assert persisted == "abcdefghij1234567890"
+
+
+def test_prefix_from_env_rejects_bad_shape(tmp_path):
+    """形が不正な経路名は使わない（経路が壊れて全部 404 になるのを防ぐ）。"""
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    env = dict(os.environ)
+    env["SECRETARY_DATA_DIR"] = str(data_dir)
+    env["SECRETARY_PUBLIC_BASE"] = "https://example.test"
+    env["SECRETARY_PREFIX"] = "bad/one"
+    env["PYTHONPATH"] = str(BACKEND_DIR)
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from app.ops.phone_secretary import server; print(server.PREFIX)",
+        ],
+        cwd=str(BACKEND_DIR),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() != "bad/one"
+    assert "SECRETARY_PREFIX" in proc.stderr

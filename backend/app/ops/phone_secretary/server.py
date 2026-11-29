@@ -165,7 +165,44 @@ SERVER_INSTRUCTIONS = (
 _log_lock = threading.Lock()
 
 
+_PREFIX_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+
+
+def _prefix_from_env() -> str | None:
+    """環境変数 SECRETARY_PREFIX から経路名を受け取る（ADR-1094）。
+
+    経路名は「秘密の通り道」なので、容器の中で自動生成すると**その値を知るために
+    VPS に入る必要が生じる**（端末の接続設定に同じ値が必要）。配備が GitHub の秘密から
+    渡せるようにして、人が VPS に入らずに済ませる。
+
+    形が不正なときは使わない（経路が壊れて全部 404 になるのを防ぐ）。
+    未設定・不正なら従来どおり置き場のファイル（または新規生成）を使う。
+    """
+    value = (os.environ.get("SECRETARY_PREFIX", "") or "").strip()
+    if not value:
+        return None
+    if not _PREFIX_RE.match(value):
+        sys.stderr.write(
+            "SECRETARY_PREFIX の形が不正です（英数字と - _ のみ・16〜64文字）。"
+            "この値は使わず、置き場の経路名を使います。\n"
+        )
+        return None
+    return value
+
+
 def _load_or_create_prefix() -> str:
+    from_env = _prefix_from_env()
+    if from_env:
+        # 置き場にも書いておく（容器を作り直しても同じ経路名で復帰できるように。
+        # 書けなくても環境変数が正本なので止めない）。
+        try:
+            PATH_FILE.parent.mkdir(parents=True, exist_ok=True)
+            if not PATH_FILE.exists() or PATH_FILE.read_text(encoding="utf-8").strip() != from_env:
+                PATH_FILE.write_text(from_env, encoding="utf-8")
+                os.chmod(PATH_FILE, 0o600)
+        except OSError:
+            pass
+        return from_env
     if PATH_FILE.exists():
         try:
             value = PATH_FILE.read_text(encoding="utf-8").strip()
