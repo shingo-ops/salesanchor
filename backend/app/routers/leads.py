@@ -708,6 +708,24 @@ async def update_lead(
                 },
             )
 
+    # ADR-1091 What 9: 対象外から戻すときは 3 条件を確かめ直す（失注へは呼ばない）
+    if old_status == LeadStatus.out_of_scope.value and new_status in (
+        LeadStatus.lead.value,
+        LeadStatus.negotiating.value,
+        LeadStatus.follow_up_short.value,
+        LeadStatus.follow_up_long.value,
+    ):
+        promoted = await promote_lead_if_customer(
+            db, tenant_id, lead_id,
+            actor_user_id=current_user.id, via="leave_out_of_scope",
+        )
+        if promoted:
+            re_result = await db.execute(
+                text(f"SELECT {_LEAD_COLUMNS} FROM {leads_t} WHERE id = :id"),
+                {"id": lead_id},
+            )
+            row = re_result.mappings().first()
+
     audit_new_data = dict(update_data)
     if sales_form_selections_data is not None:
         audit_new_data["sales_form_selections"] = sales_form_selections_data

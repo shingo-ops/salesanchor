@@ -1,7 +1,8 @@
 /* eslint-disable local/no-japanese-literal -- 日本語の表示文を期待値として確かめる試験 */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../i18n";
-import { elapsedLabel, formatAbsolute, relativeTime } from "./inbox.types";
+import { LEAD_STATUS_CODES } from "../../constants/leadStatus";
+import { elapsedLabel, formatAbsolute, FOLLOWUP_EXCLUDED, relativeTime, STATUS_TABS } from "./inbox.types";
 
 const NOW = new Date("2026-10-30T12:00:00");
 const ago = (sec: number) => new Date(NOW.getTime() - sec * 1000).toISOString();
@@ -53,5 +54,21 @@ describe("inbox time labels", () => {
       }),
     );
     expect(formatAbsolute(null, "ja")).toBe("—");
+  });
+});
+
+describe("archive and follow-up exclusion stages", () => {
+  it("K5: out_of_scope is in the archive tab and excluded from follow-up", () => {
+    const archive = STATUS_TABS.find((tab) => tab.key === "archive");
+    expect(archive?.statuses).toContain("out_of_scope");
+    expect(FOLLOWUP_EXCLUDED.has("out_of_scope")).toBe(true);
+  });
+
+  it("every archive and follow-up exclusion stage is a known lead status", () => {
+    const archive = STATUS_TABS.find((tab) => tab.key === "archive");
+    const known = new Set<string>(LEAD_STATUS_CODES);
+    for (const stage of [...(archive?.statuses ?? []), ...FOLLOWUP_EXCLUDED]) {
+      expect(known.has(stage)).toBe(true);
+    }
   });
 });
