@@ -9,18 +9,19 @@ import org.json.JSONObject;
 /**
  * ADR-1094: 端末は受付（VPS）へ取りに行くだけ（外向き通信のみ）。SecretaryServiceが
  * 専用スレッド1本でこのRunnableを回す。ローカルHTTPの/missed・/callback・/labelと
- * 同じ道具（ToolExecutor）を、受付から来た仕事票に対しても使う。
+ * 同じ道具（ToolCatalogに登録されたTool実装）を、受付から来た仕事票に対しても使う。
  *
  * 流れ:
  *   1. 設定が未設定 → 60秒待って最初へ。
- *   2. device/pull を叩く。
- *   3. 200 → jobsを取り出す。kind=="tool"なら実行してdevice/resultを送りすぐ次の
+ *   2. 道具一覧の指紋が変わっていれば device/hello で申告する（便A）。
+ *   3. device/pull を叩く。
+ *   4. 200 → jobsを取り出す。kind=="tool"なら実行してdevice/resultを送りすぐ次の
  *      pullへ（待たない）。kind=="approval"ならApprovalManagerに渡してすぐ次の
  *      pullへ戻る（人を待つ間pullを止めない）。jobsが空ならすぐ次のpull（長い
  *      待ちはサーバー側がやっている）。成功したらbackoffを初期化。
- *   4. 401 → 「端末の鍵が違います」にし、通知を一度だけ出して600秒待つ。
- *   5. 503 → 「受付が未準備（管理者の設定待ち）」にして300秒待つ。
- *   6. それ以外 → 5→10→20→40→60秒（上限60秒）で待って再試行。
+ *   5. 401 → 「端末の鍵が違います」にし、通知を一度だけ出して600秒待つ。
+ *   6. 503 → 「受付が未準備（管理者の設定待ち）」にして300秒待つ。
+ *   7. それ以外 → 5→10→20→40→60秒（上限60秒）で待って再試行。
  */
 final class CloudLinkWorker implements Runnable {
 
@@ -42,6 +43,10 @@ final class CloudLinkWorker implements Runnable {
     private final Context context;
     private volatile boolean running = true;
     private boolean unauthorizedNotified;
+    // ADR-1094 便A: 最後に送れたhelloの指紋。nullなら一度も送れていない
+    // （見張りの開始時は必ず送る）。送信に失敗したときは更新しない（次の
+    // ループでまた送る）。
+    private String lastSentCatalogHash;
 
     CloudLinkWorker(Context context) {
         this.context = context.getApplicationContext();
@@ -63,6 +68,10 @@ final class CloudLinkWorker implements Runnable {
                 }
                 continue;
             }
+
+            // ADR-1094 便A: 見張りの開始時と、道具一覧の指紋が変わったときに
+            // device/hello で申告する（指紋が変わっていなければ送らない）。
+            maybeSendHello(config);
 
             long startedAt = System.currentTimeMillis();
             CloudClient.Result result = CloudClient.post(context, config.pullUrl(), config.token(), "{}");
@@ -126,6 +135,39 @@ final class CloudLinkWorker implements Runnable {
 
             handleJob(config, job);
             // 処理後はすぐ次のpullへ（待たない）。
+        }
+    }
+
+    /**
+     * ADR-1094 便A（道具一覧カタログ化）: 道具の一覧（ToolCatalog）の指紋が
+     * 前回送れたものと違うときだけ device/hello で申告する。見張りの開始時
+     * （lastSentCatalogHashがnull）は必ず送る。送信に失敗したら
+     * lastSentCatalogHashを更新しない（次のループでまた送る＝再試行）。
+     */
+    private void maybeSendHello(CloudConfig config) {
+        String hash;
+        JSONObject body;
+        try {
+            hash = ToolCatalog.catalogHash();
+            if (hash.equals(lastSentCatalogHash)) {
+                return;
+            }
+            body = new JSONObject();
+            body.put("catalog_hash", hash);
+            body.put("tools", ToolCatalog.declarations());
+        } catch (Exception e) {
+            Log.e(TAG, "tool catalog declaration build failed", e);
+            return;
+        }
+
+        CloudClient.Result result = CloudClient.post(context, config.helloUrl(), config.token(), body.toString());
+        if (result.status == 200) {
+            lastSentCatalogHash = hash;
+            CloudLinkLogger.append("hello", null, null, 200, 0, 0);
+        } else {
+            // result.status は失敗時すでに-1（CloudClient.Result）。lastSentCatalogHash
+            // は更新しない＝次のループでまた送る（再試行）。
+            CloudLinkLogger.append("hello", null, null, result.status, 0, 0);
         }
     }
 
@@ -202,18 +244,14 @@ final class CloudLinkWorker implements Runnable {
     }
 
     private JSONObject runTool(String name, JSONObject arguments) throws ToolException {
-        if ("missed_calls".equals(name)) {
-            int days = arguments.has("days") ? arguments.optInt("days", 7) : 7;
-            return ToolExecutor.missedCalls(context, days);
+        // ADR-1094 便A: 一覧の正本はToolCatalog（登録された実装そのもの）。
+        // ここで道具名をハードコードしないことで、道具を1本足すだけで
+        // ローカルHTTP・device/hello・device/pullの3経路に同時に反映される。
+        Tool tool = ToolCatalog.find(name);
+        if (tool == null) {
+            throw new ToolException(400, "知らない道具（" + name + "）が指定されました。アプリの更新が必要かもしれません。");
         }
-        if ("call_back".equals(name)) {
-            return ToolExecutor.callBack(context, arguments.optString("id", ""));
-        }
-        if ("label_caller".equals(name)) {
-            return ToolExecutor.labelCaller(
-                    context, arguments.optString("id", ""), arguments.optString("label", ""));
-        }
-        throw new ToolException(400, "知らない道具（" + name + "）が指定されました。アプリの更新が必要かもしれません。");
+        return tool.execute(context, arguments);
     }
 
     private static JSONObject extractFirstJob(String body) {
