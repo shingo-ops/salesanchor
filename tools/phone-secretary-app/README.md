@@ -35,6 +35,23 @@ adb shell am start -n jp.salesanchor.phonesecretary/.MainActivity
 
 承認画面の残り時間は受付から届く秒数（`expires_in_seconds`）をそのまま表示するだけで、端末は期限を自分で決め打ちしない（正本は受付の `SECRETARY_APPROVAL_TTL`）。
 
+### 便B: 危ない操作だけ人が端末で許可を押すまで実行しない（ADR-1094）
+
+新しい道具（便C）を足すとき、元に戻せない操作（送信・発信・購入・削除・設定変更）なら
+`Tool` のコンストラクタで `requiresHuman` を **true** にすること。
+
+- 強制するのは端末（`CloudLinkWorker#handleJob`）。道具を実行する直前に
+  `Tool#requiresHuman()` を見て、立っていれば実行せずに `ToolApprovalActivity`
+  の承認待ちにする（受付が写しの印を落としても端末が止まる＝二重の防壁）。
+- 「何をしようとしているか」の日本語1行は道具自身が持つ
+  （`Tool#approvalSummary(JSONObject)`。既定は title をそのまま使うので、
+  具体的な説明にしたい道具は override する。電話番号など秘密は絶対に含めないこと）。
+- OAuth の承認（`ApprovalActivity`・鍵を出す）とは別の画面（`ToolApprovalActivity`）
+  を使う。見た目（背景色・チャネル・アイコン・文言）をわざと分けてあるので、
+  新しい道具を足しても両者を混在させないこと。
+- 受付側の待ち時間は `SECRETARY_HUMAN_WAIT`（`SECRETARY_TOOL_WAIT` とは別の設定。
+  既定値はコードに埋め込まない＝未設定なら requires_human な道具はエラーで答える）。
+
 ## 受付への接続設定
 
 /sdcard/salesanchor/phone-secretary/cloud.json に1つだけ置く。
