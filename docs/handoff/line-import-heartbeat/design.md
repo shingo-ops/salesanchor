@@ -27,7 +27,7 @@ recon: `docs/handoff/line-import-heartbeat/recon.md`
 | `stale` | 直近の合図からの経過がしきい値を超えた | 503 |
 | `error` | DB参照自体が失敗した | 503 |
 
-`unknown` を200にしているのは意図的な判断である。本PRのサーバー側がデプロイされてから端末側 `client.py` の更新が実機に配られ合図を送り始めるまでの間、`last_heartbeat_at` は必ず `NULL`（=`unknown`）になる。ここを503にすると、その配布待ちの期間だけ恒常的に赤が出て、後に起きる「本当の異常（staleやerror）」が埋もれてしまう。端末側の更新が実機に入った後、実際に合図が記録されて `ok`(200) になることを人が確認する運用を前提にしている。
+`unknown` を200にしているのは意図的な判断である。本PRのサーバー側がデプロイされてから端末側 `tools/termux-line-import/client.py` の更新が実機に配られ合図を送り始めるまでの間、`last_heartbeat_at` は必ず `NULL`（=`unknown`）になる。ここを503にすると、その配布待ちの期間だけ恒常的に赤が出て、後に起きる「本当の異常（staleやerror）」が埋もれてしまう。端末側の更新が実機に入った後、実際に合図が記録されて `ok`(200) になることを人が確認する運用を前提にしている。
 
 返す本文は `last_heartbeat_at` / `gap_minutes` / `threshold_minutes` のみで、顧客データ（取引先名・メッセージ内容など）は一切含めない。既存の `/api/health` が稼働状態を認証なしで公開しているのと同じ水準。
 
@@ -45,7 +45,7 @@ recon: `docs/handoff/line-import-heartbeat/recon.md`
 
 ## 端末側の合図は best-effort
 
-`Outbox._send_heartbeat()`（`tools/termux-line-import/client.py:515-534`）は合図の送信・記録のどこで失敗しても例外を外へ出さず、通知も出さない。端末通知の廃止自体は2026-11-26のPO判断（`client.py` の `NOTIFY_ENABLED=False`）であり、本PRはこの方針を変えない。合図はあくまで取り込み本体の補助機能であるため、合図の送受信の失敗を理由に通知を復活させることはしない。
+`Outbox._send_heartbeat()`（`tools/termux-line-import/client.py:515-534`）は合図の送信・記録のどこで失敗しても例外を外へ出さず、通知も出さない。端末通知の廃止自体は2026-11-26のPO判断（`tools/termux-line-import/client.py` の `NOTIFY_ENABLED=False`）であり、本PRはこの方針を変えない。合図はあくまで取り込み本体の補助機能であるため、合図の送受信の失敗を理由に通知を復活させることはしない。
 
 ## 対象ADR
 
@@ -63,21 +63,21 @@ recon: `docs/handoff/line-import-heartbeat/recon.md`
 | 3 | 端末未設定/未許諾なら合図を送らない | `test_check_skips_heartbeat_when_not_enabled` |
 | 4 | `POST /heartbeat` は204・no-store・expires_atを延ばさない | `backend/tests/test_line_import_devices.py::test_heartbeat_returns_204_and_records_signal`、`backend/tests/test_line_import_devices_pg.py::test_heartbeat_records_signal_without_extending_expiry` |
 | 5 | `GET /api/health/line-import` が unknown/ok/stale/error を正しいHTTPコードで返す | `backend/tests/test_health_line_import.py` 全6ケース |
-| 6 | マイグレーションが冪等 | `test_line_import_devices_pg.py` 内で同じSQLを2回実行して確認 |
+| 6 | マイグレーションが冪等 | backend/tests/test_line_import_devices_pg.py 内で同じSQLを2回実行して確認 |
 | 7 | 監視SSOTに1行追加されている | `monitoring/uptime-kuma-monitors.yml` の diff を目視確認（登録実行自体は運用操作で本PR外） |
 
 ## 外部・過去事例の参照と我々への応用
 
-- 「状態をHTTPコードだけで表す」は本PR独自の発想ではなく、既存の `/api/health`（`backend/app/routers/health.py`）が同じ水準（認証なし・本文は最小限）で稼働している前提を踏襲しただけである。本PRが使う `monitoring/uptime-kuma-monitors.yml` ＋ `register_kuma_monitors.py` によるSSOT登録の仕組みも新規実装ではなく、ADR-069以降に確立済みの既存の仕組みに1行足すだけ。
+- 「状態をHTTPコードだけで表す」は本PR独自の発想ではなく、既存の `/api/health`（`backend/app/routers/health.py`）が同じ水準（認証なし・本文は最小限）で稼働している前提を踏襲しただけである。本PRが使う `monitoring/uptime-kuma-monitors.yml` ＋ `monitoring/scripts/register_kuma_monitors.py` によるSSOT登録の仕組みも新規実装ではなく、ADR-069以降に確立済みの既存の仕組みに1行足すだけ。
 - 端末側のbest-effort・例外を外に出さない作りは、同ファイル内の既存コード（`check()` 内の既存の `_check_stall()` / `_check_no_import()` と同じ「失敗しても点検全体を止めない」作法）をそのまま踏襲している。
 
 ## 維持の仕組み
 
-- 守り手: `backend/tests/test_health_line_import.py`（鮮度判定のCI回帰テスト）、`backend/tests/test_line_import_devices.py` / `test_line_import_devices_pg.py`（合図の記録・expires_at非更新のCI回帰テスト）、`tools/termux-line-import/test_android_import.py`（端末側の合図送信・best-effort動作のCI回帰テスト）
+- 守り手: `backend/tests/test_health_line_import.py`（鮮度判定のCI回帰テスト）、`backend/tests/test_line_import_devices.py` / `backend/tests/test_line_import_devices_pg.py`（合図の記録・expires_at非更新のCI回帰テスト）、`tools/termux-line-import/test_android_import.py`（端末側の合図送信・best-effort動作のCI回帰テスト）
 - しきい値 `LINE_IMPORT_HEARTBEAT_STALE_MINUTES` は環境変数のため、実運用で誤報が出た場合もコード変更なしで調整できる。
 
 ## 残作業（本PRの範囲外）
 
-- 端末側 `client.py` の更新を実機（Termux）へ配布すること（本PRはリポジトリのコード変更のみ。実機への反映は別途の運用作業）
+- 端末側 `tools/termux-line-import/client.py` の更新を実機（Termux）へ配布すること（本PRはリポジトリのコード変更のみ。実機への反映は別途の運用作業）
 - `monitoring/scripts/register_kuma_monitors.py --apply` を本番 Uptime Kuma に対して実行し、「LINE取込 端末の合図」監視を実際に登録すること
 - 実機配布後、`GET /api/health/line-import` が `unknown` から `ok` に変わることを人が確認すること

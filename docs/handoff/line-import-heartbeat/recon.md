@@ -5,7 +5,7 @@
 ### 端末側（Termux）: 合図の送信
 - `tools/termux-line-import/client.py:22-23` — `HEARTBEAT_ENDPOINT = 'https://api.salesanchor.jp/api/v1/tcg/line-devices/heartbeat'`
 - `tools/termux-line-import/client.py:500-534` — `Outbox.check(transport=None, heartbeat=None)` の末尾で `self._send_heartbeat(heartbeat)` を呼ぶ。`_send_heartbeat()` は:
-  - `config.json` の `endpoint`/`enabled` と `device.json` の存在を見て、未設定/未許諾なら何もしない
+  - config.json の endpoint/enabled と device.json の存在を見て、未設定/未許諾なら何もしない（いずれも端末のアプリ用ディレクトリに置かれるファイルで、リポジトリには存在しない）
   - `Session(self.base).token()` でトークンを取り、`post_heartbeat(token)`（差し替え可能）を呼ぶ
   - 200-299 なら `record('heartbeat', 'ok', ...)`、それ以外は `record('heartbeat', 'failed', ...)`
   - **例外を外に出さない**（`try/except Exception` で握り、`record()` 自体が失敗しても握る）。通知は出さない
@@ -47,4 +47,4 @@
 - `cd backend && python3 -m pytest tests/test_line_import_devices_pg.py -q --no-cov` → 6 skipped（手元に postgres が無いため。CI では走る）
 
 ## ADR調査
-- 新規・既存改修いずれも対象ADRなし。詳細は `design.md` の「対象ADR」に判定理由を記す。
+- 新規・既存改修いずれも対象ADRなし。詳細は docs/handoff/line-import-heartbeat/design.md の「対象ADR」に判定理由を記す。
