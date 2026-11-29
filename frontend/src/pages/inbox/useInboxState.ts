@@ -167,6 +167,11 @@ export interface UseInboxStateReturn {
   handleMarkAllRead: () => Promise<void>;
   handleMarkUnread: (targetLeadId?: number) => Promise<void>;
   handleExclude: (targetLeadId?: number) => Promise<void>;
+  handleRestore: (targetLeadId?: number) => Promise<void>;
+  excludeConfirm: ExcludeConfirm | null;
+  excludeSaving: boolean;
+  confirmExclude: () => Promise<void>;
+  cancelExclude: () => void;
   handleDeleteLead: (targetLeadId?: number) => Promise<void>;
 
   // 一括選択
@@ -209,6 +214,13 @@ export interface UseInboxStateReturn {
  */
 // eslint-disable-next-line local/no-japanese-literal -- DB value（roles.name の実値）
 const CONVERT_ASSIGNEE_ROLE_NAMES = ["営業", "マネージャー", "リーダー", "オーナー"];
+
+/** 既存顧客を対象外にする前の確認（ADR-1091 What 10）。送る相手は押した時の人に固定する */
+export interface ExcludeConfirm {
+  leadIds: number[];
+  existingCount: number;
+  source: "single" | "bulk";
+}
 
 /** 会話が無い時の一覧（描画ごとに新しい配列を作らないため） */
 const NO_CONVERSATIONS: Conversation[] = [];
@@ -265,6 +277,8 @@ export function useInboxState(): UseInboxStateReturn {
   const [cardSaveStatus, setCardSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [cardSaveError, setCardSaveError] = useState("");
   const [karteTab, setKarteTab] = useState<"contact" | "company" | "deal">("deal");
+  const [excludeConfirm, setExcludeConfirm] = useState<ExcludeConfirm | null>(null);
+  const [excludeSaving, setExcludeSaving] = useState(false);
   // ADR-1089: 住所の lead_id で開いた会話は selectLead を通らない。カルテが初めて届いたときに 1 回だけ、段階の最初のタブにする
   const urlKarteTabPendingRef = useRef(initialLeadId !== null);
   const [showKartePanel, setShowKartePanel] = useState(false);
@@ -1044,16 +1058,67 @@ export function useInboxState(): UseInboxStateReturn {
     );
   }, [selectedLeadId, setConversations]);
 
+  // 段階は「一覧の行の lead_status → 開いている人の leadDetail.status」の順で読む。どちらも無ければ undefined
+  const readLeadStage = useCallback((leadId: number): string | undefined => {
+    const row = conversations.find((c) => c.lead_id === leadId);
+    if (row?.lead_status) return row.lead_status;
+    if (leadDetail && leadDetail.id === leadId) return leadDetail.status;
+    return undefined;
+  }, [conversations, leadDetail]);
+
+  // 対象外にする送信。成功したら行を消さず lead_status を書き換える。失敗したら何も書き換えない
+  const sendExclude = useCallback(async (leadIds: number[], source: "single" | "bulk") => {
+    try {
+      await Promise.all(leadIds.map((id) => api.patch<void>(`/leads/${id}`, { status: "out_of_scope" })));
+    } catch { return; }
+    const sent = new Set(leadIds);
+    setConversations((prev) =>
+      prev.map((c) => sent.has(c.lead_id) ? { ...c, lead_status: "out_of_scope" } : c)
+    );
+    // 対象が今開いている会話のときだけ閉じる
+    if (selectedLeadId !== null && sent.has(selectedLeadId)) setSelectedLeadId(null);
+    if (source === "bulk") setSelectedLeadIds(new Set());
+  }, [selectedLeadId, setConversations]);
+
   const handleExclude = useCallback(async (targetLeadId?: number) => {
     const leadId = targetLeadId ?? selectedLeadId;
     if (!leadId) return;
+    const stage = readLeadStage(leadId);
+    if (stage === undefined || stage === "existing_customer") {
+      setExcludeConfirm({ leadIds: [leadId], existingCount: 1, source: "single" });
+      return;
+    }
+    await sendExclude([leadId], "single");
+  }, [selectedLeadId, readLeadStage, sendExclude]);
+
+  const confirmExclude = useCallback(async () => {
+    if (!excludeConfirm) return;
+    setExcludeSaving(true);
     try {
-      await api.patch<void>(`/leads/${leadId}`, { status: "out_of_scope" });
-      setConversations((prev) => prev.filter((c) => c.lead_id !== leadId));
-      // 対象が今開いている会話のときだけ閉じる（一覧の他行を消しても開いている会話は残す）
-      if (leadId === selectedLeadId) setSelectedLeadId(null);
+      await sendExclude(excludeConfirm.leadIds, excludeConfirm.source);
+    } finally {
+      setExcludeSaving(false);
+      setExcludeConfirm(null);
+    }
+  }, [excludeConfirm, sendExclude]);
+
+  const cancelExclude = useCallback(() => setExcludeConfirm(null), []);
+
+  const handleRestore = useCallback(async (targetLeadId?: number) => {
+    const leadId = targetLeadId ?? selectedLeadId;
+    if (!leadId) return;
+    try {
+      const updated = await api.patch<{ status: string }>(`/leads/${leadId}`, { status: "lead" });
+      const newStatus = updated.status;
+      setConversations((prev) =>
+        prev.map((c) => c.lead_id === leadId ? { ...c, lead_status: newStatus } : c)
+      );
+      if (leadId === selectedLeadId) {
+        await loadLeadDetail(leadId);
+        setKarteTab(getKarteLayout(newStatus).tabs[0]);
+      }
     } catch { /* noop */ }
-  }, [selectedLeadId, setConversations]);
+  }, [selectedLeadId, setConversations, loadLeadDetail]);
 
   const handleDeleteLead = useCallback(async (targetLeadId?: number) => {
     const leadId = targetLeadId ?? selectedLeadId;
@@ -1104,11 +1169,16 @@ export function useInboxState(): UseInboxStateReturn {
 
   const handleBulkExclude = useCallback(async () => {
     const targets = [...selectedLeadIds];
-    await Promise.all(targets.map((id) => api.patch<void>(`/leads/${id}`, { status: "out_of_scope" })));
-    setConversations((prev) => prev.filter((c) => !selectedLeadIds.has(c.lead_id)));
-    if (selectedLeadId !== null && selectedLeadIds.has(selectedLeadId)) setSelectedLeadId(null);
-    setSelectedLeadIds(new Set());
-  }, [selectedLeadIds, selectedLeadId, setConversations]);
+    const existingCount = targets.filter((id) => {
+      const stage = readLeadStage(id);
+      return stage === undefined || stage === "existing_customer";
+    }).length;
+    if (existingCount > 0) {
+      setExcludeConfirm({ leadIds: targets, existingCount, source: "bulk" });
+      return;
+    }
+    await sendExclude(targets, "bulk");
+  }, [selectedLeadIds, readLeadStage, sendExclude]);
 
   const handleBulkDelete = useCallback(async () => {
     if (!window.confirm(t("inbox.confirmBulkDelete"))) return;
@@ -1231,6 +1301,11 @@ export function useInboxState(): UseInboxStateReturn {
     handleMarkAllRead,
     handleMarkUnread,
     handleExclude,
+    handleRestore,
+    excludeConfirm,
+    excludeSaving,
+    confirmExclude,
+    cancelExclude,
     handleDeleteLead,
 
     // 一括選択
