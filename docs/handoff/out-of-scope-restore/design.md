@@ -127,3 +127,19 @@
 ### 10-2. 判定
 
 - 残った High は 0。Medium 以下は上で設計に入れた。設計担当の自己審査で APPROVE（同じ AI の審査で、別の人の審査ではない）。
+
+## 11. 本番反映と残り（2026-11-30）
+
+### 11-1. 済んだこと
+
+- PR #5851 は 2026-11-30 02:59 JST に main へ合流した（merge commit `1d6e52eca7ce2d0b1681edcfc521adf26556e332`）。本番反映は Deploy to VPS run 46292645175 が success。
+- K9: 2026-11-30 03:07 JST に読み取り専用の鍵で数えた。対象外の人は tenant 001・003・004・005・006 すべて 0 人。`auto_convert` かつ `via = leave_out_of_scope` は 0 件。
+- K2〜K5・K7・K8・K10・K11 は §8 の守り手の試験で合格（CI の必須チェック）。
+
+### 11-2. 残り
+
+| 番号 | 残り | やり方 |
+|---|---|---|
+| R1 | K1・K6 を本番の画面で見る | 試験用の会社 tenant_001（ADR-1093。2026-11-30 時点で既存顧客 151 人・リード 2 人・対象外 0 人）で行う。K1 は既存顧客の人で「対象外にする」を押し、確認の画面を見て「やめる」を押す（段階は変わらない）。K6 はリードの人を対象外にし、「対象外から戻す」が出て押すとリードに戻るのを見る。本番の Chrome の押す操作は ADR-1085 により PO の「1」の後だけ |
+| R2 | スマホ幅に「対象外から戻す」を出す | Android 側の担当へ渡す（`frontend/src/pages/inbox/InboxConversationListMobile.tsx`・`frontend/src/pages/inbox/InboxThreadHeaderMobile.tsx`）。サーバーの道（`PATCH /leads/{id} {status:"lead"}`）と `useInboxState.ts` の `handleRestore(targetLeadId?)`（`frontend/src/pages/inbox/useInboxState.ts:1107`）は出来ている。スマホの部品から `handleRestore` を呼べば、3 条件の確かめ直しも同じ道を通る。確認の画面は `InboxPage.tsx` にあるのでスマホでも出る |
+| R3 | 審査役の急がない提案3つ | (a) K6 の画面の試験を厳しくする (b) 一括で対象外にする時、段階が読めない人を既存顧客の人数に数えるか (c) 一括の操作で一部だけ失敗した時の扱い。`tasks/todo.md` に PO待ちで載せた |
