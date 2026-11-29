@@ -15,6 +15,8 @@ GitHub Actions で使用している Secret の更新手順です。
 | `DISCORD_WEBHOOK_PR` | Discord PR 通知 URL | Discord サーバー設定 |
 | `METADATA_FERNET_KEY` | Meta トークン暗号化キー | 本番環境 `.env` |
 | `GHA_APP_KEY_PATH`（GitHub App PEM: gha-exporter） | GitHub Actions メトリクス収集用 GitHub App 秘密鍵 | VPS `/home/ubuntu/salesanchor/secrets/gha-exporter-key.pem` |
+| `SECRETARY_DEVICE_TOKEN` | 電話秘書の受付と Android 端末が互いを確かめる鍵（ADR-1094）。配備が VPS の `/home/ubuntu/.config/salesanchor/phone-secretary.env` に書き出す | GitHub Secrets（正本）／端末側の接続設定に同じ値を転記 |
+| `SECRETARY_PASSPHRASE` | 電話秘書の認可画面で人が打つ合言葉（ADR-1094）。配備が容器の中でハッシュにして置く（平文は残らない） | GitHub Secrets（正本） |
 
 ## 手順
 
@@ -65,6 +67,12 @@ https://github.com/shingo-ops/salesanchor/settings/secrets/actions
 4. 旧鍵は GitHub App の **Private keys** 一覧から削除
 5. `GHA_APP_KEY_PATH` は変数値（パス文字列）自体は変わらないため GitHub Secrets の更新は不要。ファイル配置のみ。
 6. 詳細手順は `docs/adr/ADR-077-*.md` §VPSデプロイ手順 参照
+
+### 電話秘書の2つを入れ替えるとき（ADR-1094）
+
+- `SECRETARY_DEVICE_TOKEN` を入れ替えたら、**端末側の接続設定も同じ値に直す**（直さないと端末が 401 になり、10分待ちに入って通知が出る）。
+- `SECRETARY_PASSPHRASE` は入れ替えるだけでよい（次の配備で設定され、既に発行済みの鍵は切れない）。
+- どちらも配備を流すまで反映されない。
 
 ### 4. 動作確認
 
