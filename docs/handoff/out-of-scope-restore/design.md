@@ -141,5 +141,5 @@
 | 番号 | 残り | やり方 |
 |---|---|---|
 | R1 | K1・K6 を本番の画面で見る | 試験用の会社 tenant_001（ADR-1093。2026-11-30 時点で既存顧客 151 人・リード 2 人・対象外 0 人）で行う。K1 は既存顧客の人で「対象外にする」を押し、確認の画面を見て「やめる」を押す（段階は変わらない）。K6 はリードの人を対象外にし、「対象外から戻す」が出て押すとリードに戻るのを見る。本番の Chrome の押す操作は ADR-1085 により PO の「1」の後だけ |
-| R2 | スマホ幅に「対象外から戻す」を出す | Android 側の担当へ渡す（`frontend/src/pages/inbox/InboxConversationListMobile.tsx`・`frontend/src/pages/inbox/InboxThreadHeaderMobile.tsx`）。サーバーの道（`PATCH /leads/{id} {status:"lead"}`）と `useInboxState.ts` の `handleRestore(targetLeadId?)`（`frontend/src/pages/inbox/useInboxState.ts:1107`）は出来ている。スマホの部品から `handleRestore` を呼べば、3 条件の確かめ直しも同じ道を通る。確認の画面は `InboxPage.tsx` にあるのでスマホでも出る |
+| R2 | スマホ幅に「対象外から戻す」を出す | Android 側の担当へ渡す（`frontend/src/pages/inbox/InboxConversationListMobile.tsx`・`frontend/src/pages/inbox/InboxThreadHeaderMobile.tsx`）。サーバーの道（`PATCH /leads/{id} {status:"lead"}`）と `frontend/src/pages/inbox/useInboxState.ts` の `handleRestore(targetLeadId?)`（`frontend/src/pages/inbox/useInboxState.ts:1107`）は出来ている。スマホの部品から `handleRestore` を呼べば、3 条件の確かめ直しも同じ道を通る。確認の画面は `frontend/src/pages/inbox/InboxPage.tsx` にあるのでスマホでも出る |
 | R3 | 審査役の急がない提案3つ | (a) K6 の画面の試験を厳しくする (b) 一括で対象外にする時、段階が読めない人を既存顧客の人数に数えるか (c) 一括の操作で一部だけ失敗した時の扱い。`tasks/todo.md` に PO待ちで載せた |
