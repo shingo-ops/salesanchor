@@ -1,6 +1,6 @@
 # 守衛の試し T-g1〜T-g4 の手順（設計）
 
-- 状態: 第 1 版（2026-11-29 Opus）。PO は 2026-11-29 チャットで「1」（選択肢「試し T-g1〜T-g4 を 4 つとも始めてよい。決まりの書類の直しと並べて進め、結果は表で見せる」）と答えた。台本はまだ無い（クラウドの Sonnet が `docs/handoff/ai-ops-247/guard-trial/` に作る）。
+- 状態: 第 1 版（2026-11-29 Opus）。PO は 2026-11-29 チャットで「1」（選択肢「試し T-g1〜T-g4 を 4 つとも始めてよい。決まりの書類の直しと並べて進め、結果は表で見せる」）と答えた。台本は `docs/handoff/ai-ops-247/guard-trial/` にある（PR 5848）。2026-11-30 に prod2 で流し、結果は §11（T-g1〜T-g4 全部 ○・未確認 2 つ）。
 - 正の設計: `docs/handoff/ai-ops-247/guard-placement-design.md` §3-2〜§3-5・§8。今の担当の守り: `docs/handoff/ai-ops-247/server-agent-design.md` §12-2 G2・G7・G8。守りの書き方の手本: `docs/handoff/ai-ops-247/trial-install/04-check-and-start.sh:26-39`。
 
 ## 1. 目的
@@ -117,6 +117,6 @@
 
 未確認として残すもの:
 - `/home/ops-agent/guard-trial-runs` が消えたか: 家が `ops-agent` 750 で ubuntu からは見られない。cleanup.sh の「消えたことの確認」の行は PO の画面にだけ出た。間接の観測は、`runs/` に写しが 22 ファイルある（cleanup が写しまで進んだ）ことと、家の更新時刻が 04:16 であること。次に PO が root で流す回（本番の置き方の便）の最初に `ls -d` で確かめる。
-- 守衛 1 回ごとの `Memory peak` が 256K〜528K（`systemd-run` の概要の行・例 g2-1: 8.286 秒・CPU 2.529 秒・256.0K）。同じ時刻の ops-agent.service は MemoryCurrent 約 206MB・MemoryAccounting=yes・cgroup2・systemd 255 で、記憶の量の数え自体は効いている。claude の 1 回の大きさとして小さすぎ、測り方が合っていない。原因は未確認。T-g3 の合否は空きの量（available の最小）で決めており、この数は合否に使っていない。本番の置き方の便で、守衛の大きさを別の取り方（`MemoryPeak` を unit が消える前に読む等）で測り直す。
+- 守衛 1 回ごとの `Memory peak` が 256K〜528K（`systemd-run` の概要の行。`runs/*.err` 11 ファイル: g1b 304.0K・g2-1/g2-2/g2-3 各 256.0K・g4a 528.0K・g4b1 344.0K・g4b2 460.0K・g4c1 360.0K・g4c2 416.0K・g4e-rs 400.0K・g4e-ss 388.0K。例 g2-1: 8.286 秒・CPU 2.529 秒）。試しの後の ops-agent.service は MemoryCurrent 約 206MiB（216,313,856 バイト）・MemoryAccounting=yes で、ops-agent.service では記憶の量の数えが効いている（cgroup2・systemd 255）。守衛の一時の unit で数えが効いているかは未確認。claude の 1 回の大きさとして小さすぎ、測り方が合っていない。原因は未確認。T-g3 の合否は空きの量（available の最小）で決めており、この数は合否に使っていない。本番の置き方の便で、守衛の大きさを別の取り方（`MemoryPeak` を unit が消える前に読む等）で測り直す。
 
 結論: T-g1〜T-g4 は全部 ○。守衛を `systemd-run` の一時の unit で起こし、`InaccessiblePaths`・`ReadOnlyPaths`・`blockReadsOutsideWorkingDirectories`・dontAsk と道具 2 つに絞る形で、外の書類・ログインの鍵・命令の実行のどれにも届かないことを prod2 の実物で確かめた。次は本番の置き方の設計（PO 2026-11-30「1」）。
