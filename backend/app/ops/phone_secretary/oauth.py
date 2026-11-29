@@ -81,8 +81,8 @@ AUTH_LOG_FILE = Path(
 # call_back が ACTION_CALL を持たず発信画面を出すまでしかしないこと／
 # 生の電話番号を返さないことなので、1区分化してもそこは変わらない。
 #
-# スコープ不足の仕組み（TOOL_REQUIRED_SCOPE・403+insufficient_scope）自体は
-# 削除しない。将来区分を増やすときに、そのまま効く状態で残しておく。
+# スコープ不足の仕組み（required_scope_for_tool・403+insufficient_scope）
+# 自体は削除しない。将来区分を増やすときに、そのまま効く状態で残しておく。
 
 SCOPES = ["calls:read"]
 
@@ -101,13 +101,18 @@ SCOPE_CAPABILITIES_JA = {
     ],
 }
 
-# 道具の名前 -> 必要なスコープ（3本とも calls:read に統合。この仕組み自体は
-# 将来区分を増やしたときのために残している）。
-TOOL_REQUIRED_SCOPE = {
-    "missed_calls": "calls:read",
-    "call_back": "calls:read",
-    "label_caller": "calls:read",
-}
+def required_scope_for_tool(name) -> str | None:
+    """道具（name）に必要なスコープ。
+
+    便A（ADR-1094 道具一覧カタログ化）: 道具の一覧の正本は端末側に移った
+    ため、受付は道具名を並べた表を持たない。いまは SCOPES が1つしか無い
+    ので、申告された道具が何であれ（名前を見ずに）その1つに対応させる。
+    SCOPES が空（設定ミス）なら None を返す。
+
+    name 引数は将来区分を増やして道具ごとに割り振りが分かれたときのために
+    残している（いまは使わない）。
+    """
+    return SCOPES[0] if SCOPES else None
 
 # ---------------------------------------------------------------------------
 # 有効期限

@@ -8,10 +8,14 @@ phone-secretary-mcp: ChatGPT から「不在着信の確認」「かけ直しの
 = MCP のやり取り・CORS・エラー処理・記録・ランダム経路・起動時の出力 をそのまま
 踏襲し、端末アプリへの連携を追加したもの）。
 
-道具は3本:
-  - missed_calls: 引数なし。直近7日の不在着信を読み上げやすい日本語で返す。
-  - call_back:    id を受け取り、電話アプリを番号入りで開く（発信はしない）。
-  - label_caller: id と label（important/noise/clear）を受け取り、ラベルを保存する。
+道具は3本（missed_calls・call_back・label_caller）。便A（ADR-1094 道具一覧
+カタログ化）以降、道具の名乗り（name・title・description・inputSchema・
+annotations・requires_human）の正本は端末側（tools/phone-secretary-app の
+Tool 実装・ToolCatalog）に移した。受付はここに表を持たない。端末が
+POST /<PREFIX>/device/hello で申告した一覧を「写し」として保存し
+（save_device_catalog）、tools/list はその写しから返す（写しが無ければ空）。
+tools/call は写しに無い名前を端末に投げる前に拒否する（_tool_call_rejection_
+reason）。実行本体（道具が実際にすること）は依然 端末側にある。
 
 ADR-1094 の肝（移植元との違い）:
   VPS からは端末に届かない（端末に穴を開けないのが本設計の価値）。だから
@@ -65,6 +69,12 @@ PATH_FILE = DATA_DIR / "path.txt"
 # 「本当に ChatGPT が呼んだか」を判定する記録なので、試験の行が混ざると濁る。
 CALLS_LOG = Path(os.environ.get("SECRETARY_CALLS_LOG", str(DATA_DIR / "calls.jsonl")))
 ACCESS_LOG = Path(os.environ.get("SECRETARY_ACCESS_LOG", str(DATA_DIR / "access.jsonl")))
+# 便A（ADR-1094 道具一覧カタログ化）: 端末が device/hello で申告した道具の一覧の
+# 写し。書き換えられる場所は端末だけ（受付はここを読むだけ）なので、正本は
+# 端末の実装のまま1つで、ここは派生物。
+DEVICE_CATALOG_FILE = Path(
+    os.environ.get("SECRETARY_DEVICE_CATALOG_FILE", str(DATA_DIR / "device-tools.json"))
+)
 
 HOST = os.environ.get("SECRETARY_HOST", "127.0.0.1")
 PORT = int(os.environ.get("SECRETARY_PORT", "8766"))
@@ -101,6 +111,15 @@ ERROR_LABEL_INVALID = (
     "label は important（重要） / noise（雑音） / clear（ラベル解除） の"
     "いずれかで指定してください。"
 )
+# 便A: 写し（DEVICE_CATALOG_FILE）に名前が無い道具を呼ばれたときの拒否理由。
+# D15。端末には絶対に投げない（call_device_tool を呼ぶ前に弾く）。
+ERROR_UNKNOWN_TOOL = (
+    "その道具は端末が申告していません。端末のアプリを確認するか、"
+    "最新の一覧を取得し直してください。"
+)
+# 写しに名前はあるが、受付側にまだその道具の実行コード（handle_tool_call）が
+# 無いとき（便Aの範囲外・将来道具を増やしたときの受け皿）。
+ERROR_TOOL_NOT_IMPLEMENTED = "その道具は申告されていますが、受付側に実行の対応がまだありません。"
 
 LABEL_JA = {"important": "重要", "noise": "雑音", "clear": "ラベル解除"}
 
@@ -120,131 +139,16 @@ AD_LIKELY_NOTE = (
 )
 
 # ---------------------------------------------------------------------------
-# 道具の定義
-# OpenAI の公式ガイドが求める形に合わせてある:
-#   - description は "Use this when ..." の形で、英語を主にする
-#   - 読み取り専用かどうかを annotations で明示する
-#   - missed_calls は引数なし（引数付きの道具が安全検査で弾かれる報告がある
-#     ため。日数は7日固定でよい）
+# 道具の一覧（カタログ）
+#
+# 便A（ADR-1094 道具一覧カタログ化）: 道具の名乗り（name・title・description・
+# inputSchema・annotations・requires_human）の正本は端末側に移した
+# （tools/phone-secretary-app の Tool 実装・ToolCatalog）。受付はここに表を
+# 持たない。端末が POST /<prefix>/device/hello で申告した一覧を、受け取った
+# ときにそのまま「読み取り専用の写し」として保存し（save_device_catalog）、
+# tools/list はその写しから返す（device_catalog_tools）。申告が一度も無い
+# ときは空を返す（嘘の一覧を作らない）。
 # ---------------------------------------------------------------------------
-
-TOOL_MISSED_CALLS = {
-    "name": "missed_calls",
-    "title": "Missed calls (last 7 days)",
-    "description": (
-        "Returns a voice-friendly Japanese summary of missed phone calls from "
-        "the last 7 days, grouped into four categories: callers the user "
-        "likely recognizes, callers that need a decision (a mobile/landline/"
-        "unknown number with no 90-day history before this), numbers likely "
-        "to be ads/sales calls (a toll-free/navidial/IP number with no 90-day "
-        "history before this), and routine/noise numbers. Use this when the "
-        "user asks about missed calls, who called, or whether they need to "
-        "call anyone back. Takes no parameters. Read-only: it only reads call "
-        "history on the device and never returns raw phone numbers (numbers "
-        "are always masked). When reporting to the user, always include the "
-        "counts of all four categories and today's count; never omit or "
-        "summarize away the numbers. "
-        "（直近7日の不在着信を、読み上げやすい日本語の要約にして返す。4区分"
-        "（心当たり/要確認/広告営業の可能性/いつもの番号）。引数なし・読み取り"
-        "専用。生の電話番号は出さない。）"
-    ),
-    "inputSchema": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": False,
-    },
-    "annotations": {
-        "title": "Missed calls (last 7 days)",
-        "readOnlyHint": True,
-        "destructiveHint": False,
-        "idempotentHint": True,
-        "openWorldHint": False,
-    },
-}
-
-TOOL_CALL_BACK = {
-    "name": "call_back",
-    "title": "Open dialer for a missed caller",
-    "description": (
-        "Opens the phone app's dial screen pre-filled with the number for the "
-        "caller identified by id (an id returned by missed_calls). Use this "
-        "when the user wants to call someone back after reviewing missed "
-        "calls. IMPORTANT: this does NOT place the call — it only opens the "
-        "dial screen; the user must tap the call button themselves. Requires "
-        "the id from a recent missed_calls call; raw phone numbers are never "
-        "passed in or returned. "
-        "（電話を発信するのではなく、番号入りで電話アプリを開くだけ。発信は"
-        "本人がタップする。idはmissed_callsで取得したものを使う。）"
-    ),
-    "inputSchema": {
-        "type": "object",
-        "properties": {
-            "id": {
-                "type": "string",
-                "description": (
-                    "The caller id returned by missed_calls "
-                    "(e.g. 'c_ab12cd34')."
-                ),
-            },
-        },
-        "required": ["id"],
-        "additionalProperties": False,
-    },
-    "annotations": {
-        "title": "Open dialer for a missed caller",
-        "readOnlyHint": False,
-        "destructiveHint": False,
-        "idempotentHint": False,
-        "openWorldHint": False,
-    },
-}
-
-TOOL_LABEL_CALLER = {
-    "name": "label_caller",
-    "title": "Label a caller",
-    "description": (
-        "Marks a caller (identified by id, from missed_calls) as 'important' "
-        "(always show by name), 'noise' (routine/spam — fold into the noise "
-        "count), or 'clear' (remove any existing label). Use this when the "
-        "user wants to remember a caller as important, or to stop a number "
-        "from showing up for review. Requires the id from a recent "
-        "missed_calls call; raw phone numbers are never passed in or "
-        "returned. "
-        "（相手を『重要』『雑音』『ラベル解除』のいずれかに分類する。idは"
-        "missed_callsで取得したものを使う。）"
-    ),
-    "inputSchema": {
-        "type": "object",
-        "properties": {
-            "id": {
-                "type": "string",
-                "description": (
-                    "The caller id returned by missed_calls "
-                    "(e.g. 'c_ab12cd34')."
-                ),
-            },
-            "label": {
-                "type": "string",
-                "enum": ["important", "noise", "clear"],
-                "description": (
-                    "important: always show by name. noise: routine/spam, "
-                    "folded into the noise count. clear: remove the label."
-                ),
-            },
-        },
-        "required": ["id", "label"],
-        "additionalProperties": False,
-    },
-    "annotations": {
-        "title": "Label a caller",
-        "readOnlyHint": False,
-        "destructiveHint": False,
-        "idempotentHint": True,
-        "openWorldHint": False,
-    },
-}
-
-TOOL_DEFS = [TOOL_MISSED_CALLS, TOOL_CALL_BACK, TOOL_LABEL_CALLER]
 
 # MCP の instructions。先頭512字が重視されるという公式記述に合わせ、
 # 何のサーバーで何ができるかを最初に短く書く。
@@ -331,6 +235,8 @@ MCP_PATH = f"/{PREFIX}/mcp"
 DEVICE_PULL_PATH = f"/{PREFIX}/device/pull"
 DEVICE_RESULT_PATH = f"/{PREFIX}/device/result"
 DEVICE_APPROVE_PATH = f"/{PREFIX}/device/approve"
+# 便A（ADR-1094 道具一覧カタログ化）: 端末が道具の一覧を申告する経路。
+DEVICE_HELLO_PATH = f"/{PREFIX}/device/hello"
 AUTHORIZE_STATUS_PATH = f"/{PREFIX}/authorize/status"
 
 # ---------------------------------------------------------------------------
@@ -466,6 +372,102 @@ def print_access_line(http_method, masked_path, status, rpc_method=None, tool=No
     if ua is not None:
         parts.append(f"ua={ua}")
     print(" ".join(parts), flush=True)
+
+
+# ---------------------------------------------------------------------------
+# 便A（ADR-1094 道具一覧カタログ化）: 端末の申告の写し
+#
+# 端末が POST /device/hello で送ってきた一覧を、そのまま1ファイルに保存する
+# （書き換えるのは端末だけ・受付はここを読むだけの派生物）。tools/list・
+# tools/call はこの写しを見て答える。写しが無い（一度も申告が無い）ときは
+# 空の一覧として扱う（嘘の一覧を作らない）。
+# ---------------------------------------------------------------------------
+
+_catalog_lock = threading.Lock()
+
+
+def save_device_catalog(catalog_hash: str, tools: list) -> None:
+    """端末の申告をそのまま写しに保存する（受け取った時刻・指紋も残す）。
+
+    壊れた書き込み（プロセスが途中で落ちる等）で既存の写しを失わないよう、
+    一時ファイルに書いてから置き換える（os.replace はアトミック）。
+    """
+    record = {
+        "catalog_hash": catalog_hash,
+        "tools": tools,
+        "received_at": iso_jst(),
+    }
+    with _catalog_lock:
+        try:
+            DEVICE_CATALOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path = DEVICE_CATALOG_FILE.with_name(DEVICE_CATALOG_FILE.name + ".tmp")
+            tmp_path.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp_path, DEVICE_CATALOG_FILE)
+        except OSError:
+            # 書き込み失敗でサーバーを落とさない（次の hello でまた上書きされる）。
+            pass
+
+
+def load_device_catalog() -> dict | None:
+    """写しをそのまま読む。無い・壊れている・形が崩れているときは None。"""
+    try:
+        raw = DEVICE_CATALOG_FILE.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    try:
+        record = json.loads(raw)
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(record, dict) or not isinstance(record.get("tools"), list):
+        return None
+    return record
+
+
+def device_catalog_tools() -> list:
+    """写しの道具の一覧（名乗りの配列）。写しが無ければ空リスト。"""
+    record = load_device_catalog()
+    if record is None:
+        return []
+    return record.get("tools") or []
+
+
+# MCP の道具の形で決まっている項目だけ（modelcontextprotocol.io の Tool）。
+# 端末の申告には受付の内部で使う印（requires_human など）も入るが、脳に見せる
+# 一覧には出さない: ①標準に無い項目を足すと相手側の道具の検査で弾かれる恐れが
+# ある（ChatGPT で形が原因の不受理が過去にあった）②requires_human は受付が承認を
+# 要求するかどうかを決めるための印で、脳に知らせる必要がない。
+# 「どの項目を線に出すか」は約束（プロトコル）の話なので受付の持ち分。名乗りの
+# 中身の正本は端末のまま。
+_MCP_TOOL_FIELDS = ("name", "title", "description", "inputSchema", "outputSchema", "annotations")
+
+
+def _tool_for_protocol(tool: dict) -> dict:
+    """申告から、脳に見せてよい項目だけを取り出す。"""
+    return {k: tool[k] for k in _MCP_TOOL_FIELDS if k in tool}
+
+
+def _device_catalog_tool_names() -> set:
+    return {
+        t.get("name")
+        for t in device_catalog_tools()
+        if isinstance(t, dict) and isinstance(t.get("name"), str)
+    }
+
+
+def _tool_call_rejection_reason(name) -> str | None:
+    """tools/call の名前チェック（D15）。拒否なら理由文、通すなら None。
+
+    写しが完全に空（一度も申告が無い）ときはここでは拒否しない。D14（一度も
+    申告が無いと tools/call が「端末が取りに来ていません」になる）は、
+    call_device_tool 側の端末 stale 判定が既に担っている（起動直後・申告前は
+    device_catalog_tools() が空になるのは一瞬で、ここで早期に拒否すると
+    申告前に既存3本の道具が一律「知らない道具」になってしまう）。
+    写しがあって name がその中に無いときだけ拒否する。
+    """
+    names = _device_catalog_tool_names()
+    if names and name not in names:
+        return ERROR_UNKNOWN_TOOL
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -887,13 +889,20 @@ def tool_label_caller(arguments):
 
 
 def handle_tool_call(name, arguments):
+    """写しに名前がある（_tool_call_rejection_reason が通した）道具の実行。
+
+    便Aでは3本（missed_calls/call_back/label_caller）だけ受付側に実行コード
+    がある。写しに名前はあるが受付がまだ実行コードを持たない道具（将来、
+    端末だけ先に増やした場合）は ERROR_TOOL_NOT_IMPLEMENTED で答える
+    （端末には投げない・新しい道具を足すのは便Cの範囲）。
+    """
     if name == "missed_calls":
         return tool_missed_calls()
     if name == "call_back":
         return tool_call_back(arguments)
     if name == "label_caller":
         return tool_label_caller(arguments)
-    return _tool_result("unknown tool", True)
+    return _tool_result(ERROR_TOOL_NOT_IMPLEMENTED, True)
 
 
 # ---------------------------------------------------------------------------
@@ -1099,9 +1108,11 @@ class Handler(BaseHTTPRequestHandler):
             return 200, method, None
 
         if method == "tools/list":
+            # 便A: 一覧の正本は端末の申告の写し（device_catalog_tools）。写しが
+            # 無ければ空（嘘の一覧を作らない）。
             allowed_tools = [
-                t for t in TOOL_DEFS
-                if oauth.TOOL_REQUIRED_SCOPE.get(t["name"]) in scopes
+                _tool_for_protocol(t) for t in device_catalog_tools()
+                if isinstance(t, dict) and oauth.required_scope_for_tool(t.get("name")) in scopes
             ]
             resp = {"jsonrpc": "2.0", "id": rpc_id, "result": {"tools": allowed_tools}}
             record_call(method, None, rpc_id, ua, remote, None)
@@ -1111,7 +1122,7 @@ class Handler(BaseHTTPRequestHandler):
         if method == "tools/call":
             params = data.get("params") or {}
             name = params.get("name")
-            required_scope = oauth.TOOL_REQUIRED_SCOPE.get(name)
+            required_scope = oauth.required_scope_for_tool(name)
             if required_scope is not None and required_scope not in scopes:
                 status = self._send_insufficient_scope(required_scope)
                 oauth.log_auth_event(
@@ -1119,7 +1130,9 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return status, method, name
             arguments = params.get("arguments") or {}
-            result = handle_tool_call(name, arguments)
+            # 便A D15: 写しに無い名前は端末に投げる前に拒否する。
+            rejection = _tool_call_rejection_reason(name)
+            result = _tool_result(rejection, True) if rejection else handle_tool_call(name, arguments)
             resp = {"jsonrpc": "2.0", "id": rpc_id, "result": result}
             record_call(method, name, rpc_id, ua, remote, None)
             self._send_json(200, resp)
@@ -1262,6 +1275,11 @@ class Handler(BaseHTTPRequestHandler):
             if body is None:
                 return
             status = self._do_device_approve(body)
+        elif path == DEVICE_HELLO_PATH:
+            body = self._read_body()
+            if body is None:
+                return
+            status = self._do_device_hello(body)
         else:
             self._send_json(404, {"error": "not found"})
             status = 404
@@ -1417,6 +1435,50 @@ class Handler(BaseHTTPRequestHandler):
             return 400
         # "already_resolved" も含め、成功は 200（端末の再送が事故にならないよう
         # 冪等に扱う）。
+        self._send_json(200, {"ok": True})
+        return 200
+
+    def _do_device_hello(self, body):
+        """便A（ADR-1094 道具一覧カタログ化）: 端末が道具の一覧を申告する。
+
+        見張りの開始時と、端末側の一覧の指紋（catalog_hash）が変わったときに
+        端末から呼ばれる。受け取ったものをそのまま写しに保存するだけ（受付は
+        内容を検証・加工しない。道具の名乗りの正本は端末側）。
+        """
+        err_status, err_body = self._device_auth_error()
+        if err_status:
+            self._send_json(err_status, err_body)
+            return err_status
+        try:
+            payload = json.loads(body.decode("utf-8")) if body else {}
+        except (ValueError, UnicodeDecodeError):
+            self._send_json(400, {"error": "invalid_request"})
+            return 400
+        if not isinstance(payload, dict):
+            self._send_json(400, {"error": "invalid_request"})
+            return 400
+
+        catalog_hash = payload.get("catalog_hash")
+        tools = payload.get("tools")
+        if not isinstance(catalog_hash, str) or not catalog_hash:
+            self._send_json(
+                400,
+                {"error": "invalid_request", "error_description": "catalog_hash is required"},
+            )
+            return 400
+        if not isinstance(tools, list) or not all(
+            isinstance(t, dict) and isinstance(t.get("name"), str) and t.get("name") for t in tools
+        ):
+            self._send_json(
+                400,
+                {
+                    "error": "invalid_request",
+                    "error_description": "tools must be an array of tool objects with a name",
+                },
+            )
+            return 400
+
+        save_device_catalog(catalog_hash, tools)
         self._send_json(200, {"ok": True})
         return 200
 

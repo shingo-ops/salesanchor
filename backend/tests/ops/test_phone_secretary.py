@@ -129,6 +129,15 @@ class Server:
             "POST", f"{self.base_url}/{self.prefix}/device/approve", body=payload, headers=headers
         )
 
+    def hello(self, catalog_hash, tools, token=DEVICE_TOKEN):
+        headers = {}
+        if token is not None:
+            headers["Authorization"] = f"Bearer {token}"
+        payload = {"catalog_hash": catalog_hash, "tools": tools}
+        return _http(
+            "POST", f"{self.base_url}/{self.prefix}/device/hello", body=payload, headers=headers
+        )
+
     def status(self, approval_id):
         return _http(
             "GET",
@@ -640,6 +649,130 @@ def test_unwritable_data_dir_fails_fast_with_a_readable_reason(tmp_path):
     assert "appuser" in proc.stderr
 
 
+# ---------------------------------------------------------------------------
+# 7. 便A（ADR-1094 道具一覧カタログ化）: 端末が申告した一覧が正本
+#
+#   - device/hello で申告した通りの中身が tools/list に出る（写しの往復）
+#   - 申告が一度も無いときは tools/list が空
+#   - 写しに無い名前の tools/call は、端末に投げずに拒否する
+# ---------------------------------------------------------------------------
+
+
+def _sample_tool_decl(name="missed_calls", **overrides):
+    decl = {
+        "name": name,
+        "title": "Missed calls (last 7 days)",
+        "description": "Returns a voice-friendly Japanese summary of missed calls.",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+        "annotations": {
+            "title": "Missed calls (last 7 days)",
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        "requires_human": False,
+    }
+    decl.update(overrides)
+    return decl
+
+
+def test_device_hello_wrong_token_401(server: Server):
+    status, resp = server.hello("hash-1", [_sample_tool_decl()], token="not-the-right-token")
+    assert status == 401, resp
+
+
+def test_device_hello_saves_catalog_file(server: Server):
+    """写し: device/hello の中身が SECRETARY_DATA_DIR 配下の1ファイルに
+    そのまま保存される（受け取った時刻・指紋も残る）。"""
+    tools = [_sample_tool_decl("missed_calls")]
+    status, resp = server.hello("hash-xyz", tools)
+    assert status == 200, resp
+    assert resp == {"ok": True}
+
+    catalog_path = server.data_dir / "device-tools.json"
+    assert catalog_path.exists()
+    saved = json.loads(catalog_path.read_text(encoding="utf-8"))
+    assert saved["catalog_hash"] == "hash-xyz"
+    assert saved["tools"] == tools
+    assert saved["received_at"]
+
+
+def test_tools_list_reflects_device_hello_exactly(server: Server):
+    """D12: tools/list は端末の申告（名前・説明・引数の形）をそのまま返す。"""
+    tools = [
+        _sample_tool_decl("missed_calls"),
+        _sample_tool_decl(
+            "call_back",
+            title="Open dialer for a missed caller",
+            description="Opens the phone app's dial screen for a missed caller.",
+            inputSchema={
+                "type": "object",
+                "properties": {"id": {"type": "string", "description": "caller id"}},
+                "required": ["id"],
+                "additionalProperties": False,
+            },
+            annotations={
+                "title": "Open dialer for a missed caller",
+                "readOnlyHint": False,
+                "destructiveHint": False,
+                "idempotentHint": False,
+                "openWorldHint": False,
+            },
+        ),
+    ]
+    status, resp = server.hello("hash-abc123", tools)
+    assert status == 200, resp
+
+    token = server.mint_access_token()
+    status, mcp_resp = server.mcp_call("tools/list", token=token)
+    assert status == 200, mcp_resp
+    # MCP で決まっている項目は申告そのまま。受付の内部で使う印（requires_human）は
+    # 線に出さない（標準に無い項目で相手の道具の検査に弾かれるのを避ける）。
+    expected = [{k: v for k, v in t.items() if k != "requires_human"} for t in tools]
+    assert mcp_resp["result"]["tools"] == expected
+    assert all("requires_human" not in t for t in mcp_resp["result"]["tools"])
+
+    # 一方で写しには印が残っている（便Bで承認を要求するのに使う）。
+    saved = json.loads((server.data_dir / "device-tools.json").read_text(encoding="utf-8"))
+    assert saved["tools"] == tools
+
+
+def test_tools_list_empty_when_device_never_said_hello(server: Server):
+    """D14前半: 一度も申告が無いときは tools/list が空（嘘の一覧を作らない）。"""
+    token = server.mint_access_token()
+    status, resp = server.mcp_call("tools/list", token=token)
+    assert status == 200, resp
+    assert resp["result"]["tools"] == []
+
+
+def test_tools_call_rejects_name_not_in_device_catalog(server: Server):
+    """D15: 写しに無い名前の tools/call は、端末の行列に積む前に拒否する。
+
+    device/hello では missed_calls と call_back しか申告していない状態で
+    label_caller（受付側には実行コードがある既知の名前）を呼び、それでも
+    「写しに無い」として拒否されること・端末に一切投げていないこと
+    （queue_depth が増えない）を確かめる。
+    """
+    tools = [
+        _sample_tool_decl("missed_calls"),
+        _sample_tool_decl("call_back", title="Open dialer", description="opens dialer"),
+    ]
+    status, resp = server.hello("hash-partial", tools)
+    assert status == 200, resp
+
+    token = server.mint_access_token()
+    status, mcp_resp = server.mcp_call(
+        "tools/call", {"name": "label_caller", "arguments": {}}, token=token
+    )
+    assert status == 200, mcp_resp
+    result = mcp_resp["result"]
+    assert result["isError"] is True
+    assert "端末が申告していません" in result["content"][0]["text"]
+
+    status, h = server.health()
+    assert status == 200, h
+    assert h["queue_depth"] == 0
 def test_set_passphrase_from_env_sets_and_verifies(tmp_path):
     """配備が人の手を借りずに合言葉を設定できる（ADR-1094）。
 
