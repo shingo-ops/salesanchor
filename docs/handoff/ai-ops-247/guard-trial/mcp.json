@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "relay": {
+      "command": "/home/ops-agent/.bun/bin/bun",
+      "args": ["/opt/ops-guard-trial/relay-mcp.ts"]
+    }
+  }
+}

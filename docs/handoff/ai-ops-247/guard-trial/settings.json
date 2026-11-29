@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "defaultMode": "dontAsk",
+    "blockReadsOutsideWorkingDirectories": true,
+    "allow": ["mcp__relay__relay_ping"],
+    "deny": ["Read(//home/ops-agent/.claude/.credentials.json)"]
+  }
+}
