@@ -35,7 +35,7 @@ adb shell am start -n jp.salesanchor.phonesecretary/.MainActivity
 
 ## 受付への接続設定
 
-`/sdcard/salesanchor/phone-secretary/cloud.json` に1つだけ置く。
+/sdcard/salesanchor/phone-secretary/cloud.json に1つだけ置く。
 
 ```json
 {"base":"https://secretary.salesanchor.jp","prefix":"<秘密の経路名>","device_token":"<端末の鍵>"}

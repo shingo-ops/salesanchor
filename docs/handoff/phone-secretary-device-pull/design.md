@@ -14,7 +14,7 @@
 
 | 追加したもの | 役割 |
 |---|---|
-| `CloudConfig` | `/sdcard/salesanchor/phone-secretary/cloud.json`（`base` / `prefix` / `device_token`）を読んで検査する。`https://` 必須（試験用の `http://127.0.0.1` のみ例外）。ファイルの更新時刻を見て読み直す |
+| `CloudConfig` | /sdcard/salesanchor/phone-secretary/cloud.json（`base` / `prefix` / `device_token`）を読んで検査する。`https://` 必須（試験用の `http://127.0.0.1` のみ例外）。ファイルの更新時刻を見て読み直す |
 | `CloudClient` | 受付への POST（`Authorization: Bearer`・転送追従なし・接続10秒/読み取り60秒・応答は256KiBで打ち切り・`Connection: close`） |
 | `CloudLinkWorker` | `device/pull` →（道具なら実行して `device/result`／承認なら通知を出して即座に次の pull）の見張り。401は10分待ち・503は5分待ち・通信失敗は5→10→20→40→60秒 |
 | `CloudLinkLogger` | `cloud.jsonl` に1行ずつ記録（時刻・事象・kind・name・HTTP status・所要ミリ秒・待ち秒数）。鍵・経路名・生の電話番号は書かない。1MiBで `.1` へ |
@@ -28,7 +28,7 @@
 - **人を待つ間 pull を止めない**: 承認は通知に渡して即座に次の pull へ戻る。止めると「承認待ちの2分間、道具が全部無反応」になる。
 - **承認画面に出すのは3点**: 相手の名乗り（＋「自分で名乗った名前です」の注意書き）・求めている権限・要求時刻と残り時間。`client_name` は相手の自称なので、それだけでは判断材料にならない。
 - **秘密は画面にも記録にも出さない**: 経路名（prefix）と端末の鍵は記録しない。例外の記録も**例外クラス名だけ**（`HttpURLConnection` の例外メッセージに URL が混ざる経路があるため）。
-- **鍵を直したらすぐ効く**: 401で10分待っている間も `cloud.json` の更新を10秒ごとに見て、書き換わっていたら待つのを打ち切る（アプリを開き直させない）。
+- **鍵を直したらすぐ効く**: 401で10分待っている間も cloud.json の更新を10秒ごとに見て、書き換わっていたら待つのを打ち切る（アプリを開き直させない）。
 
 ## 直した不具合（実測して見つけたもの）
 
@@ -56,11 +56,11 @@ E ActivityTaskManager: Background activity launch blocked! goo.gle/android-bal
 | D4: 人が通知→許可を押すと鍵が出る | 通知をタップ→承認画面→「許可」を押し、code と access token を確認 | 画面に3点（名乗り・権限・要求時刻＋残り55秒）が出て、押下で 67.6秒時点に `allowed`→token 発行 |
 | D5: 端末が取りに来ていないとき道具は待たない | アプリを止めて60秒以上置き、道具を呼ぶ | 0.03秒で `isError` ＋「端末が取りに来ていません」 |
 | D6: 鍵が違うとき連打しない | 誤った `device_token` を置き、`cloud.jsonl` の401の数と次の試行間隔を見る | 401は**1回だけ**記録し10分待ちに入った。通知「端末の鍵が違います」も出た |
-| D7: 鍵を直したらアプリを開き直さずに復帰する | 10分待ちの最中に `cloud.json` を正しい値へ戻し、次の pull 成功までを測る | 戻してから**27秒**で pull 成功 |
+| D7: 鍵を直したらアプリを開き直さずに復帰する | 10分待ちの最中に cloud.json を正しい値へ戻し、次の pull 成功までを測る | 戻してから**27秒**で pull 成功 |
 | D8: ローカル窓口の振る舞いを変えていない | 旧版(0.1.0)と新版で `/health` `/missed` `/callback` `/label` の応答を突き合わせる | 誤 id・誤ラベル・鍵なしの応答は**完全同一**（`{"error":"id not found"}` 404 等）。`/missed` もキーと件数が一致 |
 | D9: かけ直しが嘘をつかない | ロック中と解除後で `call_back` を呼び、画面の焦点を確認 | ロック中=「通知をタップしてください」＋通知を出す／解除後=電話アプリ（`com.samsung.android.dialer`）が前面に出た |
 
-測り方の再現: 受付を手元に1つ立て（`SECRETARY_DATA_DIR` を試験用にして `python -m app.ops.phone_secretary.server`）、端末の `cloud.json` をその受付に向けると、VPS を使わずに D1〜D9 を測れる。**手元の受付は端末の中なので、画面が消えている間は待ち時間が伸びる（25秒の待ちが41〜70秒になる実測）**。VPS では伸びない。
+測り方の再現: 受付を手元に1つ立て（`SECRETARY_DATA_DIR` を試験用にして `python -m app.ops.phone_secretary.server`）、端末の cloud.json をその受付に向けると、VPS を使わずに D1〜D9 を測れる。**手元の受付は端末の中なので、画面が消えている間は待ち時間が伸びる（25秒の待ちが41〜70秒になる実測）**。VPS では伸びない。
 
 ## やらないこと（意図的に繋がない）
 
@@ -75,7 +75,7 @@ E ActivityTaskManager: Background activity launch blocked! goo.gle/android-bal
    — **これを忘れると承認の通知が出ない**（新規インストールの既定は `importance=NONE`・`appops` では直らず、この付与で `DEFAULT` になることを実測）。
 3. `adb shell appops set jp.salesanchor.phonesecretary SYSTEM_ALERT_WINDOW allow`（背景からの電話アプリ起動の除外）
 4. `adb shell dumpsys deviceidle whitelist +jp.salesanchor.phonesecretary`（省電力で間引かれないように）
-5. `cloud.json` を置く（`base` / `prefix` / `device_token`。経路名と鍵は VPS 側の正本から取る）
+5. cloud.json を置く（`base` / `prefix` / `device_token`。経路名と鍵は VPS 側の正本から取る）
 6. アプリを開く（`am start -n jp.salesanchor.phonesecretary/.MainActivity`）＝ここで見張りが始まる
 
 ## 外部・過去事例
