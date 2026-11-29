@@ -53,3 +53,10 @@ monitors:
     interval: 60
     register: true
     description: "Sales Anchor LP（Astro）"
+
+  - name: "LINE取込 端末の合図"
+    url: "https://api.salesanchor.jp/api/health/line-import"
+    type: http
+    interval: 300
+    register: true
+    description: "端末の定期点検からの経過時間。しきい値超過で503"

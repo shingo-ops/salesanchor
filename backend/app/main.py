@@ -62,6 +62,7 @@ from app.routers import (
     goals,  # ダッシュボード強化: 目標管理
     google_calendar,  # Google Calendar OAuth 連携
     health,
+    health_line_import,  # LINE取込 端末の合図（heartbeat）の鮮度監視
     integrations,  # API連携 (Googleドライブ 保存テスト 等)
     inventory_aggregated,  # 在庫集計エンドポイント (series x condition ピボット)
     inventory_offers,  # Sprint 11 / F11 AC11.5: 仕入元現在オファー admin CRUD
@@ -258,6 +259,8 @@ register_metrics(app)
 # --- 認証不要なルーター（明示的に除外） ---
 # /api/health はバージョンなし（監視ツールが固定URLを使うため）
 app.include_router(health.router, prefix="/api", tags=["health"])
+# /api/health/line-import は端末の合図の鮮度。監視ツールが固定URLを使うためバージョンなし。
+app.include_router(health_line_import.router, prefix="/api", tags=["health"])
 # /api/v1/auth にバージョン管理を適用
 app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
 

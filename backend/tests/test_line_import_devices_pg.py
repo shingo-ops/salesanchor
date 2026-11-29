@@ -41,8 +41,11 @@ async def pg():
         migration = (Path(__file__).resolve().parents[2]/'migrations/20260912_160000_line_import_devices.sql').read_text()
         await owner.execute(migration)
         await owner.execute(migration)
+        heartbeat_migration = (Path(__file__).resolve().parents[2]/'migrations/20261128_210000_add_line_import_device_heartbeat.sql').read_text()
+        await owner.execute(heartbeat_migration)
+        await owner.execute(heartbeat_migration)
         columns = await owner.fetch("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='line_import_devices'")
-        assert {'token_hash','owner_user_id','revoked_at','expires_at'} <= {r[0] for r in columns}
+        assert {'token_hash','owner_user_id','revoked_at','expires_at','last_heartbeat_at'} <= {r[0] for r in columns}
         assert 'token' not in {r[0] for r in columns}
         engine = create_async_engine(urlunsplit(app_url._replace(path='/'+name)), echo=False)
         yield async_sessionmaker(engine, expire_on_commit=False), owner
@@ -77,6 +80,32 @@ async def test_complete_device_lifecycle_and_revocation(pg):
         await svc.revoke(db, user, uuid.UUID(approved['id']))
         with pytest.raises(HTTPException): await svc.authenticate(db, token)
         with pytest.raises(HTTPException): await svc.status(db, token)
+
+
+async def test_heartbeat_records_signal_without_extending_expiry(pg):
+    sessions, owner = pg
+    token = 'sali1_' + 'd' * 43
+    user = SimpleNamespace(id=1, email='test@example.invalid')
+    async with sessions() as db:
+        # 承認前・端末がまだ一度も合図を送っていない状態では newest_heartbeat は None。
+        assert await svc.newest_heartbeat(db) is None
+        started = await svc.start(db, svc.digest(token), 'phone', 'local-test')
+        approved = await svc.approve(db, user, started['user_code'])
+        verified = await svc.authenticate(db, token)
+        before = await owner.fetchval(
+            'SELECT expires_at FROM public.line_import_devices WHERE id=$1', verified.device_id)
+        await svc.heartbeat(db, verified.device_id)
+        row = await owner.fetchrow(
+            'SELECT expires_at, last_heartbeat_at FROM public.line_import_devices WHERE id=$1', verified.device_id)
+        assert row['last_heartbeat_at'] is not None
+        # used() と違い、合図だけでは expires_at を延ばさない（実取り込みに紐づけたままにする）。
+        assert row['expires_at'] == before
+        newest = await svc.newest_heartbeat(db)
+        assert newest is not None
+        # 失効した端末は newest_heartbeat の対象から外れる。
+        await svc.revoke(db, user, uuid.UUID(approved['id']))
+        assert await svc.newest_heartbeat(db) is None
+        with pytest.raises(HTTPException): await svc.authenticate(db, token)
 
 
 async def test_approval_is_single_use_even_concurrently(pg):
