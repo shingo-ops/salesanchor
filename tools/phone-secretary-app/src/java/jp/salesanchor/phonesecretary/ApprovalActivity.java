@@ -24,7 +24,10 @@ import java.util.TimeZone;
  * 承認待ちの画面。ADR-1094の要件通り3点を必ず出す:
  *   1. 相手の名乗り（client_name）＋「これは相手が自分で名乗った名前です」の注意書き
  *   2. 求めている権限（scope）
- *   3. 要求時刻（created_at、JST）＋残り時間のカウントダウン（created_at + 120秒）
+ *   3. 要求時刻（created_at、JST）＋残り時間のカウントダウン
+ * 期限の正本は受付だけ（端末に決め打ちを持たない）。残り時間は
+ * CloudLinkWorkerが受付のexpires_in_secondsから計算したEXTRA_DEADLINE_MILLIS
+ * （端末の時計での絶対時刻）をIntentで受け取り、それを表示するだけにする。
  * ボタン「許可」「拒否」を押したら裏のスレッドでdevice/approveを送り、結果を画面に
  * 出して閉じる。電話番号は画面にも通知にも一切出さない。
  */
@@ -32,8 +35,9 @@ public class ApprovalActivity extends Activity {
 
     private static final String TAG = "SAPhoneSecretary";
     static final String EXTRA_JOB_JSON = "job_json";
-    // 受付側のTTL（SECRETARY_DEVICE_TOKENの承認TTL）と同じ120秒。
-    private static final long APPROVAL_TTL_MS = 120_000L;
+    // 端末の時計での絶対時刻（long）。CloudLinkWorkerが受付のexpires_in_secondsを
+    // 受け取った時刻を起点に計算する。0以下・未指定なら期限不明。
+    static final String EXTRA_DEADLINE_MILLIS = "deadline_millis";
     private static final TimeZone JST = TimeZone.getTimeZone("Asia/Tokyo");
     private static final long COUNTDOWN_TICK_MS = 1000L;
 
@@ -77,11 +81,13 @@ public class ApprovalActivity extends Activity {
         allowButton = (Button) findViewById(R.id.approval_allow_button);
         denyButton = (Button) findViewById(R.id.approval_deny_button);
 
-        String jobJson = getIntent() != null ? getIntent().getStringExtra(EXTRA_JOB_JSON) : null;
+        Intent intent = getIntent();
+        String jobJson = intent != null ? intent.getStringExtra(EXTRA_JOB_JSON) : null;
         if (!bindJob(jobJson)) {
             finish();
             return;
         }
+        deadlineMillis = intent != null ? intent.getLongExtra(EXTRA_DEADLINE_MILLIS, 0L) : 0L;
 
         allowButton.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -113,6 +119,7 @@ public class ApprovalActivity extends Activity {
         if (!bindJob(jobJson)) {
             return;
         }
+        deadlineMillis = intent.getLongExtra(EXTRA_DEADLINE_MILLIS, 0L);
         decided = false;
         resultText.setText("");
         setButtonsEnabled(true);
@@ -155,7 +162,6 @@ public class ApprovalActivity extends Activity {
 
             long createdAtMillis = parseIso8601(job.optString("created_at", ""));
             long effectiveCreatedAtMillis = createdAtMillis > 0 ? createdAtMillis : System.currentTimeMillis();
-            deadlineMillis = effectiveCreatedAtMillis + APPROVAL_TTL_MS;
 
             clientNameText.setText(getString(R.string.approval_client_name_format, clientName));
             scopeText.setText(getString(
@@ -171,6 +177,13 @@ public class ApprovalActivity extends Activity {
 
     private void updateCountdown() {
         if (decided) {
+            return;
+        }
+        if (deadlineMillis <= 0) {
+            // 受付から残り秒数が届いていない（期限不明）。数字は出さず案内文言
+            // のみ出す。本当の期限判定は受付（_maybe_expire）が行うので、
+            // ここではボタンは押せるままにする。
+            countdownText.setText(getString(R.string.approval_countdown_unknown));
             return;
         }
         long remainingMs = deadlineMillis - System.currentTimeMillis();

@@ -26,8 +26,12 @@ final class ApprovalManager {
     private ApprovalManager() {
     }
 
-    /** 承認待ちの仕事票を通知する。タップでApprovalActivityを開く。 */
-    static void show(Context context, JSONObject job) {
+    /**
+     * 承認待ちの仕事票を通知する。タップでApprovalActivityを開く。
+     * deadlineMillisは端末の時計での絶対時刻（受付のexpires_in_secondsを
+     * 受け取った時刻を起点に変換済み）。0以下なら期限不明。
+     */
+    static void show(Context context, JSONObject job, long deadlineMillis) {
         JSONObject arguments = job.optJSONObject("arguments");
         if (arguments == null) {
             arguments = new JSONObject();
@@ -42,6 +46,7 @@ final class ApprovalManager {
         Intent intent = new Intent(context, ApprovalActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         intent.putExtra(ApprovalActivity.EXTRA_JOB_JSON, job.toString());
+        intent.putExtra(ApprovalActivity.EXTRA_DEADLINE_MILLIS, deadlineMillis);
 
         PendingIntent pendingIntent = PendingIntent.getActivity(
                 context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT);

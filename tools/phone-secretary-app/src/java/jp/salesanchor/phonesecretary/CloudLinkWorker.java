@@ -139,8 +139,14 @@ final class CloudLinkWorker implements Runnable {
         }
 
         if ("approval".equals(kind)) {
+            // 期限の正本は受付（expires_in_seconds）。受け取ったこの時刻を
+            // 起点に絶対時刻へ変換する＝受付と端末の時計を突き合わせない。
+            long expiresInSeconds = arguments.optLong("expires_in_seconds", 0L);
+            long deadlineMillis = expiresInSeconds > 0
+                    ? System.currentTimeMillis() + expiresInSeconds * 1000L
+                    : 0L;
             try {
-                ApprovalManager.show(context, job);
+                ApprovalManager.show(context, job, deadlineMillis);
             } catch (Exception e) {
                 Log.e(TAG, "approval notification failed", e);
             }

@@ -37,6 +37,7 @@
     <string name="approval_scope_format">求めている権限: %1$s</string>
     <string name="approval_requested_at_format">要求時刻: %1$s</string>
     <string name="approval_countdown_format">残り %1$d 秒</string>
+    <string name="approval_countdown_unknown">残り時間は受付から届いていません</string>
     <string name="approval_expired">期限切れです</string>
     <string name="approval_allow_button">許可</string>
     <string name="approval_deny_button">拒否</string>

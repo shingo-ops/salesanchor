@@ -33,6 +33,8 @@ adb shell am start -n jp.salesanchor.phonesecretary/.MainActivity
 
 `POST_NOTIFICATIONS` の付与を忘れると**承認の通知が出ない**（新規インストールの既定が `importance=NONE`）。
 
+承認画面の残り時間は受付から届く秒数（`expires_in_seconds`）をそのまま表示するだけで、端末は期限を自分で決め打ちしない（正本は受付の `SECRETARY_APPROVAL_TTL`）。
+
 ## 受付への接続設定
 
 /sdcard/salesanchor/phone-secretary/cloud.json に1つだけ置く。
