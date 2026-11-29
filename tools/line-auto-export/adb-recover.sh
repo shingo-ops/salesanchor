@@ -11,9 +11,11 @@
 #      ADBが生きていればここで即終了する。
 #   2. 失敗したら adb-discover.sh でポート走査（30000-55000、約60〜180秒）し直す。
 #   3. 走査が「待ち受けゼロ」(exit 2) のときだけ、自作アプリの保守口（MaintenanceChannel）に
-#      合図ファイルを置く。アプリは実行予約のたび（実測で1分おき程度）に合図を確認し、
-#      見つけると adb_wifi_enabled を強制的に開け閉め(cycle)してファイルを消す。消えたのを
-#      確認してから再走査する（実測2026-11-29: 合図を置いてから47秒で復旧）。
+#      合図ファイルを置く。アプリ側の `checkSignalFile` は `scheduleAt`（実行予約）の中でしか
+#      走らない＝毎回の実行完了時にしか見に来ない。通常は補完周期（日中30分・深夜0:00-6:59は
+#      60分）の間隔でしか予約が回らないため、何十分も見に来ないのが正常（実測2026-11-27で
+#      47秒だったのは、たまたまアプリが defer_in_use で1分おきに再予約していた例外的な状態
+#      だったから）。消えたのを確認してから再走査する。
 #   4. それでも繋がらなければ原因別の終了コードで終わる。
 #
 # ADBが生きている間は絶対に合図を置かない。cycle は動いているADB接続を自分で切ってしまう
@@ -33,17 +35,19 @@
 #   (3直前)合図を置く直前にもう一度応答を確認する、の二重の歯止めを入れる。
 #
 # 結果の語（ログ2列目）: already_connected / recovered_by_scan / recovered_by_signal /
-#   signal_not_consumed / no_listener_after_cycle / pairing_expired / scan_failed /
-#   adb_server_restarted（手順0でサーバーを立て直した時だけ書く例外行・滅多に起きない） /
-#   adb_server_unhealthy
+#   signal_not_consumed / signal_pending / no_listener_after_cycle / pairing_expired /
+#   scan_failed / adb_server_restarted（手順0でサーバーを立て直した時だけ書く例外行・
+#   滅多に起きない） / adb_server_unhealthy
 #
 # 終了コード:
 #   0  = 復旧した（既に繋がっていた場合も含む）
 #   1  = 走査自体が失敗した（adb-discover.sh exit=1、python3が無い等）
-#   10 = 合図が消費されない（アプリが止まっている疑い）
+#   10 = 合図ファイルを置けない（書き込み経路そのものの故障。アプリの生死とは無関係）
 #   11 = cycle後も待ち受けゼロ
 #   12 = 待ち受けはあるが device にならない（ペア設定失効の疑い＝人の手が必要）
 #   13 = 合図を置く直前の最終確認で手元のadbサーバーがまだ不健康（人の手が必要）
+#   14 = SIGNAL_WAIT_SEC内に合図が消費されなかった（合図は消さずに残す＝次回の
+#        scheduleAt で消費される見込みなので、これ自体は異常終了ではない）
 set -u
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -54,7 +58,14 @@ LOG="$DIR/adb-recover.log"
 LOCKFILE="$DIR/.adb-recover.lock"
 # アプリ側（MaintenanceChannel）の合図ファイル。固定パス（run-*.jsonl と同じディレクトリ）。
 SIGNAL=/sdcard/Download/sa-line-notify/maintenance-open
-SIGNAL_WAIT_SEC=${SIGNAL_WAIT_SEC:-180}
+# 既定2400秒(40分): アプリが合図を見に来られるのは scheduleAt（実行予約）が呼ばれた時だけで、
+# その間隔の上限は補完周期（CORE_COMPLEMENT_INTERVAL_MS）＝日中30分・深夜0:00-6:59は60分
+# （2026-11-29実機確認）。日中の最悪値30分を確実に超える値が必要なため40分とした。深夜帯の
+# 60分は1回の待ちでは足りないことがあるが、合図は消さずに残すので（signal_pending）、
+# 見張り番（30分おき運用を想定）の次の回で拾える。
+SIGNAL_WAIT_SEC=${SIGNAL_WAIT_SEC:-2400}
+# 待ちの刻み。40分を15秒刻みで回す必要はないため30秒に広げた。
+SIGNAL_POLL_SEC=${SIGNAL_POLL_SEC:-30}
 
 # 二重起動防止。既に動いていれば静かに抜ける。
 # 「already_running」はログに書かない（毎回同じ理由で埋まり、他の結果を読みにくくするため）。
@@ -91,9 +102,15 @@ fi
 if [ -s "$ENDPOINT" ]; then
   ep=$(cat "$ENDPOINT")
   timeout 15 adb connect "$ep" >/dev/null 2>&1
-  if [ "$(state_of "$ep")" = "device" ]; then
+  ep_state=$(state_of "$ep")
+  if [ "$ep_state" = "device" ]; then
     log already_connected "$ep"
     exit 0
+  fi
+  if [ -n "$ep_state" ]; then
+    # device にならない古い行（実測 offline）を残したまま走査すると、同じ端末が2行に
+    # 見える「more than one device」の罠を作る（2026-11-27に実害あり）。走査前に外す。
+    timeout 10 adb disconnect "$ep" >/dev/null 2>&1
   fi
 fi
 
@@ -131,18 +148,27 @@ fi
 
 # 手順3: 待ち受けゼロ(exit 2)のときだけ合図ファイルを置く。ここに来る時点でADBは死んでいる
 # ことが走査で確認済みなので、cycle で生きている接続を切る心配は無い。
+# 既に合図ファイルがある（前回の実行が置いたまま）場合は置き直さず、そのまま待ちに入る
+# （置き直しても消費のタイミングは変わらず、ログだけが紛らわしくなるため）。
 started_at=$(date +%s)
-: > "$SIGNAL" 2>/dev/null
-if [ ! -e "$SIGNAL" ]; then
-  log signal_not_consumed "合図ファイルを置けない($SIGNAL)"
-  exit 10
+if [ -e "$SIGNAL" ]; then
+  reused=1
+else
+  reused=0
+  : > "$SIGNAL" 2>/dev/null
+  if [ ! -e "$SIGNAL" ]; then
+    # ここで exit 10 になるのは「書き込み経路そのものが壊れている」ときだけ。
+    # アプリが止まっているかどうかとは無関係（そちらは signal_pending/exit 14 で扱う）。
+    log signal_not_consumed "合図ファイルを置けない($SIGNAL)"
+    exit 10
+  fi
 fi
 
 elapsed=0
 consumed=0
 while [ "$elapsed" -lt "$SIGNAL_WAIT_SEC" ]; do
-  sleep 15
-  elapsed=$((elapsed + 15))
+  sleep "$SIGNAL_POLL_SEC"
+  elapsed=$((elapsed + SIGNAL_POLL_SEC))
   if [ ! -e "$SIGNAL" ]; then
     consumed=1
     break
@@ -150,9 +176,11 @@ while [ "$elapsed" -lt "$SIGNAL_WAIT_SEC" ]; do
 done
 
 if [ "$consumed" -ne 1 ]; then
-  log signal_not_consumed "waited=${elapsed}s (アプリ停止の疑い)"
-  rm -f "$SIGNAL" 2>/dev/null
-  exit 10
+  # 時間切れでも合図ファイルは消さずに残す。消してしまうと「次に scheduleAt が走った
+  # 時点でアプリが消費して開け直す」という復旧の芽を自分で潰すことになる（2026-11-29
+  # 実機: 補完周期中で scheduleAt が呼ばれる前に180秒の旧既定値で待ち切れ、rm していた）。
+  log signal_pending "waited=${elapsed}s 合図は置いたまま（次の実行予約で消費される見込み） reused=$reused"
+  exit 14
 fi
 
 # 合図の消費(ファイル削除)とcycle本体(0→約2秒待ち→1)は同じ処理の中で順に起きるため、
@@ -163,7 +191,7 @@ scan_rc=$?
 waited=$(( $(date +%s) - started_at ))
 
 if [ "$scan_rc" -eq 0 ]; then
-  log recovered_by_signal "$scan_out waited=${waited}s"
+  log recovered_by_signal "$scan_out waited=${waited}s reused=$reused"
   exit 0
 fi
 if [ "$scan_rc" -eq 3 ]; then
