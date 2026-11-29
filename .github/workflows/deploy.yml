@@ -855,6 +855,37 @@ jobs:
               || echo "::warning::phone-secretary-mcp を起こせませんでした（アプリの反映には影響しません）"
             exit 0
 
+      # ADR-1094: 受付の合言葉（認可画面で人が打つもの）を GitHub の秘密から設定する。
+      # 合言葉のハッシュは容器の置き場（/data）に置かれるので、容器が起きた後に実行する。
+      # 平文は VPS にも記録にも残らない（ハッシュだけ・値は出さない）。
+      # 秘密が未登録のときは何もしない（認可画面は常に拒否のまま＝いまの振る舞い）。
+      - name: Setup phone-secretary passphrase from secret (ADR-1094)
+        if: ${{ success() }}
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1
+        env:
+          SECRETARY_PASSPHRASE: ${{ secrets.SECRETARY_PASSPHRASE }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          envs: SECRETARY_PASSPHRASE
+          command_timeout: 3m
+          script: |
+            set -e
+            if [ -z "${SECRETARY_PASSPHRASE}" ]; then
+              echo "::warning::SECRETARY_PASSPHRASE が未登録のため合言葉は設定しません（認可画面は拒否のままです）"
+              exit 0
+            fi
+            if ! docker ps --format '{{.Names}}' | grep -qx phone-secretary-mcp; then
+              echo "::warning::phone-secretary-mcp が動いていないため合言葉を設定できません"
+              exit 0
+            fi
+            docker exec -e SECRETARY_PASSPHRASE="${SECRETARY_PASSPHRASE}" phone-secretary-mcp \
+              python -m app.ops.phone_secretary.oauth set-passphrase --from-env \
+              || echo "::warning::合言葉を設定できませんでした（受付は動いていますが認可画面は拒否のままです）"
+            exit 0
+
       # ADR-1058 段3: ChatGPT の秘書の容器（secretary-codex）を作って起こす。secretary-agent と同じく付け足しの機能なので、
       # どの手順が失敗してもアプリの反映は止めない（警告だけ出して exit 0。continue-on-error と command_timeout も同じ）。
       # 秘密のファイルは持たない（ログインの鍵は名前付きボリューム secretary-codex-home の中。PO が scripts/ops/secretary-codex-login.sh で入れる）。

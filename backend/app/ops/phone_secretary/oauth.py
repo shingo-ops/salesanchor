@@ -1004,6 +1004,24 @@ def render_locked_page(retry_after_seconds) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _cli_set_passphrase_from_env() -> None:
+    """対話せずに、環境変数 SECRETARY_PASSPHRASE から合言葉を設定する。
+
+    配備（deploy.yml）が GitHub の秘密から渡すために使う。人が VPS に入って
+    対話で打つ道を残さないための入口。平文は保存せず、ハッシュだけを置く
+    （set_passphrase と同じ）。値は画面に出さない。
+    """
+    value = os.environ.get("SECRETARY_PASSPHRASE", "")
+    if not value:
+        print(
+            "環境変数 SECRETARY_PASSPHRASE が空です（合言葉は設定しません）。",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    set_passphrase(value)
+    print("合言葉を設定しました（値は出しません）")
+
+
 def _cli_set_passphrase() -> None:
     import getpass
 
@@ -1026,11 +1044,17 @@ def _cli_revoke_all() -> None:
 
 def main() -> None:
     if len(sys.argv) < 2:
-        print("使い方: python3 oauth.py [set-passphrase|revoke-all]", file=sys.stderr)
+        print(
+            "使い方: python3 oauth.py [set-passphrase [--from-env]|revoke-all]",
+            file=sys.stderr,
+        )
         sys.exit(1)
     cmd = sys.argv[1]
     if cmd == "set-passphrase":
-        _cli_set_passphrase()
+        if len(sys.argv) > 2 and sys.argv[2] == "--from-env":
+            _cli_set_passphrase_from_env()
+        else:
+            _cli_set_passphrase()
     elif cmd == "revoke-all":
         _cli_revoke_all()
     else:
