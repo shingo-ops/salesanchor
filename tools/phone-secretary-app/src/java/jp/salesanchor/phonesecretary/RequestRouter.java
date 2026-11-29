@@ -9,10 +9,10 @@ import org.json.JSONObject;
  * 全エンドポイントの振り分け。/health 以外は X-Secretary-Token ヘッダの一致を要求する
  * （共有鍵による認証。不一致なら401）。
  *
- * 道具（missed_calls/call_back/label_caller）の実行本体はToolExecutorに切り出して
- * あり、受付（VPS）からの仕事票（CloudLinkWorker）も同じコードを通る。ここでは
- * ToolExceptionをローカルHTTPの既存の応答（path・status・JSON）に写すだけで、
- * 既存の振る舞いは1文字も変えない。
+ * 道具（missed_calls/call_back/label_caller）の実行本体はToolCatalogに登録された
+ * Tool実装（ADR-1094便A）に切り出してあり、受付（VPS）からの仕事票
+ * （CloudLinkWorker）も同じコードを通る。ここではToolExceptionをローカルHTTPの
+ * 既存の応答（path・status・JSON）に写すだけで、既存の振る舞いは1文字も変えない。
  */
 final class RequestRouter {
 
@@ -75,10 +75,15 @@ final class RequestRouter {
     private static HttpResponse handleMissed(Context context, HttpRequest request) {
         int days = parseDays(request.query.get("days"));
         try {
-            JSONObject json = ToolExecutor.missedCalls(context, days);
+            JSONObject args = new JSONObject();
+            args.put("days", days);
+            JSONObject json = ToolCatalog.MISSED_CALLS.execute(context, args);
             return new HttpResponse(200, json.toString());
         } catch (ToolException e) {
             return localErrorResponse(e);
+        } catch (Exception e) {
+            Log.e(TAG, "missed request failed", e);
+            return new HttpResponse(500, JsonUtil.error("internal error"));
         }
     }
 
@@ -110,10 +115,15 @@ final class RequestRouter {
             return new HttpResponse(400, JsonUtil.error("id required"));
         }
         try {
-            JSONObject json = ToolExecutor.callBack(context, id);
+            JSONObject args = new JSONObject();
+            args.put("id", id);
+            JSONObject json = ToolCatalog.CALL_BACK.execute(context, args);
             return new HttpResponse(200, json.toString());
         } catch (ToolException e) {
             return localErrorResponse(e);
+        } catch (Exception e) {
+            Log.e(TAG, "callback request failed", e);
+            return new HttpResponse(500, JsonUtil.error("internal error"));
         }
     }
 
@@ -131,10 +141,16 @@ final class RequestRouter {
             return new HttpResponse(400, JsonUtil.error("invalid label"));
         }
         try {
-            JSONObject json = ToolExecutor.labelCaller(context, id, label);
+            JSONObject args = new JSONObject();
+            args.put("id", id);
+            args.put("label", label);
+            JSONObject json = ToolCatalog.LABEL_CALLER.execute(context, args);
             return new HttpResponse(200, json.toString());
         } catch (ToolException e) {
             return localErrorResponse(e);
+        } catch (Exception e) {
+            Log.e(TAG, "label request failed", e);
+            return new HttpResponse(500, JsonUtil.error("internal error"));
         }
     }
 
