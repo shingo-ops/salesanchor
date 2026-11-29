@@ -41,11 +41,11 @@ recon: `docs/handoff/line-import-heartbeat/recon.md`
 
 ## heartbeat は expires_at を延ばさない
 
-`line_import_devices.heartbeat()`（`backend/app/services/line_import_devices.py:127-133`）は `last_heartbeat_at` だけを更新し、既存の `used()` のように `expires_at` を更新しない。合図だけで有効期限が延びると「実際の取り込みが90日間無くても端末トークンが失効しない」という別の意味になってしまうため、有効期限は実取り込み（`used()`）に紐づけたままにする設計判断。
+`line_import_devices.heartbeat()`（`backend/app/services/line_import_devices.py:127-132`）は `last_heartbeat_at` だけを更新し、既存の `used()` のように `expires_at` を更新しない。合図だけで有効期限が延びると「実際の取り込みが90日間無くても端末トークンが失効しない」という別の意味になってしまうため、有効期限は実取り込み（`used()`）に紐づけたままにする設計判断。
 
 ## 端末側の合図は best-effort
 
-`Outbox._send_heartbeat()`（`tools/termux-line-import/client.py:515-534`）は合図の送信・記録のどこで失敗しても例外を外へ出さず、通知も出さない。端末通知の廃止自体は2026-11-26のPO判断（`tools/termux-line-import/client.py` の `NOTIFY_ENABLED=False`）であり、本PRはこの方針を変えない。合図はあくまで取り込み本体の補助機能であるため、合図の送受信の失敗を理由に通知を復活させることはしない。
+`Outbox._send_heartbeat()`（`tools/termux-line-import/client.py:517-539`）は合図の送信・記録のどこで失敗しても例外を外へ出さず、通知も出さない。端末通知の廃止自体は2026-11-26のPO判断（`tools/termux-line-import/client.py` の `NOTIFY_ENABLED=False`）であり、本PRはこの方針を変えない。合図はあくまで取り込み本体の補助機能であるため、合図の送受信の失敗を理由に通知を復活させることはしない。
 
 ## 対象ADR
 
