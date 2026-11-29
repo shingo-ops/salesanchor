@@ -144,6 +144,11 @@ final class CloudConfig {
         return base + "/" + prefix + "/device/approve";
     }
 
+    /** ADR-1094 便A（道具一覧カタログ化）: 道具の一覧を申告する経路。 */
+    String helloUrl() {
+        return base + "/" + prefix + "/device/hello";
+    }
+
     /** ログ・記録に出してよい範囲（ホスト名まで）。prefix・device_tokenは絶対に含めない。 */
     String baseHostForLog() {
         if (base == null) {
