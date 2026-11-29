@@ -727,7 +727,15 @@ def test_tools_list_reflects_device_hello_exactly(server: Server):
     token = server.mint_access_token()
     status, mcp_resp = server.mcp_call("tools/list", token=token)
     assert status == 200, mcp_resp
-    assert mcp_resp["result"]["tools"] == tools
+    # MCP で決まっている項目は申告そのまま。受付の内部で使う印（requires_human）は
+    # 線に出さない（標準に無い項目で相手の道具の検査に弾かれるのを避ける）。
+    expected = [{k: v for k, v in t.items() if k != "requires_human"} for t in tools]
+    assert mcp_resp["result"]["tools"] == expected
+    assert all("requires_human" not in t for t in mcp_resp["result"]["tools"])
+
+    # 一方で写しには印が残っている（便Bで承認を要求するのに使う）。
+    saved = json.loads((server.data_dir / "device-tools.json").read_text(encoding="utf-8"))
+    assert saved["tools"] == tools
 
 
 def test_tools_list_empty_when_device_never_said_hello(server: Server):

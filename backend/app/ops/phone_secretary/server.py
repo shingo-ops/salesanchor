@@ -394,6 +394,21 @@ def device_catalog_tools() -> list:
     return record.get("tools") or []
 
 
+# MCP の道具の形で決まっている項目だけ（modelcontextprotocol.io の Tool）。
+# 端末の申告には受付の内部で使う印（requires_human など）も入るが、脳に見せる
+# 一覧には出さない: ①標準に無い項目を足すと相手側の道具の検査で弾かれる恐れが
+# ある（ChatGPT で形が原因の不受理が過去にあった）②requires_human は受付が承認を
+# 要求するかどうかを決めるための印で、脳に知らせる必要がない。
+# 「どの項目を線に出すか」は約束（プロトコル）の話なので受付の持ち分。名乗りの
+# 中身の正本は端末のまま。
+_MCP_TOOL_FIELDS = ("name", "title", "description", "inputSchema", "outputSchema", "annotations")
+
+
+def _tool_for_protocol(tool: dict) -> dict:
+    """申告から、脳に見せてよい項目だけを取り出す。"""
+    return {k: tool[k] for k in _MCP_TOOL_FIELDS if k in tool}
+
+
 def _device_catalog_tool_names() -> set:
     return {
         t.get("name")
@@ -1059,7 +1074,7 @@ class Handler(BaseHTTPRequestHandler):
             # 便A: 一覧の正本は端末の申告の写し（device_catalog_tools）。写しが
             # 無ければ空（嘘の一覧を作らない）。
             allowed_tools = [
-                t for t in device_catalog_tools()
+                _tool_for_protocol(t) for t in device_catalog_tools()
                 if isinstance(t, dict) and oauth.required_scope_for_tool(t.get("name")) in scopes
             ]
             resp = {"jsonrpc": "2.0", "id": rpc_id, "result": {"tools": allowed_tools}}
