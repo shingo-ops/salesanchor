@@ -1,0 +1,571 @@
+"""ADR-1094: 電話秘書の受付 app.ops.phone_secretary の単体テスト。
+
+受付を実際にサブプロセスで起動して（空きポート・一時ディレクトリの
+SECRETARY_DATA_DIR）、標準ライブラリの urllib だけで HTTP を叩く。本物の
+ネットワークや端末には依存しない（device/* は本テストのコードが「端末の
+代わり」を演じる）。
+
+確かめること（渡された仕様の6項目）:
+  1. 端末が取りに来ていないとき、道具は30秒待たずにすぐ「端末が取りに
+     来ていません」を返す（test_tool_fails_fast_when_device_not_pulling）
+  2. device/pull が仕事票を受け取り、device/result の答えが道具の返り値に
+     なる（test_tool_call_round_trips_through_queue）
+  3. 合言葉が合っても、device/approve で allow が来るまで code が出ない
+     （authorize/status が pending のまま）
+     （test_two_step_approval_blocks_code_until_allowed）
+  4. deny と期限切れで access_denied になる
+     （test_approval_denied・test_approval_expired）
+  5. 端末の鍵が違う pull は 401、未設定なら 503
+     （test_device_pull_wrong_token_401・test_device_pull_missing_token_503）
+  6. 承認は同時に1件（新しい要求で古い待ちが expired になる）
+     （test_only_one_pending_approval_at_a_time）
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import secrets
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+SERVER_PY = BACKEND_DIR / "app" / "ops" / "phone_secretary" / "server.py"
+
+PASSPHRASE = "test-abcd-efgh-ijkl"
+DEVICE_TOKEN = "test-device-token-0123456789"
+
+
+def _free_port() -> int:
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def _http(method, url, body=None, headers=None):
+    """urllib の薄いラッパ。戻り値: (status, dict|bytes)。"""
+    data = None
+    hdrs = dict(headers or {})
+    if body is not None:
+        data = json.dumps(body).encode("utf-8") if isinstance(body, (dict, list)) else body
+        hdrs.setdefault("Content-Type", "application/json")
+    req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            raw = r.read()
+            status = r.status
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        status = e.code
+    try:
+        parsed = json.loads(raw.decode("utf-8")) if raw else {}
+    except (ValueError, UnicodeDecodeError):
+        parsed = raw
+    return status, parsed
+
+
+def _http_raw(method, url, body=None, headers=None):
+    """JSON にせず本文（str）をそのまま返す（HTML ページの確認用）。"""
+    data = None
+    hdrs = dict(headers or {})
+    if body is not None:
+        data = body if isinstance(body, bytes) else body.encode("utf-8")
+    req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status, r.read().decode("utf-8")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode("utf-8")
+
+
+class Server:
+    def __init__(self, proc, port, data_dir, env):
+        self.proc = proc
+        self.port = port
+        self.base_url = f"http://127.0.0.1:{port}"
+        self.data_dir = data_dir
+        self.env = env
+        self.prefix = (data_dir / "path.txt").read_text(encoding="utf-8").strip()
+
+    @property
+    def mcp_url(self):
+        return f"{self.base_url}/{self.prefix}/mcp"
+
+    @property
+    def canonical_resource(self):
+        return self.mcp_url
+
+    def pull(self, token=DEVICE_TOKEN):
+        headers = {}
+        if token is not None:
+            headers["Authorization"] = f"Bearer {token}"
+        return _http("POST", f"{self.base_url}/{self.prefix}/device/pull", body={}, headers=headers)
+
+    def result(self, job_id, ok, data=None, error=None, token=DEVICE_TOKEN):
+        headers = {"Authorization": f"Bearer {token}"} if token is not None else {}
+        payload = {"id": job_id, "ok": ok, "data": data, "error": error}
+        return _http(
+            "POST", f"{self.base_url}/{self.prefix}/device/result", body=payload, headers=headers
+        )
+
+    def approve(self, approval_id, decision, token=DEVICE_TOKEN):
+        headers = {"Authorization": f"Bearer {token}"} if token is not None else {}
+        payload = {"id": approval_id, "decision": decision}
+        return _http(
+            "POST", f"{self.base_url}/{self.prefix}/device/approve", body=payload, headers=headers
+        )
+
+    def status(self, approval_id):
+        return _http(
+            "GET",
+            f"{self.base_url}/{self.prefix}/authorize/status?id={urllib.parse.quote(approval_id)}",
+        )
+
+    def health(self):
+        return _http("GET", f"{self.base_url}/health")
+
+    def mcp_call(self, method, params=None, token=None):
+        payload = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
+        headers = {}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        return _http("POST", self.mcp_url, body=payload, headers=headers)
+
+    def register_client(self, redirect_uri="http://127.0.0.1/cb", client_name="test-client"):
+        status, resp = _http(
+            "POST",
+            f"{self.base_url}/oauth/register",
+            body={"redirect_uris": [redirect_uri], "client_name": client_name},
+        )
+        assert status == 201, resp
+        return resp
+
+    def get_authorize_page(self, **params):
+        qs = urllib.parse.urlencode(params)
+        return _http_raw("GET", f"{self.base_url}/oauth/authorize?{qs}")
+
+    def post_authorize(self, csrf_token, passphrase, **params):
+        form = dict(params)
+        form["csrf_token"] = csrf_token
+        form["passphrase"] = passphrase
+        body = urllib.parse.urlencode(form).encode("utf-8")
+        return _http_raw(
+            "POST",
+            f"{self.base_url}/oauth/authorize",
+            body=body,
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+
+    def token(self, **params):
+        body = urllib.parse.urlencode(params).encode("utf-8")
+        return _http(
+            "POST",
+            f"{self.base_url}/oauth/token",
+            body=body,
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+
+    def mint_access_token(self, scope="calls:read"):
+        """合言葉・端末の承認を介さず、直接 auth code を発行して access
+        token を手に入れる（道具・キューのテストで毎回二段構えを演じないため
+        のショートカット。二段構え自体は test_two_step_approval_* が見る）。
+        """
+        client = self.register_client()
+        redirect_uri = client["redirect_uris"][0]
+        verifier = secrets.token_urlsafe(40)
+        challenge = (
+            base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest())
+            .rstrip(b"=")
+            .decode("ascii")
+        )
+        code = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import sys; from app.ops.phone_secretary import oauth; "
+                    "print(oauth.create_auth_code(sys.argv[1], sys.argv[2], sys.argv[3], "
+                    "sys.argv[4], sys.argv[5]))"
+                ),
+                client["client_id"],
+                redirect_uri,
+                scope,
+                self.canonical_resource,
+                challenge,
+            ],
+            cwd=BACKEND_DIR,
+            env=self.env,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        status, resp = self.token(
+            grant_type="authorization_code",
+            code=code,
+            redirect_uri=redirect_uri,
+            client_id=client["client_id"],
+            code_verifier=verifier,
+            resource=self.canonical_resource,
+        )
+        assert status == 200, resp
+        return resp["access_token"]
+
+    def start_two_step_approval(self, scope="calls:read"):
+        """register_client -> GET /oauth/authorize -> POST(合言葉) までを行い、
+        待ち画面を返した直後の approval_id を device/pull で受け取って返す。
+        """
+        client = self.register_client()
+        redirect_uri = client["redirect_uris"][0]
+        verifier = secrets.token_urlsafe(40)
+        challenge = (
+            base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest())
+            .rstrip(b"=")
+            .decode("ascii")
+        )
+        params = {
+            "response_type": "code",
+            "client_id": client["client_id"],
+            "redirect_uri": redirect_uri,
+            "scope": scope,
+            "state": "xyz-state",
+            "resource": self.canonical_resource,
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+        }
+        status, page = self.get_authorize_page(**params)
+        assert status == 200, page
+        csrf = page.split('name="csrf_token" value="', 1)[1].split('"', 1)[0]
+
+        status, waiting_page = self.post_authorize(csrf, PASSPHRASE, **params)
+        assert status == 200, waiting_page
+
+        # 「端末」として仕事票を取りに行く（kind=="approval" の仕事票が来る）。
+        status, pulled = self.pull()
+        assert status == 200, pulled
+        assert len(pulled["jobs"]) == 1
+        job = pulled["jobs"][0]
+        assert job["kind"] == "approval"
+        return job["id"], client, redirect_uri, verifier
+
+
+def _make_server(tmp_path: Path, **env_overrides) -> Server:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    port = _free_port()
+
+    env = dict(os.environ)
+    for key in list(env):
+        if key.startswith("SECRETARY_"):
+            del env[key]
+    env.update(
+        {
+            "SECRETARY_DATA_DIR": str(data_dir),
+            "SECRETARY_HOST": "127.0.0.1",
+            "SECRETARY_PORT": str(port),
+            "SECRETARY_PUBLIC_BASE": f"http://127.0.0.1:{port}",
+            "SECRETARY_PULL_WAIT": "1",
+            "SECRETARY_TOOL_WAIT": "2",
+            "SECRETARY_APPROVAL_TTL": "120",
+            "SECRETARY_DEVICE_STALE": "60",
+            "SECRETARY_DEVICE_TOKEN": DEVICE_TOKEN,
+        }
+    )
+    env.update(env_overrides)
+
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; from app.ops.phone_secretary import oauth; oauth.set_passphrase(sys.argv[1])",
+            PASSPHRASE,
+        ],
+        cwd=BACKEND_DIR,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "app.ops.phone_secretary.server"],
+        cwd=BACKEND_DIR,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+
+    base_url = f"http://127.0.0.1:{port}"
+    deadline = time.monotonic() + 10
+    last_err = None
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            out = proc.stdout.read() if proc.stdout else ""
+            raise RuntimeError(f"server exited early (rc={proc.returncode}):\n{out}")
+        try:
+            with urllib.request.urlopen(f"{base_url}/health", timeout=1):
+                break
+        except Exception as e:  # noqa: BLE001
+            last_err = e
+            time.sleep(0.1)
+    else:
+        proc.terminate()
+        raise RuntimeError(f"server did not come up: {last_err}")
+
+    return Server(proc, port, data_dir, env)
+
+
+@pytest.fixture
+def server(tmp_path):
+    srv = _make_server(tmp_path)
+    try:
+        yield srv
+    finally:
+        srv.proc.terminate()
+        try:
+            srv.proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            srv.proc.kill()
+            srv.proc.wait(timeout=5)
+
+
+def _missed_calls_params():
+    return {"name": "missed_calls", "arguments": {}}
+
+
+# ---------------------------------------------------------------------------
+# 1. 端末が取りに来ていないとき、道具はすぐエラーを返す
+# ---------------------------------------------------------------------------
+
+
+def test_tool_fails_fast_when_device_not_pulling(server: Server):
+    token = server.mint_access_token()
+    started = time.monotonic()
+    status, resp = server.mcp_call("tools/call", _missed_calls_params(), token=token)
+    elapsed = time.monotonic() - started
+    assert status == 200, resp
+    result = resp["result"]
+    assert result["isError"] is True
+    assert "端末が取りに来ていません" in result["content"][0]["text"]
+    # TOOL_WAIT は2秒。待たずに即返っていることを確かめる。
+    assert elapsed < 1.0, f"elapsed={elapsed}"
+
+
+# ---------------------------------------------------------------------------
+# 2. device/pull が仕事票を受け取り、device/result の答えが道具の返り値になる
+# ---------------------------------------------------------------------------
+
+
+def test_tool_call_round_trips_through_queue(server: Server):
+    token = server.mint_access_token()
+
+    # 端末がまず1回取りに行く（空振り）。これで last_pull_at が記録される。
+    status, pulled = server.pull()
+    assert status == 200, pulled
+    assert pulled["jobs"] == []
+
+    outcome: dict[str, Any] = {}
+
+    def call_tool():
+        outcome["status"], outcome["resp"] = server.mcp_call(
+            "tools/call", _missed_calls_params(), token=token
+        )
+
+    th = threading.Thread(target=call_tool)
+    th.start()
+
+    # 道具呼び出しが積んだ仕事票を端末として取りに行く。
+    deadline = time.monotonic() + 5
+    job = None
+    while time.monotonic() < deadline:
+        status, pulled = server.pull()
+        assert status == 200, pulled
+        if pulled["jobs"]:
+            job = pulled["jobs"][0]
+            break
+    assert job is not None, "job was not queued in time"
+    assert job["kind"] == "tool"
+    assert job["name"] == "missed_calls"
+    assert job["arguments"] == {}
+
+    device_data = {
+        "total_calls": 2,
+        "known": [{"id": "c_1", "name": "山田さん", "count": 2, "last_at": "2026-11-28T10:00:00+09:00"}],
+        "check": [],
+        "ad_likely": [],
+        "noise": {"calls": 0, "numbers": 0},
+        "by_day": [],
+    }
+    status, result = server.result(job["id"], ok=True, data=device_data)
+    assert status == 200, result
+
+    th.join(timeout=5)
+    assert outcome["status"] == 200
+    tool_result = outcome["resp"]["result"]
+    assert tool_result["isError"] is False
+    text = tool_result["content"][0]["text"]
+    assert "合計 2件" in text
+    assert "山田さん" in text
+
+
+def test_tool_call_times_out_and_drops_job(server: Server):
+    token = server.mint_access_token()
+    status, pulled = server.pull()
+    assert status == 200 and pulled["jobs"] == []
+
+    status, resp = server.mcp_call("tools/call", _missed_calls_params(), token=token)
+    assert status == 200, resp
+    result = resp["result"]
+    assert result["isError"] is True
+    assert "端末が時間内に答えませんでした" in result["content"][0]["text"]
+
+    # 捨てられた仕事票は、もう端末に見えない。
+    status, h = server.health()
+    assert status == 200
+    assert h["queue_depth"] == 0
+
+
+# ---------------------------------------------------------------------------
+# 3. 合言葉が合っても、device/approve で allow が来るまで code が出ない
+# ---------------------------------------------------------------------------
+
+
+def test_two_step_approval_blocks_code_until_allowed(server: Server):
+    approval_id, client, redirect_uri, verifier = server.start_two_step_approval()
+
+    status, st = server.status(approval_id)
+    assert status == 200, st
+    assert st["state"] == "pending"
+    assert "redirect" not in st
+
+    status, approve_resp = server.approve(approval_id, "allow")
+    assert status == 200, approve_resp
+
+    status, st = server.status(approval_id)
+    assert status == 200, st
+    assert st["state"] == "allowed"
+    redirect = st["redirect"]
+    parsed = urllib.parse.urlparse(redirect)
+    assert parsed.scheme + "://" + parsed.netloc + parsed.path == redirect_uri
+    qs = urllib.parse.parse_qs(parsed.query)
+    assert qs["state"] == ["xyz-state"]
+    code = qs["code"][0]
+
+    status, token_resp = server.token(
+        grant_type="authorization_code",
+        code=code,
+        redirect_uri=redirect_uri,
+        client_id=client["client_id"],
+        code_verifier=verifier,
+        resource=server.canonical_resource,
+    )
+    assert status == 200, token_resp
+    assert token_resp["access_token"]
+
+
+# ---------------------------------------------------------------------------
+# 4. deny と期限切れで access_denied になる
+# ---------------------------------------------------------------------------
+
+
+def test_approval_denied(server: Server):
+    approval_id, _client, redirect_uri, _verifier = server.start_two_step_approval()
+
+    status, approve_resp = server.approve(approval_id, "deny")
+    assert status == 200, approve_resp
+
+    status, st = server.status(approval_id)
+    assert status == 200, st
+    assert st["state"] == "denied"
+    qs = urllib.parse.parse_qs(urllib.parse.urlparse(st["redirect"]).query)
+    assert qs["error"] == ["access_denied"]
+
+
+def test_approval_expired(tmp_path):
+    srv = _make_server(tmp_path, SECRETARY_APPROVAL_TTL="1")
+    try:
+        approval_id, _client, _redirect_uri, _verifier = srv.start_two_step_approval()
+        time.sleep(1.5)
+
+        status, st = srv.status(approval_id)
+        assert status == 200, st
+        assert st["state"] == "expired"
+        qs = urllib.parse.parse_qs(urllib.parse.urlparse(st["redirect"]).query)
+        assert qs["error"] == ["access_denied"]
+
+        # 期限切れの後に device/approve が来ても 410。
+        status, resp = srv.approve(approval_id, "allow")
+        assert status == 410, resp
+    finally:
+        srv.proc.terminate()
+        srv.proc.wait(timeout=5)
+
+
+# ---------------------------------------------------------------------------
+# 5. 端末の鍵が違う pull は 401、未設定なら 503
+# ---------------------------------------------------------------------------
+
+
+def test_device_pull_wrong_token_401(server: Server):
+    status, resp = server.pull(token="not-the-right-token")
+    assert status == 401, resp
+
+
+def test_device_pull_missing_token_401(server: Server):
+    status, resp = server.pull(token=None)
+    assert status == 401, resp
+
+
+def test_device_pull_missing_device_token_config_503(tmp_path):
+    srv = _make_server(tmp_path, SECRETARY_DEVICE_TOKEN="")
+    try:
+        status, resp = srv.pull(token=DEVICE_TOKEN)
+        assert status == 503, resp
+
+        # 道具側も「端末の鍵が未設定」と答える。
+        token = srv.mint_access_token()
+        status, mcp_resp = srv.mcp_call("tools/call", _missed_calls_params(), token=token)
+        assert status == 200, mcp_resp
+        result = mcp_resp["result"]
+        assert result["isError"] is True
+        assert "端末の鍵が未設定です" in result["content"][0]["text"]
+    finally:
+        srv.proc.terminate()
+        srv.proc.wait(timeout=5)
+
+
+# ---------------------------------------------------------------------------
+# 6. 承認は同時に1件（新しい要求で古い待ちが expired になる）
+# ---------------------------------------------------------------------------
+
+
+def test_only_one_pending_approval_at_a_time(server: Server):
+    approval_a, _client_a, _redirect_a, _verifier_a = server.start_two_step_approval()
+
+    status, st = server.status(approval_a)
+    assert status == 200, st
+    assert st["state"] == "pending"
+
+    approval_b, _client_b, _redirect_b, _verifier_b = server.start_two_step_approval()
+
+    status, st_a = server.status(approval_a)
+    assert status == 200, st_a
+    assert st_a["state"] == "expired"
+
+    status, st_b = server.status(approval_b)
+    assert status == 200, st_b
+    assert st_b["state"] == "pending"

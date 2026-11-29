@@ -764,6 +764,53 @@ jobs:
               || echo "::warning::secretary-agent を起こせませんでした（アプリの反映には影響しません）"
             exit 0
 
+      # ADR-1094: 電話秘書の受付（phone-secretary-mcp）を作って起こす。backend と同じ完成品を
+      # 別コマンドで起こすだけ（docker-compose.ai-reader-http.yml と同じ考え方）。付け足しの機能
+      # なので、どの手順が失敗してもアプリの反映は止めない（警告だけ出して exit 0。
+      # continue-on-error と command_timeout も secretary-agent と同じ）。
+      - name: Start phone-secretary-mcp (ADR-1094)
+        if: ${{ success() }}
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          command_timeout: 10m
+          script: |
+            cd /home/ubuntu/salesanchor
+            df -h / | tail -1
+            _ps_img="$(grep -m1 '^BACKEND_IMAGE=' .env | cut -d= -f2-)"
+            if [ -z "${_ps_img}" ] || ! docker image inspect "${_ps_img}" >/dev/null 2>&1; then
+              echo "::warning::backend の完成品が prod1 にありません（phone-secretary-mcp は起こしません。アプリの反映には影響しません）"
+              exit 0
+            fi
+            probe_rc=0
+            docker run --rm --network astro-webapp_frontnet --read-only --cap-drop ALL --security-opt no-new-privileges:true "${_ps_img}" python -c "
+            import socket, sys
+            reached = False
+            for host, port in (('postgres', 5432), ('redis', 6379)):
+                try:
+                    socket.create_connection((host, port), timeout=3).close()
+                    reached = True
+                except OSError:
+                    pass
+            sys.exit(1 if reached else 0)
+            " || probe_rc=$?
+            if [ "$probe_rc" -eq 1 ]; then
+              echo "::warning::K4 不合格: phone-secretary-mcp から DB か redis に届きました"
+            elif [ "$probe_rc" -ne 0 ]; then
+              echo "::warning::phone-secretary-mcp の probe を流せませんでした（終了コード $probe_rc）"
+            fi
+            if [ ! -r /home/ubuntu/.config/salesanchor/phone-secretary.env ]; then
+              echo "::warning::phone-secretary.env が読めないため phone-secretary-mcp を起こしません"
+              exit 0
+            fi
+            mkdir -p /home/ubuntu/.config/salesanchor/phone-secretary/data
+            docker compose -p astro-webapp-phonesecretary -f docker-compose.phone-secretary.yml up -d --force-recreate --no-build \
+              || echo "::warning::phone-secretary-mcp を起こせませんでした（アプリの反映には影響しません）"
+            exit 0
+
       # ADR-1058 段3: ChatGPT の秘書の容器（secretary-codex）を作って起こす。secretary-agent と同じく付け足しの機能なので、
       # どの手順が失敗してもアプリの反映は止めない（警告だけ出して exit 0。continue-on-error と command_timeout も同じ）。
       # 秘密のファイルは持たない（ログインの鍵は名前付きボリューム secretary-codex-home の中。PO が scripts/ops/secretary-codex-login.sh で入れる）。
