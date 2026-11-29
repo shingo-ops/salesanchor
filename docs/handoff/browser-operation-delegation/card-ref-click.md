@@ -5,7 +5,7 @@
 ## 触るファイル（これ以外は触らない）
 
 1. `docs/handoff/browser-operation-delegation/hooks/tiers.json` — 上の段に `ref_allow` を足す。中身は §5 の初版そのまま:
-   `{"hosts":["app.salesanchor.jp"],"max_age_sec":60,"max_entries":400,"max_name_len":80,"button_names":[…6語],"allow_tab_role":true,"link_paths":[…17個],"deny_words":[…30語],"keep_tools":["tabs_context_mcp","computer:screenshot","computer:zoom","computer:wait"]}`
+   `{"hosts":["app.salesanchor.jp"],"max_age_sec":60,"max_entries":400,"max_name_len":80,"button_names":[…5語・設計 §5 の初版（「閉じる」は外した）],"allow_tab_role":true,"link_paths":[…17個],"deny_words":[…30語],"keep_tools":["tabs_context_mcp","computer:screenshot","computer:zoom","computer:wait"]}`
    `chrome_common.py` の `load_tiers()`（`:33`〜）に検査を足す: `ref_allow` が dict・`hosts`/`button_names`/`link_paths`/`deny_words`/`keep_tools` が文字列の並び・`max_age_sec`/`max_entries`/`max_name_len` が1以上の int（bool は不可）・`allow_tab_role` が bool。違えば ValueError（今と同じく exit 2）。
 2. `docs/handoff/browser-operation-delegation/hooks/chrome_common.py` — `State` に足す。
    - `_load()`: `d["refs"]`・`d["refs_pending"]`・`d["epochs"]` が dict でなければ `{}` にする。
@@ -83,3 +83,19 @@
 ## 止まる条件
 
 想定と違う形・試験の失敗の理由が分からない・触るファイルの外が要る → `BLOCKED:` で止まる。
+
+
+## 合流前審査の直し（2026-11-30・PR #5849 の審査 M1・L7）
+
+正本は設計 §5「覚えを捨てる操作」の「セッションをまたぐ捨て方」。触るのは `docs/handoff/browser-operation-delegation/hooks/chrome_common.py` と `scripts/dev/chrome-guard-tests.py` だけ（見張り・記録係は epoch を `==` で比べているので直さない。直さずに済まなければ止めて聞く）。
+
+1. `State.bump(sid, tab_id)`（`chrome_common.py:395`〜）:
+   - tabId が1以上の整数のとき: 鍵 `key(sid, tab_id)` に加え、`epochs` と `refs` の鍵のうち、最後の `:` より後が `str(tab_id)` に等しいもの全部について、epoch を1つ進め（無ければ1）、refs を捨てる。
+   - そうでないとき: 今の処理に加えて `epochs["*:*"]` を1つ進める。
+2. `State.epoch(sid, tab_id)`（`:412`〜）: `[e.get(key), e.get(sid+":*", 0), e.get("*:*", 0)]` の3つを返す。
+3. 試験を足す（どれも通る側の対照つき）:
+   - T-B31: A が tab 7 を読み・確かめ直した後、B が tab 7 へ `find`・`navigate`・`read_page` のどれかを出すと、A の `left_click ref` は ref_allow で通らない（3つとも）。対照: B が tab 8 なら A は通る。
+   - T-B32: B が tabId の無い道具（`navigate` の tabId 無し）を出すと、A の押す操作は通らない。対照: 何も挟まなければ通る。
+   - T-B33（審査 L7）: 一覧のリンクの住所でも、名前に止める語がある `link "ログアウト" [ref_9] href="/crm/leads"` は通らない。
+4. 今ある試験が epoch の長さ2を前提にしていれば、3に合わせて直す（期待値の形だけ。通る・止まるの結論は変えない）。
+5. `python3 scripts/dev/chrome-guard-tests.py` の生出力の最後（`DONE pass=N fail=0`）を `impl-ref-click-audit.md` の末尾に足す。
