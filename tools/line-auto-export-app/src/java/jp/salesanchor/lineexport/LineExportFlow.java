@@ -205,6 +205,7 @@ final class LineExportFlow {
     private final UnlockAccessibilityService service;
     private final boolean lockOnFinish;
     private final boolean armRetryOnFailure;
+    private final boolean forcedWhileInUse;
     private final String triggerLabel;
     private final Listener listener;
     private final Handler handler = new Handler();
@@ -331,12 +332,21 @@ final class LineExportFlow {
      *
      * triggerLabelは結果通知の本文に「引き金:」として残す診断用（design.md追補
      * 2026-10-08「段階3の方式変更」）。
+     *
+     * forcedWhileInUse: 使用中の見送り上限（{@link RunScheduler#DEFER_MAX_MS}）に達して
+     * 見送らず強行した回かどうか（design.md追補 2026-11-28 その2「使用中は短く見送る
+     * （画面の取り合いを減らす）」、PO決定）。遮断の挙動そのものは design.md追補
+     * 「2026-11-29 使用中の見送りを2分に縮め、強行時は遮断に戻す」（PO決定）で
+     * {@link #armRetryOnFailure}と同じに戻した（強行回も遮断する）が、強行した回を
+     * あとから数えられるよう、このフラグは引き回しを残し、終了記録（export/endの行）に
+     * 毎回載せる。
      */
     LineExportFlow(UnlockAccessibilityService service, boolean lockOnFinish, boolean armRetryOnFailure,
-            String triggerLabel, Listener listener) {
+            boolean forcedWhileInUse, String triggerLabel, Listener listener) {
         this.service = service;
         this.lockOnFinish = lockOnFinish;
         this.armRetryOnFailure = armRetryOnFailure;
+        this.forcedWhileInUse = forcedWhileInUse;
         this.triggerLabel = triggerLabel == null ? "" : triggerLabel;
         this.listener = listener;
     }
@@ -379,6 +389,11 @@ final class LineExportFlow {
         // ノードクリックは帯を素通りするが座標タップは吸われることを実機で確認済み）。
         // PIN入力の画面にはクリック可能なノードが無く座標タップしか手段が無いため、帯を
         // 広げるとPIN入力そのものが吸われて解除できなくなる。
+        // design.md追補 2026-11-29「使用中の見送りを2分に縮め、強行時は遮断に戻す」
+        // （PO決定）: 覆いで操作を奪わない強行回の書き出し失敗率が実機実測で30%
+        // （覆いで奪う通常回は3.0%）だったため、armRetryOnFailureと同じ値に戻す
+        // （forcedWhileInUse==trueでも遮断する）。forcedWhileInUseの引き回し自体は
+        // 強行回を終了記録で数えられるよう残す（logExportEnd参照）。
         overlayBlocking = armRetryOnFailure;
         overlayShown = overlay.show(service, overlayBlocking);
 
@@ -1300,6 +1315,11 @@ final class LineExportFlow {
             extraFields.put("wakeAcquired", wakeAcquired);
             extraFields.put("overlayShown", overlayShown);
             extraFields.put("overlayRemoved", overlayRemoved);
+            // design.md追補「2026-11-29 使用中の見送りを2分に縮め、強行時は遮断に戻す」:
+            // 強行した回をあとから数えられるよう、overlayBlockingと違い条件を付けず毎回載せる
+            // （overlayBlockingが「trueのときだけ書かれる」仕様のせいで記録が読み違えられた
+            // 前例があるため）。
+            extraFields.put("forcedWhileInUse", forcedWhileInUse);
             // design.md追補 2026-10-11「遮断モードの帯（検証用）」、同日追補「遮断モードを
             // 常時有効にし、再試行を3回にする」: 遮断モードで出したときだけoverlayBlockingを
             // trueで出す（通常=EXPORT単体のときは出さない）。「停止」ボタンは削除済み

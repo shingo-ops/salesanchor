@@ -124,6 +124,24 @@ async def used(db, identifier):
     await db.commit()
 
 
+async def heartbeat(db, identifier):
+    # used() と違い expires_at は延ばさない。合図だけで有効期限が延びると「実際の取り込みが
+    # 90日無くても失効しない」という別の意味になるため、期限は実取り込みに紐づけたまま。
+    await db.execute(text('''UPDATE public.line_import_devices SET last_heartbeat_at=now()
+        WHERE id=:id AND revoked_at IS NULL'''), {'id': identifier})
+    await db.commit()
+
+
+async def newest_heartbeat(db):
+    """承認済みで失効していない端末のうち、最も新しい合図の時刻（無ければ None）。
+
+    端末は実運用で1台だが、複数あり得る表なので「どれか1台でも生きているか」を見る。
+    """
+    row = await db.execute(text('''SELECT max(last_heartbeat_at) FROM public.line_import_devices
+        WHERE revoked_at IS NULL AND approved_at IS NOT NULL'''))
+    return row.scalar()
+
+
 async def list_devices(db, user):
     rows = (await db.execute(text('''SELECT id,name,approved_at,expires_at,last_used_at,revoked_at
         FROM public.line_import_devices WHERE owner_user_id=:owner

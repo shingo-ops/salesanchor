@@ -495,6 +495,7 @@ NO_SIGNAL_ROUTES: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/tcg/items/{extraction_item_id}/corrections"): _PENDING,
     ("POST", "/api/v1/tcg/items/{extraction_item_id}/error-reports"): "誤り報告の記録のみ。画面に出る在庫データは変えない（ADR-1025 便1）",
     ("POST", "/api/v1/tcg/line-devices/approve"): _PENDING,
+    ("POST", "/api/v1/tcg/line-devices/heartbeat"): "端末が生きていることの合図。last_heartbeat_at だけを更新し、画面に出るデータは一切変えない",
     ("POST", "/api/v1/tcg/line-devices/import"): _PENDING,
     ("POST", "/api/v1/tcg/line-devices/start"): _PENDING,
     ("POST", "/api/v1/tcg/line-devices/{identifier}/revoke"): _PENDING,

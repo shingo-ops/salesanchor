@@ -43126,6 +43126,26 @@
         ]
       }
     },
+    "/api/health/line-import": {
+      "get": {
+        "description": "監視スクリプトは応答コードしか見ないため、状態はHTTPコードで表す。\n\nunknown(合図が一度も無い)=200・ok=200・stale(しきい値超過)=503・error(DB失敗)=503。\nunknown を200にするのは意図的: サーバーを先に出しても端末更新までの間に赤が出ない\n（出すと「本当の赤」が埋もれる）。端末更新後に手で200/okを確認する。\n認証なし。返すのは時刻と経過分だけで、顧客データは含めない\n（既存 /api/health が稼働状態を公開済みなのと同じ水準）。",
+        "operationId": "line_import_freshness_api_health_line_import_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Line Import Freshness",
+        "tags": [
+          "health"
+        ]
+      }
+    },
     "/api/public/staff-avatars/{token}.webp": {
       "get": {
         "operationId": "get_staff_avatar_api_public_staff_avatars__token__webp_get",
@@ -76207,6 +76227,25 @@
           }
         ],
         "summary": "Approve",
+        "tags": [
+          "line-devices"
+        ]
+      }
+    },
+    "/api/v1/tcg/line-devices/heartbeat": {
+      "post": {
+        "operationId": "heartbeat_api_v1_tcg_line_devices_heartbeat_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Heartbeat",
         "tags": [
           "line-devices"
         ]

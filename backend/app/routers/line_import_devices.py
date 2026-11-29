@@ -81,3 +81,10 @@ async def upload(response: Response, file: UploadFile = File(...), window_hours:
     )
     await service.used(db, user.device_id)
     return result
+
+
+@router.post('/heartbeat', status_code=204)
+async def heartbeat(response: Response, user=Depends(device_user), db: AsyncSession = Depends(get_db)):
+    # 新規メッセージが0件の点検でもサーバーへ送る「生きている」合図。本文は受け取らない。
+    no_store(response)
+    await service.heartbeat(db, user.device_id)
