@@ -1,10 +1,10 @@
-"""chrome-guard-tests.py - chrome-op-guard（ADR-1085 便1・便B）の受入試験 T1〜T15・T17〜T19・T21・T22・T-B1〜T-B30。
+"""chrome-guard-tests.py - chrome-op-guard（ADR-1085 便1・便B）の受入試験 T1〜T15・T17〜T19・T21・T22・T-B1〜T-B33。
 
 使い方: python3 -I -B scripts/dev/chrome-guard-tests.py <hooksのdir> <consent_check.pyのdir> <一時dir>
   偽の HOME（一時dirの中）だけを使う。本物の ~/.claude には触れない。
   各試験の結果を `PASS T<n> <名>` か `FAIL T<n> <名> <理由>` で1行ずつ出し、最後に `DONE pass=<n> fail=<n>`。fail>0 なら exit 1。
   T16（取り付け後の本物の置き場）・T20（取り付け直後の実物の返事）は取り付けの台本・手作業のため、ここには入れない。
-  T-B1〜T-B30 は便B（ボタンの名前で通す・ref_allow）。read_page の返事は記録係へ流して覚えさせる。
+  T-B1〜T-B33 は便B（ボタンの名前で通す・ref_allow）。read_page の返事は記録係へ流して覚えさせる。
 """
 import datetime
 import importlib.util
@@ -1007,6 +1007,50 @@ ctx_reply(h, [tab(7, APP)], off=BASE + 5)
 code, _ = rclick(h, "ref_64", BASE + 6)
 rep("T-B30", "同じタブへ read_page の前を2回流し、後を2回流すと、どちらも覚えない",
     code == 2 and blocked_consent(h) and ref_counts(h) == [0, 0], "counts=%s" % ref_counts(h))
+
+# T-B31（合流前審査 M1: 別のセッションが同じ tabId を触ると、こちらの覚えは使えない）
+for label, tool, ti_b in [("find", "find", {"tabId": 7, "query": "x"}),
+                          ("navigate", "navigate", {"url": "https://app.salesanchor.jp/crm/companies", "tabId": 7}),
+                          ("read_page", "read_page", {"tabId": 7, "filter": "interactive"})]:
+    h = newhome()
+    t = seq(h, TXT)
+    call(h, hook(tool, dict(ti_b), h, sid="s2"), t)
+    ctx_reply(h, [tab(7, APP)], off=t + 1)
+    code, _ = rclick(h, "ref_64", t + 2)
+    rep("T-B31", "別のセッションが tab 7 へ %s を出した後、こちらの ref 押しは同意へ" % label, code == 2 and blocked_consent(h),
+        "code=%s d=%s" % (code, last_dec(h)))
+    h = newhome()
+    t = seq(h, TXT)
+    ti8 = dict(ti_b)
+    ti8["tabId"] = 8
+    if tool == "navigate":
+        ti8["tabId"] = 8
+    call(h, hook(tool, ti8, h, sid="s2"), t)
+    ctx_reply(h, [tab(7, APP)], off=t + 1)
+    code, _ = rclick(h, "ref_64", t + 2)
+    rep("T-B31", "（対照）別のセッションが tab 8 へ %s なら、こちらは通る" % label, code == 0 and passed_ref(h),
+        "code=%s d=%s" % (code, last_dec(h)))
+# T-B32
+h = newhome()
+t = seq(h, TXT)
+call(h, hook("navigate", {"url": "https://app.salesanchor.jp/crm/companies"}, h, sid="s2"), t)
+ctx_reply(h, [tab(7, APP)], off=t + 1)
+code, _ = rclick(h, "ref_64", t + 2)
+rep("T-B32", "別のセッションが tabId 無しの navigate を出した後、こちらの押す操作は同意へ", code == 2 and blocked_consent(h),
+    "code=%s d=%s" % (code, last_dec(h)))
+h = newhome()
+t = seq(h, TXT)
+code, _ = rclick(h, "ref_64", t)
+rep("T-B32", "（対照）何も挟まなければ通る", code == 0 and passed_ref(h), "code=%s d=%s" % (code, last_dec(h)))
+# T-B33（審査 L7）
+h = newhome()
+t = seq(h, 'link "ログアウト" [ref_9] href="/crm/leads"')
+code, _ = rclick(h, "ref_9", t)
+rep("T-B33", "一覧の住所でも、名前に止める語がある link は同意へ", code == 2 and blocked_consent(h), "code=%s d=%s" % (code, last_dec(h)))
+h = newhome()
+t = seq(h, 'link "リード" [ref_9] href="/crm/leads"')
+code, _ = rclick(h, "ref_9", t)
+rep("T-B33", "（対照）名前が止める語でなければ通る", code == 0 and passed_ref(h), "code=%s d=%s" % (code, last_dec(h)))
 
 print("DONE pass=%d fail=%d" % (PASS[0], FAIL[0]), flush=True)
 sys.exit(1 if FAIL[0] else 0)

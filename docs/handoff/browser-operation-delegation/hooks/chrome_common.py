@@ -396,9 +396,13 @@ class State:
         """ref の覚えを捨て、epoch を1つ進める。tabId が1以上の整数ならそのタブ、そうでなければセッション全体。"""
         refs, epochs = self.data["refs"], self.data["epochs"]
         if isinstance(tab_id, int) and not isinstance(tab_id, bool) and tab_id >= 1:
-            k = self.key(sid, tab_id)
-            epochs[k] = epochs.get(k, 0) + 1
-            refs.pop(k, None)
+            # tabId はブラウザ全体で共通。どのセッションの同じタブの鍵も進めて捨てる（合流前審査 M1）
+            suf = str(tab_id)
+            ks = {self.key(sid, tab_id)}
+            ks.update(k for k in list(epochs) + list(refs) if str(k).rsplit(":", 1)[-1] == suf)
+            for k in ks:
+                epochs[k] = epochs.get(k, 0) + 1
+                refs.pop(k, None)
         else:
             pre = str(sid) + ":"
             for k in [k for k in refs if k.startswith(pre)]:
@@ -407,12 +411,13 @@ class State:
                 epochs[k] += 1
             star = pre + "*"
             epochs[star] = epochs.get(star, 0) + 1
+            epochs["*:*"] = epochs.get("*:*", 0) + 1
         self.dirty = True
 
     def epoch(self, sid, tab_id):
-        """[そのタブの番号, セッション全体の番号]。list どうしで比べる（JSON で戻すと tuple は list になる）。"""
+        """[そのタブの番号, セッション全体の番号, 全体の番号]。list どうしで比べる（JSON で戻すと tuple は list になる）。"""
         e = self.data["epochs"]
-        return [e.get(self.key(sid, tab_id), 0), e.get(str(sid) + ":*", 0)]
+        return [e.get(self.key(sid, tab_id), 0), e.get(str(sid) + ":*", 0), e.get("*:*", 0)]
 
     def set_refs(self, sid, tab_id, url_text, entries, now_ts, ep, max_age):
         refs, pend = self.data["refs"], self.data["refs_pending"]
