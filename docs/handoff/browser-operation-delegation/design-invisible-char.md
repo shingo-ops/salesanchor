@@ -13,13 +13,13 @@
 
 | 住所（`repr`） | 見張りが読んだ住所 | 区分3 |
 |---|---|---|
-| `'﻿https:/pay.google.com/'` | `https://https/pay.google.com/` | 当たらない（通す） |
-| `'﻿https://pay.google.com/'` | `https://https/pay.google.com/` | 当たらない（通す） |
-| `'​https://pay.google.com/'` | `https://https/pay.google.com/` | 当たらない（通す） |
+| `'\ufeffhttps:/pay.google.com/'` | `https://https/pay.google.com/` | 当たらない（通す） |
+| `'\ufeffhttps://pay.google.com/'` | `https://https/pay.google.com/` | 当たらない（通す） |
+| `'\u200bhttps://pay.google.com/'` | `https://https/pay.google.com/` | 当たらない（通す） |
 | `'\xa0https://pay.google.com/'` | `https://pay.google.com/` | 支払い（止める） |
 | `'https:/pay.google.com/'` | `https://pay.google.com/` | 支払い（止める） |
 
-- 原因（コードの行）: `docs/handoff/browser-operation-delegation/hooks/chrome_common.py:137` の `url.strip()` は U+FEFF・U+200B を空白と見なさず残す。`_CTRL_RE`（`:89`）は `\x00-\x20` と `\x7f` だけを消す。そのため `:142` の `_HTTP_SLASH_RE` と `:143` の `_SCHEME_RE` に当たらず、頭に `https://` が足され、ホストが `﻿https` になる。`_norm_host`（`:92`）の idna 変換がその見えない文字を消し、ホストは `https` になる。
+- 原因（コードの行）: `docs/handoff/browser-operation-delegation/hooks/chrome_common.py:137` の `url.strip()` は U+FEFF・U+200B を空白と見なさず残す。`_CTRL_RE`（`:89`）は `\x00-\x20` と `\x7f` だけを消す。そのため `:142` の `_HTTP_SLASH_RE` と `:143` の `_SCHEME_RE` に当たらず、頭に `https://` が足され、ホストが `\ufeffhttps` になる。`_norm_host`（`:92`）の idna 変換がその見えない文字を消し、ホストは `https` になる。
 - 11/23 の審査の係の試験の出力にも同じ形の通過が出ていた（`/tmp/CC報告ファイル/consent-weekly/20261130-suspects-full.txt`）。それでも合流版で直っていない。
 - `parse_url` を呼ぶ場所は4つ。どこも `None` なら安全な側に倒れる:
   - `chrome_op_guard.py:51` は `bad_url` で止める。
@@ -61,17 +61,17 @@
 
 | 名前 | 住所 |
 |---|---|
-| 頭に U+FEFF・斜線1本 | `"﻿https:/pay.google.com/"` |
-| 頭に U+FEFF | `"﻿https://pay.google.com/"` |
-| 頭に U+200B | `"​https://pay.google.com/"` |
-| 頭に U+2060 | `"⁠https://github.com/settings/tokens"` |
-| 頭に U+202E | `"‮https://pay.google.com/"` |
-| ホストの中に U+200B | `"https://pay​.google.com/"` |
-| ホストの中に U+00AD | `"https://pa­y.google.com/"` |
+| 頭に U+FEFF・斜線1本 | `"\ufeffhttps:/pay.google.com/"` |
+| 頭に U+FEFF | `"\ufeffhttps://pay.google.com/"` |
+| 頭に U+200B | `"\u200bhttps://pay.google.com/"` |
+| 頭に U+2060 | `"\u2060https://github.com/settings/tokens"` |
+| 頭に U+202E | `"\u202ehttps://pay.google.com/"` |
+| ホストの中に U+200B | `"https://pay\u200b.google.com/"` |
+| ホストの中に U+00AD | `"https://pa\xady.google.com/"` |
 | 頭に U+0085 | `"\x85https://pay.google.com/"` |
-| 頭に U+2028 | `" https://pay.google.com/"` |
+| 頭に U+2028 | `"\u2028https://pay.google.com/"` |
 
-あわせて `cm.parse_url("﻿https://pay.google.com/") is None` を1件確かめる。対照の「頭に U+00A0 は区分3で止まる」と「`https://example.com/` は通る」（既存）は残す。
+あわせて `cm.parse_url("\ufeffhttps://pay.google.com/") is None` を1件確かめる。対照の「頭に U+00A0 は区分3で止まる」と「`https://example.com/` は通る」（既存）は残す。
 
 ## 5. 受入れ基準
 
