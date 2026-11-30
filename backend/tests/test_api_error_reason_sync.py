@@ -64,6 +64,7 @@ def test_table_rows_are_read():
         "fx_rate",
         "tax_rate",
         "payment_method",
+        "payment_method_stale",
         "contact_company_mismatch",
         "invoice_not_draft",
         "payment_fee",
@@ -82,8 +83,8 @@ def test_table_codes_are_used_in_app():
 
 def test_not_found_table_rows_are_read():
     targets = _targets()
-    assert len(targets) == 67
-    assert len(set(targets)) == 67
+    assert len(targets) == 68
+    assert len(set(targets)) == 68
 
 
 def test_not_found_targets_match_app():

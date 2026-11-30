@@ -67,6 +67,7 @@ from app.routers import (
     inventory_aggregated,  # 在庫集計エンドポイント (series x condition ピボット)
     inventory_offers,  # Sprint 11 / F11 AC11.5: 仕入元現在オファー admin CRUD
     inventory_search,
+    invoice_payment_methods,  # ADR-1061 便2-2c3: 請求書に載せる振込先
     invoices,
     issuer_profiles,  # ADR-1061 便2-2c2b: 書類に載せる会社情報
     item_corrections,  # PARITY-03 Phase 3 Stage 3: 修正履歴保存
@@ -506,6 +507,11 @@ app.include_router(
 # ADR-1061 便2-2c2b: 書類に載せる会社情報（国内用・海外用）
 app.include_router(
     issuer_profiles.router, prefix="/api/v1", tags=["issuer_profiles"],
+    dependencies=[Depends(get_current_tenant)],
+)
+# ADR-1061 便2-2c3: 請求書に載せる振込先（銀行・Wise）
+app.include_router(
+    invoice_payment_methods.router, prefix="/api/v1", tags=["invoice_payment_methods"],
     dependencies=[Depends(get_current_tenant)],
 )
 # ADR-106: テナントポリシー設定 (在庫集計フィルタ・見積有効期限・通貨・発行モード等)
