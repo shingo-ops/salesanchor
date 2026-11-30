@@ -388,6 +388,10 @@ jobs:
               -e '/^READ_WINDOW_TOKEN=/d' \
               -e '/^CASE_AGENT_TOKEN=/d' \
               -e '/^CASE_ADMIN_TOKEN=/d' \
+              -e '/^OPS_GUARD_TOKEN=/d' \
+              -e '/^OPS_GUARD_FLOOR=/d' \
+              -e '/^OPS_GUARD_FIRE_TOKEN=/d' \
+              -e '/^OPS_GUARD_ROUTINE_ID=/d' \
               -e '/^WEBPUSH_VAPID_PRIVATE_KEY=/d' \
               -e '/^WEBPUSH_VAPID_PUBLIC_KEY=/d' \
               -e '/^WEBPUSH_VAPID_SUBJECT=/d' \
@@ -447,6 +451,10 @@ jobs:
             READ_WINDOW_TOKEN='${{ secrets.READ_WINDOW_TOKEN }}'
             CASE_AGENT_TOKEN='${{ secrets.CASE_AGENT_TOKEN }}'
             CASE_ADMIN_TOKEN='${{ secrets.CASE_ADMIN_TOKEN }}'
+            OPS_GUARD_TOKEN='${{ secrets.OPS_GUARD_TOKEN }}'
+            OPS_GUARD_FLOOR=''
+            OPS_GUARD_FIRE_TOKEN='${{ secrets.OPS_GUARD_FIRE_TOKEN }}'
+            OPS_GUARD_ROUTINE_ID='${{ secrets.OPS_GUARD_ROUTINE_ID }}'
             COMPOSE_FILE=docker-compose.yml:docker-compose.exporters.yml
             ENV_EOF
             # 件1（docs/handoff/deploy-secrets-dollar-quote/design.md）: 値に ' か改行があると単一引用符が壊れる。

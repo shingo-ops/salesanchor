@@ -271,30 +271,39 @@ def _key_ok(pk_type: str, key: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
+async def issue_ticket(db: AsyncSession, incident_id: str) -> tuple[str, Any]:
+    """件の札を作って ops_case.cases に入れる（札の作り方の正本）。commit はしない・例外はそのまま上げる。
+
+    運用者の旗は呼び出し側が立てておく。件が無ければ 404。戻り値は（札・期限）。
+    """
+    ticket = secrets.token_urlsafe(32)
+    exists = (
+        await db.execute(text("SELECT 1 FROM public.ops_incidents WHERE id = CAST(:iid AS uuid)"), {"iid": incident_id})
+    ).first()
+    if exists is None:
+        raise HTTPException(status_code=404, detail="OPS_CASE_INCIDENT_NOT_FOUND")
+    expires_at = (
+        await db.execute(
+            text(
+                "INSERT INTO ops_case.cases (incident_id, ticket_hash, ticket_expires_at) "
+                "VALUES (CAST(:iid AS uuid), :h, now() + make_interval(hours => :hours)) "
+                "ON CONFLICT (incident_id) DO UPDATE "
+                "SET ticket_hash = EXCLUDED.ticket_hash, ticket_expires_at = EXCLUDED.ticket_expires_at "
+                "RETURNING ticket_expires_at"
+            ),
+            {"iid": incident_id, "h": _sha256_hex(ticket), "hours": _TICKET_TTL_HOURS},
+        )
+    ).scalar_one()
+    return ticket, expires_at
+
+
 @router.post("/ops/case/{incident_id}/ticket", dependencies=[Depends(require_case_admin)])
 async def create_ticket(incident_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
     """件の札を作る。あれば上書き（前の札は使えなくなる）。札は応答で 1 回だけ返す。"""
     iid = str(incident_id)
-    ticket = secrets.token_urlsafe(32)
     try:
         await set_operator_context(db)
-        exists = (
-            await db.execute(text("SELECT 1 FROM public.ops_incidents WHERE id = CAST(:iid AS uuid)"), {"iid": iid})
-        ).first()
-        if exists is None:
-            raise HTTPException(status_code=404, detail="OPS_CASE_INCIDENT_NOT_FOUND")
-        expires_at = (
-            await db.execute(
-                text(
-                    "INSERT INTO ops_case.cases (incident_id, ticket_hash, ticket_expires_at) "
-                    "VALUES (CAST(:iid AS uuid), :h, now() + make_interval(hours => :hours)) "
-                    "ON CONFLICT (incident_id) DO UPDATE "
-                    "SET ticket_hash = EXCLUDED.ticket_hash, ticket_expires_at = EXCLUDED.ticket_expires_at "
-                    "RETURNING ticket_expires_at"
-                ),
-                {"iid": iid, "h": _sha256_hex(ticket), "hours": _TICKET_TTL_HOURS},
-            )
-        ).scalar_one()
+        ticket, expires_at = await issue_ticket(db, iid)
         await db.commit()
     except DBAPIError as exc:
         await _safe_clear(db)
