@@ -12,8 +12,8 @@
 - 索引（docs/specs/README.md）に、利用者向けの AI チャットの仕様書が無いため。相談係 AI（ADR-1052）は保守用で、利用者向けではない。
 
 ## 境界
-- 対象: 右下の印とチャットの窓、AI の置き場（本番サーバー内の専用の容器）、名前を探す道、下書きの形、「作る」で今の機能を呼ぶ流れ、会社ごとの出し分け、使用量の記録。
-- 対象外: 請求書・予定そのものの作りの変更（quote-invoice・予定の仕様のまま）、AI 会社との契約の約束の調査（PO 禁止 2026-11-01）。
+- 対象: 右下の印とチャットの窓、AI の置き場（自社の本番サーバー内の専用の容器。今の秘書は prod1・Hermes のまとめ役＋係は見張りのサーバー prod2〈PO 決定 2026-11-30「1」〉）、名前を探す道、下書きの形、「作る」で今の機能を呼ぶ流れ、会社ごとの出し分け、使用量の記録、Hermes のまとめ役＋係への作り替え（PO 決定 2026-11-30「2」＝このテーマの延長として扱う）。作り替えても「AI は下書きだけ・作るのはアプリ」の線は変えない（ADR-1056・PO 決定 2026-11-01）。
+- 対象外: 請求書・予定そのものの作りの変更（quote-invoice・予定の仕様のまま）。AI 会社との契約の約束の調査は 2026-11-01 に PO が禁じたが、2026-11-30 に PO が許可した（`docs/handoff/ai-assistant/requirements.md` Q12）。
 
 ## 関連
 - ADR-1052（相談係 AI。保守用。本テーマとは別の道）、ADR-1024、ADR-1042、ADR-1004（使用量台帳）、ADR-1016（変わった合図）、ADR-027、ADR-144、ADR-067
@@ -29,7 +29,7 @@
 - 秘書の「予定のカルテ」（予定の頼みで空いている必須の欄だけを順に聞く・2026-11-14 目標と設計は PO 承認済み・設計審査済み・実装は card.md から・ADR-1078）: [kgi.md](../../handoff/secretary-event-karte/kgi.md)・[recon.md](../../handoff/secretary-event-karte/recon.md)・[design.md](../../handoff/secretary-event-karte/design.md)。決まり帳の便3 と同じファイルを触るため、こちらを先に出す
 - 秘書の声（返事を一人ずつ選んだ声で読み上げる・2026-11-17 目標は PO 承認済み・設計案・実装未着手・ADR-1080）: [kgi.md](../../handoff/secretary-voice/kgi.md)・[recon.md](../../handoff/secretary-voice/recon.md)・[design.md](../../handoff/secretary-voice/design.md)・[research.md](../../handoff/secretary-voice/research.md)
 - 秘書の声の会話（話した言葉がその場で文字になるマイクと、Gemini Live の声の会話・2026-11-23 目標は PO 承認済み・設計審査中・実装未着手・ADR-1087）: [kgi.md](../../handoff/secretary-live/kgi.md)・[recon.md](../../handoff/secretary-live/recon.md)・[design.md](../../handoff/secretary-live/design.md)・[research.md](../../handoff/secretary-live/research.md)
-- 秘書を Hermes Agent の「まとめ役＋係」へ作り替える案（2026-11-25 設計案第2.4版・設計審査済み（APPROVE）・最初の試しの試し方は PO 承認済み（Q8）・実装未着手。新規テーマか延長かは PO 確認待ち）: [requirements.md](../../handoff/ai-assistant/requirements.md)・[recon.md](../../handoff/ai-assistant/recon.md)・[design.md](../../handoff/ai-assistant/design.md)・[research.md](../../handoff/ai-assistant/research.md)
+- 秘書を Hermes Agent の「まとめ役＋係」へ作り替える案（設計案第2.11版・最初の試し〈便0〉は K1〜K9 合格の線で済み・便0 の後の PO 判断は 2026-11-30 に受領・このテーマの延長〈PO 2026-11-30「2」〉・本番の作り〈便1〉は設計前）: [requirements.md](../../handoff/ai-assistant/requirements.md)・[recon.md](../../handoff/ai-assistant/recon.md)・[design.md](../../handoff/ai-assistant/design.md)・[research.md](../../handoff/ai-assistant/research.md)
 
 ## ステータス
 - あるべき姿: PO 発言を転記（2026-11-01）
