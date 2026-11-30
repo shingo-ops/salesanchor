@@ -84,7 +84,9 @@ L1〜L3・J1 は端末と人の操作が要るため、起票の時点では未�
 
 ## 維持の仕組み
 
-守り手: `docker-compose.phone-secretary.yml` の `environment:` セクション（正本1か所。
+守り手: backend/app/ops/phone_secretary/server.py（`_human_wait_seconds()` が未設定・不正値を
+`None` にして `call_device_tool()` が仕事票を積まずに即エラーを返す。配備側の
+`docker-compose.phone-secretary.yml` の `environment:` セクションが正本1か所で、
 ここに `SECRETARY_HUMAN_WAIT` が無いと便B・便Dの危ない道具が本番で動けないことを
 コメントで明記した。次に誰かがこのファイルを触るときに気づける）。
 
