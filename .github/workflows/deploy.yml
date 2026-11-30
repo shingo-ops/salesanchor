@@ -291,12 +291,16 @@ jobs:
           GHA_EXPORTER_REF: ${{ needs.build.outputs.gha_exporter }}
           SECRETARY_AGENT_REF: ${{ needs.build.outputs.secretary_agent }}
           SECRETARY_CODEX_REF: ${{ needs.build.outputs.secretary_codex }}
+          # ADR-1094 第2段: 電話秘書の受付の専用の完成品。倉庫の鍵は「受け取りの間だけ」
+          # 置く作法なので、ログインしているこの段で一緒に受け取る（#5863 の実測で、
+          # 受付を起こす段で取ろうとすると必ず失敗すると分かった）。
+          PHONE_SECRETARY_IMAGE: ${{ vars.PHONE_SECRETARY_IMAGE }}
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
-          envs: GHCR_USER,GHCR_PULL_TOKEN,BACKEND_REF,FRONTEND_REF,GEMINI_EGRESS_REF,GHA_EXPORTER_REF,SECRETARY_AGENT_REF,SECRETARY_CODEX_REF
+          envs: GHCR_USER,GHCR_PULL_TOKEN,BACKEND_REF,FRONTEND_REF,GEMINI_EGRESS_REF,GHA_EXPORTER_REF,SECRETARY_AGENT_REF,SECRETARY_CODEX_REF,PHONE_SECRETARY_IMAGE
           script: |
             set -e
             echo "============================================"
@@ -388,6 +392,10 @@ jobs:
               -e '/^READ_WINDOW_TOKEN=/d' \
               -e '/^CASE_AGENT_TOKEN=/d' \
               -e '/^CASE_ADMIN_TOKEN=/d' \
+              -e '/^OPS_GUARD_TOKEN=/d' \
+              -e '/^OPS_GUARD_FLOOR=/d' \
+              -e '/^OPS_GUARD_FIRE_TOKEN=/d' \
+              -e '/^OPS_GUARD_ROUTINE_ID=/d' \
               -e '/^WEBPUSH_VAPID_PRIVATE_KEY=/d' \
               -e '/^WEBPUSH_VAPID_PUBLIC_KEY=/d' \
               -e '/^WEBPUSH_VAPID_SUBJECT=/d' \
@@ -447,6 +455,10 @@ jobs:
             READ_WINDOW_TOKEN='${{ secrets.READ_WINDOW_TOKEN }}'
             CASE_AGENT_TOKEN='${{ secrets.CASE_AGENT_TOKEN }}'
             CASE_ADMIN_TOKEN='${{ secrets.CASE_ADMIN_TOKEN }}'
+            OPS_GUARD_TOKEN='${{ secrets.OPS_GUARD_TOKEN }}'
+            OPS_GUARD_FLOOR=''
+            OPS_GUARD_FIRE_TOKEN='${{ secrets.OPS_GUARD_FIRE_TOKEN }}'
+            OPS_GUARD_ROUTINE_ID='${{ secrets.OPS_GUARD_ROUTINE_ID }}'
             COMPOSE_FILE=docker-compose.yml:docker-compose.exporters.yml
             ENV_EOF
             # 件1（docs/handoff/deploy-secrets-dollar-quote/design.md）: 値に ' か改行があると単一引用符が壊れる。
@@ -837,11 +849,13 @@ jobs:
             _ps_own="${PHONE_SECRETARY_IMAGE:-}"
             _ps_img=""
             if [ -n "${_ps_own:-}" ]; then
-              if docker image inspect "${_ps_own}" >/dev/null 2>&1 || docker pull "${_ps_own}" >/dev/null 2>&1; then
+              # 受け取りは「Deploy to VPS」の段で済んでいる（倉庫の鍵はそこにしか無い）。
+              # ここでは手元にあるかだけを見る。無ければ従来の完成品で起こす。
+              if docker image inspect "${_ps_own}" >/dev/null 2>&1; then
                 _ps_img="${_ps_own}"
-                echo "受付は専用の完成品で起こします（指紋で固定）"
+                echo "受付は専用の完成品で起こします: $(docker image inspect --format='{{index .RepoDigests 0}}' "${_ps_own}" 2>/dev/null || echo "${_ps_own}")"
               else
-                echo "::warning::専用の完成品を取得できませんでした。backend の完成品で起こします（従来の形）"
+                echo "::warning::専用の完成品がこの機械にありません（受け取りの段の結果を確かめてください）。backend の完成品で起こします（従来の形）"
               fi
             fi
             if [ -z "${_ps_img}" ]; then

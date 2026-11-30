@@ -14980,6 +14980,27 @@
         "title": "InventorySupplierFacet",
         "type": "object"
       },
+      "InvestigateBody": {
+        "additionalProperties": false,
+        "properties": {
+          "playbook": {
+            "title": "Playbook",
+            "type": "string"
+          },
+          "request": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Request",
+            "type": "string"
+          }
+        },
+        "required": [
+          "playbook",
+          "request"
+        ],
+        "title": "InvestigateBody",
+        "type": "object"
+      },
       "InvoiceCreate": {
         "additionalProperties": false,
         "description": "請求書登録リクエスト。額（送料・消費税・為替）は受けず、サーバーが計算する（invoice-create-portfolio 便C）。",
@@ -36838,6 +36859,27 @@
         "title": "StatusMasterPreviewResponse",
         "type": "object"
       },
+      "SummaryBody": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "object"
+          },
+          "note": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note",
+          "detail"
+        ],
+        "title": "SummaryBody",
+        "type": "object"
+      },
       "SupplierAliasCreate": {
         "properties": {
           "alias_text": {
@@ -57606,6 +57648,251 @@
         "summary": "List Events",
         "tags": [
           "ops"
+        ]
+      }
+    },
+    "/api/v1/ops/guard/incidents/{incident_id}": {
+      "get": {
+        "operationId": "get_incident_api_v1_ops_guard_incidents__incident_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Incident Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Incident Api V1 Ops Guard Incidents  Incident Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Incident",
+        "tags": [
+          "ops-guard"
+        ]
+      }
+    },
+    "/api/v1/ops/guard/incidents/{incident_id}/investigate": {
+      "post": {
+        "description": "調べ係を起こす。出来事と札を作って commit した後に /fire を呼ぶ（DB を持ったまま待たない）。",
+        "operationId": "investigate_api_v1_ops_guard_incidents__incident_id__investigate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Incident Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvestigateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Investigate Api V1 Ops Guard Incidents  Incident Id  Investigate Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Investigate",
+        "tags": [
+          "ops-guard"
+        ]
+      }
+    },
+    "/api/v1/ops/guard/incidents/{incident_id}/report": {
+      "get": {
+        "operationId": "get_report_api_v1_ops_guard_incidents__incident_id__report_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Incident Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Report Api V1 Ops Guard Incidents  Incident Id  Report Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Report",
+        "tags": [
+          "ops-guard"
+        ]
+      }
+    },
+    "/api/v1/ops/guard/incidents/{incident_id}/summary": {
+      "post": {
+        "operationId": "post_summary_api_v1_ops_guard_incidents__incident_id__summary_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Incident Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SummaryBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Post Summary Api V1 Ops Guard Incidents  Incident Id  Summary Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Post Summary",
+        "tags": [
+          "ops-guard"
+        ]
+      }
+    },
+    "/api/v1/ops/guard/take": {
+      "post": {
+        "description": "件を 1 件だけ受け取る。全停止・下限なし・上限なら 0 件（reason に理由）。",
+        "operationId": "take_api_v1_ops_guard_take_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Take Api V1 Ops Guard Take Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Take",
+        "tags": [
+          "ops-guard"
         ]
       }
     },

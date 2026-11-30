@@ -472,6 +472,19 @@ export function InboxMessageThread({
             aria-label={t("inbox.markUnread")} data-tooltip={t("inbox.markUnread")}>
             <INBOX_ACTION_ICONS.markUnread size={ICON.base} weight="fill" aria-hidden="true" />
           </button>
+          {(selectedConversation?.lead_status ?? leadDetail?.status) === "out_of_scope" ? (
+            <button type="button" className="inbox-thread-action-btn"
+              onClick={() => handleRestore()}
+              aria-label={t("inbox.restoreFromOutOfScope")} data-tooltip={t("inbox.restoreFromOutOfScope")}>
+              <INBOX_ACTION_ICONS.restore size={ICON.base} weight="fill" aria-hidden="true" />
+            </button>
+          ) : (
+            <button type="button" className="inbox-thread-action-btn"
+              onClick={() => handleExclude()}
+              aria-label={t("inbox.exclude")} data-tooltip={t("inbox.exclude")}>
+              <INBOX_ACTION_ICONS.exclude size={ICON.base} weight="fill" aria-hidden="true" />
+            </button>
+          )}
         </div>
         {inboxSettings.showRightPanel && (
           <button type="button" className="karte-toggle-btn"

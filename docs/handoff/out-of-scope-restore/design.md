@@ -143,3 +143,82 @@
 | R1 | K1・K6 を本番の画面で見る | 試験用の会社 tenant_001（ADR-1093。2026-11-30 時点で既存顧客 151 人・リード 2 人・対象外 0 人）で行う。K1 は既存顧客の人で「対象外にする」を押し、確認の画面を見て「やめる」を押す（段階は変わらない）。K6 はリードの人を対象外にし、「対象外から戻す」が出て押すとリードに戻るのを見る。本番の Chrome の押す操作は ADR-1085 により PO の「1」の後だけ |
 | R2 | スマホ幅に「対象外から戻す」を出す | Android 側の担当へ渡す（`frontend/src/pages/inbox/InboxConversationListMobile.tsx`・`frontend/src/pages/inbox/InboxThreadHeaderMobile.tsx`）。サーバーの道（`PATCH /leads/{id} {status:"lead"}`）と `frontend/src/pages/inbox/useInboxState.ts` の `handleRestore(targetLeadId?)`（`frontend/src/pages/inbox/useInboxState.ts:1107`）は出来ている。スマホの部品から `handleRestore` を呼べば、3 条件の確かめ直しも同じ道を通る。確認の画面は `frontend/src/pages/inbox/InboxPage.tsx` にあるのでスマホでも出る |
 | R3 | 審査役の急がない提案3つ | (a) K6 の画面の試験を厳しくする (b) 一括で対象外にする時、段階が読めない人を既存顧客の人数に数えるか (c) 一括の操作で一部だけ失敗した時の扱い。`tasks/todo.md` に PO待ちで載せた |
+
+## 12. 広い画面（1280px 以上）にも「対象外にする」「対象外から戻す」を出す（2026-11-30 追加）
+
+### 12-1. 見つかった抜け（観測事実）
+
+- 2026-11-30 08:2x JST、本番の Chrome（画面の幅 1284px）で K1・K6 を見ようとした。会話の上の「その他の操作」ボタンは隠れていた（Chrome の要素検索で `button "その他の操作" (hidden)`）。
+- 理由: `frontend/src/pages/inbox/InboxPage.css:899` が `.inbox-header-menu-btn { display: none; }`（1280px 以上）。表示は `@media (max-width: 1279px)` の中（`frontend/src/pages/inbox/InboxPage.css:966`）だけ。
+- 「対象外から戻す」は、この隠れるメニューの中（`frontend/src/pages/inbox/InboxMessageThread.tsx:502-507`）にしか無い。一覧側（`frontend/src/pages/inbox/InboxConversationList.tsx`）に戻す道は無い（`git grep handleRestore` で一覧のファイルに 0 件）。
+- 広い画面の会話の上に出るのは `.inbox-thread-actions`（`frontend/src/pages/inbox/InboxMessageThread.tsx:469-475`）の「未読にする」ボタン 1 つだけ。
+- よって PC の広い画面では、対象外の人を戻せない。§2 の「PC の会話メニュー」の対象を、画面の幅ごとに確かめていなかった（設計の入れ忘れ）。
+
+### 12-2. PO の決め
+
+- 2026-11-30 PO「1」: 広い画面でも会話の上に「対象外にする」「対象外から戻す」を出すよう直し、本番に入れてから K1・K6 を確かめる。
+
+### 12-3. 変更（画面 1 ファイル＋試験 1 ファイル）
+
+- 変更前（`frontend/src/pages/inbox/InboxMessageThread.tsx:469-475`）:
+
+```tsx
+        <div className="inbox-thread-actions">
+          <button type="button" className="inbox-thread-action-btn"
+            onClick={() => handleMarkUnread()}
+            aria-label={t("inbox.markUnread")} data-tooltip={t("inbox.markUnread")}>
+            <INBOX_ACTION_ICONS.markUnread size={ICON.base} weight="fill" aria-hidden="true" />
+          </button>
+        </div>
+```
+
+- 変更後: 「未読にする」ボタンの後ろに、メニューと同じ条件（`(selectedConversation?.lead_status ?? leadDetail?.status) === "out_of_scope"`）で 1 つを足す。
+
+```tsx
+          {(selectedConversation?.lead_status ?? leadDetail?.status) === "out_of_scope" ? (
+            <button type="button" className="inbox-thread-action-btn"
+              onClick={() => handleRestore()}
+              aria-label={t("inbox.restoreFromOutOfScope")} data-tooltip={t("inbox.restoreFromOutOfScope")}>
+              <INBOX_ACTION_ICONS.restore size={ICON.base} weight="fill" aria-hidden="true" />
+            </button>
+          ) : (
+            <button type="button" className="inbox-thread-action-btn"
+              onClick={() => handleExclude()}
+              aria-label={t("inbox.exclude")} data-tooltip={t("inbox.exclude")}>
+              <INBOX_ACTION_ICONS.exclude size={ICON.base} weight="fill" aria-hidden="true" />
+            </button>
+          )}
+```
+
+- 部品・色・文言は既存の物だけを使う: 枠 `.inbox-thread-action-btn`（`frontend/src/pages/inbox/InboxPage.css` の既存の決まり）、絵 `INBOX_ACTION_ICONS.exclude` / `.restore`（メニューで使用中）、文言キー `inbox.exclude` / `inbox.restoreFromOutOfScope`（ja/en にある）。CSS・文言表・絵の表は変えない。
+- 1279px 以下では `.inbox-thread-actions` が隠れ（`frontend/src/pages/inbox/InboxPage.css:964`）、今までどおりメニューの方が出る。二重には出ない。
+- 押した後の動き（確認の画面・3 条件の確かめ直し）は `handleExclude` / `handleRestore`（`frontend/src/pages/inbox/useInboxState.ts:1083` / `:1107`）をそのまま呼ぶので変わらない。道は 1 つのまま。
+- 試験: `frontend/src/pages/inbox/InboxMessageThread.wideActions.test.tsx` を新しく作る（作法は `frontend/src/pages/inbox/InboxMessageThread.discordSendError.test.tsx` と同じモック）。(a) 段階がリードの人で `inbox.exclude` のボタンが 1 つあり、押すと `handleExclude` が 1 回呼ばれ、`inbox.restoreFromOutOfScope` のボタンは無い。(b) `selectedConversation.lead_status = "out_of_scope"` で `inbox.restoreFromOutOfScope` のボタンがあり、押すと `handleRestore` が 1 回呼ばれ、`inbox.exclude` は無い。
+- 触らない: スマホの 2 ファイル（Android 側）・CSS・サーバー・ja/en・一括の棒・削除ボタン（広い画面に削除を出すかは今回の外）。
+
+### 12-4. 受入条件
+
+| 基準 | 検証方法 |
+|---|---|
+| K12: 広い画面（1280px 以上）で、対象外でない人の会話の上に「対象外にする」ボタンが出る。押すと既存顧客なら確認の画面が出る（K1） | 試験 (a)＋本番の Chrome（tenant_001 の既存顧客で押し「やめる」） |
+| K13: 広い画面で、対象外の人の会話の上に「対象外から戻す」ボタンが出る。押すと 3 条件で段階が決まる（K6） | 試験 (b)＋本番の Chrome（tenant_001 のリード 1 人を対象外にして戻す） |
+| K14: 1279px 以下の見え方は変わらない（ボタン列は隠れ、メニューが出る） | CSS を変えないことを差分で確かめる |
+
+### 12-5. 戻し方・測り方
+
+- 戻し方: この PR を戻す（画面 1 ファイル・試験 1 ファイル。データ・表は変えない）。
+- 測り方: 本番反映後、tenant_001 で K12・K13 を Chrome で見る。読み取り専用の鍵で、戻した人の段階と監査記録を確かめる。
+
+### 12-6. 本番での結果（2026-11-30）
+
+- PR #5866 は 2026-11-30 11:15 JST に main へ合流した（merge commit `ef0c306597116e2038490e0ce32b2573ab42af22`）。本番反映は Deploy to VPS run 46339778216 が success（11:20 JST）。
+- 押す操作はすべて PO の「1」（同意票）の後に行った（ADR-1085）。画面の幅は 1284px。
+
+| 基準 | 結果 | 根拠 |
+|---|---|---|
+| K12・K1 | 合格 | 既存顧客 Akane（lead 4）の会話の上に「対象外にする」が出た（「その他の操作」は隠れたまま）。押すと確認の画面「既存顧客を対象外にしますか」が出た。閉じるボタンの名前は「キャンセル」（設計の言葉「やめる」と同じ働き）。押して閉じた。読み取り専用の鍵で lead 4 の段階は `existing_customer`・更新時刻 2026-11-24 17:40 UTC のまま |
+| K13・K6 | 合格 | リード TLR-00470（lead 946）で「対象外にする」を押した。確認の画面は出なかった（リードのため）。段階は `out_of_scope` になった（監査記録 id 159・05:26:01 UTC）。会話を開き直すと、会話の上に「対象外から戻す」が出て、カルテの札は「対象外」。押すと段階は `lead` に戻った（監査記録 id 160・05:28:10 UTC・old `out_of_scope` → new `lead`）。カルテの札も「リード」に戻った |
+| K14 | 合格 | PR #5866 の差分に CSS は無い |
+
+- 観測事実: 「対象外にする」を押した後、選んでいる会話が一覧の先頭（Akane）へ移った。対象外の人は一覧から外れるため。開き直しは `?lead_id=946` で行えた。設計の変更は要らない。
+- 残り: §11-2 の R2（スマホ幅は Android 側）と R3（PO待ち）。
