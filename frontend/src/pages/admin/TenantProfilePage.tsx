@@ -25,6 +25,7 @@ import { Stack } from "../../components/Stack";
 import { TextFieldControl } from "../../components/TextField";
 import { LoadingBlock } from "../../components/loading";
 import { IssuerProfileSection } from "./IssuerProfileSection";
+import { PaymentMethodList } from "./PaymentMethodList";
 
 interface TenantProfile {
   id: number;
@@ -158,6 +159,7 @@ export default function TenantProfilePage() {
             )}
           </form>
           <IssuerProfileSection canEdit={canEdit} />
+          <PaymentMethodList canEdit={canEdit} />
         </Stack>
       )}
     </PageLayout>

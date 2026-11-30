@@ -65,6 +65,7 @@ const ticket = {
 const fixtures: Record<string, unknown> = {
   "/admin/tenant-profile": profile,
   "/admin/issuer-profiles": issuerProfiles,
+  "/admin/invoice-payment-methods": [],
   "/prefectures": [],
   "/countries": [],
   "/admin/tenant-policy": policy,

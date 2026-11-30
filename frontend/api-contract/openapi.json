@@ -1622,6 +1622,96 @@
         "title": "AutoSetupStep",
         "type": "object"
       },
+      "BankDetail": {
+        "properties": {
+          "account_holder": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Holder"
+          },
+          "bank_account_number": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Account Number"
+          },
+          "bank_account_type": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Account Type"
+          },
+          "bank_address": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Address"
+          },
+          "bank_branch": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Branch"
+          },
+          "bank_name": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Name"
+          },
+          "swift_code": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Swift Code"
+          }
+        },
+        "title": "BankDetail",
+        "type": "object"
+      },
       "Body_commit_import_endpoint_api_v1_tcg_products_import_commit_post": {
         "properties": {
           "confirmed_digest": {
@@ -27177,6 +27267,77 @@
         "title": "PaymentFeeSettingUpdate",
         "type": "object"
       },
+      "PaymentMethodBody": {
+        "description": "POST・PUT の本文。入れ物は method_type と同じ名前の1つだけ。",
+        "properties": {
+          "bank": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BankDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "is_active": {
+            "default": true,
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "method_type": {
+            "enum": [
+              "bank",
+              "wise"
+            ],
+            "title": "Method Type",
+            "type": "string"
+          },
+          "region": {
+            "enum": [
+              "domestic",
+              "overseas"
+            ],
+            "title": "Region",
+            "type": "string"
+          },
+          "sort_order": {
+            "default": 0,
+            "maximum": 1000000.0,
+            "minimum": -1000000.0,
+            "title": "Sort Order",
+            "type": "integer"
+          },
+          "wise": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WiseDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "region",
+          "method_type"
+        ],
+        "title": "PaymentMethodBody",
+        "type": "object"
+      },
       "PaymentMethodRef": {
         "additionalProperties": false,
         "description": "支払方法の選び方（design.md §3-4）。bank・wise は版の id、paypal は id なし。",
@@ -27207,6 +27368,78 @@
           "method_type"
         ],
         "title": "PaymentMethodRef",
+        "type": "object"
+      },
+      "PaymentMethodResponse": {
+        "properties": {
+          "bank": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BankDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "method_type": {
+            "enum": [
+              "bank",
+              "wise"
+            ],
+            "title": "Method Type",
+            "type": "string"
+          },
+          "region": {
+            "enum": [
+              "domestic",
+              "overseas"
+            ],
+            "title": "Region",
+            "type": "string"
+          },
+          "sort_order": {
+            "title": "Sort Order",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "wise": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WiseDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "region",
+          "method_type",
+          "display_name",
+          "sort_order",
+          "is_active",
+          "updated_at"
+        ],
+        "title": "PaymentMethodResponse",
         "type": "object"
       },
       "PaypalCredentialsRequest": {
@@ -43058,6 +43291,108 @@
         "title": "WeightClassUpdate",
         "type": "object"
       },
+      "WiseDetail": {
+        "properties": {
+          "account_holder": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Holder"
+          },
+          "bank_address": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Address"
+          },
+          "bank_name": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Name"
+          },
+          "iban": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iban"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "swift_bic": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Swift Bic"
+          },
+          "wise_currency": {
+            "anyOf": [
+              {
+                "maxLength": 10,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wise Currency"
+          },
+          "wise_email": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wise Email"
+          }
+        },
+        "title": "WiseDetail",
+        "type": "object"
+      },
       "_SendMessageRequest": {
         "description": "spec §5-5 リクエスト body。",
         "properties": {
@@ -43974,6 +44309,210 @@
         "summary": "Set Role Visibility",
         "tags": [
           "tenant-admin-inventory-visibility"
+        ]
+      }
+    },
+    "/api/v1/admin/invoice-payment-methods": {
+      "get": {
+        "description": "今の版の振込先を返す（使わないにした行も含む）。",
+        "operationId": "list_payment_methods_api_v1_admin_invoice_payment_methods_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "region",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "domestic",
+                    "overseas"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Region"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PaymentMethodResponse"
+                  },
+                  "title": "Response List Payment Methods Api V1 Admin Invoice Payment Methods Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Payment Methods",
+        "tags": [
+          "invoice_payment_methods"
+        ]
+      },
+      "post": {
+        "operationId": "create_payment_method_api_v1_admin_invoice_payment_methods_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentMethodBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentMethodResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Payment Method",
+        "tags": [
+          "invoice_payment_methods"
+        ]
+      }
+    },
+    "/api/v1/admin/invoice-payment-methods/{method_id}": {
+      "delete": {
+        "description": "deleted_at を入れる（行は残す。発行済みの請求書は変わらない）。",
+        "operationId": "delete_payment_method_api_v1_admin_invoice_payment_methods__method_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "method_id",
+            "required": true,
+            "schema": {
+              "title": "Method Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Payment Method",
+        "tags": [
+          "invoice_payment_methods"
+        ]
+      },
+      "put": {
+        "description": "いつも新しい版を足す。種類と地域は変えられない。",
+        "operationId": "update_payment_method_api_v1_admin_invoice_payment_methods__method_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "method_id",
+            "required": true,
+            "schema": {
+              "title": "Method Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentMethodBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentMethodResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Payment Method",
+        "tags": [
+          "invoice_payment_methods"
         ]
       }
     },
