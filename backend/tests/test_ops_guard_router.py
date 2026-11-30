@@ -758,6 +758,7 @@ async def test_investigate_rejects_unknown_playbook_with_422_even_when_fire_is_u
 @pytest.mark.parametrize(
     "token,routine",
     [("", _ROUTINE_ID), (_FIRE_KEY, ""), (_FIRE_KEY, "routine_1"), (_FIRE_KEY, "trig_a/../b"), (_FIRE_KEY, "trig_")],
+    ids=["no_token", "no_routine", "routine_bad_prefix", "routine_path_chars", "routine_empty_suffix"],
 )
 async def test_investigate_503_when_fire_config_is_empty_or_malformed_and_nothing_is_written(
     env, monkeypatch, token, routine
