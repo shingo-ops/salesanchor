@@ -446,6 +446,67 @@ API（/api/v1 の下。すべて dependencies=[Depends(require_super_admin)]。�
 - 外部事例: 英語の住所を「番地, 市, 都道府県 郵便番号, Japan」の順で書く形は、会社自身が LP にすでに載せている形（lp/src/pages/privacy.astro:36・terms.astro:345）に合わせた。他社の事例は、並べ方が会社の LP と一致すれば足りるため使わない。
 - 維持の仕組み: 並べ方は issuer.py の1か所。試験 backend/tests/test_issuer.py が国内用・海外用・JP 以外の3通りを毎回 CI で確かめる。
 
+### 3-4f. 振込先の登録の欄（便2-2c3。PO 2026-11-30「1」）
+
+- きっかけ: 会社情報の画面は国内用・海外用とも本番で入れ終わった（2026-11-30）。振込先は本番の全社で0行で、入れる画面も書く口も無い（backend/app/routers に振込先を書く道が0本。2026-11-30 origin/main で数えた）。請求書の作成画面は振込先が0件だと発行できない（§3-5・A26）。
+- 何を作るか: 会社情報の画面の「書類に載せる会社情報」の下に、振込先の区切りを1つ足す。国内用・海外用のタブで分け、行の一覧と、足す・直す・消すの3つの操作を持つ。表・列・見張り（ADR-1061・ADR-1079 の便V）は変えない。
+- 置き場所: 値は今の3表（一覧・銀行・Wise）の1か所だけに書く。画面は一覧の口を読むだけで、値を他に写さない。種類の選択肢の正本は一覧の表の method_type の CHECK（§3-4）。画面の選択肢は bank と wise の2つの t() の文字。
+
+**口（§3-4b の4本。新しいファイル backend/app/routers/invoice_payment_methods.py）**
+- GET /admin/invoice-payment-methods?region=: 今の版（superseded_by_id と deleted_at が NULL）で詳細のある行だけを sort_order・id の順に返す。is_active が false の行も返す（画面で「使わない」と見せて直せるようにするため）。古い版と消した版は返さない。region を省くと国内用と海外用の両方を返す。
+- 返す1行の形: 一覧の項目（id・region・method_type・display_name・sort_order・is_active・updated_at）と、method_type と同じ名前の入れ物（bank か wise）に詳細の全項目。もう片方の入れ物は null。口座番号と IBAN は全桁で返す。理由: 直す欄に今の値を出すため。読めるのは tenant.profile.view を持つ人だけ（PO 2026-11-10「1」）。AI の読み取りの道の伏せ字は別の決まり（A46）で、この口と関係しない。
+- POST: 一覧の行と詳細の行を1つの取引で足す。返す形は GET の1行と同じ。
+- PUT /admin/invoice-payment-methods/{method_id}: いつも新しい版を足す（sort_order・is_active だけの変更でも新しい版にする）。理由: 直す道を1本にして、版の手順（invoice-create-portfolio/design.md §3-8）の確かめを1つにするため。手順は §3-8 のとおり（新しい一覧の行と詳細を足す → 古い行に superseded_by_id を入れる。0行なら取引を戻す）。返すのは新しい版の行で、id が変わる。
+- DELETE /admin/invoice-payment-methods/{method_id}: deleted_at を入れる（§3-8）。返すのは 204。
+- 直す・消すで UPDATE が0行になったとき（§3-8 で登録画面の便に任された判断）: 同じ会社の表でその id の行を読み直す。行が無ければ 404（detail は not_found:payment_method。ADR-1071 便3 の形）。行はあるが今の版でない（直された・消された）なら 409（detail は payment_method_stale）。別の会社の id は RLS と会社ごとのスキーマで見えないので、無い id と同じ 404 になる。読み直しは、取引を戻したあと会社の文脈を設定し直してから行う（戻すと app.tenant_id が消え、本番の役では RLS で行が見えなくなるため）。
+- 見張りが断ったとき（SQLSTATE P0001）: 取引を戻して 409 payment_method_stale にする（500 にしない）。見張りが断るのは、今の版でない行に詳細を足す・中身を直す・消すときだけで、意味が「行が古くなった」と同じため、理由を1つにまとめる。
+- 種類を変える PUT: 422 で detail は payment_method.type_immutable（§3-4 の決まり。何も書かない）。地域を変える PUT も同じく 422 で detail は payment_method.region_immutable。画面は直すときに種類と地域を選べなくするので、この2つは画面から届かない。このため画面の理由の表（frontend/src/lib/apiErrorReason.ts）には足さない。
+- 決まり違いは 422 と欄ごとの理由（detail.fields。今の会社情報の口と同じ形）。欄の名前は入れ物の中の名前のまま（例 account_holder）。入れ物は1つだけなので名前は重ならない。理由の番号は required（必須の空）・currency（通貨が英大文字3つでない）・email（メールの形でない、または255字を超える）・detail_mismatch（method_type と違う名前の入れ物が来た、または入れ物が無い）。前後の空白は取り、空は NULL にする。通貨は大文字にする。
+- 権限: 読むのは tenant.profile.view、書くのは tenant.profile.edit（§3-4b・PO 2026-11-10「1」）。
+- 変更の履歴: 足す（create）・直す（update）・消す（delete）のたびに会社ごとの audit_logs に1行。table_name は tenant_invoice_payment_methods。old_data と new_data は GET の1行と同じ形で、bank_account_number と iban は下4桁だけにする（4桁以下ならそのまま。§3-4）。直すときの record_id は新しい版の id、old_data は古い版。
+- リアルタイムの合図: 書く3本（POST・PUT・DELETE）を backend/app/realtime/topics.py の NO_SIGNAL_ROUTES に _PENDING で足す。会社情報の口（PUT /admin/issuer-profiles/{region}）と同じ扱い。
+
+**画面（新しいファイル PaymentMethodList.tsx・PaymentMethodForm.tsx・paymentMethodForm.ts。TenantProfilePage.tsx の IssuerProfileSection の直後に PaymentMethodList を置く）**
+- 区切りの見出しは SectionCard。中は Tabs（国内用・海外用）。タブの中に行の一覧。行ごとに 表示名・種類（銀行／Wise）・Wise なら通貨・「使わない」の印・「直す」と「消す」のボタン（Button）。行が0なら「まだ振込先がありません」の文。
+- §3-4a の「行の三点ボタン（MoreMenuButton）」は閲覧者の一覧の行のためのもので、この区切りには使わない。ボタンは2つだけなので Button を並べる。新しい金型は作らない。
+- 「振込先を足す」ボタンで Modal を開く。中は PaymentMethodForm。上から 種類（Select。銀行・Wise）・表示名（TextField）・並び順（TextField の数）・「請求書で使う」（Toggle）・種類ごとの欄。
+  - 銀行: 名義・銀行名・支店名・口座の種類・口座番号（TextField。必須）、SWIFT コード（TextField。任意）、銀行の住所（Textarea。任意）。
+  - Wise: 名義・通貨（TextField。英大文字3つ。必須）・メール（TextField。必須）、IBAN・SWIFT/BIC・銀行名（TextField。任意）、銀行の住所・メモ（Textarea。任意）。
+  - Wise を選んだときは Callout で注意書きを出す: Wise の円の入金用の口座情報は本人名義からの入金専用で、お客さんの振込先に使えない（§3-4）。
+- 口座の種類は Select にせず TextField にする（§3-4a の表の「口座の種類 → Select」から変える）。理由: PDF は入れた文字をそのまま「Account type: 〜」と出す（backend/app/services/invoice_renderer.py の _payment_lines）。種類の一覧の正本がリポジトリに無い（2026-11-30 origin/main で数えた）。Select にすると選択肢の正本を新しく作ることになる。
+- 直すときは同じ Modal で今の値を入れて開く。種類と地域は変えられない（Select を disabled にする）。種類を変えたいときは「消して足し直す」と案内の文を出す。
+- 消すは ConfirmModal で確かめてから。文は「消した振込先は新しい請求書で選べなくなります。発行済みの請求書は変わりません」。
+- 保存のあとは一覧の口を読み直す（useInvalidateApi で一覧の頭の言葉を取り直す）。422 は欄の下に理由を出す。409 と 404 は画面の共通の文（apiErrorReason.ts）で出し、一覧を読み直す。
+- 権限が無い人（canEdit が偽）は一覧を読むだけで、足す・直す・消すのボタンを出さない。
+- 色と寸法はトークンだけ（ADR-067）。文字はすべて t()（ADR-027）。生の select・input は使わない（ADR-144）。
+
+**代替案と選ばなかった理由**
+- 並び順と「使う／使わない」だけは古い行をそのまま直す（版を作らない）案: 見張りは許す（§3-8）が、直す道が2本になり、どちらの道を通るかの分かれ目の試験が増える。行の数は1社で数行なので版が増えても困らない。取らない。
+- 0行のときは理由を分けず全部 409 にする案: 無い id と古い id の区別が画面に出ず、二度押しのときに「誰かが直した」と誤って伝える。取らない。
+- 口座の種類を Select にする案: 上のとおり選択肢の正本を新しく作ることになる。取らない。
+
+**リスクと対処**
+- 二人が同じ行を同時に直す: 後の人は 409 になり、何も書かれない（§3-8 の手順）。画面は一覧を読み直して最新を出す。
+- 口座番号の打ち間違いで別の口座に振り込まれる: 保存の前に確かめの画面は作らない。代わりに一覧の行に口座番号の下4桁を出し、目で確かめられるようにする。
+- 本番で今の振込先は0行なので、移行もデータの直しも要らない。戻すときはこの便のファイルを戻すだけで、表の行は残る（消えるものは無い）。
+
+| 基準 | 検証方法 |
+|---|---|
+| 銀行と Wise を国内用・海外用に足せ、GET で今の版だけが sort_order 順に返る | backend pytest（実 PostgreSQL・会社 948） |
+| 種類ごとの必須が空だと 422 と欄ごとの理由、任意の欄は空で保存できる（A25） | backend pytest（DB を使わない単体）＋ frontend テスト |
+| PUT で新しい版ができ、古い版は GET から消え、PDF 用の読み（load_payment_version）では古い版も読める（A26） | backend pytest（実 PostgreSQL） |
+| 古い id への PUT・DELETE は 409 payment_method_stale、無い id は 404 not_found:payment_method、別の会社の id も 404（A21） | backend pytest（実 PostgreSQL・2社） |
+| 見張りが断ったとき（P0001）は 409 payment_method_stale になる | backend pytest（実 PostgreSQL で詳細の行を UPDATE して P0001 を起こし、変換の関数が 409 を返す） |
+| 種類か地域を変える PUT は 422 で何も書かない（A44） | backend pytest（実 PostgreSQL） |
+| 足す・直す・消すで audit_logs に1行ずつ残り、口座番号と IBAN は下4桁（A32） | backend pytest（実 PostgreSQL） |
+| 書く3本が NO_SIGNAL_ROUTES にある | 既存の test_realtime_topics.py |
+| 新しい理由コード2つが画面の表とサーバーで一致する | 既存の test_api_error_reason_sync.py と apiErrorReason.test.ts（数を直す） |
+| 画面で種類を変えると欄が変わり、直すときは種類と地域を選べない（A25） | frontend テスト（vitest） |
+| 本番の会社情報の画面で、国内用に銀行の振込先を1件足して一覧に出る | 反映のあと Opus が Chrome で見る（PO の値を入れるのは PO の同意のあと） |
+
+- 外部事例: 振込先の形と守りの事例は evidence-payment-methods.md（F1〜F6）をそのまま使う。この便は既存の表に画面と口を付けるだけで、新しい形を決めないため、新しい事例は使わない。
+- 維持の仕組み: 振込先を書く道は backend/app/routers/invoice_payment_methods.py の1ファイルだけ。版の手順は DB の見張り（便V）と、この便の実 PostgreSQL の試験が CI で毎回確かめる。理由コードの表は既存の突き合わせ試験2つが毎回確かめる。
+
 ### 3-5. 請求書の作成と計算
 
 作成画面（Modal）の項目:
