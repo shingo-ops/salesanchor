@@ -146,6 +146,11 @@ services:
       # ADR-1052 段2: 相談係の件の口の鍵 2 つ（空なら口は全部 401。値は deploy.yml が VPS の .env に書く）
       - CASE_AGENT_TOKEN=${CASE_AGENT_TOKEN:-}
       - CASE_ADMIN_TOKEN=${CASE_ADMIN_TOKEN:-}
+      # ADR-1012 守衛 便G1: 守衛の口の鍵・下限の時刻・/fire の鍵と routine の id（どれか空なら口は閉じたまま。値は deploy.yml が VPS の .env に書く）
+      - OPS_GUARD_TOKEN=${OPS_GUARD_TOKEN:-}
+      - OPS_GUARD_FLOOR=${OPS_GUARD_FLOOR:-}
+      - OPS_GUARD_FIRE_TOKEN=${OPS_GUARD_FIRE_TOKEN:-}
+      - OPS_GUARD_ROUTINE_ID=${OPS_GUARD_ROUTINE_ID:-}
       # ADR-1055 段A: 知らない機械からのログインの許可。off（既定）は今のログインと同じ。enforce は段B で deploy.yml が入れる。
       # 締切 AUTH_DEVICE_BOOTSTRAP_CUTOFF が空なら、ログイン中だった機械の自動登録（D4）をしない。
       - AUTH_DEVICE_APPROVAL=${AUTH_DEVICE_APPROVAL:-off}
