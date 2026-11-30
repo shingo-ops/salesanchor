@@ -1,6 +1,6 @@
 # design: 検索ワードの英数字の2語を、投稿でつないで書かれても当たりにする
 
-状態: 設計案作成済み・自己審査済み（同一AIによる審査。独立した審査ではない）。PO の実装承認は未受領。実装未着手。
+状態: 設計案作成済み・自己審査済み・別セッションの審査（REVISE）を反映済み（§12）。PO の実装承認は未受領。実装未着手。
 現在地の根拠: [recon.md](recon.md)
 
 ## 1. 目的
@@ -15,6 +15,7 @@
   - strict_codes=False の照合（v6・試運転・tcg_shadow_review）。
   - 除外ワードの照合 `_excluded_keywords`、品番・マークの照合 `_code_candidate_basis`、`_value_hits`、`_strict_code_pattern`、`_needs_boundary`、`has_word_boundary`。
   - 商品マスタ・検索ワードのデータ。過去の解析結果。
+  - 3語以上を全部つなぐ書き方（「A B C」→「ABC」）。1回に1か所だけつなぐので当たらないまま。
 
 ## 3. 変更前と変更後
 
@@ -26,11 +27,16 @@
 _JOINABLE_WORD_RE = re.compile(r"[a-z0-9.'‘’-]+")
 
 
+@lru_cache(maxsize=8192)
+def _is_joinable_word(word: str) -> bool:
+    return bool(_JOINABLE_WORD_RE.fullmatch(fold_for_match(word)))
+
+
 def _joined_words_hit(words, nb, folded, strict_codes) -> bool:
-    """隣り合う2語が両方とも英数字（と . ' ’ ‘ -）だけなら、つないだ1語として当たるかを試す。1回に1か所だけつなぐ。"""
+    """隣り合う2語が両方とも英数字（と . ' ’ ‘ -）だけなら、つないだ1語として当たるかを試す。1回に1か所だけつなぐ。
+    ´ ` を含む語はつながない（fold 後に正規表現に合わないため）。"""
     for i in range(len(words) - 1):
-        if not (_JOINABLE_WORD_RE.fullmatch(fold_for_match(words[i]))
-                and _JOINABLE_WORD_RE.fullmatch(fold_for_match(words[i + 1]))):
+        if not (_is_joinable_word(words[i]) and _is_joinable_word(words[i + 1])):
             continue
         alt = words[:i] + [words[i] + words[i + 1]] + words[i + 2:]
         if all(not _normalize_value(w) or _value_hits(w, nb, folded, strict_codes) for w in alt):
@@ -54,6 +60,8 @@ elif strict_codes and folded is not None and len(words) >= 2 and _joined_words_h
 
 - strict_codes=True の呼び出し3か所（recon §2）だけが変わる。
 - 試算（recon §4）: 全品 6,449件で変わる品 64件。すべて「紐づかない → 紐づく」。外れる・別の品に替わる・候補が増える品は0件。
+- 記録の動き: つないで当たる商品は、今は区切りの決まりで落とした記録（`boundary_dropped`、gemini_raw_copy_v102_product_first.py:977 の `match_boundary_dropped`）に入っている。変更後は候補側に移り、その記録から消える。反映後の数え（§9）でこの記録の件数が減るのは想定どおり。
+- 数字どうし（「20 24」→「2024」）・1文字どうし（「A B」→「AB」）もつながる。区切りの決まりは効くので誤りの道は無く、試算でも外れ・別の品・候補増は0件。
 
 ## 5. 選んだ理由と代わりの案
 
@@ -74,9 +82,10 @@ elif strict_codes and folded is not None and len(words) >= 2 and _joined_words_h
 |基準|検証方法|
 |---|---|
 |試算と同じ64件だけが変わる|実装したコードで手元の試算（sim.py の差し替えを外し、ブランチのコードで2回比べる）を流し、変わった品が sim2.out と同じ64件（記念日版 48・6種入り vol.1 16）で、ほかの変化が0件|
-|strict_codes=False の照合は変わらない|試験: strict_codes=False のとき、つなぐ処理が呼ばれない（日本語2語を含む検索ワードの結果が変更前と同じ）。あわせて既存の strict_codes=False の試験が全部通る|
+|strict_codes=False の照合は変わらない|試験: 検索ワード「7 series」が strict_codes=False・folded ありで文「7series」に当たらない（False でもつなぐ誤った実装なら当たる例）。あわせて既存の strict_codes=False の試験が全部通る|
 |英数字の2語は当たる|試験: 合成の例で、検索ワード「ALPHA BRAVO X'24」が「ALPHABRAVO X’24」に当たる。「7 series vol.1」が「7series Vol.1」に当たる|
-|日本語の語はつながない|試験: 合成の例で、検索ワード「サンプル ブック 20」が「サンプルブック」だけの文に当たらない|
+|日本語の語はつながない|試験: 検索ワード「サンプル 20」が strict_codes=True で文「サンプル2024」に当たらない（つなぐ範囲を広げた案 B なら当たる例）|
+|数字だけの2語にも区切りの決まりが効く|試験: 検索ワード「20 24」が strict_codes=True で文「120245」に当たらない|
 |つないだ語にも区切りの決まりが効く|試験: 合成の例で、検索ワード「ALPHA BRAVO X'24」が「ALPHABRAVOX24Z」のように前後がつながった文に当たらない|
 |今までの試験が全部通る|CI の pytest が緑|
 |本番で効いた|本番反映の後の新しい投稿で、記念日版・6種入りの品が紐づく（毎日の数えで、反映後7日の未紐づけの件数を数える）|
@@ -103,3 +112,10 @@ elif strict_codes and folded is not None and len(words) >= 2 and _joined_words_h
 - 受け入れ条件: すべて試験か数で○×が付く。○
 - 実装の範囲: 1ファイルの関数1つと分岐1つ、試験5本。○
 - 未解決: 過去の解析結果をやり直すかは別の判断（今回の範囲外）。
+
+## 12. 別セッションの審査（review-architect-1）
+
+- 同じ会社の AI どうしの審査（クラウドの architect・Opus）。結果: origin/release/keyword-joined-review1 の docs/handoff/keyword-joined-latin-words/review-architect-1.md。
+- 判定: REVISE。R1 は §7 の試験の例2つが、直す前のコードでも誤った実装でも通ってしまう点。
+- 反映: R1 → §7 の2行を区別できる例に替えた。L1 → docstring。L2 → §4 と §7 に数字どうしの試験。L3 → `_is_joinable_word` に lru_cache。L4 → §4 の記録の動き。L5 → §2 の対象外。
+- 審査役の実測: 設計どおりに差し替えて既存試験 242本が通過。合成の例10個で変更前後の当たり外れを確認。
