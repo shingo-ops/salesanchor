@@ -7,7 +7,7 @@
 
 親（仕様書）: [../../specs/secretary-chat/README.md](../../specs/secretary-chat/README.md)
 要件のすり合わせ: [requirements.md](requirements.md)
-recon: [recon.md](recon.md)
+recon: [recon.md](recon.md)（docs/handoff/ai-assistant/recon.md）
 外部事例（5W2H）: [research.md](research.md)
 
 **対象ADR**: ADR-1056（今の秘書・改めが要る）・ADR-1058（AI の担当表・正本のまま使い、選択肢を migration で足す）・ADR-1077（決まり帳・正本のまま使う）・ADR-1078（カルテ・そのまま）・ADR-1004（使用の台帳）・ADR-1080/1082/1087（声・影響を受ける）・ADR-009/091/159（Discord・ADR-091 は改めが要る）・ADR-135/136（危険 PR の GO）・ADR-1003（secrets）  
