@@ -749,6 +749,35 @@ class TestMatchProductStrictCodes:
         day = _product(id_=1, search_keywords=("DAY´25",))
         assert self._hits("DAY´25", [day], strict_codes=True) == (1,)
 
+    def test_joined_latin_words_hit(self):
+        product = _product(id_=1, search_keywords=("ALPHA BRAVO X'24",))
+        assert self._hits("ALPHABRAVO X’24", [product], strict_codes=True) == (1,)
+
+    def test_joined_digit_and_word_hit(self):
+        product = _product(id_=1, search_keywords=("7 series vol.1",))
+        assert self._hits("7series Vol.1", [product], strict_codes=True) == (1,)
+
+    def test_joined_words_keep_boundary(self):
+        product = _product(id_=1, search_keywords=("ALPHA BRAVO X'24",))
+        assert self._hits("ALPHABRAVOX24Z", [product], strict_codes=True) == ()
+        assert self._hits("ALPHABRAVO X’24-003", [product], strict_codes=True) == ()
+
+    def test_joined_words_do_not_hit_inside_longer_word(self):
+        product = _product(id_=1, search_keywords=("ALPHA BRAVO",))
+        assert self._hits("ZALPHABRAVO", [product], strict_codes=True) == ()
+
+    def test_kana_words_are_not_joined(self):
+        product = _product(id_=1, search_keywords=("サンプル 20",))
+        assert self._hits("サンプル2024", [product], strict_codes=True) == ()
+
+    def test_joined_digit_only_words_keep_boundary(self):
+        product = _product(id_=1, search_keywords=("20 24",))
+        assert self._hits("120245", [product], strict_codes=True) == ()
+
+    def test_words_are_not_joined_without_strict_codes(self):
+        product = _product(id_=1, search_keywords=("7 series",))
+        assert self._hits("7series", [product]) == ()
+
     def test_keyword_with_kana_keeps_existing_rule(self):
         title = _product(id_=1, search_keywords=("「Re:ゼロから始める異世界生活」Vol.4",))
         text = "Re:ゼロから始める異世界生活 Vol.4"
