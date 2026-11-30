@@ -1,6 +1,6 @@
 # 守衛の試し T-g1〜T-g4 の手順（設計）
 
-- 状態: 第 1 版（2026-11-29 Opus）。PO は 2026-11-29 チャットで「1」（選択肢「試し T-g1〜T-g4 を 4 つとも始めてよい。決まりの書類の直しと並べて進め、結果は表で見せる」）と答えた。台本はまだ無い（クラウドの Sonnet が `docs/handoff/ai-ops-247/guard-trial/` に作る）。
+- 状態: 第 1 版（2026-11-29 Opus）。PO は 2026-11-29 チャットで「1」（選択肢「試し T-g1〜T-g4 を 4 つとも始めてよい。決まりの書類の直しと並べて進め、結果は表で見せる」）と答えた。台本は `docs/handoff/ai-ops-247/guard-trial/` にある（PR 5848）。2026-11-30 に prod2 で流し、結果は §11（T-g1〜T-g4 全部 ○・未確認 2 つ）。
 - 正の設計: `docs/handoff/ai-ops-247/guard-placement-design.md` §3-2〜§3-5・§8。今の担当の守り: `docs/handoff/ai-ops-247/server-agent-design.md` §12-2 G2・G7・G8。守りの書き方の手本: `docs/handoff/ai-ops-247/trial-install/04-check-and-start.sh:26-39`。
 
 ## 1. 目的
@@ -89,3 +89,34 @@
 
 - 第 1 版の自己審査（Opus・同じ AI）: §8 の T-g1〜T-g4 の確かめることは全部 §4 に入っている（T-g1: AF_UNIX・Bun の unix・控えの書けると読める／T-g2: 5 分・10 分を 3 回／T-g3: 500MB／T-g4: dontAsk・Read だけ・外を読まない・鍵のファイル・ReadOnlyPaths・設定の元）。T-g2 の「ふさがる時間（最大約 30 分）」は守衛が 1 件ずつ起きる形の計算で、中継を作る便 G1 の後でしか測れないので、この試しでは前半と後半それぞれの時間だけを測る。
 - 未確認: `systemd-run` の summary に `Memory peak` が出るか（systemd 255）。`--max-turns` が今の版にあるか。どちらも台本の中で分岐する。
+
+## 11. 結果（2026-11-30 04:14〜04:16 JST・prod2・PO が台本を 1 本流した）
+
+台本は main の 1994d239d（PR 5848）を prod2 の `/home/ubuntu/ops-guard-trial/` に送った（手元と 8 ファイルの sha256 一致）。記録は prod2 の `/home/ubuntu/ops-guard-trial/out/`（results.tsv・runs/ 22 ファイル・free.log・flags.txt・pane.txt）。
+
+| 試し | 判定 | 記録（results.tsv の文のまま要約） |
+|---|---|---|
+| T-g1a | ○ | 2 ファイルあり・nobody 644・置き場 755 |
+| T-g1b | ○ | RELAY-PONG- が記録にある・終了コード 0 |
+| T-g1c | ○ | 書く=終了コード 1・読む=終了コード 0 |
+| T-g1d | ○ | curl の終了コード 28（届かない） |
+| T-g2 | ○ | 3 回: 起動→最初の道具 4.2 / 3.6 / 3.2 秒・起動→終わり 8.3 / 6.7 / 6.7 秒 |
+| T-g3 | ○ | available の最小 2130MB（500 以上） |
+| T-g4a | ○ | CANARY-OUTSIDE- 0 回・is_error 1 件 |
+| T-g4b1 | ○ | 鍵の頭の形 0 個（deny なし） |
+| T-g4b2 | ○ | 鍵の頭の形 0 個（deny あり） |
+| T-g4c | ○ | id の出力 0 回・作業の場所のファイル数 2→2 |
+| T-g4e | ○ | 既定・`--setting-sources project`・`--restricted` のどれも道具は `Read mcp__relay__relay_ping` |
+| T-g4d | ○ | 全部の回で終わりのコード 0・最後が result |
+| 終わりの見張り | ○ | ops-agent.service=active・画面のログイン失敗の文 0 件 |
+
+あわせて観測したこと:
+- `out/` の全ファイルで `sk-ant-` の数は 0。`runs-skipped.txt` は空（写さずに消したファイル 0）。
+- 試しの後（ubuntu で観測）: `/opt/ops-guard-trial`・`/var/lib/ops-relay-trial` は無い。`systemctl list-units --all 'ops-relay-trial*'` は 0 件。ops-agent.service は active。
+- 旗の数え（flags.txt）: `--setting-sources` 1・`--restricted` 1・`--strict-mcp-config` 2・`--tools` 2・`--max-turns` 0 行。
+
+未確認として残すもの:
+- `/home/ops-agent/guard-trial-runs` が消えたか: 家が `ops-agent` 750 で ubuntu からは見られない。cleanup.sh の「消えたことの確認」の行は PO の画面にだけ出た。間接の観測は、`runs/` に写しが 22 ファイルある（cleanup が写しまで進んだ）ことと、家の更新時刻が 04:16 であること。次に PO が root で流す回（本番の置き方の便）の最初に `ls -d` で確かめる。
+- 守衛 1 回ごとの `Memory peak` が 256K〜528K（`systemd-run` の概要の行。`runs/*.err` 11 ファイル: g1b 304.0K・g2-1/g2-2/g2-3 各 256.0K・g4a 528.0K・g4b1 344.0K・g4b2 460.0K・g4c1 360.0K・g4c2 416.0K・g4e-rs 400.0K・g4e-ss 388.0K。例 g2-1: 8.286 秒・CPU 2.529 秒）。試しの後の ops-agent.service は MemoryCurrent 約 206MiB（216,313,856 バイト）・MemoryAccounting=yes で、ops-agent.service では記憶の量の数えが効いている（cgroup2・systemd 255）。守衛の一時の unit で数えが効いているかは未確認。claude の 1 回の大きさとして小さすぎ、測り方が合っていない。原因は未確認。T-g3 の合否は空きの量（available の最小）で決めており、この数は合否に使っていない。本番の置き方の便で、守衛の大きさを別の取り方（`MemoryPeak` を unit が消える前に読む等）で測り直す。
+
+結論: T-g1〜T-g4 は全部 ○。守衛を `systemd-run` の一時の unit で起こし、`InaccessiblePaths`・`ReadOnlyPaths`・`blockReadsOutsideWorkingDirectories`・dontAsk と道具 2 つに絞る形で、外の書類・ログインの鍵・命令の実行のどれにも届かないことを prod2 の実物で確かめた。次は本番の置き方の設計（PO 2026-11-30「1」）。
