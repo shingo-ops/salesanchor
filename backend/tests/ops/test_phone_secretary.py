@@ -796,6 +796,14 @@ def test_tool_call_generic_dispatch_uses_device_text(server: Server):
     assert status == 200, resp
 
     token = server.mint_access_token()
+
+    # 端末がまず1回取りに行く（空振り）。これで last_pull_at が記録される。
+    # これが無いと、受付が「端末が取りに来ていない」と判断して仕事を積まないため、
+    # 道具の呼び出しと最初の取りに行きの競争に負けたときだけ落ちる
+    # （手元では通り、混み合った CI で落ちる＝2026-11-30 に #5865 で実際に踏んだ）。
+    status, pulled = server.pull()
+    assert status == 200, pulled
+    assert pulled["jobs"] == []
     outcome: dict[str, Any] = {}
 
     def call_tool():
@@ -838,6 +846,14 @@ def test_tool_call_generic_dispatch_falls_back_to_raw_json_without_text(server: 
     assert status == 200, resp
 
     token = server.mint_access_token()
+
+    # 端末がまず1回取りに行く（空振り）。これで last_pull_at が記録される。
+    # これが無いと、受付が「端末が取りに来ていない」と判断して仕事を積まないため、
+    # 道具の呼び出しと最初の取りに行きの競争に負けたときだけ落ちる
+    # （手元では通り、混み合った CI で落ちる＝2026-11-30 に #5865 で実際に踏んだ）。
+    status, pulled = server.pull()
+    assert status == 200, pulled
+    assert pulled["jobs"] == []
     outcome: dict[str, Any] = {}
 
     def call_tool():
