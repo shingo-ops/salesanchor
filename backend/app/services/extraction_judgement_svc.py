@@ -243,6 +243,30 @@ def _code_candidate_basis(
     return None
 
 
+_JOINABLE_WORD_RE = re.compile(r"[a-z0-9.'‘’-]+")
+
+
+@lru_cache(maxsize=_VALUE_CACHE_SIZE)
+def _is_joinable_word(word: str) -> bool:
+    """fold 後に英数字と . ' ‘ ’ - だけでできた語か。´ や ` を含む語はつながない。"""
+    return _JOINABLE_WORD_RE.fullmatch(fold_for_match(word)) is not None
+
+
+def _joined_words_hit(words: list[str], nb: str, folded: str, strict_codes: bool) -> bool:
+    """隣り合う2語が両方ともつなげる語なら、つないだ1語として全部の語が当たるかを試す。1回に1か所だけつなぐ。
+
+    つないだ語も _value_hits を通るので、前後の区切りの決まりはそのまま効く。
+    設計: docs/handoff/keyword-joined-latin-words/design.md §3
+    """
+    for i in range(len(words) - 1):
+        if not (_is_joinable_word(words[i]) and _is_joinable_word(words[i + 1])):
+            continue
+        alt = words[:i] + [words[i] + words[i + 1]] + words[i + 2 :]
+        if all(not _normalize_value(w) or _value_hits(w, nb, folded, strict_codes) for w in alt):
+            return True
+    return False
+
+
 def _keyword_matches(
     product: ProductEntry, nb: str, folded: str | None = None, strict_codes: bool = False
 ) -> tuple[str, ...]:
@@ -255,6 +279,13 @@ def _keyword_matches(
         words = [word for word in keyword.split(" ") if word]
         # 正規化すると空になるトークン（記号だけ等）は従来どおり「含まれる」扱い
         if words and all(not _normalize_value(word) or _value_hits(word, nb, folded, strict_codes) for word in words):
+            matched.append(keyword)
+        elif (
+            strict_codes
+            and folded is not None
+            and len(words) >= 2
+            and _joined_words_hit(words, nb, folded, strict_codes)
+        ):
             matched.append(keyword)
     return tuple(matched)
 
