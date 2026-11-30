@@ -858,12 +858,17 @@ jobs:
                 echo "::warning::専用の完成品がこの機械にありません（受け取りの段の結果を確かめてください）。backend の完成品で起こします（従来の形）"
               fi
             fi
+            # ADR-1094 第3段: 受付の中身は本体から削除し、正本は組織の非公開
+            # リポジトリ（GEN-RYU-System/phone-secretary）になった。
+            # そのため **backend の完成品には受付が入っていない**。
+            # 専用の完成品が手元に無いときは、受付を起こさない（起こしても
+            # 中身が無いので起動を繰り返すだけ）。本体のアプリの反映は止めない。
             if [ -z "${_ps_img}" ]; then
-              _ps_img="$(grep -m1 '^BACKEND_IMAGE=' .env | cut -d= -f2-)"
-              echo "受付は backend の完成品で起こします（従来の形）"
+              echo "::warning::受付の専用の完成品が無いため phone-secretary-mcp は起こしません（受け取りの段の結果を確かめてください。アプリの反映には影響しません）"
+              exit 0
             fi
-            if [ -z "${_ps_img}" ] || ! docker image inspect "${_ps_img}" >/dev/null 2>&1; then
-              echo "::warning::使える完成品が prod1 にありません（phone-secretary-mcp は起こしません。アプリの反映には影響しません）"
+            if ! docker image inspect "${_ps_img}" >/dev/null 2>&1; then
+              echo "::warning::専用の完成品が prod1 にありません（phone-secretary-mcp は起こしません。アプリの反映には影響しません）"
               exit 0
             fi
             probe_rc=0
