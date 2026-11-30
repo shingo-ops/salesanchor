@@ -815,17 +815,41 @@ jobs:
         if: ${{ success() }}
         continue-on-error: true
         uses: appleboy/ssh-action@v1
+        env:
+          # ADR-1094 第2段: 受付の専用の完成品の居場所（決め打ちを書かない）。
+          # 未設定なら従来どおり backend の完成品で起こす。
+          PHONE_SECRETARY_IMAGE: ${{ vars.PHONE_SECRETARY_IMAGE }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
+          envs: PHONE_SECRETARY_IMAGE
           command_timeout: 10m
           script: |
             cd /home/ubuntu/salesanchor
             df -h / | tail -1
-            _ps_img="$(grep -m1 '^BACKEND_IMAGE=' .env | cut -d= -f2-)"
+            # ADR-1094 第2段（A案）: 受付の中身は専用の非公開リポジトリ
+            # （GEN-RYU-System/phone-secretary）へ移した。そこが組み立てた専用の
+            # 完成品を優先して使い、**取れないときは従来どおり backend の完成品で
+            # 起こす**（取得に失敗しても本番の受付が止まらないようにする）。
+            # 専用の完成品の居場所は GitHub の変数 PHONE_SECRETARY_IMAGE で渡す
+            # （決め打ちをコードに書かない。未設定なら従来の形で動く）。
+            _ps_own="${PHONE_SECRETARY_IMAGE:-}"
+            _ps_img=""
+            if [ -n "${_ps_own:-}" ]; then
+              if docker image inspect "${_ps_own}" >/dev/null 2>&1 || docker pull "${_ps_own}" >/dev/null 2>&1; then
+                _ps_img="${_ps_own}"
+                echo "受付は専用の完成品で起こします（指紋で固定）"
+              else
+                echo "::warning::専用の完成品を取得できませんでした。backend の完成品で起こします（従来の形）"
+              fi
+            fi
+            if [ -z "${_ps_img}" ]; then
+              _ps_img="$(grep -m1 '^BACKEND_IMAGE=' .env | cut -d= -f2-)"
+              echo "受付は backend の完成品で起こします（従来の形）"
+            fi
             if [ -z "${_ps_img}" ] || ! docker image inspect "${_ps_img}" >/dev/null 2>&1; then
-              echo "::warning::backend の完成品が prod1 にありません（phone-secretary-mcp は起こしません。アプリの反映には影響しません）"
+              echo "::warning::使える完成品が prod1 にありません（phone-secretary-mcp は起こしません。アプリの反映には影響しません）"
               exit 0
             fi
             probe_rc=0
