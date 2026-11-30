@@ -6,7 +6,7 @@
 - 要件: `docs/handoff/ai-ops-247/stage4-requirements.md` B2・B3（:157-158）
 - 前の便の形: `docs/handoff/ai-ops-247/stage4-design.md` §2（:44-54。札をサーバーが作り /fire の文で渡す）・`docs/handoff/ai-ops-247/card-stage4-bin4.md:47-50`（/fire の書き方）
 - 対象ADR: ADR-1012（段階4・守衛）、ADR-1052（相談係の伏せた窓）、ADR-135・ADR-136（migrations と deploy.yml を含む PR の GO）、ADR-155（migration で過去の行に値を書かない）
-- 状態: 設計案作成済み・設計審査済み（第 4 版）。設計審査 第 1 回は REVISE（`docs/handoff/ai-ops-247/review-guard-g1-architect-v1.md`・R1〜R8 と L1〜L10 を第 2 版で反映）。第 2 回も REVISE（`docs/handoff/ai-ops-247/review-guard-g1-architect-v2.md`・R9 と L11〜L16 を第 3 版で反映）。第 3 回は APPROVE（`docs/handoff/ai-ops-247/review-guard-g1-architect-v3.md`・軽い点 L17〜L22 と参考 1 つを第 4 版で反映）。PO の実装承認は未取得。実装は未着手
+- 状態: 設計案作成済み・設計審査済み（第 4 版）。設計審査 第 1 回は REVISE（`docs/handoff/ai-ops-247/review-guard-g1-architect-v1.md`・R1〜R8 と L1〜L10 を第 2 版で反映）。第 2 回も REVISE（`docs/handoff/ai-ops-247/review-guard-g1-architect-v2.md`・R9 と L11〜L16 を第 3 版で反映）。第 3 回は APPROVE（`docs/handoff/ai-ops-247/review-guard-g1-architect-v3.md`・軽い点 L17〜L22 と参考 1 つを第 4 版で反映）。PO の実装承認は 2026-11-30 チャットで「1」（取得済み）。分岐 1（PR 5800）は 2026-11-30 10:46 JST に合流・本番反映済み。実装はクラウドの Sonnet に依頼する
 - 危険便: はい（migrations/・.github/workflows/deploy.yml・scripts/run_all_migrations.sh を含む。GO #番号が要る。POの委任に基づくClaude Opus発行）
 - 実装担当: クラウドの Sonnet（RemoteTrigger の一回実行）。new-worktree.sh で場所を作り、push して止まる。PR は Opus が作る
 
@@ -284,7 +284,7 @@ DB の失敗の扱い（全部の口）:
 - 未確認: backend のコンテナから api.anthropic.com に届くか（網は internal でない `docker-compose.yml:585-587` が、実際に送ってはいない）。便 G2 の導入の時に確かめる。届かなければ 502 が返るだけで、本番の他の動きには影響しない。
 - 第 1 回の審査（architect・クラウド）は REVISE。R1（app 側の nginx）・R2（時刻の差し替え）・R3（戻しの注記の行）・R4（書き込みの口の一覧）・R5（detail の形）・R6（報告の列）・R7（試験のロック）・R8（札を応答に入れない）と L1〜L10 を第 2 版で反映した。L6（今の alertmanager の抜け）は範囲の外で、PO へ別に知らせる。
 - 第 2 回の審査（architect・クラウド）も REVISE。R9（試験の後片付けが `ops_case.cases` の参照と合わない）を、使い捨ての DB の試験の形（§0・§5・分岐 8）で直した。L11（READ_WINDOW_TOKEN を比べない）・L12（`CAST(:now AS timestamptz)`）・L13（範囲に migration-test.yml）・L14（報告の SELECT を書く）・L15（503 と 422 の位置）・L16（行のずれ）・L1 の残り（:402）も反映した。
-- 判定: 第 3 回の審査前。
+- 判定: 第 3 回の審査（architect・クラウド）は APPROVE（`docs/handoff/ai-ops-247/review-guard-g1-architect-v3.md`）。軽い点 L17〜L22 を第 4 版で反映した。
 
 ## 維持の仕組み
 
