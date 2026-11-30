@@ -8,7 +8,9 @@
 
 ## 2. 事実（2026-11-30 実測）
 
-- 取り付け済みの見張り `~/.claude/scripts/chrome-op-guard/chrome_common.py` と `chrome_op_guard.py` は、main の `docs/handoff/browser-operation-delegation/hooks/` と同じ中身（`cmp` が一致）。
+- 前からの調べ: `docs/handoff/browser-operation-delegation/recon.md`（ADR-1085 の見張り全体の現在地）。この節はその続きで、見えない文字の抜けだけを調べた。
+
+- 取り付け済みの見張り（~/.claude/scripts/chrome-op-guard/ の chrome_common.py と chrome_op_guard.py）は、main の `docs/handoff/browser-operation-delegation/hooks/` と同じ中身（`cmp` が一致）。
 - 取り付け済みの `parse_url` を直接ためした結果（生: `/tmp/CC報告ファイル/consent-weekly/20261130-url-probe.txt`）:
 
 | 住所（`repr`） | 見張りが読んだ住所 | 区分3 |
@@ -22,10 +24,10 @@
 - 原因（コードの行）: `docs/handoff/browser-operation-delegation/hooks/chrome_common.py:137` の `url.strip()` は U+FEFF・U+200B を空白と見なさず残す。`_CTRL_RE`（`:89`）は `\x00-\x20` と `\x7f` だけを消す。そのため `:142` の `_HTTP_SLASH_RE` と `:143` の `_SCHEME_RE` に当たらず、頭に `https://` が足され、ホストが `\ufeffhttps` になる。`_norm_host`（`:92`）の idna 変換がその見えない文字を消し、ホストは `https` になる。
 - 11/23 の審査の係の試験の出力にも同じ形の通過が出ていた（`/tmp/CC報告ファイル/consent-weekly/20261130-suspects-full.txt`）。それでも合流版で直っていない。
 - `parse_url` を呼ぶ場所は4つ。どこも `None` なら安全な側に倒れる:
-  - `chrome_op_guard.py:51` は `bad_url` で止める。
-  - `chrome_op_guard.py:134` は ref で通す道を使わない。
-  - `chrome_op_record.py:118` は覚えない。
-  - `chrome_op_record.py:153` は住所を「未確認」にする。
+  - `docs/handoff/browser-operation-delegation/hooks/chrome_op_guard.py:51` は `bad_url` で止める。
+  - `docs/handoff/browser-operation-delegation/hooks/chrome_op_guard.py:134` は ref で通す道を使わない。
+  - `docs/handoff/browser-operation-delegation/hooks/chrome_op_record.py:118` は覚えない。
+  - `docs/handoff/browser-operation-delegation/hooks/chrome_op_record.py:153` は住所を「未確認」にする。
 - 未確認: Chrome がこの形の住所で本当に支払い画面を開くか。危ないので試していない。この設計は開くかどうかにかかわらず止める。
 
 ## 3. 変更（変更前→変更後）
@@ -51,9 +53,9 @@
         return None
 ```
 
-- `unicodedata` は `chrome_common.py` で import 済み（`_norm_host` の NFKC で使用）。実装役は import の行を実物で確かめ、無ければ足す。
+- `unicodedata` は `docs/handoff/browser-operation-delegation/hooks/chrome_common.py` で import 済み（`_norm_host` の NFKC で使用）。実装役は import の行を実物で確かめ、無ければ足す。
 - 外すのでなく止める（`None`）を選んだ理由: 外して読み直すと、別の見えない文字と別の読み方の組み合わせがまた出てくる。止めるなら、見落としても危ない側に倒れない。ふつうに打つ住所に見えない文字は入らない。Chrome が返す住所（タブの一覧）は % で書き換え済みなので入らない。
-- 触らない範囲: `tiers.json`・`chrome_op_guard.py`・`chrome_op_record.py`・`_norm_host`・`_CTRL_RE`・取り付けと戻しの台本。
+- 触らない範囲: `docs/handoff/browser-operation-delegation/hooks/tiers.json`・`docs/handoff/browser-operation-delegation/hooks/chrome_op_guard.py`・`docs/handoff/browser-operation-delegation/hooks/chrome_op_record.py`・`_norm_host`・`_CTRL_RE`・取り付けと戻しの台本。
 
 ## 4. 試験（`scripts/dev/chrome-guard-tests.py` の T1 の後ろに足す）
 
@@ -79,17 +81,24 @@
 |---|---|
 | K1 足した試験10件が全部 PASS | PR の CI「chrome-op-guard unit tests」が緑。出力に `FAIL` 行が0・`DONE` 行あり（`.github/workflows/agent-hooks-test.yml:179-193`） |
 | K2 前からある試験が全部 PASS（壊していない） | 同じ CI の出力で、前からある T1〜T-B33 の行に `FAIL` が0 |
-| K3 取り付け後の本物でも止まる | PO が `bash docs/handoff/browser-operation-delegation/po-apply-chrome-guard.sh --update` を流した後、Opus が `url-probe.py` を本物に流す。見えない文字つきの3行が `parse=None(止める)`、`\xa0` と斜線1本の行は今と同じ `支払い` |
+| K3 取り付け後の本物でも止まる | PO が `bash docs/handoff/browser-operation-delegation/po-apply-chrome-guard.sh --update` を流した後、Opus が Opus の試しの台本 url-probe.py を本物に流す。見えない文字つきの3行が `parse=None(止める)`、`\xa0` と斜線1本の行は今と同じ `支払い` |
 
 ## 6. リスクと戻し方
 
 - リスク: 見えない文字が入った正しい住所を止める。→ 止まっても `bad_url` で止まるだけで、何かが壊れることはない。Opus が住所を打ち直せば通る。
-- 戻し方: PR を revert して main に入れ、PO が `po-apply-chrome-guard.sh --update` を流す。すぐに全部を外すときは `po-rollback-chrome-guard.sh`。
+- 戻し方: PR を revert して main に入れ、PO が `po-apply-chrome-guard.sh --update` を流す。すぐに全部を外すときは `docs/handoff/browser-operation-delegation/po-rollback-chrome-guard.sh`。
 
 ## 7. 維持の仕組み
 
-- CI の `chrome-op-guard unit tests` は PR のたびに必ず走る（`agent-hooks-test.yml:16-18` の対象のパス）。足した10件が、同じ抜けがまた入るのを止める。
-- 週次の同意の点検（`consent-audit.py` の「5. 画面操作」）は今のままとする。
+守り手: .github/workflows/agent-hooks-test.yml（PR のたびに scripts/dev/chrome-guard-tests.py の T1-U を流す）
+
+- CI の `chrome-op-guard unit tests` は PR のたびに必ず走る（`.github/workflows/agent-hooks-test.yml:16-18` の対象のパス）。足した10件が、同じ抜けがまた入るのを止める。
+- 週次の同意の点検（`scripts/dev/consent-audit.py` の「5. 画面操作」）は今のままとする。
+
+## 7.5 外部・過去事例の参照と我々への応用
+
+- 外の事例は使わない。理由: 直し方は「見えない文字があれば読まない」の1つで、外の数値の裏付けが要る選び方がない。
+- 過去の事例: 11/23 の審査の係の試験の出力に同じ通過が出ていたのに、合流版で直っていなかった（§2）。応用: 今回は試験を先に足し、落ちることを確かめてから直した（カード手順2）。
 
 ## 8. 設計審査（同じ AI の自己審査・2026-11-30）
 
