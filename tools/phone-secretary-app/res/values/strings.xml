@@ -13,6 +13,11 @@
     <string name="status_call_log_denied">通話履歴の権限: 未許可</string>
     <string name="status_contacts_granted">連絡先の権限: 許可済み</string>
     <string name="status_contacts_denied">連絡先の権限: 未許可</string>
+    <!-- ADR-1094 便D（SMSの確認と返信）。 -->
+    <string name="status_read_sms_granted">SMSを読む権限: 許可済み</string>
+    <string name="status_read_sms_denied">SMSを読む権限: 未許可</string>
+    <string name="status_send_sms_granted">SMSを送る権限: 許可済み</string>
+    <string name="status_send_sms_denied">SMSを送る権限: 未許可</string>
     <!-- 画面に電話番号は表示しない。トークンの値ではなく保存先のパスのみ表示する。 -->
     <string name="status_token_path_format">トークンの保存先: %1$s</string>
 

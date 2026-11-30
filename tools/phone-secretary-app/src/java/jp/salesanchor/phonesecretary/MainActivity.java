@@ -35,7 +35,13 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 requestPermissions(
-                        new String[]{Manifest.permission.READ_CALL_LOG, Manifest.permission.READ_CONTACTS},
+                        new String[]{
+                                Manifest.permission.READ_CALL_LOG,
+                                Manifest.permission.READ_CONTACTS,
+                                // ADR-1094 便D: recent_sms/read_sms_full/send_sms のために追加。
+                                Manifest.permission.READ_SMS,
+                                Manifest.permission.SEND_SMS,
+                        },
                         REQUEST_CODE_PERMISSIONS);
             }
         });
@@ -90,6 +96,10 @@ public class MainActivity extends Activity {
                 checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED;
         boolean contactsGranted =
                 checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED;
+        boolean readSmsGranted =
+                checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED;
+        boolean sendSmsGranted =
+                checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED;
         boolean serviceRunning = SecretaryService.isRunning();
 
         StringBuilder sb = new StringBuilder();
@@ -102,6 +112,13 @@ public class MainActivity extends Activity {
         sb.append(getString(contactsGranted
                 ? R.string.status_contacts_granted
                 : R.string.status_contacts_denied)).append('\n');
+        // ADR-1094 便D（SMSの確認と返信）。
+        sb.append(getString(readSmsGranted
+                ? R.string.status_read_sms_granted
+                : R.string.status_read_sms_denied)).append('\n');
+        sb.append(getString(sendSmsGranted
+                ? R.string.status_send_sms_granted
+                : R.string.status_send_sms_denied)).append('\n');
         sb.append(getString(R.string.status_token_path_format,
                 SecretFiles.BASE_DIR.getAbsolutePath() + "/token.txt")).append('\n');
 

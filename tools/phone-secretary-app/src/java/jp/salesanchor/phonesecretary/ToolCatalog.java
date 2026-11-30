@@ -21,6 +21,10 @@ final class ToolCatalog {
     static final Tool MISSED_CALLS;
     static final Tool CALL_BACK;
     static final Tool LABEL_CALLER;
+    // ADR-1094 便D（SMSの確認と返信）。
+    static final Tool RECENT_SMS;
+    static final Tool READ_SMS_FULL;
+    static final Tool SEND_SMS;
 
     private static final List<Tool> TOOLS;
 
@@ -28,11 +32,17 @@ final class ToolCatalog {
         MISSED_CALLS = new MissedCallsTool();
         CALL_BACK = new CallBackTool();
         LABEL_CALLER = new LabelCallerTool();
+        RECENT_SMS = new RecentSmsTool();
+        READ_SMS_FULL = new ReadSmsFullTool();
+        SEND_SMS = new SendSmsTool();
 
         List<Tool> list = new ArrayList<>();
         list.add(MISSED_CALLS);
         list.add(CALL_BACK);
         list.add(LABEL_CALLER);
+        list.add(RECENT_SMS);
+        list.add(READ_SMS_FULL);
+        list.add(SEND_SMS);
         TOOLS = Collections.unmodifiableList(list);
     }
 
