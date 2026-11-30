@@ -61,4 +61,33 @@ if [ -n "${_sc}" ]; then
     grep '^SECRETARY_CODEX_IMAGE=' .deploy_prev_images.env >> .env 2>/dev/null || true
   fi
 fi
+
+# 電話秘書の受付（ADR-1094 第2段）: 中身は組織の非公開リポジトリへ移したので、
+# 専用の完成品を倉庫から受け取る。居場所は環境変数 PHONE_SECRETARY_IMAGE
+# （deploy.yml が GitHub の変数から渡す。決め打ちは書かない）。
+#
+# ここで受け取る理由（#5863 の実測で分かったこと）: 倉庫の鍵は「受け取りの間だけ」
+# 置く作法で、この処理が終わると必ずログアウトする。だから受付を起こす段で
+# docker pull しても**ログインしていない**ので必ず失敗する。鍵をもう1か所に
+# 渡すのではなく、ログインしているこの段でまとめて受け取る。
+#
+# 付け足しの機能なので、受け取れなくても本体の反映は止めない（secretary-codex と同じ作法）。
+# 受け取れなかったときは、受付を起こす段が従来の完成品（BACKEND_IMAGE）で起こす。
+if [ -n "${PHONE_SECRETARY_IMAGE:-}" ]; then
+  _ps_ok=false
+  for _a in 1 2 3; do
+    if _err="$(docker pull -q "${PHONE_SECRETARY_IMAGE}" 2>&1)"; then
+      _ps_ok=true
+      break
+    fi
+    # 失敗の理由を必ず残す（握りつぶすと原因が分からない＝#5863 で踏んだ）。
+    echo "pull attempt ${_a} failed (phone-secretary): ${_err}"
+    sleep "${PULL_RETRY_SLEEP:-15}"
+  done
+  if [ "${_ps_ok}" = "true" ]; then
+    echo "pulled phone-secretary の完成品"
+  else
+    echo "::warning::電話秘書の専用の完成品を受け取れませんでした（受付は従来の完成品で起こします。本体の反映は続けます）"
+  fi
+fi
 exit 0
