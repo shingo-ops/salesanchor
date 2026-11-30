@@ -773,6 +773,123 @@ def test_tools_call_rejects_name_not_in_device_catalog(server: Server):
     status, h = server.health()
     assert status == 200, h
     assert h["queue_depth"] == 0
+
+
+# ---------------------------------------------------------------------------
+# 8. 便D追記（2026-11-30、PO指示「やれることを増やしても変わらず使える
+#    状態に」）: handle_tool_call の汎用の振り分け（tool_generic）。
+#
+#   - 写しにある名前なら、missed_calls/call_back/label_caller 以外でも
+#     受付を直さずにそのまま端末へ渡り、答えが返る（G9・G12 の土台）
+#   - 端末の答えに text があればそれをそのまま答えにする
+#   - text が無ければ受け取った中身をそのまま文字にする
+#   - 写しに無い名前は D15 のまま拒否される（G10。上の既存試験がそのまま
+#     この確認を兼ねる＝今回の変更で壊れていないことも意味する）
+# ---------------------------------------------------------------------------
+
+
+def test_tool_call_generic_dispatch_uses_device_text(server: Server):
+    """写しにある未知の名前（recent_sms）でもそのまま端末へ渡り、端末が
+    返した text がそのまま答えになる（missed_calls 式の整形はしない）。"""
+    tools = [_sample_tool_decl("recent_sms", title="Recent SMS", description="recent sms")]
+    status, resp = server.hello("hash-generic-1", tools)
+    assert status == 200, resp
+
+    token = server.mint_access_token()
+    outcome: dict[str, Any] = {}
+
+    def call_tool():
+        outcome["status"], outcome["resp"] = server.mcp_call(
+            "tools/call", {"name": "recent_sms", "arguments": {"days": 7}}, token=token
+        )
+
+    th = threading.Thread(target=call_tool)
+    th.start()
+
+    deadline = time.monotonic() + 5
+    job = None
+    while time.monotonic() < deadline:
+        status, pulled = server.pull()
+        assert status == 200, pulled
+        if pulled["jobs"]:
+            job = pulled["jobs"][0]
+            break
+    assert job is not None, "job was not queued in time"
+    assert job["kind"] == "tool"
+    assert job["name"] == "recent_sms"
+    assert job["arguments"] == {"days": 7}
+
+    device_data = {"total": 3, "known": [], "check": [], "notice": [], "text": "直近7日の受信SMS: 合計3件"}
+    status, result = server.result(job["id"], ok=True, data=device_data)
+    assert status == 200, result
+
+    th.join(timeout=5)
+    assert outcome["status"] == 200
+    tool_result = outcome["resp"]["result"]
+    assert tool_result["isError"] is False
+    assert tool_result["content"][0]["text"] == "直近7日の受信SMS: 合計3件"
+
+
+def test_tool_call_generic_dispatch_falls_back_to_raw_json_without_text(server: Server):
+    """端末の答えに text が無ければ、受け取った中身をそのまま文字にして
+    答える（表示が崩れても黙って握りつぶさない＝正直さを優先する）。"""
+    tools = [_sample_tool_decl("recent_sms", title="Recent SMS", description="recent sms")]
+    status, resp = server.hello("hash-generic-2", tools)
+    assert status == 200, resp
+
+    token = server.mint_access_token()
+    outcome: dict[str, Any] = {}
+
+    def call_tool():
+        outcome["status"], outcome["resp"] = server.mcp_call(
+            "tools/call", {"name": "recent_sms", "arguments": {}}, token=token
+        )
+
+    th = threading.Thread(target=call_tool)
+    th.start()
+
+    deadline = time.monotonic() + 5
+    job = None
+    while time.monotonic() < deadline:
+        status, pulled = server.pull()
+        assert status == 200, pulled
+        if pulled["jobs"]:
+            job = pulled["jobs"][0]
+            break
+    assert job is not None, "job was not queued in time"
+
+    device_data = {"total": 0, "known": [], "check": [], "notice": []}
+    status, result = server.result(job["id"], ok=True, data=device_data)
+    assert status == 200, result
+
+    th.join(timeout=5)
+    assert outcome["status"] == 200
+    tool_result = outcome["resp"]["result"]
+    assert tool_result["isError"] is False
+    assert tool_result["content"][0]["text"] == json.dumps(device_data, ensure_ascii=False)
+
+
+def test_tool_call_generic_dispatch_still_rejects_unknown_name(server: Server):
+    """G10: 汎用の振り分けを足しても、写しに無い名前は従来どおり拒否され、
+    端末の行列には一切積まれない（D15が壊れていないことの直接確認）。"""
+    tools = [_sample_tool_decl("recent_sms", title="Recent SMS", description="recent sms")]
+    status, resp = server.hello("hash-generic-3", tools)
+    assert status == 200, resp
+
+    token = server.mint_access_token()
+    status, mcp_resp = server.mcp_call(
+        "tools/call", {"name": "send_sms", "arguments": {}}, token=token
+    )
+    assert status == 200, mcp_resp
+    result = mcp_resp["result"]
+    assert result["isError"] is True
+    assert "端末が申告していません" in result["content"][0]["text"]
+
+    status, h = server.health()
+    assert status == 200, h
+    assert h["queue_depth"] == 0
+
+
 def test_set_passphrase_from_env_sets_and_verifies(tmp_path):
     """配備が人の手を借りずに合言葉を設定できる（ADR-1094）。
 
