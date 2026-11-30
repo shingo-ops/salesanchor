@@ -902,6 +902,16 @@ jobs:
               || echo "::warning::置き場の所有者を直せませんでした（受付が書けずに落ちる可能性があります）"
             docker compose -p astro-webapp-phonesecretary -f docker-compose.phone-secretary.yml up -d --force-recreate --no-build \
               || echo "::warning::phone-secretary-mcp を起こせませんでした（アプリの反映には影響しません）"
+            # 2026-11-30 本番停止の直し: 「専用の完成品で起こします」という上の echo は
+            # 意図（_ps_img の計算結果）を示すだけで、docker compose up が実際に
+            # どの完成品で容器を起こしたかは示さない（この2つが噛み合っていなかったのが
+            # 今回の停止の真因）。起きた容器そのものに聞いた結果をログに残す
+            # （「意図」ではなく「現物」。確認できなければ warning のまま exit 0 は変えない）。
+            if _running_img="$(docker inspect -f '{{.Config.Image}} {{.Image}}' phone-secretary-mcp 2>/dev/null)"; then
+              echo "起きた容器が実際に使っている完成品: ${_running_img}"
+            else
+              echo "::warning::起きた容器の完成品を確かめられませんでした（phone-secretary-mcp が無いか docker inspect に失敗）"
+            fi
             exit 0
 
       # ADR-1094: 受付の合言葉（認可画面で人が打つもの）を GitHub の秘密から設定する。
