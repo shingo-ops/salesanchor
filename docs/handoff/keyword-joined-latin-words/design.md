@@ -1,7 +1,8 @@
 # design: 検索ワードの英数字の2語を、投稿でつないで書かれても当たりにする
 
 状態: 設計案作成済み・自己審査済み・別セッションの審査（REVISE）を反映済み（§12）。PO の実装承認を受領（2026-11-30 チャットで「1」）。実装はカード card-impl.md でクラウドの Sonnet に委任。
-現在地の根拠: [recon.md](recon.md)
+現在地の根拠: docs/handoff/keyword-joined-latin-words/recon.md
+対象ADR: docs/adr/ADR-154-tcg-parity02-gas-python-migration.md（:90 空白の差だけなら一致）
 
 ## 1. 目的
 
@@ -27,9 +28,9 @@
 _JOINABLE_WORD_RE = re.compile(r"[a-z0-9.'‘’-]+")
 
 
-@lru_cache(maxsize=8192)
+@lru_cache(maxsize=_VALUE_CACHE_SIZE)
 def _is_joinable_word(word: str) -> bool:
-    return bool(_JOINABLE_WORD_RE.fullmatch(fold_for_match(word)))
+    return _JOINABLE_WORD_RE.fullmatch(fold_for_match(word)) is not None
 
 
 def _joined_words_hit(words, nb, folded, strict_codes) -> bool:
@@ -96,6 +97,8 @@ elif strict_codes and folded is not None and len(words) >= 2 and _joined_words_h
 
 ## 9. 維持の仕組み
 
+守り手: backend/tests/test_extraction_judgement_svc.py（CI の pytest で毎回流れる）
+
 - 試験（§7）で動きを固定する。
 - 毎日の数え（v102-f_dm の未紐づけ）で、反映後に件数が減ったかを見る。
 
@@ -110,7 +113,7 @@ elif strict_codes and folded is not None and len(words) >= 2 and _joined_words_h
 - 既存の決まりとの整合: ADR-154:90 の「空白の差だけなら一致」と同じ方向。688772d1e の区切りの決まりはつないだ語にも効くので崩さない。○
 - 根拠: 本番と同じ照合で537件全件一致を確かめた上で、全品6,449件を試算した。○
 - 受け入れ条件: すべて試験か数で○×が付く。○
-- 実装の範囲: 1ファイルの関数1つと分岐1つ、試験5本。○
+- 実装の範囲: 1ファイルの関数2つ・正規表現1つと分岐1つ、試験7本。○
 - 未解決: 過去の解析結果をやり直すかは別の判断（今回の範囲外）。
 
 ## 12. 別セッションの審査（review-architect-1）
