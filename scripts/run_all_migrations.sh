@@ -1503,5 +1503,12 @@ run_sql migrations/20261129_100000_owner_settings_preferences.sql
 # ADR-1093 便2: AI 用の tenant_001 だけに書き込める DB ロール ai_dev001_writer（秘密の列・tenant_meta_config・public には付けない。冪等）
 run_sql migrations/20261130_100000_create_ai_dev001_writer_role.sql
 
+# LINE取込 端末の合図（heartbeat）: 端末の定期点検が「新規ゼロでも動いている」と伝える時刻の列（冪等）
+run_sql migrations/20261128_210000_add_line_import_device_heartbeat.sql
+
+# ADR-1012 守衛 便G1: 守衛に渡した時刻と回数の列・出来事の actor に ops_guard・守衛の出来事を段ごとに 1 行にする索引（冪等）
+run_sql migrations/20261201_100000_add_ops_guard_handout.sql
+# ADR-1012 ロールバック用（手動実行のみ・本番デプロイでは実行しない）: migrations/20261201_100001_add_ops_guard_handout_down.sql
+
 # 実行済みの記録の集計（段5 5-3）。新しい手順は、この集計の行より上（上の run_ の並びの末尾）に足す。
 mr_report_summary

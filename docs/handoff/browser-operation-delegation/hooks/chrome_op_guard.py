@@ -9,7 +9,9 @@ import datetime
 import importlib.util
 import json
 import os
+import re
 import sys
+import unicodedata
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -98,6 +100,90 @@ def key_is_plain(ti, tiers):
 
 def page_affecting_key(t, ti):
     return "computer:%s" % ti.get("action") if t == "computer" else t
+
+
+_REF_RE = re.compile(r"^ref_[0-9]+$")
+_REF_KEYS = {"action", "ref", "tabId", "action_summary"}
+_ZERO_WIDTH = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff"))
+
+
+def _deny_norm(v):
+    """止める語の比べ用。NFKC にして、空白と幅0の文字を除く。"""
+    v = unicodedata.normalize("NFKC", v if isinstance(v, str) else "")
+    v = v.translate(_ZERO_WIDTH)
+    return "".join(c for c in v if not c.isspace())
+
+
+def ref_allow_check(hi, t, ti, st, sid, tab_id, tiers, now):
+    """設計 §5 の条件0〜6（6は5より先）。(True, info) か (False, None)。中で例外が出たら (False, None)。"""
+    try:
+        ra = tiers["ref_allow"]
+        # 0
+        if "agent_id" in hi:
+            return False, None
+        # 1
+        if t != "computer" or ti.get("action") != "left_click" or not set(ti.keys()) <= _REF_KEYS:
+            return False, None
+        ref = ti.get("ref")
+        if not isinstance(ref, str) or not _REF_RE.match(ref) or tab_id is None:
+            return False, None
+        # 2
+        tabinfo = st.tab(sid, tab_id)
+        if not tabinfo or tabinfo.get("status") != "verified" or not isinstance(tabinfo.get("url"), str):
+            return False, None
+        p = cm.parse_url(tabinfo["url"])
+        if not p or p["scheme"] != "https" or p["host"] not in ra["hosts"]:
+            return False, None
+        # 3
+        r = st.refs(sid, tab_id)
+        if r is None:
+            return False, None
+        now_ts = now.timestamp()
+        if r["url"] != tabinfo["url"]:
+            return False, None
+        age = now_ts - r["ts"]
+        if age < 0 or age > ra["max_age_sec"]:
+            return False, None
+        if r["epoch"] != st.epoch(sid, tab_id):
+            return False, None
+        tts = tabinfo.get("ts")
+        if isinstance(tts, bool) or not isinstance(tts, (int, float)) or not tts > r["ts"]:
+            return False, None
+        stale = cm.refs_stale_ts()
+        if stale is not None and not stale < r["ts"]:
+            return False, None
+        # 4（番号が返事の全部の文字で1回だけ出たものだけを覚えてあるので、覚えの中にあることが条件）
+        e = r["entries"].get(ref)
+        if not isinstance(e, dict):
+            return False, None
+        role, name, href = e.get("role"), e.get("name"), e.get("href")
+        if not isinstance(role, str) or not isinstance(name, str) or not isinstance(href, str):
+            return False, None
+        # 6（5より先）
+        deny = [_deny_norm(w) for w in ra["deny_words"]]
+        for v in (name, href):
+            nv = _deny_norm(v)
+            if any(w and w in nv for w in deny):
+                return False, None
+        # 5
+        info = {"ref_role": role, "ref_deny_checked": True}
+        if role == "button":
+            if name not in ra["button_names"]:
+                return False, None
+            info["ref_name"] = name
+        elif role == "tab":
+            if not name or not ra["allow_tab_role"]:
+                return False, None
+            info["ref_name_len"] = len(name)
+        elif role == "link":
+            if href not in ra["link_paths"]:
+                return False, None
+            info["ref_href"] = href
+        else:
+            return False, None
+        return True, info
+    except Exception:
+        return False, None
 
 
 def _iso(now):
@@ -199,8 +285,14 @@ def _decide(hi, now, consent_home):
                     tabinfo = st.tab(sid, tab_id)
                     if tabinfo and tabinfo.get("status") == "verified":
                         verified_local = cm.is_local_exception(cm.parse_url(tabinfo.get("url")), tiers)
+                ref_ok, ref_info = False, None
+                if not verified_local:
+                    ref_ok, ref_info = ref_allow_check(hi, t, ti, st, sid, tab_id, tiers, now)
                 if verified_local:
                     tier, reason = 1, "local_exception"
+                elif ref_ok:
+                    tier, reason = 1, "ref_allow"
+                    rec.update(ref_info)
                 else:
                     if tab_id is not None:
                         tabinfo = st.tab(sid, tab_id)
@@ -236,10 +328,30 @@ def _decide(hi, now, consent_home):
             return done(2, "同意票に次の1行を書いて PO の『1』をもらってください: %s" % line, 2, "block", "no_consent")
         decision = "consent_pass"
 
+    # ref の覚えを捨てる（keep_tools 以外の全部の道具）。捨て損ねても道具は止めず、印を残す（読む道具を止めない決まり）
+    if page_affecting_key(t, ti) not in tiers["ref_allow"]["keep_tools"]:
+        try:
+            with cm.State() as st:
+                st.bump(sid, tab_id)
+                if t == "read_page" and tab_id is not None:
+                    key = cm.State.key(sid, tab_id)
+                    old = st.data["refs_pending"].get(key)
+                    now_ts = now.timestamp()
+                    max_age = tiers["ref_allow"]["max_age_sec"]
+                    if isinstance(old, dict) and isinstance(old.get("ts"), (int, float)) \
+                            and not isinstance(old.get("ts"), bool) and 0 <= now_ts - old["ts"] <= max_age:
+                        st.data["refs_pending"][key] = {"epoch": None, "ts": now_ts}
+                    else:
+                        st.data["refs_pending"][key] = {"epoch": st.epoch(sid, tab_id), "ts": now_ts}
+                    st.dirty = True
+            rec["refs_clear"] = "ok"
+        except Exception:
+            rec["refs_clear"] = "marked" if cm.mark_refs_stale(now.timestamp()) else "failed"
+
     if affecting:
         try:
             with cm.State() as st:
-                st.mark_unknown(sid, tab_id)
+                st.mark_unknown(sid, tab_id, now.timestamp())
         except Exception:
             # 「不明」の印を書けないなら通さない（止める側に倒す。同意票は使用済みになるが、それでよい）
             return done(2, "chrome-op-guard: 操作の後の覚えを残せないため止めました。~/.claude/logs/chrome-tab-state.json を確かめてください",

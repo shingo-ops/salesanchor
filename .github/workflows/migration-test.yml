@@ -1432,6 +1432,16 @@ jobs:
             echo "✅ $sqlfile 成功"
           done
 
+      - name: 変更 SQL の前提の移行を先に実行（守衛に渡す列と出来事の actor）
+        if: steps.detect.outputs.has_sql_changes == 'true' && (contains(steps.detect.outputs.changed_sql, 'migrations/20261201_100000_add_ops_guard_handout.sql') || contains(steps.detect.outputs.changed_sql, 'migrations/20261201_100001_add_ops_guard_handout_down.sql'))
+        run: |
+          # 20261201_100000 は public.ops_incidents・ops_incident_events（20261016_100000）と、actor の決まりを今の 4 値にする 20261113_200000 の後に流れる前提（本番と同じ順）
+          for sqlfile in migrations/20261016_100000_create_ops_incident_tables.sql migrations/20261031_210000_create_ops_case.sql migrations/20261113_200000_add_ops_case_report_kind.sql; do
+            echo "▶ $sqlfile を前提として実行中..."
+            psql -h localhost -U jarvis -d jarvis_db -v ON_ERROR_STOP=1 -f "$sqlfile"
+            echo "✅ $sqlfile 成功"
+          done
+
       - name: 変更 SQL の前提の移行を先に実行（相談係の報告の種類）
         if: steps.detect.outputs.has_sql_changes == 'true' && contains(steps.detect.outputs.changed_sql, 'migrations/20261115_110000_drop_ops_case_report_single_unique.sql')
         run: |
@@ -1447,6 +1457,16 @@ jobs:
         run: |
           # 20261117_130000 と戻しの 20261117_130001 は ops_case.grant_unmask_owner（20261031_210000）を置き換えるので、本番と同じ順で先に作る
           for sqlfile in migrations/20261016_100000_create_ops_incident_tables.sql migrations/20261031_210000_create_ops_case.sql; do
+            echo "▶ $sqlfile を前提として実行中..."
+            psql -h localhost -U jarvis -d jarvis_db -v ON_ERROR_STOP=1 -f "$sqlfile"
+            echo "✅ $sqlfile 成功"
+          done
+
+      - name: 変更 SQL の前提の移行を先に実行（LINE取込の端末の表）
+        if: steps.detect.outputs.has_sql_changes == 'true' && contains(steps.detect.outputs.changed_sql, 'migrations/20261128_210000_add_line_import_device_heartbeat.sql')
+        run: |
+          # 20261128_210000 は public.line_import_devices（20260912_160000）の後に流れる前提（本番と同じ順）
+          for sqlfile in migrations/20260912_160000_line_import_devices.sql; do
             echo "▶ $sqlfile を前提として実行中..."
             psql -h localhost -U jarvis -d jarvis_db -v ON_ERROR_STOP=1 -f "$sqlfile"
             echo "✅ $sqlfile 成功"

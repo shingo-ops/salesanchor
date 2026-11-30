@@ -202,3 +202,124 @@ async def test_does_not_see_other_tenant_tables():
     finally:
         await admin_engine.dispose()
         await app_engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# 対象外から出るとき（ADR-1091 What 9）: update_lead が 3 条件を確かめ直す
+# ---------------------------------------------------------------------------
+
+
+async def _set_status(admin_engine, tenant_id: int, lead_id: int, status: str) -> None:
+    from sqlalchemy import text
+
+    async with admin_engine.begin() as conn:
+        await conn.execute(
+            text(f"UPDATE tenant_{tenant_id:03d}.leads SET status = :s WHERE id = :i"),
+            {"s": status, "i": lead_id},
+        )
+
+
+async def _auto_convert_via(admin_engine, tenant_id: int, lead_id: int) -> list:
+    from sqlalchemy import text
+
+    async with admin_engine.begin() as conn:
+        rows = (
+            await conn.execute(
+                text(
+                    f"SELECT new_data->>'via' FROM tenant_{tenant_id:03d}.audit_logs"
+                    " WHERE table_name = 'leads' AND record_id = :i AND action = 'auto_convert'"
+                ),
+                {"i": lead_id},
+            )
+        ).all()
+    return [r[0] for r in rows]
+
+
+async def _patch_lead(factory, tenant_id: int, lead_id: int, **fields):
+    from types import SimpleNamespace
+
+    from app.routers.leads import update_lead
+    from app.schemas.lead import LeadUpdate
+
+    db = await _open(factory, tenant_id)
+    try:
+        return await update_lead(
+            lead_id, LeadUpdate(**fields), db=db, tenant_id=tenant_id, current_user=SimpleNamespace(id=1)
+        )
+    finally:
+        await db.__aexit__(None, None, None)
+
+
+async def test_k7_leave_out_of_scope_with_three_conditions_returns_existing_customer():
+    admin_engine, app_engine, factory = await _engines()
+    try:
+        async with tenant_schema_lock(admin_engine, _TENANT):
+            await bootstrap_tenant_schema(admin_engine, _TENANT)
+            lead_id, _ = await _seed(admin_engine, _TENANT, billing=True, paid=True)
+            await _set_status(admin_engine, _TENANT, lead_id, "out_of_scope")
+            resp = await _patch_lead(factory, _TENANT, lead_id, status="lead")
+            assert resp.status == "existing_customer"
+            assert await _admin_status(admin_engine, _TENANT, lead_id) == "existing_customer"
+            assert "leave_out_of_scope" in await _auto_convert_via(admin_engine, _TENANT, lead_id)
+    finally:
+        await admin_engine.dispose()
+        await app_engine.dispose()
+
+
+async def test_k8_leave_out_of_scope_without_three_conditions_stays_lead():
+    admin_engine, app_engine, factory = await _engines()
+    try:
+        async with tenant_schema_lock(admin_engine, _TENANT):
+            await bootstrap_tenant_schema(admin_engine, _TENANT)
+            lead_id, _ = await _seed(admin_engine, _TENANT, billing=False, paid=True)
+            await _set_status(admin_engine, _TENANT, lead_id, "out_of_scope")
+            resp = await _patch_lead(factory, _TENANT, lead_id, status="lead")
+            assert resp.status == "lead"
+            assert await _admin_status(admin_engine, _TENANT, lead_id) == "lead"
+            assert await _auto_convert_via(admin_engine, _TENANT, lead_id) == []
+    finally:
+        await admin_engine.dispose()
+        await app_engine.dispose()
+
+
+async def test_k10_out_of_scope_to_lost_stays_lost_and_no_auto_convert():
+    from sqlalchemy import text
+
+    admin_engine, app_engine, factory = await _engines()
+    try:
+        async with tenant_schema_lock(admin_engine, _TENANT):
+            await bootstrap_tenant_schema(admin_engine, _TENANT)
+            lead_id, _ = await _seed(admin_engine, _TENANT, billing=True, paid=True)
+            await _set_status(admin_engine, _TENANT, lead_id, "out_of_scope")
+            async with admin_engine.begin() as conn:
+                has_table = (
+                    await conn.execute(
+                        text(
+                            "SELECT 1 FROM information_schema.tables"
+                            " WHERE table_schema = :s AND table_name = 'close_reasons'"
+                        ),
+                        {"s": f"tenant_{_TENANT:03d}"},
+                    )
+                ).first()
+                if not has_table:
+                    pytest.skip("close_reasons 表がこの試験の環境に無い")
+                reason_id = (
+                    await conn.execute(
+                        text(
+                            f"INSERT INTO tenant_{_TENANT:03d}.close_reasons (type, label)"
+                            " VALUES ('lost', 'K10-' || :i) RETURNING id"
+                        ),
+                        {"i": str(lead_id)},
+                    )
+                ).scalar_one()
+            resp = await _patch_lead(
+                factory, _TENANT, lead_id,
+                status="lost", close_reason_memo="k10",
+                close_reasons=[{"reason_id": reason_id, "is_primary": True}],
+            )
+            assert resp.status == "lost"
+            assert await _admin_status(admin_engine, _TENANT, lead_id) == "lost"
+            assert await _auto_convert_via(admin_engine, _TENANT, lead_id) == []
+    finally:
+        await admin_engine.dispose()
+        await app_engine.dispose()

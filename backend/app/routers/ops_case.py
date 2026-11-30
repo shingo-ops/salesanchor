@@ -3,6 +3,7 @@ ADR-1052 段2: 相談係（クラウドの Claude）の「件」の口 8 つ。
 
   POST /api/v1/ops/case/{incident_id}/ticket                         ADMIN  件の札を作る（応答で 1 回だけ返す）
   GET  /api/v1/ops/case/pending                                      ADMIN  判断待ちの申請と、自動で断った行
+  GET  /api/v1/ops/case/{incident_id}/reports                        ADMIN  その件の報告の全部（種類ごとに 1 行）
   POST /api/v1/ops/case/unmask-requests/{request_id}/decision        ADMIN  申請の許可・拒否
   POST /api/v1/ops/case/audits                                       ADMIN  週次点検の結果を残す
   GET  /api/v1/ops/case/audit-inputs                                 ADMIN  点検の材料（数だけ）
@@ -270,30 +271,39 @@ def _key_ok(pk_type: str, key: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
+async def issue_ticket(db: AsyncSession, incident_id: str) -> tuple[str, Any]:
+    """件の札を作って ops_case.cases に入れる（札の作り方の正本）。commit はしない・例外はそのまま上げる。
+
+    運用者の旗は呼び出し側が立てておく。件が無ければ 404。戻り値は（札・期限）。
+    """
+    ticket = secrets.token_urlsafe(32)
+    exists = (
+        await db.execute(text("SELECT 1 FROM public.ops_incidents WHERE id = CAST(:iid AS uuid)"), {"iid": incident_id})
+    ).first()
+    if exists is None:
+        raise HTTPException(status_code=404, detail="OPS_CASE_INCIDENT_NOT_FOUND")
+    expires_at = (
+        await db.execute(
+            text(
+                "INSERT INTO ops_case.cases (incident_id, ticket_hash, ticket_expires_at) "
+                "VALUES (CAST(:iid AS uuid), :h, now() + make_interval(hours => :hours)) "
+                "ON CONFLICT (incident_id) DO UPDATE "
+                "SET ticket_hash = EXCLUDED.ticket_hash, ticket_expires_at = EXCLUDED.ticket_expires_at "
+                "RETURNING ticket_expires_at"
+            ),
+            {"iid": incident_id, "h": _sha256_hex(ticket), "hours": _TICKET_TTL_HOURS},
+        )
+    ).scalar_one()
+    return ticket, expires_at
+
+
 @router.post("/ops/case/{incident_id}/ticket", dependencies=[Depends(require_case_admin)])
 async def create_ticket(incident_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
     """件の札を作る。あれば上書き（前の札は使えなくなる）。札は応答で 1 回だけ返す。"""
     iid = str(incident_id)
-    ticket = secrets.token_urlsafe(32)
     try:
         await set_operator_context(db)
-        exists = (
-            await db.execute(text("SELECT 1 FROM public.ops_incidents WHERE id = CAST(:iid AS uuid)"), {"iid": iid})
-        ).first()
-        if exists is None:
-            raise HTTPException(status_code=404, detail="OPS_CASE_INCIDENT_NOT_FOUND")
-        expires_at = (
-            await db.execute(
-                text(
-                    "INSERT INTO ops_case.cases (incident_id, ticket_hash, ticket_expires_at) "
-                    "VALUES (CAST(:iid AS uuid), :h, now() + make_interval(hours => :hours)) "
-                    "ON CONFLICT (incident_id) DO UPDATE "
-                    "SET ticket_hash = EXCLUDED.ticket_hash, ticket_expires_at = EXCLUDED.ticket_expires_at "
-                    "RETURNING ticket_expires_at"
-                ),
-                {"iid": iid, "h": _sha256_hex(ticket), "hours": _TICKET_TTL_HOURS},
-            )
-        ).scalar_one()
+        ticket, expires_at = await issue_ticket(db, iid)
         await db.commit()
     except DBAPIError as exc:
         await _safe_clear(db)
@@ -345,6 +355,35 @@ async def list_pending(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
         raise
     await _clear_operator(db)
     return {"pending": [dict(r) for r in pending], "auto_denied": [dict(r) for r in auto_denied]}
+
+
+@router.get("/ops/case/{incident_id}/reports", dependencies=[Depends(require_case_admin)])
+async def list_reports(incident_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+    """その件の報告の全部（種類ごとに 1 行。なければ空）。管理者の鍵だけ。case-api には出さない。"""
+    try:
+        await set_operator_context(db)
+        rows = (
+            (
+                await db.execute(
+                    text(
+                        "SELECT id::text AS id, incident_id::text AS incident_id, kind, status, summary, cause, "
+                        "evidence, proposal, risk, needs_decision, received_at "
+                        "FROM ops_case.reports WHERE incident_id = CAST(:iid AS uuid) ORDER BY received_at, kind"
+                    ),
+                    {"iid": str(incident_id)},
+                )
+            )
+            .mappings()
+            .all()
+        )
+    except DBAPIError as exc:
+        await _safe_clear(db)
+        raise _unavailable("reports", exc) from None
+    except BaseException:
+        await _safe_clear(db)
+        raise
+    await _clear_operator(db)
+    return {"items": [dict(r) for r in rows]}
 
 
 @router.post("/ops/case/unmask-requests/{request_id}/decision", dependencies=[Depends(require_case_admin)])

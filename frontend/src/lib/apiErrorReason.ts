@@ -33,6 +33,7 @@ export const API_ERROR_REASON_KEYS: Readonly<Record<string, string>> = {
   fx_rate: "apiError.fxRate",
   tax_rate: "apiError.taxRate",
   payment_method: "apiError.paymentMethod",
+  payment_method_stale: "apiError.paymentMethodStale",
   contact_company_mismatch: "apiError.contactCompanyMismatch",
   invoice_not_draft: "apiError.invoiceNotDraft",
   payment_fee: "apiError.paymentFee",
@@ -126,6 +127,7 @@ export const NOT_FOUND_TARGET_KEYS: Readonly<Record<string, string>> = {
   discord_routing: "apiError.notFoundTarget.discord_routing",
   knowledge_link: "apiError.notFoundTarget.knowledge_link",
   team_member: "apiError.notFoundTarget.team_member",
+  payment_method: "apiError.notFoundTarget.payment_method",
 };
 
 /**

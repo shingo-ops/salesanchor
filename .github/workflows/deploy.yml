@@ -291,12 +291,16 @@ jobs:
           GHA_EXPORTER_REF: ${{ needs.build.outputs.gha_exporter }}
           SECRETARY_AGENT_REF: ${{ needs.build.outputs.secretary_agent }}
           SECRETARY_CODEX_REF: ${{ needs.build.outputs.secretary_codex }}
+          # ADR-1094 第2段: 電話秘書の受付の専用の完成品。倉庫の鍵は「受け取りの間だけ」
+          # 置く作法なので、ログインしているこの段で一緒に受け取る（#5863 の実測で、
+          # 受付を起こす段で取ろうとすると必ず失敗すると分かった）。
+          PHONE_SECRETARY_IMAGE: ${{ vars.PHONE_SECRETARY_IMAGE }}
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
-          envs: GHCR_USER,GHCR_PULL_TOKEN,BACKEND_REF,FRONTEND_REF,GEMINI_EGRESS_REF,GHA_EXPORTER_REF,SECRETARY_AGENT_REF,SECRETARY_CODEX_REF
+          envs: GHCR_USER,GHCR_PULL_TOKEN,BACKEND_REF,FRONTEND_REF,GEMINI_EGRESS_REF,GHA_EXPORTER_REF,SECRETARY_AGENT_REF,SECRETARY_CODEX_REF,PHONE_SECRETARY_IMAGE
           script: |
             set -e
             echo "============================================"
@@ -388,6 +392,10 @@ jobs:
               -e '/^READ_WINDOW_TOKEN=/d' \
               -e '/^CASE_AGENT_TOKEN=/d' \
               -e '/^CASE_ADMIN_TOKEN=/d' \
+              -e '/^OPS_GUARD_TOKEN=/d' \
+              -e '/^OPS_GUARD_FLOOR=/d' \
+              -e '/^OPS_GUARD_FIRE_TOKEN=/d' \
+              -e '/^OPS_GUARD_ROUTINE_ID=/d' \
               -e '/^WEBPUSH_VAPID_PRIVATE_KEY=/d' \
               -e '/^WEBPUSH_VAPID_PUBLIC_KEY=/d' \
               -e '/^WEBPUSH_VAPID_SUBJECT=/d' \
@@ -447,6 +455,10 @@ jobs:
             READ_WINDOW_TOKEN='${{ secrets.READ_WINDOW_TOKEN }}'
             CASE_AGENT_TOKEN='${{ secrets.CASE_AGENT_TOKEN }}'
             CASE_ADMIN_TOKEN='${{ secrets.CASE_ADMIN_TOKEN }}'
+            OPS_GUARD_TOKEN='${{ secrets.OPS_GUARD_TOKEN }}'
+            OPS_GUARD_FLOOR=''
+            OPS_GUARD_FIRE_TOKEN='${{ secrets.OPS_GUARD_FIRE_TOKEN }}'
+            OPS_GUARD_ROUTINE_ID='${{ secrets.OPS_GUARD_ROUTINE_ID }}'
             COMPOSE_FILE=docker-compose.yml:docker-compose.exporters.yml
             ENV_EOF
             # 件1（docs/handoff/deploy-secrets-dollar-quote/design.md）: 値に ' か改行があると単一引用符が壊れる。
@@ -764,6 +776,49 @@ jobs:
               || echo "::warning::secretary-agent を起こせませんでした（アプリの反映には影響しません）"
             exit 0
 
+      # ADR-1094: 電話秘書の受付が読む鍵のファイルを、GitHub の秘密から置く。
+      # 受付は env_file でこのファイルを読むので、無いと起動できない（起こす段が自分で飛ばす）。
+      # 人が VPS に入って作る形を残さないための段（先例は上の design-site の htpasswd）。
+      # 書くのは ssh の利用者（ubuntu）の権限のまま: root で作ると配備の -r 判定と
+      # docker compose が読めず、同じ警告に戻る。値は画面に出さない。
+      # 秘密が未登録のときは何もしない（いまの振る舞いのまま＝起こす段が警告を出して飛ぶ）。
+      - name: Setup phone-secretary.env from secret (ADR-1094)
+        if: ${{ success() }}
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1
+        env:
+          SECRETARY_DEVICE_TOKEN: ${{ secrets.SECRETARY_DEVICE_TOKEN }}
+          SECRETARY_PREFIX: ${{ secrets.SECRETARY_PREFIX }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          envs: SECRETARY_DEVICE_TOKEN,SECRETARY_PREFIX
+          command_timeout: 2m
+          script: |
+            set -e
+            ENV_FILE=/home/ubuntu/.config/salesanchor/phone-secretary.env
+            if [ -z "${SECRETARY_DEVICE_TOKEN}" ]; then
+              echo "::warning::SECRETARY_DEVICE_TOKEN が未登録のため phone-secretary.env は作りません（受付は起きません）"
+              exit 0
+            fi
+            mkdir -p "$(dirname "${ENV_FILE}")"
+            umask 077
+            printf 'SECRETARY_DEVICE_TOKEN=%s\n' "${SECRETARY_DEVICE_TOKEN}" > "${ENV_FILE}.new"
+            # 経路名（秘密の通り道）。未登録なら受付が自分で作るが、その値を知るには
+            # VPS に入る必要が生じるので、人が VPS に入らない運用では登録しておく。
+            if [ -n "${SECRETARY_PREFIX}" ]; then
+              printf 'SECRETARY_PREFIX=%s\n' "${SECRETARY_PREFIX}" >> "${ENV_FILE}.new"
+            fi
+            if [ -f "${ENV_FILE}" ] && cmp -s "${ENV_FILE}.new" "${ENV_FILE}"; then
+              rm -f "${ENV_FILE}.new"
+              echo "phone-secretary.env は最新（変更なし）"
+            else
+              mv "${ENV_FILE}.new" "${ENV_FILE}"
+              chmod 600 "${ENV_FILE}"
+              echo "phone-secretary.env を更新しました（値は出しません）"
+            fi
+
       # ADR-1094: 電話秘書の受付（phone-secretary-mcp）を作って起こす。backend と同じ完成品を
       # 別コマンドで起こすだけ（docker-compose.ai-reader-http.yml と同じ考え方）。付け足しの機能
       # なので、どの手順が失敗してもアプリの反映は止めない（警告だけ出して exit 0。
@@ -772,17 +827,48 @@ jobs:
         if: ${{ success() }}
         continue-on-error: true
         uses: appleboy/ssh-action@v1
+        env:
+          # ADR-1094 第2段: 受付の専用の完成品の居場所（決め打ちを書かない）。
+          # 未設定なら従来どおり backend の完成品で起こす。
+          PHONE_SECRETARY_IMAGE: ${{ vars.PHONE_SECRETARY_IMAGE }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
+          envs: PHONE_SECRETARY_IMAGE
           command_timeout: 10m
           script: |
             cd /home/ubuntu/salesanchor
             df -h / | tail -1
-            _ps_img="$(grep -m1 '^BACKEND_IMAGE=' .env | cut -d= -f2-)"
-            if [ -z "${_ps_img}" ] || ! docker image inspect "${_ps_img}" >/dev/null 2>&1; then
-              echo "::warning::backend の完成品が prod1 にありません（phone-secretary-mcp は起こしません。アプリの反映には影響しません）"
+            # ADR-1094 第2段（A案）: 受付の中身は専用の非公開リポジトリ
+            # （GEN-RYU-System/phone-secretary）へ移した。そこが組み立てた専用の
+            # 完成品を優先して使い、**取れないときは従来どおり backend の完成品で
+            # 起こす**（取得に失敗しても本番の受付が止まらないようにする）。
+            # 専用の完成品の居場所は GitHub の変数 PHONE_SECRETARY_IMAGE で渡す
+            # （決め打ちをコードに書かない。未設定なら従来の形で動く）。
+            _ps_own="${PHONE_SECRETARY_IMAGE:-}"
+            _ps_img=""
+            if [ -n "${_ps_own:-}" ]; then
+              # 受け取りは「Deploy to VPS」の段で済んでいる（倉庫の鍵はそこにしか無い）。
+              # ここでは手元にあるかだけを見る。無ければ従来の完成品で起こす。
+              if docker image inspect "${_ps_own}" >/dev/null 2>&1; then
+                _ps_img="${_ps_own}"
+                echo "受付は専用の完成品で起こします: $(docker image inspect --format='{{index .RepoDigests 0}}' "${_ps_own}" 2>/dev/null || echo "${_ps_own}")"
+              else
+                echo "::warning::専用の完成品がこの機械にありません（受け取りの段の結果を確かめてください）。backend の完成品で起こします（従来の形）"
+              fi
+            fi
+            # ADR-1094 第3段: 受付の中身は本体から削除し、正本は組織の非公開
+            # リポジトリ（GEN-RYU-System/phone-secretary）になった。
+            # そのため **backend の完成品には受付が入っていない**。
+            # 専用の完成品が手元に無いときは、受付を起こさない（起こしても
+            # 中身が無いので起動を繰り返すだけ）。本体のアプリの反映は止めない。
+            if [ -z "${_ps_img}" ]; then
+              echo "::warning::受付の専用の完成品が無いため phone-secretary-mcp は起こしません（受け取りの段の結果を確かめてください。アプリの反映には影響しません）"
+              exit 0
+            fi
+            if ! docker image inspect "${_ps_img}" >/dev/null 2>&1; then
+              echo "::warning::専用の完成品が prod1 にありません（phone-secretary-mcp は起こしません。アプリの反映には影響しません）"
               exit 0
             fi
             probe_rc=0
@@ -816,6 +902,47 @@ jobs:
               || echo "::warning::置き場の所有者を直せませんでした（受付が書けずに落ちる可能性があります）"
             docker compose -p astro-webapp-phonesecretary -f docker-compose.phone-secretary.yml up -d --force-recreate --no-build \
               || echo "::warning::phone-secretary-mcp を起こせませんでした（アプリの反映には影響しません）"
+            # 2026-11-30 本番停止の直し: 「専用の完成品で起こします」という上の echo は
+            # 意図（_ps_img の計算結果）を示すだけで、docker compose up が実際に
+            # どの完成品で容器を起こしたかは示さない（この2つが噛み合っていなかったのが
+            # 今回の停止の真因）。起きた容器そのものに聞いた結果をログに残す
+            # （「意図」ではなく「現物」。確認できなければ warning のまま exit 0 は変えない）。
+            if _running_img="$(docker inspect -f '{{.Config.Image}} {{.Image}}' phone-secretary-mcp 2>/dev/null)"; then
+              echo "起きた容器が実際に使っている完成品: ${_running_img}"
+            else
+              echo "::warning::起きた容器の完成品を確かめられませんでした（phone-secretary-mcp が無いか docker inspect に失敗）"
+            fi
+            exit 0
+
+      # ADR-1094: 受付の合言葉（認可画面で人が打つもの）を GitHub の秘密から設定する。
+      # 合言葉のハッシュは容器の置き場（/data）に置かれるので、容器が起きた後に実行する。
+      # 平文は VPS にも記録にも残らない（ハッシュだけ・値は出さない）。
+      # 秘密が未登録のときは何もしない（認可画面は常に拒否のまま＝いまの振る舞い）。
+      - name: Setup phone-secretary passphrase from secret (ADR-1094)
+        if: ${{ success() }}
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1
+        env:
+          SECRETARY_PASSPHRASE: ${{ secrets.SECRETARY_PASSPHRASE }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          envs: SECRETARY_PASSPHRASE
+          command_timeout: 3m
+          script: |
+            set -e
+            if [ -z "${SECRETARY_PASSPHRASE}" ]; then
+              echo "::warning::SECRETARY_PASSPHRASE が未登録のため合言葉は設定しません（認可画面は拒否のままです）"
+              exit 0
+            fi
+            if ! docker ps --format '{{.Names}}' | grep -qx phone-secretary-mcp; then
+              echo "::warning::phone-secretary-mcp が動いていないため合言葉を設定できません"
+              exit 0
+            fi
+            docker exec -e SECRETARY_PASSPHRASE="${SECRETARY_PASSPHRASE}" phone-secretary-mcp \
+              python -m app.ops.phone_secretary.oauth set-passphrase --from-env \
+              || echo "::warning::合言葉を設定できませんでした（受付は動いていますが認可画面は拒否のままです）"
             exit 0
 
       # ADR-1058 段3: ChatGPT の秘書の容器（secretary-codex）を作って起こす。secretary-agent と同じく付け足しの機能なので、

@@ -11,7 +11,7 @@
 | 共有部品 | `hooks/chrome_common.py` |
 | 区分の正本 | `hooks/tiers.json`（文書に書き写さない） |
 | 同意票の1行を作る台本 | `chrome-consent-line.py` |
-| 試験 | `scripts/dev/chrome-guard-tests.py`（T1〜T15・T17〜T19） |
+| 試験 | `scripts/dev/chrome-guard-tests.py`（T1〜T15・T17〜T19・T-B1〜T-B33） |
 | 週次点検 | `scripts/dev/consent-audit.py --audit` の「5. 画面操作」（G2〜G4） |
 
 取り付け後の本物: `~/.claude/scripts/chrome-op-guard/`（4ファイル・権限 555）。同意の判定は取り付け済みの `~/.claude/scripts/consent_check.py` を使う。
@@ -33,3 +33,15 @@ python3 docs/handoff/browser-operation-delegation/chrome-consent-line.py '<tool_
 ```
 
 出力をそのまま同意票の `操作N:` に書く（見張りが作る1行と同じ関数）。
+
+## 便B: ボタンの名前で通す（ADR-1085・設計 [design-ref-click.md](design-ref-click.md) §5・実装カード [card-ref-click.md](card-ref-click.md)）
+
+- 安全な一覧は `hooks/tiers.json` の `ref_allow`（書き写さない）。`read_page`（`filter: interactive`）の返事を記録係が覚え、見張りが ref の `left_click` を条件0〜6で見て、通れば `reason=ref_allow`。
+- 覚えは60秒・同じ住所・同じタブだけ。ページに効く操作と `keep_tools` 以外の道具の後は捨てる。捨て損ねの印は `~/.claude/logs/chrome-refs-stale`。
+- 試験は `scripts/dev/chrome-guard-tests.py` の T-B1〜T-B33。調べた記録は [impl-ref-click-audit.md](impl-ref-click-audit.md)。
+- 押す順（2026-11-30 本番 T20B で実測。この順を外すと「1」を求められる）:
+  1. 開いた直後・押した後（ページに効く操作の後）は、先に `tabs_context_mcp` で住所を確かめる（確かめ前の `read_page` は覚えが0件になる。`chrome_op_record.py` の `_record_refs`）。
+  2. `read_page`（`tabId` と `filter: "interactive"` だけ。`max_chars` は足してもよい）を1回。返事を待たずに同じタブへ `read_page` を2つ並べると、どちらも覚えない（設計 §5 審査3回目 M2・試験 T-B30）。
+  3. もう一度 `tabs_context_mcp`（読んだ後の確かめ。条件3(d)）。`read_page` と並べて出さず、返事を受けてから出す。
+  4. 60秒の中で `computer` `left_click`（`ref`・`tabId`・`action_summary` だけ）。間に他の Chrome の道具を挟まない（`keep_tools` は可）。
+- 止まったときの文は、タブの住所が未確認なら「前のページ操作の後の住所が未確認です…」（`reason=tab_unverified`）。条件0（サブエージェント）で落ちると「サブエージェントは区分2の操作ができません」（`reason=agent_id`）。`action_summary` が空なら `reason=no_action_summary`。それ以外で条件1〜6のどれで落ちても「同意票に…『1』を」（`reason=no_consent`）で同じ（ふつうの道の場合。ほかに `bad_action_summary`・`bad_line`・`consent_unavailable`・`lock_timeout` の止め方がある。`chrome_op_guard.py`）。止められた行には ref・名前は残らない。理由の手がかりは `~/.claude/logs/chrome-ops.jsonl` の直前の `ref_map` の `ref_count` と時刻。

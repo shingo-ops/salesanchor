@@ -62,10 +62,12 @@ from app.routers import (
     goals,  # ダッシュボード強化: 目標管理
     google_calendar,  # Google Calendar OAuth 連携
     health,
+    health_line_import,  # LINE取込 端末の合図（heartbeat）の鮮度監視
     integrations,  # API連携 (Googleドライブ 保存テスト 等)
     inventory_aggregated,  # 在庫集計エンドポイント (series x condition ピボット)
     inventory_offers,  # Sprint 11 / F11 AC11.5: 仕入元現在オファー admin CRUD
     inventory_search,
+    invoice_payment_methods,  # ADR-1061 便2-2c3: 請求書に載せる振込先
     invoices,
     issuer_profiles,  # ADR-1061 便2-2c2b: 書類に載せる会社情報
     item_corrections,  # PARITY-03 Phase 3 Stage 3: 修正履歴保存
@@ -82,6 +84,7 @@ from app.routers import (
     ops,  # ADR-1012 段階2 便B: 保守 API
     ops_case,  # ADR-1052 段2: 相談係の件の口
     ops_error_reports,  # ADR-1025 便2: 自動セッション用の口
+    ops_guard,  # ADR-1012 守衛 便G1: 守衛の口
     order_commissions,  # ADR-021 Phase 5 / Sprint 5: 報酬計算 MVP
     order_financials,  # ADR-021 Phase 2 / Sprint 2: 売上計算 MVP
     order_purchase_details,  # ADR-021 Phase 4 / Sprint 4: 仕入情報 MVP
@@ -258,6 +261,8 @@ register_metrics(app)
 # --- 認証不要なルーター（明示的に除外） ---
 # /api/health はバージョンなし（監視ツールが固定URLを使うため）
 app.include_router(health.router, prefix="/api", tags=["health"])
+# /api/health/line-import は端末の合図の鮮度。監視ツールが固定URLを使うためバージョンなし。
+app.include_router(health_line_import.router, prefix="/api", tags=["health"])
 # /api/v1/auth にバージョン管理を適用
 app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
 
@@ -502,6 +507,11 @@ app.include_router(
 # ADR-1061 便2-2c2b: 書類に載せる会社情報（国内用・海外用）
 app.include_router(
     issuer_profiles.router, prefix="/api/v1", tags=["issuer_profiles"],
+    dependencies=[Depends(get_current_tenant)],
+)
+# ADR-1061 便2-2c3: 請求書に載せる振込先（銀行・Wise）
+app.include_router(
+    invoice_payment_methods.router, prefix="/api/v1", tags=["invoice_payment_methods"],
     dependencies=[Depends(get_current_tenant)],
 )
 # ADR-106: テナントポリシー設定 (在庫集計フィルタ・見積有効期限・通貨・発行モード等)
@@ -847,6 +857,9 @@ app.include_router(
 
 # ADR-1012 段階2 便B: 保守 API（鍵か super admin のログイン。テナント文脈なし）
 app.include_router(ops.router, prefix="/api/v1")
+
+# ADR-1012 守衛 便G1: 守衛の口 5 つ（専用の鍵 OPS_GUARD_TOKEN のみ。空なら全部 401）
+app.include_router(ops_guard.router, prefix="/api/v1")
 
 # ADR-1025 便2: 自動セッション用の口 3 つ（専用の鍵 ERROR_REPORT_AGENT_TOKEN のみ）
 app.include_router(ops_error_reports.router, prefix="/api/v1")

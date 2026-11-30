@@ -96,6 +96,12 @@ class OutboxTests(unittest.TestCase):
     def result(self, **extra):
         return 200, json.dumps(dict(status='imported', review_status='ok', import_job_id='test-job', **extra))
 
+    @staticmethod
+    def _offline_heartbeat(token):
+        # check()試験のほとんどは合図そのものを検査対象にしないため、既定の実ネットワーク
+        # transport（post_heartbeat）を使わせず、オフライン相当（0）を即時に返す。
+        return 0
+
     def counts(self, status):
         """Strip the newly-added 'latest'/'stall_seconds' keys so older
         assertions about plain state counts still read cleanly."""
@@ -109,6 +115,7 @@ class OutboxTests(unittest.TestCase):
         copy = next((self.outbox.base / 'originals').glob('*.txt'))
         self.assertEqual(copy.read_bytes(), self.source.read_bytes())
 
+    @mock.patch.object(client_module, 'NOTIFY_ENABLED', True)
     def test_duplicate_of_imported_file_is_notified(self):
         self.outbox.send(transport=lambda raw, token: self.result())
         self.notifier.calls.clear()
@@ -354,6 +361,7 @@ class OutboxTests(unittest.TestCase):
 
     # -- notifications and history -------------------------------------------------
 
+    @mock.patch.object(client_module, 'NOTIFY_ENABLED', True)
     def test_success_events_and_notification(self):
         self.outbox.send(lambda *_: self.result(message_count=3))
         stages = [(row[0], row[1]) for row in
@@ -367,6 +375,7 @@ class OutboxTests(unittest.TestCase):
         self.assertIn('取り込み完了', title)
         self.assertIn('3件', content)
 
+    @mock.patch.object(client_module, 'NOTIFY_ENABLED', True)
     def test_pending_review_notification(self):
         self.outbox.send(lambda *_: (200, json.dumps({
             'status': 'imported', 'review_status': 'pending_review',
@@ -377,6 +386,7 @@ class OutboxTests(unittest.TestCase):
         self.assertIn('確認待ち', title)
         self.assertIn('2件', content)
 
+    @mock.patch.object(client_module, 'NOTIFY_ENABLED', True)
     def test_network_failure_reason_and_notification(self):
         self.outbox.send(lambda *_: (0, ''))
         reasons = [row[0] for row in self.outbox.db.execute(
@@ -385,6 +395,7 @@ class OutboxTests(unittest.TestCase):
         self.assertEqual(len(self.notifier.calls), 1)
         self.assertIn('失敗', self.notifier.calls[0][1])
 
+    @mock.patch.object(client_module, 'NOTIFY_ENABLED', True)
     def test_notify_failure_is_recorded_but_does_not_block_send(self):
         self.notifier.ok = False
         result = self.outbox.send(lambda *_: self.result())
@@ -393,6 +404,7 @@ class OutboxTests(unittest.TestCase):
             "SELECT 1 FROM events WHERE stage='notify' AND result='failed'").fetchall()
         self.assertTrue(failed)
 
+    @mock.patch.object(client_module, 'NOTIFY_ENABLED', True)
     def test_notify_exception_is_recorded_but_does_not_block_send(self):
         self.notifier.ok = RuntimeError('boom')
         result = self.outbox.send(lambda *_: self.result())
@@ -400,6 +412,19 @@ class OutboxTests(unittest.TestCase):
         failed = self.outbox.db.execute(
             "SELECT 1 FROM events WHERE stage='notify' AND result='failed'").fetchall()
         self.assertTrue(failed)
+
+    def test_notify_disabled_by_default_does_not_notify_on_accepted_send(self):
+        """既定（NOTIFY_ENABLED=False）では送信成功時も端末通知を出さない。送信の記録は残り、
+        stage='notify' の記録は1件も作られない（早期returnのため失敗記録も発生しない）。"""
+        result = self.outbox.send(lambda *_: self.result())
+        self.assertEqual(self.counts(result), {'accepted': 1})
+        self.assertEqual(self.notifier.calls, [])
+        stages = [(row[0], row[1]) for row in
+                  self.outbox.db.execute('SELECT stage, result FROM events ORDER BY id')]
+        self.assertIn(('send', 'accepted'), stages)
+        notify_rows = self.outbox.db.execute(
+            "SELECT 1 FROM events WHERE stage='notify'").fetchall()
+        self.assertEqual(notify_rows, [])
 
     # -- single-original retention -------------------------------------------------
 
@@ -478,21 +503,22 @@ class OutboxTests(unittest.TestCase):
     def test_check_no_stall_notification_when_unset(self):
         self._mark_stalled()
         self.clock.advance(10000)
-        self.outbox.check()
+        self.outbox.check(heartbeat=self._offline_heartbeat)
         self.assertFalse(any(call[0] == NOTIFY_STALL for call in self.notifier.calls))
 
     def test_check_no_stall_notification_before_threshold(self):
         self.outbox.set_stall(600)
         self._mark_stalled()
         self.clock.advance(100)
-        self.outbox.check()
+        self.outbox.check(heartbeat=self._offline_heartbeat)
         self.assertFalse(any(call[0] == NOTIFY_STALL for call in self.notifier.calls))
 
+    @mock.patch.object(client_module, 'NOTIFY_ENABLED', True)
     def test_check_stall_notification_after_threshold(self):
         self.outbox.set_stall(600)
         self._mark_stalled(attempts=3)
         self.clock.advance(700)
-        self.outbox.check()
+        self.outbox.check(heartbeat=self._offline_heartbeat)
         stall_calls = [call for call in self.notifier.calls if call[0] == NOTIFY_STALL]
         self.assertEqual(len(stall_calls), 1)
         _, title, content = stall_calls[0]
@@ -501,14 +527,26 @@ class OutboxTests(unittest.TestCase):
         self.assertIn('再送3回', content)
         self.assertIn('通信できません', content)
 
+    def test_notify_disabled_by_default_does_not_notify_on_stall_threshold(self):
+        """既定では詰まり(stall)のしきい値超えでも NOTIFY_STALL を出さない。check の記録は残る。"""
+        self.outbox.set_stall(600)
+        self._mark_stalled(attempts=3)
+        self.clock.advance(700)
+        self.outbox.check(heartbeat=self._offline_heartbeat)
+        self.assertFalse(any(call[0] == NOTIFY_STALL for call in self.notifier.calls))
+        recorded = self.outbox.db.execute(
+            "SELECT 1 FROM events WHERE stage='check' AND result='stalled'").fetchall()
+        self.assertTrue(recorded)
+
     # -- periodic check: no-import detection ------------------------------------------
 
+    @mock.patch.object(client_module, 'NOTIFY_ENABLED', True)
     def test_check_no_import_notification_after_threshold(self):
         # setUp()のenqueue()が記録したreceived/okを「最後の取り込み」として使う。
         # checkが自前のsend()で未送信ジョブに触れて実ネットワークへ出ないよう、先に片付けておく。
         self.outbox.send(lambda *_: self.result())
         self.clock.advance(NO_IMPORT_SECONDS + 1)
-        self.outbox.check()
+        self.outbox.check(heartbeat=self._offline_heartbeat)
         no_import_calls = [call for call in self.notifier.calls if call[0] == NOTIFY_NO_IMPORT]
         self.assertEqual(len(no_import_calls), 1)
         _, title, content = no_import_calls[0]
@@ -519,10 +557,21 @@ class OutboxTests(unittest.TestCase):
             "SELECT 1 FROM events WHERE stage='check' AND result='no_import'").fetchall()
         self.assertTrue(recorded)
 
+    def test_notify_disabled_by_default_does_not_notify_on_no_import_threshold(self):
+        """既定では取り込み無し(no_import)のしきい値超えでも NOTIFY_NO_IMPORT を出さない。
+        check の記録は残る。"""
+        self.outbox.send(lambda *_: self.result())
+        self.clock.advance(NO_IMPORT_SECONDS + 1)
+        self.outbox.check(heartbeat=self._offline_heartbeat)
+        self.assertFalse(any(call[0] == NOTIFY_NO_IMPORT for call in self.notifier.calls))
+        recorded = self.outbox.db.execute(
+            "SELECT 1 FROM events WHERE stage='check' AND result='no_import'").fetchall()
+        self.assertTrue(recorded)
+
     def test_check_no_import_no_notification_before_threshold(self):
         self.outbox.send(lambda *_: self.result())
         self.clock.advance(3600)  # 1時間。閾値（3時間）未満
-        self.outbox.check()
+        self.outbox.check(heartbeat=self._offline_heartbeat)
         self.assertFalse(any(call[0] == NOTIFY_NO_IMPORT for call in self.notifier.calls))
 
     def test_check_no_import_no_notification_without_prior_received(self):
@@ -541,12 +590,51 @@ class OutboxTests(unittest.TestCase):
     def test_check_resends_due_retry_job_as_check(self):
         self.outbox.send(lambda *_: (0, ''))
         self.clock.advance(120)
-        self.outbox.check(transport=lambda *_: self.result())
+        self.outbox.check(transport=lambda *_: self.result(), heartbeat=self._offline_heartbeat)
         state = self.outbox.db.execute('SELECT state FROM jobs').fetchone()[0]
         self.assertEqual(state, 'accepted')
         detected = self.outbox.db.execute(
             "SELECT 1 FROM events WHERE stage='send' AND detected_by='check'").fetchall()
         self.assertTrue(detected)
+
+    # -- periodic check: heartbeat（新規ゼロでも生きている合図） ----------------------
+
+    def test_check_sends_heartbeat_once(self):
+        # setUp()のenqueue()が残した未送信ジョブを先に片付け、check()自前のsend()が
+        # 今回の検査と無関係にtransportを呼ぶのを避ける（他のcheck()試験と同じ作法）。
+        self.outbox.send(lambda *_: self.result())
+        calls = []
+
+        def heartbeat(token):
+            calls.append(token)
+            return 204
+        self.outbox.check(heartbeat=heartbeat)
+        self.assertEqual(calls, ['sali1_' + 'a' * 43])
+        recorded = self.outbox.db.execute(
+            "SELECT 1 FROM events WHERE stage='heartbeat' AND result='ok'").fetchall()
+        self.assertTrue(recorded)
+
+    def test_check_completes_when_heartbeat_fails(self):
+        self.outbox.send(lambda *_: self.result())
+        for code in (0, 500):
+            with self.subTest(code=code):
+                self.outbox.check(heartbeat=lambda token, code=code: code)
+                ok = self.outbox.db.execute(
+                    "SELECT 1 FROM events WHERE stage='check' AND result='ok'").fetchall()
+                self.assertTrue(ok, 'checkは合図の失敗に関係なく完走しなければならない')
+
+    def test_check_skips_heartbeat_when_not_enabled(self):
+        self.outbox.send(lambda *_: self.result())
+        (self.outbox.base / 'config.json').write_text(json.dumps({'enabled': False, 'endpoint': ENDPOINT}))
+        calls = []
+        self.outbox.check(heartbeat=lambda token: calls.append(token) or 204)
+        self.assertEqual(calls, [])
+
+    def test_heartbeat_failure_does_not_notify(self):
+        self.outbox.send(lambda *_: self.result())
+        self.notifier.calls.clear()  # 片付けの送信自体の通知（取り込み完了）を除外する
+        self.outbox.check(heartbeat=lambda token: 500)
+        self.assertEqual(self.notifier.calls, [])
 
     # -- prune -------------------------------------------------------------------
 
@@ -631,6 +719,7 @@ class OutboxTests(unittest.TestCase):
         # Reopen so tearDown's close() call still targets a live connection.
         self.outbox.db = sqlite3.connect(self.outbox.base / 'outbox.sqlite3')
 
+    @mock.patch.object(client_module, 'NOTIFY_ENABLED', True)
     def test_enqueue_send_setup_failure_is_notified_and_recorded(self):
         self.outbox.db.close()
         (self.outbox.base / 'config.json').write_text(json.dumps({'enabled': False}))
