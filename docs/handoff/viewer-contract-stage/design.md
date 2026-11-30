@@ -458,7 +458,7 @@ API（/api/v1 の下。すべて dependencies=[Depends(require_super_admin)]。�
 - POST: 一覧の行と詳細の行を1つの取引で足す。返す形は GET の1行と同じ。
 - PUT /admin/invoice-payment-methods/{method_id}: いつも新しい版を足す（sort_order・is_active だけの変更でも新しい版にする）。理由: 直す道を1本にして、版の手順（invoice-create-portfolio/design.md §3-8）の確かめを1つにするため。手順は §3-8 のとおり（新しい一覧の行と詳細を足す → 古い行に superseded_by_id を入れる。0行なら取引を戻す）。返すのは新しい版の行で、id が変わる。
 - DELETE /admin/invoice-payment-methods/{method_id}: deleted_at を入れる（§3-8）。返すのは 204。
-- 直す・消すで UPDATE が0行になったとき（§3-8 で登録画面の便に任された判断）: 同じ会社の表でその id の行を読み直す。行が無ければ 404（detail は not_found:payment_method。ADR-1071 便3 の形）。行はあるが今の版でない（直された・消された）なら 409（detail は payment_method_stale）。別の会社の id は RLS と会社ごとのスキーマで見えないので、無い id と同じ 404 になる。
+- 直す・消すで UPDATE が0行になったとき（§3-8 で登録画面の便に任された判断）: 同じ会社の表でその id の行を読み直す。行が無ければ 404（detail は not_found:payment_method。ADR-1071 便3 の形）。行はあるが今の版でない（直された・消された）なら 409（detail は payment_method_stale）。別の会社の id は RLS と会社ごとのスキーマで見えないので、無い id と同じ 404 になる。読み直しは、取引を戻したあと会社の文脈を設定し直してから行う（戻すと app.tenant_id が消え、本番の役では RLS で行が見えなくなるため）。
 - 見張りが断ったとき（SQLSTATE P0001）: 取引を戻して 409 payment_method_stale にする（500 にしない）。見張りが断るのは、今の版でない行に詳細を足す・中身を直す・消すときだけで、意味が「行が古くなった」と同じため、理由を1つにまとめる。
 - 種類を変える PUT: 422 で detail は payment_method.type_immutable（§3-4 の決まり。何も書かない）。地域を変える PUT も同じく 422 で detail は payment_method.region_immutable。画面は直すときに種類と地域を選べなくするので、この2つは画面から届かない。このため画面の理由の表（frontend/src/lib/apiErrorReason.ts）には足さない。
 - 決まり違いは 422 と欄ごとの理由（detail.fields。今の会社情報の口と同じ形）。欄の名前は入れ物の中の名前のまま（例 account_holder）。入れ物は1つだけなので名前は重ならない。理由の番号は required（必須の空）・currency（通貨が英大文字3つでない）・email（メールの形でない、または255字を超える）・detail_mismatch（method_type と違う名前の入れ物が来た、または入れ物が無い）。前後の空白は取り、空は NULL にする。通貨は大文字にする。
@@ -476,7 +476,7 @@ API（/api/v1 の下。すべて dependencies=[Depends(require_super_admin)]。�
 - 口座の種類は Select にせず TextField にする（§3-4a の表の「口座の種類 → Select」から変える）。理由: PDF は入れた文字をそのまま「Account type: 〜」と出す（backend/app/services/invoice_renderer.py の _payment_lines）。種類の一覧の正本がリポジトリに無い（2026-11-30 origin/main で数えた）。Select にすると選択肢の正本を新しく作ることになる。
 - 直すときは同じ Modal で今の値を入れて開く。種類と地域は変えられない（Select を disabled にする）。種類を変えたいときは「消して足し直す」と案内の文を出す。
 - 消すは ConfirmModal で確かめてから。文は「消した振込先は新しい請求書で選べなくなります。発行済みの請求書は変わりません」。
-- 保存のあとは一覧の口を読み直す（useApiCache で一覧の鍵を無効にする）。422 は欄の下に理由を出す。409 と 404 は画面の共通の文（apiErrorReason.ts）で出し、一覧を読み直す。
+- 保存のあとは一覧の口を読み直す（useInvalidateApi で一覧の頭の言葉を取り直す）。422 は欄の下に理由を出す。409 と 404 は画面の共通の文（apiErrorReason.ts）で出し、一覧を読み直す。
 - 権限が無い人（canEdit が偽）は一覧を読むだけで、足す・直す・消すのボタンを出さない。
 - 色と寸法はトークンだけ（ADR-067）。文字はすべて t()（ADR-027）。生の select・input は使わない（ADR-144）。
 
