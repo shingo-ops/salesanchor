@@ -76,4 +76,4 @@
 
 本便で直すのは「本体リポジトリの起こし方」だけ。`docker-compose.phone-secretary.yml` の
 `environment:` に `SECRETARY_HUMAN_WAIT` を追加する。受付のコード（非公開リポジトリ側に正本が
-移る `reception/server.py`。読み取りのみ・編集しない）は触らない。
+移る reception/server.py。読み取りのみ・編集しない）は触らない。
