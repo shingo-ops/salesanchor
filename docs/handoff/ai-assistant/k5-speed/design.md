@@ -1,6 +1,7 @@
 # 設計 — 秘書の速さ（K5）の内訳を測る試し（第2版・審査済み）
 
 - recon: [recon.md](recon.md)（docs/handoff/ai-assistant/k5-speed/recon.md）。全体の設計: [../design.md](../design.md) 第2.11版 §4 K5・§9-3。
+- 関わる ADR: ADR-1056（秘書のチャット）・ADR-1087（声の会話の待ちの前提。recon §1）。この試しは ADR を変えない。
 - PO の指示: 2026-11-30「1」（遅い返事の内訳を調べてから、prod2 に置く作りを設計する）。
 - 区分: 測りの道具（`docs/handoff/ai-assistant/bin0/` の台本と試験）だけを直し、作り物のデータで測る。製品コード・DB・本番・CI は触らない。
 
@@ -31,7 +32,7 @@
   2. 係の部屋に送る `reasoning_effort` の指定。指定が無いときは今と全く同じ本文を送る。
 - 先に完成品のソースを読み、`reasoning_effort` が受け付ける値と openai-codex の送り口まで届く行を確かめる。値が無い・届かないなら、ログインの前に止める。
 
-## 4. 外部事例
+## 4. 外部・過去事例の参照と我々への応用
 
 - 該当事例なし。理由: 測る相手は Hermes v0.23.4（digest 固定）と、この会社のログインの組み合わせに限られる。他社の数値は、この道の秒の根拠にならない。AI 会社の説明（考える量を下げると速くなる）は仮説の出どころとしてだけ使い、数はこの試しの実測だけを使う。
 
@@ -44,7 +45,7 @@
 ## 6. 影響範囲
 
 - 直すファイル: `docs/handoff/ai-assistant/bin0/run_bin0.py`・`docs/handoff/ai-assistant/bin0/test_run_bin0.py`・`docs/handoff/ai-assistant/bin0/README.md`。新しい結果は `docs/handoff/ai-assistant/k5-speed/out/` に置く。
-- 呼び出し元: `run_bin0.py` を呼ぶのは README の命令と試験だけ（`git grep -n run_bin0 origin/main` で確かめてからカードを流す）。
+- 呼び出し元: `docs/handoff/ai-assistant/bin0/run_bin0.py` を呼ぶのは README の命令と試験だけ（`git grep -n run_bin0 origin/main` で確かめてからカードを流す）。
 - 触らない: `backend/`・`frontend/`・`migrations/`・`.github/`・本番のサーバー。
 
 ## 7. 戻し方

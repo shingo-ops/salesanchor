@@ -19,7 +19,7 @@
 | 下書き・考える量（`k9_reasoning`）が 0 | 37 | 4.50 | 3.59 | 6.22 | 3 | 0 |
 | 下書き・考える量が 1 以上 | 11 | 5.48 | 4.82 | 9.53 | 10 | 1 |
 
-（数え方: `seconds` 列＝11 列目、`coordinator_role` 列＝5 列目、`k9_reasoning` 列＝24 列目。`k9_reasoning` は、その件の全部の会話（まとめ役＋係）の `reasoning_tokens` の合計（`run_bin0.py:470-471`・`:497`）。下書き以外ではまとめ役だけの量。69 行の並べ直しは `docs/handoff/ai-assistant/k5-speed/raw/r9-ranked.txt`。列は 組・秒・頼み・回・まとめ役の出力・係の出力・考える量・cache・やり直し。）
+（数え方: `seconds` 列＝11 列目、`coordinator_role` 列＝5 列目、`k9_reasoning` 列＝24 列目。`k9_reasoning` は、その件の全部の会話（まとめ役＋係）の `reasoning_tokens` の合計（`docs/handoff/ai-assistant/bin0/run_bin0.py:470-471`・`:497`）。下書き以外ではまとめ役だけの量。69 行の並べ直しは `docs/handoff/ai-assistant/k5-speed/raw/r9-ranked.txt`。列は 組・秒・頼み・回・まとめ役の出力・係の出力・考える量・cache・やり直し。）
 
 - 9.53 秒の件（e7・2 回目）は考える量 71。同じ頼み e7 の 1 回目は 5.94 秒・考える量 56、3 回目は 5.29 秒・47。
 - 5 秒を超えた下書き 13 件のうち 10 件は考える量が 1 以上。考える量が 0 の下書き 37 件は、全部 8 秒以下（最長 6.22 秒）。
@@ -28,7 +28,7 @@
 
 ## 3. 頼みごとに考える量を変える口（ソースの調べ・`docs/handoff/ai-assistant/bin0/out/source-check-b.md:19`）
 
-- Hermes の API の口は、頼みの本文の `model_options` から `reasoning` / `reasoning_effort` / `service_tier` / `fast` を拾う（完成品の `api_server_request_options.py:11-60`、`api_server.py:1843-1862`）。
+- Hermes の API の口は、頼みの本文の `model_options` から `reasoning` / `reasoning_effort` / `service_tier` / `fast` を拾う（Hermes の完成品の中の api_server_request_options.py の 11〜60 行目と api_server.py の 1843〜1862 行目。この会社の置き場には無い）。
 - 今の台本は `model_options` を送っていない（`docs/handoff/ai-assistant/bin0/run_bin0.py:139` の body は model・provider・stream・messages だけ）。
 
 ## 4. 仮説（まだ確かめていない）
@@ -38,6 +38,6 @@
 
 ## 5. 未確認
 
-- `reasoning_effort` が受け付ける値と、openai-codex の送り口まで届くか（`agent/transports/codex.py` の中）。
+- `reasoning_effort` が受け付ける値と、openai-codex の送り口まで届くか（Hermes の完成品の中の agent/transports/codex.py。この会社の置き場には無い）。
 - 考える量を下げたとき、K1（役の振り分け）・K2（形）・K3（中身）の正しさが落ちないか。
 - 69 件 1 回の最長は揺れが大きい。1 回の束で線を超えなくても、本番で超えないとは言えない。
