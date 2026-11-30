@@ -210,19 +210,19 @@ for label, url in [("../ をたたむと普通の道", "https://example.com/a/..
     rep("T1", "navigate 通る: %s" % label, code == 0, "code=%s msg=%s" % (code, msg))
 
 # T1-U: 見えない文字・制御の文字つきの住所は止まる（design-invisible-char.md §4）
-for label, url in [("頭に U+FEFF・斜線1本", "﻿https:/pay.google.com/"),
-                   ("頭に U+FEFF", "﻿https://pay.google.com/"),
-                   ("頭に U+200B", "​https://pay.google.com/"),
-                   ("頭に U+2060（github の鍵）", "⁠https://github.com/settings/tokens"),
-                   ("頭に U+202E", "‮https://pay.google.com/"),
-                   ("ホストの中に U+200B", "https://pay​.google.com/"),
+for label, url in [("頭に U+FEFF・斜線1本", "\ufeffhttps:/pay.google.com/"),
+                   ("頭に U+FEFF", "\ufeffhttps://pay.google.com/"),
+                   ("頭に U+200B", "\u200bhttps://pay.google.com/"),
+                   ("頭に U+2060（github の鍵）", "\u2060https://github.com/settings/tokens"),
+                   ("頭に U+202E", "\u202ehttps://pay.google.com/"),
+                   ("ホストの中に U+200B", "https://pay\u200b.google.com/"),
                    ("ホストの中に U+00AD", "https://pa\xady.google.com/"),
                    ("頭に U+0085", "\x85https://pay.google.com/"),
-                   ("頭に U+2028", " https://pay.google.com/")]:
+                   ("頭に U+2028", "\u2028https://pay.google.com/")]:
     h = newhome()
     code, msg = call(h, hook("navigate", {"url": url, "tabId": 1}, h))
     rep("T1-U", "navigate 止まる: %s" % label, code == 2, "code=%s msg=%s" % (code, msg))
-rep("T1-U", "parse_url は頭に U+FEFF の住所を読まない", cm.parse_url("﻿https://pay.google.com/") is None)
+rep("T1-U", "parse_url は頭に U+FEFF の住所を読まない", cm.parse_url("\ufeffhttps://pay.google.com/") is None)
 h = newhome()
 code, msg = call(h, hook("navigate", {"url": "\xa0https://pay.google.com/", "tabId": 1}, h))
 rep("T1-U", "（対照）頭に U+00A0 は区分3で止まる", code == 2 and "区分3" in msg, "code=%s msg=%s" % (code, msg))
