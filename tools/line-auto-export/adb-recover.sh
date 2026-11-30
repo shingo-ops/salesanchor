@@ -37,7 +37,8 @@
 # 結果の語（ログ2列目）: already_connected / recovered_by_scan / recovered_by_signal /
 #   signal_not_consumed / signal_pending / no_listener_after_cycle / pairing_expired /
 #   scan_failed / adb_server_restarted（手順0でサーバーを立て直した時だけ書く例外行・
-#   滅多に起きない） / adb_server_unhealthy
+#   滅多に起きない） / adb_server_unhealthy / lock_stuck（ロックの保持者が別の
+#   adb-recover.sh ではなかった＝競合ではなく故障。下記「ロック用fdを子に渡さない」参照）
 #
 # 終了コード:
 #   0  = 復旧した（既に繋がっていた場合も含む）
@@ -75,18 +76,71 @@ SIGNAL_POLL_SEC=${SIGNAL_POLL_SEC:-30}
 SCAN_RETRY_MAX=${SCAN_RETRY_MAX:-3}
 SCAN_RETRY_WAIT_SEC=${SCAN_RETRY_WAIT_SEC:-10}
 
-# 二重起動防止。既に動いていれば静かに抜ける。
-# 「already_running」はログに書かない（毎回同じ理由で埋まり、他の結果を読みにくくするため）。
-exec 9>"$LOCKFILE"
-flock -n 9 || exit 0
-
 log() {
   printf '%s\t%s\t%s\n' "$(date +%Y-%m-%dT%H:%M:%S%z)" "$1" "$2" >> "$LOG"
 }
 
+# ロック用fdを子に渡さない（2026-11-30 実測の真因）:
+#   adb の最初の呼び出しは常駐する adb サーバー（adb -L tcp:5037 fork-server）を起こす。
+#   この常駐プロセスはロック用の fd 9 をそのまま相続して生き続けるため、adb-recover.sh が
+#   終わってもロックが解放されない（実測: /proc/<adbサーバーのpid>/fd/9 が
+#   .adb-recover.lock を指しており、adb kill-server した瞬間にロックが空いた）。
+#   結果、それ以降の実行はすべて下の flock で静かに exit 0 し、ログに1行も残らないまま
+#   自動復旧だけが止まる。実害: 2026-11-30 15:27〜20:55 の5時間28分、ADBが落ちたまま
+#   誰も気づけなかった（見張り番は生きていて、30分おきに呼んではいた）。
+#   対策は2つ。(a) adb を起こしうる子プロセスは必ず fd 9 を閉じて呼ぶ（adbq / run_discover）。
+#   (b) それでもロックが残ったときに黙り続けないよう、保持者を調べて lock_stuck を残す。
+#   bash の自動割当fd（exec {VAR}>file）でも子に漏れることを実測済みなので、
+#   「閉じて渡す」以外の近道は無い。
+# $1 = タイムアウト秒、以降 = adb に渡す引数。
+adbq() {
+  local t=$1; shift
+  timeout "$t" adb "$@" 9>&-
+}
+
+# ロックファイルを開いているプロセスを "pid=NNN cmd=..." の形で返す（無ければ空）。
+# lsof/fuser が無い環境のため /proc を直接見る。
+# cmdline は絶対に切り詰めない。切り詰めると判定語（adb-recover.sh）が消えて
+# 「正当な競合」を見落とす（2026-11-30 試験Cで実測：60文字で切ったら長い実行パスの
+# 後ろにある adb-recover.sh が落ちた）。長さを詰めるのは記録するときだけにする。
+lock_holders() {
+  local d fd target out=
+  for d in /proc/[0-9]*; do
+    for fd in "$d"/fd/*; do
+      target=$(readlink "$fd" 2>/dev/null) || continue
+      [ "$target" = "$LOCKFILE" ] || continue
+      out="$out pid=${d#/proc/} cmd=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)"
+      break
+    done
+  done
+  printf '%s' "${out# }"
+}
+
+# 二重起動防止。別の adb-recover.sh が動いていれば静かに抜ける。
+# 「already_running」はログに書かない（毎回同じ理由で埋まり、他の結果を読みにくくするため）。
+exec 9>"$LOCKFILE"
+if ! flock -n 9; then
+  # 保持者を調べる前に自分の fd 9 を閉じる。閉じないと自分自身（と調査中に fork される
+  # 自分の分身）が保持者に数えられ、cmdline が adb-recover.sh なので「正当な競合」と
+  # 誤判定して黙って抜けてしまう（2026-11-30 試験Aで実測）。
+  exec 9>&-
+  holders=$(lock_holders)
+  case "$holders" in
+    *adb-recover.sh*) exit 0 ;;  # 正当な競合（別の実行中）。静かに抜ける。
+    *)
+      # 正当な保持者がいない＝上記(a)の漏れや古い版が残した「死んだロック」。
+      # ここで黙って抜けると自動復旧が永久に止まるので、記録して処理を続ける
+      # （保持者が adb-recover.sh でないなら、そもそも競合は存在しない）。
+      log lock_stuck "holders=[$(printf '%s' "${holders:-不明}" | cut -c1-300)] ロックを無視して続行"
+      # 以降の子に渡す fd 9 を用意し直す（ロックは取れないまま＝持っているつもりにならない）。
+      exec 9>"$LOCKFILE"
+      ;;
+  esac
+fi
+
 # $1=接続先(host:port) の adb devices 上の状態（device/offline/unauthorized等、無ければ空）を返す。
 state_of() {
-  timeout 10 adb devices 2>/dev/null | awk -v d="$1" '$1==d{print $2}'
+  adbq 10 devices 2>/dev/null | awk -v d="$1" '$1==d{print $2}'
 }
 
 # adb-discover.sh を実行し、exit 3 のときだけ SCAN_RETRY_WAIT_SEC 秒待って
@@ -102,7 +156,7 @@ run_discover() {
   DISCOVER_TRIES=0
   while :; do
     DISCOVER_TRIES=$((DISCOVER_TRIES + 1))
-    scan_out=$("$DISCOVER" 2>"$errfile")
+    scan_out=$("$DISCOVER" 2>"$errfile" 9>&-)
     scan_rc=$?
     if [ "$scan_rc" -ne 3 ]; then
       break
@@ -120,23 +174,23 @@ run_discover() {
 # または異常終了したら、手元のサーバーが固まっている（端末側は無関係）とみなして
 # kill-server→2秒待ち→start-server で立て直す。立て直した後は手順1から通常どおり続ける
 # （この行は滅多に起きないため、ログを汚さない例外として許可されている）。
-timeout 10 adb devices >/dev/null 2>&1
+adbq 10 devices >/dev/null 2>&1
 health_rc=$?
 if [ "$health_rc" -ne 0 ]; then
   detail="after=exit=$health_rc"
   [ "$health_rc" -eq 124 ] && detail="after=hang"
-  timeout 20 adb kill-server >/dev/null 2>&1
+  adbq 20 kill-server >/dev/null 2>&1
   sleep 2
-  timeout 20 adb start-server >/dev/null 2>&1
+  adbq 20 start-server >/dev/null 2>&1
   # start-server が無いバージョンでも、次の adb devices が自動でサーバーを起動する。
-  timeout 10 adb devices >/dev/null 2>&1
+  adbq 10 devices >/dev/null 2>&1
   log adb_server_restarted "$detail"
 fi
 
 # 手順1: 保存済みの接続先へ最短経路で繋ぎ直す。
 if [ -s "$ENDPOINT" ]; then
   ep=$(cat "$ENDPOINT")
-  timeout 15 adb connect "$ep" >/dev/null 2>&1
+  adbq 15 connect "$ep" >/dev/null 2>&1
   ep_state=$(state_of "$ep")
   if [ "$ep_state" = "device" ]; then
     log already_connected "$ep"
@@ -145,7 +199,7 @@ if [ -s "$ENDPOINT" ]; then
   if [ -n "$ep_state" ]; then
     # device にならない古い行（実測 offline）を残したまま走査すると、同じ端末が2行に
     # 見える「more than one device」の罠を作る（2026-11-27に実害あり）。走査前に外す。
-    timeout 10 adb disconnect "$ep" >/dev/null 2>&1
+    adbq 10 disconnect "$ep" >/dev/null 2>&1
   fi
 fi
 
@@ -176,7 +230,7 @@ fi
 # 手順0・この確認が必要か」参照）。手順0を通過していても、走査中に再度サーバーが固まる
 # 可能性はゼロではない。ここが壊れている状態で合図を置くと、サーバー不在で復旧を確認
 # できないまま生きている adbd を不要にcycleさせてしまうため、置く前に必ず確認する。
-timeout 10 adb devices >/dev/null 2>&1
+adbq 10 devices >/dev/null 2>&1
 if [ $? -ne 0 ]; then
   log adb_server_unhealthy "合図を置く前の最終確認で adb devices が異常終了（手元のサーバー不健康の疑い）"
   exit 13

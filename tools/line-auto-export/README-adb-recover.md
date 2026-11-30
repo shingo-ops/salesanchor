@@ -27,8 +27,50 @@
 4. `~/.termux/boot/10-adb-recover` を置いて `chmod 700`。
 5. Termux:Boot は Termux と同じ uid（10420）なので、省電力の除外は既存の `com.termux` の設定を共有する（追加設定は不要）。
 
+## 実機への配り方（正本は repo 側）
+
+`tools/line-auto-export/` が正本。実機（端末の proot）で動くのは `/root/line-auto-export/` の
+コピーなので、**直した後に必ず配る**。
+
+```sh
+D=/root/line-auto-export
+cp tools/line-auto-export/adb-recover.sh      "$D/"; chmod 755 "$D/adb-recover.sh"
+cp tools/line-auto-export/adb-recover-loop.sh "$D/"
+cp tools/line-auto-export/adb-discover.sh     "$D/"; chmod 711 "$D/adb-discover.sh"
+for f in adb-recover.sh adb-recover-loop.sh adb-discover.sh hook-session-start.sh; do
+  diff -q "tools/line-auto-export/$f" "$D/$f" || echo "DIFFER $f"
+done
+pkill -f adb-recover-loop.sh   # 見張り番を配った版で立て直す
+setsid nohup bash $D/adb-recover-loop.sh >/dev/null 2>&1 &
+```
+
+配り忘れの実例（2026-11-30）: exit3 の再試行（`71595575e`）は repo にしか無く、実機は
+古い版のまま回っていた。「直した＝効いている」ではないので、上の `diff -q` で毎回確かめる。
+
+## 自己試験
+
+`adb-recover-selftest.sh` が下の3つを実機で確かめる（所要1分弱・ADBを壊さない）。
+
+```sh
+bash tools/line-auto-export/adb-recover-selftest.sh
+```
+
+| 試験 | 作る状況 | 合格の条件 |
+|---|---|---|
+| A | 死んだロック（adbサーバーが握ったまま） | `lock_stuck` を記録して**続行**する |
+| B | ロックを空にして普通に実行 | 実行後もロックが**空**（＝fdが漏れていない） |
+| C | 別の `adb-recover.sh` が実行中 | 何も記録せず静かに exit 0 |
+
 ## 分かっている限界
 
 - **初回解錠まではADBもアプリも動けない**（端末がファイル単位暗号化のため）。ここは設計で埋められない。
 - 見張り番は Termux / proot の中で動くので、Termux が落ちると消える（段Aと段Bで立て直す）。
 - `termux-wake-lock` は意図的に使わない（電池切れで端末が落ちた実績があるため）。
+- **ロック用の fd を子プロセスに渡してはいけない**（2026-11-30 実測の事故）。adb の呼び出しは
+  常駐する adb サーバーを起こし、その常駐プロセスが fd を相続したままロックを握り続けるため、
+  以降の実行が全部 `flock` で静かに終わり、**自動復旧だけが黙って止まる**（実害: 15:27〜20:55
+  の5時間28分、ADBが落ちたまま誰も気づけなかった。見張り番は生きていて呼んではいた）。
+  対策は `adbq`（`9>&-` 付きで adb を呼ぶ包み）と、死んだロックを見つけたら `lock_stuck` を
+  記録して続行する安全網。bash の自動割当fd（`exec {VAR}>file`）でも漏れることを実測済み。
+- 見張り番が止まっても誰も気づけない（ログが増えないだけ）。外から見る仕組みは別件
+  （`/api/health/line-import` は LINE取込の空白を見るもので、ADBの死は見ていない）。

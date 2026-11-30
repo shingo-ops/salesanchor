@@ -20,7 +20,11 @@ INTERVAL=${RECOVER_INTERVAL_SEC:-1800}
 exec 9>"$DIR/.adb-recover-loop.lock"
 flock -n 9 || exit 0
 
+# 子プロセスには見張り番のロック用 fd 9 を渡さない。渡すと、その子が起こした常駐プロセス
+# （adb サーバー）が fd を相続したまま生き続け、ロックが永久に残る＝次回以降この見張り番が
+# 「もう1本立っている」と誤認して立ち上がれなくなる（同じ罠を adb-recover.sh 側で実測した。
+# 2026-11-30: 5時間28分ADBが落ちたまま気づけなかった）。
 while true; do
-  bash "$DIR/adb-recover.sh" >/dev/null 2>&1
-  sleep "$INTERVAL"
+  bash "$DIR/adb-recover.sh" >/dev/null 2>&1 9>&-
+  sleep "$INTERVAL" 9>&-
 done
