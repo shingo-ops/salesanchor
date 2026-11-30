@@ -1,3 +1,0 @@
-# Android SDK jar（ビルドに使うだけの外部成果物。リポジトリには入れない）
-sdk/
-build/
