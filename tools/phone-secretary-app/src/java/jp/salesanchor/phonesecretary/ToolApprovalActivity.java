@@ -235,8 +235,27 @@ public class ToolApprovalActivity extends Activity {
      * device/resultを即座に送る（受付を待たせない＝F3）。どちらも
      * CloudLinkWorkerの静的メソッドを呼ぶ（通常経路と呼び出し元を1つに
      * そろえる）。
+     *
+     * ADR-1094 便D: job idが"local_"で始まるものは、受付（クラウド）経由では
+     * なくローカルHTTP（手元から試す経路）からの仕事票（RequestRouter.
+     * runLocalApproval）。クラウドには何も送らず、LocalApprovalBridge経由で
+     * ローカルのHTTPワーカースレッドに結果を返す（requires_humanな道具でも
+     * ローカルから「押さなければ実行されない」ことを確かめられるようにする）。
      */
     private String sendDecision(Context appContext, String decision, JSONObject job) {
+        String jobId = job.optString("id", "");
+        if (LocalApprovalBridge.isLocalJobId(jobId)) {
+            Tool tool = ToolCatalog.find(job.optString("name", ""));
+            JSONObject arguments = job.optJSONObject("arguments");
+            if (arguments == null) {
+                arguments = new JSONObject();
+            }
+            LocalApprovalBridge.resolve(appContext, jobId, decision, tool, arguments);
+            return "allow".equals(decision)
+                    ? getString(R.string.tool_approval_result_allowed)
+                    : getString(R.string.tool_approval_result_denied);
+        }
+
         CloudConfig config = CloudConfig.load();
         if (!config.configured()) {
             return getString(R.string.approval_result_unconfigured);
