@@ -6,7 +6,7 @@
 - 要件: `docs/handoff/ai-ops-247/stage4-requirements.md` B2・B3（:157-158）
 - 前の便の形: `docs/handoff/ai-ops-247/stage4-design.md` §2（:44-54。札をサーバーが作り /fire の文で渡す）・`docs/handoff/ai-ops-247/card-stage4-bin4.md:47-50`（/fire の書き方）
 - 対象ADR: ADR-1012（段階4・守衛）、ADR-1052（相談係の伏せた窓）、ADR-135・ADR-136（migrations と deploy.yml を含む PR の GO）、ADR-155（migration で過去の行に値を書かない）
-- 状態: 設計案作成済み（第 2 版）。設計審査 第 1 回は REVISE（`docs/handoff/ai-ops-247/review-guard-g1-architect-v1.md`・R1〜R8 と L1〜L10 を第 2 版で反映）。第 2 回は未実施。PO の実装承認は未取得。実装は未着手
+- 状態: 設計案作成済み（第 3 版）。設計審査 第 1 回は REVISE（`docs/handoff/ai-ops-247/review-guard-g1-architect-v1.md`・R1〜R8 と L1〜L10 を第 2 版で反映）。第 2 回も REVISE（`docs/handoff/ai-ops-247/review-guard-g1-architect-v2.md`・R9 と L11〜L16 を第 3 版で反映）。第 3 回は未実施。PO の実装承認は未取得。実装は未着手
 - 危険便: はい（migrations/・.github/workflows/deploy.yml・scripts/run_all_migrations.sh を含む。GO #番号が要る。POの委任に基づくClaude Opus発行）
 - 実装担当: クラウドの Sonnet（RemoteTrigger の一回実行）。new-worktree.sh で場所を作り、push して止まる。PR は Opus が作る
 
@@ -61,7 +61,9 @@
 試験:
 - `backend/tests/test_ops_router.py`・`backend/tests/test_ops_case_router.py` は本物の PostgreSQL で走る（RLS_ADMIN_DATABASE_URL か TEST_PG_URL と RLS_TEST_DATABASE_URL が無いと飛ばす）。部品は `tests.rls_bootstrap` の `_apply_migration`・`public_bootstrap_lock` と、`backend/tests/ops_control_lock.py` の `ops_control_lock`（advisory lock 1012002）。
 - 試験は別のファイルが並行に走る（`backend/tests/ops_control_lock.py:1`）。`backend/tests/test_ops_router.py:363`・`:400`・`:766` と `backend/tests/test_ops_incident_tables_rls.py:251` は、1012002 の中で共有 DB の全停止を入れたり外したりする。
-- 既存の試験の件は alertname `TestAlert`（`backend/tests/test_ops_router.py:69`）で、指示書の 12 種に入らない。後片付けは fingerprint ごと（`backend/tests/test_ops_router.py:119-140`）。
+- 既存の試験の件は alertname `TestAlert`（`backend/tests/test_ops_router.py:69`）で、指示書の 12 種に入らない。
+- `ops_case.cases.incident_id` は `public.ops_incidents(id)` を ON DELETE なしで参照する（`migrations/20261031_210000_create_ops_case.sql:14`）。`ops_case.reports`・`ops_case.unmask_requests` は cases を、`ops_case.unmask_reads` は unmask_requests を参照する（同 :24・:38・:59）。そのため、札や報告を作った件は `backend/tests/test_ops_router.py:119-140` の形（出来事と件だけを消す）では消せない。
+- `ops_case` の表を使う既存の試験は、全部 1 回ごとに使い捨ての DB を作って最後に DB ごと消す（`backend/tests/test_ops_case_router.py:119-188`。migration を流す順は :136-160、消すのは :186）。守衛の試験もこの形にする（§5）。
 
 先に入れる PR:
 - PR 5800（段階4 便4a）は `backend/app/routers/ops.py`・`backend/app/routers/ops_case.py`（報告を読む管理の口 `GET /ops/case/{incident_id}/reports` の `list_reports` を足す）・`backend/tests/test_ops_router.py`・`backend/tests/test_ops_case_router.py`・`frontend/api-contract/openapi.json` を触る。2026-11-30 に Opus が先に合流させると決めた（§3 の分岐 1）。G1 はその合流の後の origin/main を土台にする。
@@ -74,6 +76,7 @@
 - 鍵と設定の 4 つの名前（compose・deploy.yml）
 - nginx の 2 か所（api 側は監視のサーバーだけ通す・app 側は 404 で閉じる）
 - 書き込みの口の一覧（`backend/app/realtime/topics.py`）に新しい POST 3 つ
+- `.github/workflows/migration-test.yml` に前もっての段 1 つ（§2-1 の最後）
 - 本物の PostgreSQL の試験（KG3〜KG5）・openapi の作り直し
 
 入れない:
@@ -118,7 +121,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_ops_incident_events_guard_step
 
 ### 2-2. 札を作る部品（`backend/app/routers/ops_case.py`）
 
-- `create_ticket`（:273-305）の、件の有無の確かめと upsert を `async def issue_ticket(db, incident_id) -> tuple[str, datetime]` に切り出す（commit はしない・例外はそのまま上げる）。`create_ticket` はこれを呼ぶ形に変え、応答・状態コード・記録の出し方は変えない。
+- `create_ticket`（main の :273-305。PR 5800 の合流後は :274-306。行がずれたら関数の名前を正とする）の、件の有無の確かめと upsert を `async def issue_ticket(db, incident_id) -> tuple[str, datetime]` に切り出す（commit はしない・例外はそのまま上げる）。`create_ticket` はこれを呼ぶ形に変え、応答・状態コード・記録の出し方は変えない。
 - 札の作り方の正本はこの 1 か所。守衛の口はこれを呼び、同じ作り方を写さない。
 
 ### 2-3. 新しい router（新しいファイル backend/app/routers/ops_guard.py）
@@ -126,7 +129,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_ops_incident_events_guard_step
 `backend/app/main.py:852` の `ops.router` の隣で `prefix="/api/v1"` で登録する。
 
 鍵:
-- `OPS_GUARD_TOKEN` を呼ぶたびに読む。空なら全部 401。`OPS_API_TOKEN`・`OPS_INGEST_TOKEN`・`CASE_AGENT_TOKEN`・`CASE_ADMIN_TOKEN`・`ERROR_REPORT_AGENT_TOKEN`（`docker-compose.yml:145`）・`READ_WINDOW_TOKEN`（`.github/workflows/deploy.yml:447`）のどれかと同じ値なら全部 401（`ops_case._authorize` と同じ考え）。比べ方は `ops._token_matches` を import して使う。
+- `OPS_GUARD_TOKEN` を呼ぶたびに読む。空なら全部 401。`OPS_API_TOKEN`・`OPS_INGEST_TOKEN`・`CASE_AGENT_TOKEN`・`CASE_ADMIN_TOKEN`・`ERROR_REPORT_AGENT_TOKEN`（この 5 つは `docker-compose.yml:142-148` で backend に渡る）のどれかと同じ値なら全部 401（`ops_case._authorize` と同じ考え）。`READ_WINDOW_TOKEN` は backend に渡らない（compose に無く、使うのは別の容器の `backend/app/ops/read_window_http.py:65`）ので比べない。渡すための compose の行も足さない。比べ方は `ops._token_matches` を import して使う。
 - 守衛の鍵は 5 つの口だけが受ける。今ある口は変えないので、守衛の鍵を出すと今の口は 401 か 403（KG3。試験で確かめる）。
 
 口（すべて `/api/v1/ops/guard/` の下）:
@@ -135,8 +138,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_ops_incident_events_guard_step
 |---|---|
 | POST `/ops/guard/take` | §2-4 の順で 1 件だけ選ぶ。返す形 `{"incident": {...} or null, "reason": "handed"|"rehanded"|"halted"|"no_floor"|"limit_hour"|"limit_day"|"none"}` |
 | GET `/ops/guard/incidents/{incident_id}` | `guard_handed_at` が空なら 404。返すのは id・alertname・severity・status・labels・annotations・first_notified_at・resolved_at・first_aid_result と、守衛の出来事の `guard_step='investigate'` の detail（あれば）。`ai_started_at` が空のときだけ `_db_now` の値を入れる（`UPDATE ... WHERE id = :id AND ai_started_at IS NULL`） |
-| POST `/ops/guard/incidents/{incident_id}/investigate` | 本文 `{"playbook": str, "request": str(1〜2000 字)}`。playbook は `docs/ai-agents/ops-incident-agent.md` §3-2〜§3-13 の 12 種の名前のどれか（§2-6 の定数で見る）。順: 渡していない件は 404 → 全停止なら 409 `OPS_GUARD_HALTED` → 出来事 1 行（kind `ai`・actor `ops_guard`・detail は `{"guard_step": "investigate", "playbook": ..., "request": ...}` の決まった 3 つの鍵だけ）を INSERT（一意の索引に当たれば 409 `OPS_GUARD_ALREADY`）→ `ai_started_at` が空なら `:now` を入れる（GET を呼ばずに来ても 15 分後の渡し直しにしない）→ `issue_ticket` → commit → `_clear_operator` → /fire（§2-5。DB の接続を持ったまま 30 秒待たない） |
-| GET `/ops/guard/incidents/{incident_id}/report` | 渡していない件は 404。`ops_case.reports` の kind='investigation' の 1 行を返す。返す列は `id`・`incident_id`・`kind`・`status`・`summary`・`cause`・`evidence`・`proposal`・`risk`・`needs_decision`・`received_at`（表の列 `migrations/20261031_210000_create_ops_case.sql:22-33`・kind は `migrations/20261113_200000_add_ops_case_report_kind.sql:5`）。5800 の `list_reports` が同じ列を返す部品を持つならそれを使い、同じ SELECT を写さない。無ければ 404 |
+| POST `/ops/guard/incidents/{incident_id}/investigate` | 本文 `{"playbook": str, "request": str(1〜2000 字)}`。playbook は `docs/ai-agents/ops-incident-agent.md` §3-2〜§3-13 の 12 種の名前のどれか（§2-6 の定数で見る。12 種に無ければ 422）。順: /fire の設定が空か形違いなら 503 `OPS_GUARD_FIRE_UNCONFIGURED`（§2-5。DB に触る前）→ 渡していない件は 404 → 全停止なら 409 `OPS_GUARD_HALTED` → 出来事 1 行（kind `ai`・actor `ops_guard`・detail は `{"guard_step": "investigate", "playbook": ..., "request": ...}` の決まった 3 つの鍵だけ）を INSERT（一意の索引に当たれば 409 `OPS_GUARD_ALREADY`）→ `ai_started_at` が空なら `:now` を入れる（GET を呼ばずに来ても 15 分後の渡し直しにしない）→ `issue_ticket` → commit → `_clear_operator` → /fire（§2-5。DB の接続を持ったまま 30 秒待たない） |
+| GET `/ops/guard/incidents/{incident_id}/report` | 渡していない件は 404。`ops_case.reports` の kind='investigation' の 1 行を返す。返す列は `id`・`incident_id`・`kind`・`status`・`summary`・`cause`・`evidence`・`proposal`・`risk`・`needs_decision`・`received_at`（表の列 `migrations/20261031_210000_create_ops_case.sql:22-33`・kind は `migrations/20261113_200000_add_ops_case_report_kind.sql:5`）。PR 5800 の `list_reports` は列を返す部品を分けていない（SELECT が口の中にある）ので、守衛の口に `kind = 'investigation'` で絞る SELECT を書く（列は同じ 11 個）。その行が無ければ 404 |
 | POST `/ops/guard/incidents/{incident_id}/summary` | 本文 `{"note": str(1〜2000 字), "detail": object}`。渡していない件は 404。出来事 1 行（kind `ai`・actor `ops_guard`）。detail は `{"guard_step": "summary", "note": note, "detail": <送られた object>}` の 3 つの鍵だけ。送られた object は `detail` の鍵の下に入れ、一番上の段に混ぜない（`{"guard_step": "summary", **body.detail}` の形は禁止）。`guard_step` はサーバーが決めた値だけ。detail 全体が 8000 バイトを超えたら 422。一意の索引に当たれば 409 `OPS_GUARD_ALREADY` |
 
 DB の失敗の扱い（全部の口）:
@@ -169,6 +172,7 @@ DB の失敗の扱い（全部の口）:
 時刻の扱い:
 - take は（１）の直後に 1 回だけ `SELECT now()` で今の時刻を読み、その値を `:now` として以降の SQL 全部に渡す（SQL の中に `now()` を何度も書かない）。読む所は `ops_guard.py` の 1 つの関数 `async def _db_now(db) -> datetime` にまとめる。本番では DB の時計のまま。試験はこの関数を monkeypatch で決まった時刻（時差つき）に差し替える。
 - 日本時間の今日 0:00 は `(date_trunc('day', CAST(:now AS timestamptz) AT TIME ZONE 'Asia/Tokyo') AT TIME ZONE 'Asia/Tokyo')`。9:00 はそれに `interval '9 hours'` を足した値。どちらも timestamptz。
+- `:now` は使う所全部で `CAST(:now AS timestamptz)` と書く（`:now - interval '60 minutes'`・15 分前なども同じ。前例 `backend/app/routers/ops.py:312` の `CAST(:tier AS text)`）。
 - `:now AT TIME ZONE 'Asia/Tokyo'` の時差の無い値を、timestamptz の列とそのまま比べない（接続の TimeZone で 9 時間ずれる）。
 - investigate と GET で `ai_started_at` に入れる値も `_db_now` の値。
 
@@ -189,7 +193,7 @@ DB の失敗の扱い（全部の口）:
 
 - `docker-compose.yml:146-148` の後に 4 行（`OPS_GUARD_TOKEN`・`OPS_GUARD_FLOOR`・`OPS_GUARD_FIRE_TOKEN`・`OPS_GUARD_ROUTINE_ID`。どれも `${X:-}`）と、説明の 1 行（空なら口は閉じたまま）。
 - `.github/workflows/deploy.yml:390` の後に 4 つの `-e '/^X=/d'`、`:449` の後に 4 行。`OPS_GUARD_FLOOR` は `:443` と同じく値を直書きし、この便では `OPS_GUARD_FLOOR=''`（空＝`no_floor`）。ほかの 3 つは `'${{ secrets.X }}'`。
-- 秘密の値はこの便で作らない・入れない。secret が無ければ空文字になり、口は閉じたまま（`:400-401` の注記と同じ動き）。
+- 秘密の値はこの便で作らない・入れない。secret が無ければ空文字になり、口は閉じたまま（`:402` の注記と同じ動き）。
 
 ### 2-8. nginx（`nginx/nginx.conf`）
 
@@ -213,6 +217,7 @@ DB の失敗の扱い（全部の口）:
 | 5. 本物の PostgreSQL の試験が飛ばされる（環境変数なし） | 合格と見なさない。CI の実行記録で skip でなく pass を確かめる |
 | 6. 指示書の見出しの数が 12 でない | 止めて報告（設計の数と違う） |
 | 7. lock_timeout で migration が待ち切れない | 本番では流し直し（前例 `project_test_clock_flaky`）。CI で起きたら報告 |
+| 8. 使い捨ての DB の試験の形が作れない | 共有の DB に切り替えない。止めて、落ちた行と文面を報告 |
 
 ## 4. 本番での確かめ（Opus。本番反映の後・読み取りだけ）
 
@@ -231,9 +236,11 @@ DB の失敗の扱い（全部の口）:
 ## 5. 受け入れ基準
 
 試験の書き方（全部の守衛の試験に共通）:
-- take・investigate を呼ぶ所は、全部 `ops_control_lock(admin_engine)`（1012002）の中で行う。KG4 の全停止の試験も同じ。take の 1012003 は本番の口のロックで、試験の直列は 1012002 で取る。
-- 守衛の試験の件の fingerprint は試験ごとに別の値にする。後片付けは `backend/tests/test_ops_router.py:119-140` の形で fingerprint ごとに行う。
+- 新しい試験のファイル `backend/tests/test_ops_guard_router.py` の fixture は `backend/tests/test_ops_case_router.py:119-188` の形にする。試験ごとに使い捨ての DB を作り、`:136-160` と同じ順で migration を流した後に `migrations/20261201_100000_add_ops_guard_handout.sql` を流す。後片付けは `:186` と同じく DB ごと消す。行を 1 行ずつ消す後片付けは書かない。
+- 使い捨ての DB では `ops_control` も試験ごとに別なので、`ops_control_lock`（1012002）は取らない（取ると別のファイルの試験を待たせるだけ）。take の 1012003 は本番の口のロックで、G1-1 の同時呼び出しの試験はこれで 1 件になることを見る。
+- G1-2 は同じ形で、新しい migration を流す前に件の行を入れ、その後に流して確かめる。
 - 時刻の境の試験は `_db_now` を差し替えて行う（§2-4 の時刻の扱い）。
+- この形が作れない（使い捨ての DB を作る権限が CI に無い等）なら、共有の DB へ切り替えずに止めて報告する（§3 の分岐 8）。
 
 | 基準 | 検証方法 |
 |---|---|
@@ -273,7 +280,8 @@ DB の失敗の扱い（全部の口）:
 - 設計から決めたこと 3 つ（審査で見てほしい）: ①数え方を多めの側に寄せた（§2-4（４））②「1 件に 1 回」を出来事の一意の索引で DB に持たせた（表の変更が 1 つ増える）③/fire の失敗の後は自動で呼び直さない。
 - 未確認: backend のコンテナから api.anthropic.com に届くか（網は internal でない `docker-compose.yml:585-587` が、実際に送ってはいない）。便 G2 の導入の時に確かめる。届かなければ 502 が返るだけで、本番の他の動きには影響しない。
 - 第 1 回の審査（architect・クラウド）は REVISE。R1（app 側の nginx）・R2（時刻の差し替え）・R3（戻しの注記の行）・R4（書き込みの口の一覧）・R5（detail の形）・R6（報告の列）・R7（試験のロック）・R8（札を応答に入れない）と L1〜L10 を第 2 版で反映した。L6（今の alertmanager の抜け）は範囲の外で、PO へ別に知らせる。
-- 判定: 第 2 回の審査前。
+- 第 2 回の審査（architect・クラウド）も REVISE。R9（試験の後片付けが `ops_case.cases` の参照と合わない）を、使い捨ての DB の試験の形（§0・§5・分岐 8）で直した。L11（READ_WINDOW_TOKEN を比べない）・L12（`CAST(:now AS timestamptz)`）・L13（範囲に migration-test.yml）・L14（報告の SELECT を書く）・L15（503 と 422 の位置）・L16（行のずれ）・L1 の残り（:402）も反映した。
+- 判定: 第 3 回の審査前。
 
 ## 維持の仕組み
 
