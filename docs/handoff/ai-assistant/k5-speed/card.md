@@ -46,15 +46,15 @@
      - `seconds`（`:381`・`:422`）は今の形のまま。
   3. `run_secretary_case` の行（`:512-518`）には `coord_seconds`・`role_seconds` を両方 `-` で入れる（`--target secretary` が落ちないため）。
   4. 書き出しは、数のときは `seconds`（`:1130`）と同じ `:.2f`、`-` のときはそのまま。
-  5. 引数 `--role-reasoning-effort <値>` を足す。`chat()`（`:134`）に既定値 `None` の引数を足し、`None` のときは body（`:139`）にキーを足さない（今と 1 文字も変わらない本文）。値を渡すのは `run_hermes_case` の `:404` の呼び出しだけ。まとめ役の `:384`・K8 の `:628`・probe の `:888` には渡さない。キーの形は手順 3 の 1 で確かめた形。
+  5. 引数 `--role-reasoning-effort <値>` を足す。`chat()`（`:134`）に既定値 `None` の引数を足し、`None` のときは body（`:139`）にキーを足さない（今と 1 文字も変わらない本文）。値の通し方は 1 通り: `run_hermes_case`（`:369`）に既定値 `None` の引数を足し、`main` の呼び出し（`:1121-1122`）から渡し、`run_hermes_case` の中では `:404` の呼び出しにだけ渡す。まとめ役の `:384`・K8 の `:628`・probe の `:888` には渡さない。キーの形は手順 3 の 1 で確かめた形。
   6. 標準エラーの最後のまとめに、`coord_seconds_max`・`role_seconds_max`（全部 `-` なら `-`）・`role_reasoning_effort=<値|->` を足す。
 - (4b) `docs/handoff/ai-assistant/bin0/test_run_bin0.py` に試験を足す（偽の Hermes で。`Fake` の `paths` と `bodies` の組で見る）:
-  1. 指定が無いと、どの部屋の本文にも `reasoning_effort` が無い。
-  2. 指定があると、係の部屋（`/p/invoice/`・`/p/calendar/`）の本文にだけ付き、`/p/coordinator/` の本文には付かない。
+  1. 指定が無いと、どの部屋の本文も鍵が `model`・`provider`・`stream`・`messages` の 4 つだけ（`run_bin0.py:139` と同じ）。
+  2. 指定があると、手順 3 の 1 で確かめた鍵の道（例: `model_options` の中）に値があることを入れ子の場所で見る。係の部屋（`/p/invoice/`・`/p/calendar/`）の本文にだけ付き、`/p/coordinator/` の本文は 1 の 4 つの鍵だけ。試験は `run_case`（`test_run_bin0.py:129-134`）に同じ既定値 `None` の引数を足して使う。
   3. 下書きの件は `coord_seconds`・`role_seconds` の両方が数、下書き以外は `role_seconds` が `-`。
   4. `main([...])` から流した tsv の各行の列の数が `HEADER` の列の数と同じ。
   5. 今の 24 件は変えずに全部通る。
-- (4c) 件数の書き直し: `docs/handoff/ai-assistant/bin0/README.md` の「置いたもの」の `test_run_bin0.py` の件数と、`test_run_bin0.py:1` の docstring の件数。README の 6 番の命令の後に `--role-reasoning-effort` の 1 行を足す。
+- (4c) 件数の書き直し: `docs/handoff/ai-assistant/bin0/README.md` の「置いたもの」の `test_run_bin0.py` の件数と、`test_run_bin0.py:1` の docstring の件数。直した後は 28 件（今の 24 件＋4b の 1〜4 の 4 件。4b の 5 は今の件が通ることなので数に入れない）で、README・docstring・`def test_` の数をそろえる。README の 6 番の命令の後に `--role-reasoning-effort` の 1 行を足す。
 - (4d) 試験を流す: `cd backend && PYTHONPATH=. uv run --no-project --with httpx==0.28.1 --with pydantic==2.10.6 --with jsonschema==4.23.0 --with pyyaml==6.0.2 --with pytest==8.3.4 pytest ../docs/handoff/ai-assistant/bin0/test_run_bin0.py -q > ../docs/handoff/ai-assistant/k5-speed/out/raw/k5-4-pytest.txt 2>&1`（9回目の 3e＝8回目の 3g と同じ命令）。全部 passed でなければ直して流し直す（3 回まで。越えたら止まる）。`backend/uv.lock` ができたら commit に入れない。
 - (4e) commit・push（題 `docs(ai-assistant): K5 の内訳を測る道具（秒の 2 列と考える量の指定）`）。
 
@@ -72,12 +72,12 @@
 
 ### 8. 束を流す（同じ容器で A → B の順・あいだに別の頼みを流さない）
 
-- (8a) 組 A: README 6 番の命令（`cd backend` してから流す）に `--target hermes --set main --container bin0-run --model openai-codex/gpt-5.6-terra --keys-file /tmp/bin0-secrets/keys.json` を付け、標準出力を `../docs/handoff/ai-assistant/k5-speed/out/k5-a-main.tsv`、標準エラーを `../docs/handoff/ai-assistant/k5-speed/out/k5-a-main.err` に置く。
-- (8b) 組 A が終わったら（途中では止めない）、tsv の 18 列目 `http_status` と 19 列目 `error_code` を数え、命令と結果を `k5-speed/out/raw/k5-8-errors-a.txt` に置く:
+- (8a) 組 A: README 6 番の命令（`cd backend` してから流す。`--target hermes --set main --container bin0-run --model openai-codex/gpt-5.6-terra` はすでに含む）の `--keys-file` だけを `/tmp/bin0-secrets/keys.json` に替え、標準出力を `../docs/handoff/ai-assistant/k5-speed/out/k5-a-main.tsv`、標準エラーを `../docs/handoff/ai-assistant/k5-speed/out/k5-a-main.err` に置く。
+- (8b) 組 A が終わったら（途中では止めない）、tsv の 18 列目 `http_status` と 19 列目 `error_code` を数え、命令と結果を `k5-speed/out/raw/k5-8-errors-a.txt` に置く（注: 1 件の中で 1 回目が 429・やり直しが別の誤りだと 18 列目は後の値になる（`run_bin0.py:409-411` は上書き）。そのときは下の 2 つ目で止まる。どちらでも止まるので害は無い）:
   - 18 列目が `429` の行が 1 行でもある → 組 B は流さない。`BLOCKED: 回数の上限（組 A・何件目）`。
   - それ以外で 19 列目が `-` 以外の行が 1 行でもある → 組 B は流さない。`NEEDS_DECISION: 組 A の誤り（error_code の種類と件数）`。
 - (8c) 組 B: 8a に `--role-reasoning-effort <手順 3 の値>` を足し、置き場を `k5-b-main.tsv`・`k5-b-main.err` にする。終わったら 8b と同じ数えを `k5-8-errors-b.txt` に置き、同じ決まりで止まる（「組 B」と書く）。
-- (8d) 命令の終了コードが 0 でない（台本が起きる前の誤り。1 件ごとの誤りでは 0 のまま）ときは、その組を 1 回だけ流し直す。2 回とも駄目なら止まる。
+- (8d) 命令の終了コードが 0 でない（台本が起きる前の誤り。1 件ごとの誤りでは 0 のまま）とき: tsv に件の行が 1 行でも出ていたら流し直さず `BLOCKED: 組 A/B が途中で落ちた（何件目）` で止まる（使える回数を倍使わないため）。流し直すのは件の行が 0 のときだけで、1 回だけ。2 回とも駄目なら止まる。
 - (8e) `k9_ok` が `-` の件の扱いは 9回目の 9e と同じ（束は最後まで流す。K9 は今回は測らないので、件数だけ表に書く）。
 - K4・K8・後始末の詰め直し（`--set compact`）・K6・K7 は今回は測らない。
 
