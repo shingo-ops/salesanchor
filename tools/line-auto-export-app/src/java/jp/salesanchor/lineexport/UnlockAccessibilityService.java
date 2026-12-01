@@ -142,6 +142,12 @@ public class UnlockAccessibilityService extends AccessibilityService {
     private boolean startScreenOn;
     private boolean startKeyguardLocked;
 
+    // design.md「取込の後に元の画面へ戻す」節（実装指示B・PO依頼）: 開始時にどのアプリが
+    // 前面だったか。startScreenOn/startKeyguardLockedと同じ場所（startUnlockFlow()の最初）で
+    // 一度だけ取得し、この実行チェーンの間固定値として使う。LineExportFlow#finish()が終了時に
+    // ここへ戻すかどうかを判断する。読めなかった場合はnullのまま（戻さない理由の1つになる）。
+    private String foregroundAtStart;
+
     /** 外部（RunReceiver）からの実行トリガー。サービス未接続なら失敗通知を出す。 */
     static void requestRun(Context context) {
         UnlockAccessibilityService instance = sInstance;
@@ -160,6 +166,11 @@ public class UnlockAccessibilityService extends AccessibilityService {
      * 外部（RunReceiver）からの、LINE操作のみの実行トリガー（段階2の単体検証用。
      * design.md追補 2026-10-08の起動口表）。解除済み前提で、ロック解除は一切行わない。
      * 検証中に毎回施錠されると邪魔になるため、終了時の施錠はしない（lockOnFinish=false）。
+     *
+     * この経路はstartUnlockFlow()を経由しないため、foregroundAtStart（インスタンスフィールド）
+     * には前回の実行チェーンの古い値が残っている可能性がある。「開始時」という概念がこの単体
+     * 検証経路には無く、古い値を使い回すと誤った戻し先になりうるため、ここでは常に
+     * null/falseを渡して戻し機能自体を無効化する（design.md「取込の後に元の画面へ戻す」節）。
      */
     static void requestExport(Context context) {
         UnlockAccessibilityService instance = sInstance;
@@ -169,7 +180,7 @@ public class UnlockAccessibilityService extends AccessibilityService {
             return;
         }
         SchedulerStore.clearPendingNextTrigger(context);
-        instance.startExportFlow(false, false, "EXPORT(手動)", false);
+        instance.startExportFlow(false, false, "EXPORT(手動)", false, null, false);
     }
 
     /**
@@ -345,14 +356,20 @@ public class UnlockAccessibilityService extends AccessibilityService {
      * triggerLabelはLineExportFlowの結果通知に「引き金:」として残す。
      * forcedWhileInUseはLineExportFlowへそのまま渡す（design.md追補 2026-11-28 その2「使用中は
      * 短く見送る」。trueのときは遮断モードの帯を出さない）。
+     *
+     * foregroundAtStart/screenOnAtStartはdesign.md「取込の後に元の画面へ戻す」節（実装指示B）用:
+     * LineExportFlow#finish()が終了時に戻すかどうかの判断材料。呼び出し元ごとに明示的に渡す
+     * （インスタンスフィールドのforegroundAtStartを素通しにしない理由はrequestExportのjavadoc
+     * 参照。古い実行チェーンの値を使い回す事故を防ぐ）。
      */
     private void startExportFlow(final boolean lockOnFinish, final boolean armRetryOnFailure,
-            String triggerLabel, boolean forcedWhileInUse) {
+            String triggerLabel, boolean forcedWhileInUse, String foregroundAtStart, boolean screenOnAtStart) {
         if (!exportRunning.compareAndSet(false, true)) {
             Log.i(TAG, "export flow already running, ignoring duplicate trigger");
             return;
         }
         new LineExportFlow(this, lockOnFinish, armRetryOnFailure, forcedWhileInUse, triggerLabel,
+                foregroundAtStart, screenOnAtStart,
                 new LineExportFlow.Listener() {
                     @Override
                     public void onFinished() {
@@ -403,6 +420,10 @@ public class UnlockAccessibilityService extends AccessibilityService {
         startKeyguardLocked = km != null && km.isKeyguardLocked();
         PowerManager startPm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         startScreenOn = startPm != null && startPm.isInteractive();
+        // design.md「取込の後に元の画面へ戻す」節: 開始時の前面パッケージ名。既存の
+        // NodeOps（getRootInActiveWindow、自分のウィンドウは除外）をそのまま使う
+        // （新しい読み取り手段は作らない。依頼文の指示どおり）。
+        foregroundAtStart = NodeOps.currentForegroundPackageName(this);
         if (km == null || !km.isKeyguardLocked()) {
             if (runAll) {
                 // PO決定（実機運用、design.md追補対象）: 使用中でも即実行する。中断は受け入れる。
@@ -427,7 +448,8 @@ public class UnlockAccessibilityService extends AccessibilityService {
                 // （LOCK_DELAY_AFTER_EDIT_MS・drainCallbackSummary）はLineExportFlow#finish
                 // 側でarmRetryOnFailure==trueのときだけ素通しする（2026-10-08のジェスチャ
                 // 取り消し対策を維持するため）。
-                startExportFlow(false, true, currentTriggerLabel, currentForcedWhileInUse);
+                startExportFlow(false, true, currentTriggerLabel, currentForcedWhileInUse,
+                        foregroundAtStart, startScreenOn);
                 return;
             }
             postNotification(this, "ロック解除: 見送り", "ロックされていない（使用中） / 引き金:" + currentTriggerLabel);
@@ -664,7 +686,8 @@ public class UnlockAccessibilityService extends AccessibilityService {
             // KEYCODE_HOME→KEYCODE_SLEEPに相当）。triggerLabelはLineExportFlowの結果通知へ
             // そのまま引き継ぐ。
             if (runAllRequested) {
-                startExportFlow(true, true, currentTriggerLabel, currentForcedWhileInUse);
+                startExportFlow(true, true, currentTriggerLabel, currentForcedWhileInUse,
+                        foregroundAtStart, startScreenOn);
             }
         } else {
             String reason = failureReasons.length() > 0
@@ -714,6 +737,11 @@ public class UnlockAccessibilityService extends AccessibilityService {
             extraFields.put("swipeAttempts", swipeAttempt);
             extraFields.put("screenOnAtStart", startScreenOn);
             extraFields.put("keyguardAtStart", startKeyguardLocked);
+            // design.md「取込の後に元の画面へ戻す」節: 開始時の前面パッケージ名。読めなかった
+            // 場合（null）はフィールド自体を出さない（既存のnullable項目と同じ扱い）。
+            if (foregroundAtStart != null) {
+                extraFields.put("foregroundAtStart", foregroundAtStart);
+            }
         } catch (JSONException e) {
             Log.w(TAG, "unlock end extra fields build failed: " + e);
         }
