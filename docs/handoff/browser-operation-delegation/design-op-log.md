@@ -1,6 +1,6 @@
 # 設計: Chrome の見張りの記録に「どのサイトで・どう押したか・何を押したか」を足す（ADR-1085 便L）
 
-状態: 設計 第2版・草案（審査役 1回目 REVISE〔review-op-log-architect-1.md・release/chrome-op-log-review1〕の R1・R2・L1〜L6 を反映。2回目の審査前）。PO 2026-12-01「1」で成功条件の案を承認。ただし成功条件の「ボタンの名前」は、場所で押す操作では機械が知れないため、§2 の言い直しを PO に確かめる（§12 Q1）。実装未着手。
+状態: 設計 第3版・草案（審査役 1回目 REVISE〔review-op-log-architect-1.md・release/chrome-op-log-review1〕の R1・R2・L1〜L6 と、2回目 REVISE〔review-op-log-architect-2.md・release/chrome-op-log-review2〕の R1・L1〜L3 を反映。2回目の審査役は「R1 を直せば再審査なしで実装カードへ進めてよい」と判定）。PO 2026-12-01「1」で成功条件の案を承認。ただし成功条件の「ボタンの名前」は、場所で押す操作では機械が知れないため、§2 の言い直しを PO に確かめる（§12 Q1）。実装未着手。
 
 親: [design.md](design.md)（ADR-1085 の設計）／ 前の便: [design-ref-click.md](design-ref-click.md)（便B）／ 決定: [../../adr/ADR-1085-browser-operation-delegation.md](../../adr/ADR-1085-browser-operation-delegation.md)
 
@@ -23,7 +23,7 @@ PO 2026-12-01「1」で承認した文: 「記録を足してからの2週間で
 | K2 | 同じ行のうち `click_by=ref` の行で、押した物（`ref_role` と、button なら `ref_name` か `ref_name_masked`・link なら `ref_href` か `ref_href_listed`・tab なら `ref_name_len`）も、名前が分からなかった理由（`ref_check`）も無い行 0 件 | 同じ出力の「K2 欠け」の数 |
 | K3 | 判定（`decision`・`reason`）が便Lの前と同じ | 既存の試験 `scripts/dev/chrome-guard-tests.py` の全件 PASS（CI・取り付けの台本） |
 | K4 | 新しい欄の試験 T-L1〜T-L11 が PASS | 同じ試験ファイル |
-| K5 | 14日目に、サイト × 押し方 × `ref_check`（× 自社アプリでは押した物）の表と、「1」なしの範囲の案を PO に出す | 表のファイルと PO への返事 |
+| K5 | 14日目に、サイト × 操作の種類（`action`）× 押し方 × `ref_check`（× 自社アプリでは押した物）の表と、「1」なしの範囲の案を PO に出す | 表のファイルと PO への返事 |
 
 ## 3. 現在地（recon・2026-12-01 Opus が実物で確かめた。行番号は origin/main cc594d044。取り付け済みの `~/.claude/scripts/chrome-op-guard/` の3ファイルは `cmp` でこれと同じ）
 
@@ -46,7 +46,7 @@ PO 2026-12-01「1」で承認した文: 「記録を足してからの2週間で
 
 | 項目 | 変更前 | 変更後 |
 |---|---|---|
-| 区分2の候補の記録の行（R-L2 のロックの中を通る行） | サイトもタブの番号も無い | `tab_id`・`tab_status`（`verified`／`unknown`／`none`）・`site`（確かめ済みのときのホスト。無ければ `null`）・`site_path`（ホストが `ref_allow.hosts` のときだけパス。`?`・`#` 以降は元から含まない R-L6）・`click_by`（`ref`／`coordinate`／`none`）を足す |
+| 区分2の候補の記録の行（R-L2 のロックの中を通る行） | サイトもタブの番号も無い | `tab_id`・`tab_status`（`verified`／`unknown`／`none`）・`site`（確かめ済みのときのホスト。無ければ `null`）・`site_path`（ホストが `ref_allow.hosts` のときだけパス。`?`・`#` 以降は元から含まない R-L6）・`click_by`（`ref`／`coordinate`／`none`。押す操作以外〔打つ・`scroll` 等〕にも入るので、表では `action` と組で出す）を足す。`tab_status` は状態にそのタブの行が無ければ `none`。セッション全体が「不明」（`chrome_op_guard.py:299`〜`:300`）でタブの行が無いときも `none` で、`reason=tab_unverified` と並ぶ |
 | 番号で押した行 | 通ったときだけ `ref_role` 等 | 通らなくても、覚えにその番号があれば `ref_role` と押した物（button は `ref_name` か `ref_name_masked`、link は一覧に入る `ref_href` か `ref_href_listed: false`、tab は `ref_name_len` だけ）を残す。名前で通らなかった理由 `ref_check` を必ず残す |
 | `ref_allow_check()` の戻り値 | `(False, None)` | `(False, "<理由の名>")`。通るかどうかは同じ（K3） |
 | 数え | なし | `scripts/dev/chrome-op-log-count.py`（読むだけ）で K1・K2 と表を出す |
@@ -88,7 +88,9 @@ PO 2026-12-01「1」で承認した文: 「記録を足してからの2週間で
 
 - `click_by` の決め方: 入力に `ref` があれば `ref`、無くて `coordinate` か `start_coordinate` があれば `coordinate`、どちらも無ければ `none`。`ref` と `coordinate` の両方があるときは `ref`（このとき `ref_check=shape`）。
 - 欄の処理は名前のある関数 `_log_detail(rec, st, sid, tab_id, ti, tiers)` に分け、試験で差し替えられるようにする（T-L9）。
-- R-L2 のロックの中（`chrome_op_guard.py:283` の `with cm.State() as st:` の直後・`:284` より前）で `_log_detail` を try で呼び、 `tab_id`・`tab_status`・`site`・`site_path`・`click_by` を `rec` に入れる。押した物と `ref_check` も同じ所で入れる。新しいロックは取らない。
+- R-L2 のロックの中（`chrome_op_guard.py:283` の `with cm.State() as st:` の直後・`:284` より前）で `_log_detail` を try で呼び、 `tab_id`・`tab_status`・`site`・`site_path`・`click_by` を `rec` に入れる。押した物（`ref_role`・`ref_name`／`ref_name_masked`・`ref_href`／`ref_href_listed`・`ref_name_len`）も `_log_detail` の中で入れる。新しいロックは取らない。
+- `ref_check` は `_log_detail` の外で、`chrome_op_guard.py:290`（`ref_allow_check()` の呼び出し）の後・`:291` の `if verified_local:` より前に入れる。値は `verified_local` なら `skipped`、`ref_ok` なら `ok`、それ以外は `ref_allow_check()` の2つ目の戻り値。`ref_check` の値は `verified_local`（`:284`〜`:287`）と `ref_allow_check()` の結果で決まり、`_log_detail` を呼ぶ時点ではまだ決まらないため。`_log_detail` が例外を出した行でも `ref_check` は入れる（判定の道で決まる値なので）。
+- 通ったときの `rec.update(ref_info)`（`:295`）は今のまま残す。`_log_detail` が入れた押した物と同じ値を上書きし、`ref_deny_checked` を足すだけで、二重に入れる不具合ではない。
 - 欄を作る処理で例外が出たら、`rec["log_detail_error"] = true` だけ残し、判定は続ける（記録のための処理で止めない。R-L7 と同じ考え）。
 - ロックが取れずに止まる行（`lock_timeout`・`:306`〜`:307`）には欄は入らない（K1 の対象の `reason` に入れていない）。
 
@@ -106,7 +108,7 @@ PO 2026-12-01「1」で承認した文: 「記録を足してからの2週間で
 |---|---|---|---|
 | 1 | 欄を足す処理の不具合で判定が変わる | 既存の試験の全件 PASS（K3）。欄の処理の例外は握って判定を続ける（§5-3） | — |
 | 2 | ボタンの名前にお客さんの名前が出る（自社アプリ） | 記録は手元の Mac の `~/.claude/logs/`（git に入らない・権限 0700 の置き場 `chrome_common.py:283`）。カード番号・鍵の形は残さない。タブの名前は長さだけ | ボタンの名前にお客さんの名前が出る画面があれば、その名前が手元の記録に残る |
-| 3 | `site_path` は `unquote` を2回かけたパス（R-L6）なので、自社アプリにお客さんの名前をパスに入れる画面があれば、その文字が読める形で残る | 【事実・2026-12-01 Opus】`frontend/src` の道の定義（`path="..."`）で差し込みの部品は `:id`（10種）・`:carrier`・`:key` の3つだけで、名前・メールを入れる部品は無い（`grep -rhoE` で14本を数えた）。だからこの便では置き換えない | `path=` 以外の書き方の道の定義と、画面がパスに検索語を入れるかは未確認 |
+| 3 | `site_path` は `unquote` を2回かけたパス（R-L6）なので、自社アプリにお客さんの名前をパスに入れる画面があれば、その文字が読める形で残る | 【事実・2026-12-01 Opus】`frontend/src` の道の定義（`path="..."`）で差し込みの部品は `:id`・`:carrier`・`:key` の3つだけで、名前・メールを入れる部品は無い（`grep -rhoE` で重ならない14本を数えた。`:id` を持つのは11本で、`/companies/:id` と `companies/:id` を別に数えた。審査役 2回目の数えと合う）。だからこの便では置き換えない | `path=` 以外の書き方の道の定義と、画面がパスに検索語を入れるかは未確認 |
 | 4 | 記録の行が長くなる | 足すのは 1 行あたり8つまでの短い欄 | — |
 
 戻し方: `docs/handoff/browser-operation-delegation/po-apply-chrome-guard.sh --update` を、この便の前の3ファイルの PR で流す（取り付けの台本は違うファイルだけ戻す R-L11）。記録の欄は残っても読み手は無視できる。
@@ -130,7 +132,7 @@ PO 2026-12-01「1」で承認した文: 「記録を足してからの2週間で
 | T-L6 | 確かめ済みの developers.google.com のタブ | `site=developers.google.com`・`site_path` なし |
 | T-L7 | 確かめ済みのタブで同意ありで1回押して通した後、`tabs_context_mcp` を通さずに次を押す | `reason=tab_unverified`・`tab_status=unknown`・`site=null` |
 | T-L8 | 名前がカード番号の形のボタン | `ref_name_masked=true`・名前なし |
-| T-L9 | `_log_detail` を試験で例外を出す物に差し替えて T-L1 の入力 | `log_detail_error=true`・判定は T-L1 と同じ |
+| T-L9 | `_log_detail` を試験で例外を出す物に差し替えて T-L1 の入力 | `log_detail_error=true`・`site` 等の欄は無い・`ref_check` は入る・判定は T-L1 と同じ |
 | T-L10b | 入力に `tabId` が無い左押し・同意あり | `consent_pass`・`tab_id=null`・`tab_status=none`・`site=null`（K1b に数えられる） |
 | T-L11 | `href="mailto:a@example.com"` と `href="/crm/leads?q=x"` の link を番号で押す | `ref_href` が無く `ref_href_listed=false`・記録の生の文に `a@example.com` も `q=x` も無い |
 | T-L10 | 取り付け直後の本物の1回 | 記録の1行（Opus が読む） |
@@ -155,9 +157,9 @@ PO 2026-12-01「1」で承認した文: 「記録を足してからの2週間で
 | 既存の決まりとの食い違い | 読む道具は状態に触らない決まり（R-B16）を守る（欄は区分2の候補のロックの中だけ）。判定は変えない（K3） |
 | 根拠 | 行番号は origin/main cc594d044 と取り付け済みの写しが同じことを `cmp` で確かめた |
 | 受入条件の検証可能性 | K1〜K4 は数と試験で ○×。K5 は表の有無 |
-| 未解決 | §12 Q1・Q2（PO）。審査役の2回目が残る |
+| 未解決 | §12 Q1・Q2（PO）。審査役 2回目の R1 は第3版で反映済み |
 
-判定（自己）: APPROVE（§12 Q1 の PO の答えを条件とする）。次は審査役の審査。
+判定（自己）: APPROVE（§12 Q1・Q2 の PO の答えを条件とする）。審査役 2回目は REVISE（R1 = `ref_check` を入れる場所）。第3版で R1 を直し、審査役の判定に従い再審査なしで実装カードへ進める。
 
 ## 12. 未解決事項
 
