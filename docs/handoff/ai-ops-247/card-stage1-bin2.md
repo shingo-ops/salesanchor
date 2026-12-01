@@ -93,7 +93,7 @@
 - 利用者向けの 3 件: name は `App 本番`・`API ヘルスチェック`・`LP`、type http、url は今の yml にある https の宛先をそのまま使う（App・API は `/api/health`・LP）、interval 60、`register: true`、description。interval を今の yml の 30 秒から 60 秒にするのは、既存 4 件（60 秒）と揃え、KumaMonitorDown の for 2m の間に 2 回以上の判定が入るため。
 - 今の PostgreSQL・Redis・Meta Graph API・Firebase の 4 件は消す。
 
-4-3. monitoring/scripts/requirements-kuma.txt は `uptime-kuma-api==1.2.1` の 1 行。
+4-3. monitoring/scripts/requirements-kuma.txt は `uptime-kuma-api==1.2.1` と `PyYAML==6.0.2` の 2 行（PyYAML は 2026-12-01 に本番登録で不足が見つかり追加。経緯は card-kuma-requirements-pyyaml.md）。
 
 4-4. monitoring/scripts/register_kuma_monitors.py の仕様:
 - 引数: `--yml PATH`・`--url URL`（Kuma の宛先）・`--cred-file PATH`・`--apply`（無ければ確認だけで変更しない）。
