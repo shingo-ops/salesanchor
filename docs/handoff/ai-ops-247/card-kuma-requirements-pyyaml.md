@@ -79,6 +79,9 @@ PyYAML==6.0.2
 
 ## 結果
 
-（実装役が追記）
+- 2026-12-01 クラウドの実装役が実施。
+- `cat monitoring/scripts/requirements-kuma.txt` は `uptime-kuma-api==1.2.1` と `PyYAML==6.0.2` の2行で、カードと一致。
+- `git diff --stat origin/main...HEAD` の製品側のファイルは `monitoring/scripts/requirements-kuma.txt` だけ（ほかはこのカード）。
+- python3.12 の venv に requirements-kuma.txt を入れ、`import yaml, uptime_kuma_api` の結果は `ok`（uptime_kuma_api 内の SyntaxWarning のみ出力）。
 
 END OF CARD
