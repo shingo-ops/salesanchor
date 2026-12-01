@@ -1,0 +1,154 @@
+# 設計: Chrome の見張りの記録に「どのサイトで・どう押したか・何を押したか」を足す（ADR-1085 便L）
+
+状態: 設計 第1版・草案（同一 AI の自己審査のみ・審査役の審査前）。PO 2026-12-01「1」で成功条件の案を承認。ただし成功条件の「ボタンの名前」は、場所で押す操作では機械が知れないため、§2 の言い直しを PO に確かめる（§12 Q1）。実装未着手。
+
+親: [design.md](design.md)（ADR-1085 の設計）／ 前の便: [design-ref-click.md](design-ref-click.md)（便B）／ 決定: [../../adr/ADR-1085-browser-operation-delegation.md](../../adr/ADR-1085-browser-operation-delegation.md)
+
+## 1. 目的（PO の言葉）
+
+PO 2026-12-01: 「開発のスピードを上げるために…都度止まる事が多いので許可を緩めるところは緩めて」「1,2,3の順番で進める」（1 = Chrome の画面操作で PO の「1」を減らす。最初に、どのサイトを操作したかの記録を足し、数えてから「1」なしの範囲を決める）。
+
+利用者に見える変化: この便では無い（止め方は変えない）。2週間後に、「1」を求められた操作の表（サイト × 押し方 × 押した物）が出て、「1」なしにする範囲を数で決められる。
+
+## 2. 成功条件
+
+PO 2026-12-01「1」で承認した文: 「記録を足してからの2週間で、『1』で通した画面操作のうち、サイト・押し方・ボタンの名前のどれかが分からない操作が0件。2週間たった日に、その表を基に『1』なしにする範囲の案を出す」。
+
+【事実】見張りの入力には、場所で押す操作の押し先の名前が無い（R-L4）。だから「ボタンの名前」は、名前（番号）で押した操作でだけ分かる。下の K2 の形に言い直し、PO に確かめる（§12 Q1）。
+
+| # | 基準 | 検証方法 |
+|---|---|---|
+| K1 | 取り付けから14日、`decision` が `consent_pass` か、`reason` が `no_consent`・`tab_unverified` の行のうち、`site` と `click_by` の欄が無い行 0 件 | `scripts/dev/chrome-op-log-count.py` の出力の「K1 欠け」の数 |
+| K2 | 同じ行のうち `click_by=ref` の行で、押した物（`ref_role` と、button なら `ref_name`・link なら `ref_href`・tab なら `ref_name_len`）も、名前が分からなかった理由（`ref_check`）も無い行 0 件 | 同じ出力の「K2 欠け」の数 |
+| K3 | 判定（`decision`・`reason`）が便Lの前と同じ | 既存の試験 `scripts/dev/chrome-guard-tests.py` の全件 PASS（CI・取り付けの台本） |
+| K4 | 新しい欄の試験 T-L1〜T-L9 が PASS | 同じ試験ファイル |
+| K5 | 14日目に、サイト × 押し方 × `ref_check`（× 自社アプリでは押した物）の表と、「1」なしの範囲の案を PO に出す | 表のファイルと PO への返事 |
+
+## 3. 現在地（recon・2026-12-01 Opus が実物で確かめた。行番号は origin/main cc594d044。取り付け済みの `~/.claude/scripts/chrome-op-guard/` の3ファイルは `cmp` でこれと同じ）
+
+- R-L1【事実】記録の行は `rec = {"ts", "session", "tool", "action", "room", "text_len"}` で作られ（`docs/handoff/browser-operation-delegation/hooks/chrome_op_guard.py:220`）、`done()` で `tier`・`decision`・`reason` が足される（`:231`）。住所が入るのは区分3の止めと `navigate` だけ（`:263`〜`:264`・`:268`〜`:269`）。タブの番号は入らない。
+- R-L2【事実】区分2の候補（押す・打つ等）は、どれもタブの状態を読むロックの中を通る（`:283`〜`:306`）。そこで `st.tab(sid, tab_id)` からタブの確かめ済みの住所が読める（`:286`〜`:287`）。→ 新しいロックを足さずにサイトが取れる。
+- R-L3【事実】名前で押す判定 `ref_allow_check()`（`:117`〜`:186`）は、落ちたとき理由を返さず `(False, None)` だけ（`:122`〜`:177`）。押した物の役割と名前は、通ったときだけ記録に入る（`:295`）。
+- R-L4【事実】`computer` の押す操作の入力は `coordinate`（場所）か `ref`（番号）。場所のときは押し先の名前を見張りは知れない（design-ref-click.md R-B1）。
+- R-L5【事実】番号と名前の覚えは、自社アプリ（`ref_allow.hosts`）の `read_page`（interactive）の返事からだけ作る（`docs/handoff/browser-operation-delegation/hooks/chrome_op_record.py:117`〜`:121`）。だから他のサイトの名前は覚えに無い。
+- R-L6【事実】`parse_url()` の `text` は「方式://ホスト/パス」で、`?` 以降と `#` 以降を含まない（`docs/handoff/browser-operation-delegation/hooks/chrome_common.py:157`〜`:167`）。
+- R-L7【事実】記録は `append_log()` で `~/.claude/logs/chrome-ops.jsonl` に足し、失敗しても判定を変えない（`chrome_common.py:279`〜`:287`）。
+- R-L8【事実・記録の実物】11/17〜11/30 JST に「1」で通した操作 325 回。直前の `tab_context` の住所で割り当てると、自社アプリだけ 193・自社アプリと Google カレンダーのどちらか 52・developers.google.com 40・自社アプリと developers.google.com のどちらか 13・claude.ai 8・mail.google.com 7・127.0.0.1 7・discord.com 5。65 回はタブの番号が記録に無く決まらない（数えの台本と出力: `/tmp/CC報告ファイル/autonomy-widen/proposal-20261201.md` §7）。
+- R-L9【事実・記録の実物】便B の取り付け（2026-11-30 04:52 JST）から 2026-12-01 まで、`reason=ref_allow` で通った押す操作 1 回。自社アプリで「1」で通した左押し 37 回。37 回が場所で押したのか、名前で押して一覧の外だったのかは記録から分からない（R-L1・R-L3）。
+- R-L10【事実】週次点検の「画面操作」の節（`scripts/dev/consent-audit.py:2008`〜`:2064`）は `decision` のある行を数える。この便は行を増やさず欄だけ足すので、数え方は変わらない。
+- R-L11【事実】試験は `scripts/dev/chrome-guard-tests.py`（1056 行）で、CI `.github/workflows/agent-hooks-test.yml:166`〜`:193` が流し、`FAIL` の行があれば落ちる。取り付けの台本 `docs/handoff/browser-operation-delegation/po-apply-chrome-guard.sh` は `--update` で違うファイルだけ入れ替え、T16 が落ちれば戻す（`:6`・`:111`〜`:131`）。
+- 既存 ADR の検索: ADR-1085（Draft・この便の親）・ADR-1033（同意票。判定の部品を使うだけで変えない）。他に Chrome の記録を決めた ADR は無い（`git grep -il "chrome-ops" docs/adr` は ADR-1085 の1件）。
+
+## 4. 変更前と変更後
+
+| 項目 | 変更前 | 変更後 |
+|---|---|---|
+| 区分2の候補の記録の行（R-L2 のロックの中を通る行） | サイトもタブの番号も無い | `tab_id`・`tab_status`（`verified`／`unknown`／`none`）・`site`（確かめ済みのときのホスト。無ければ `null`）・`site_path`（ホストが `ref_allow.hosts` のときだけパス。`?`・`#` 以降は元から含まない R-L6）・`click_by`（`ref`／`coordinate`／`none`）を足す |
+| 番号で押した行 | 通ったときだけ `ref_role` 等 | 通らなくても、覚えにその番号があれば `ref_role` と押した物（button は `ref_name`、link は `ref_href`、tab は `ref_name_len` だけ）を残す。名前で通らなかった理由 `ref_check` を必ず残す |
+| `ref_allow_check()` の戻り値 | `(False, None)` | `(False, "<理由の名>")`。通るかどうかは同じ（K3） |
+| 数え | なし | `scripts/dev/chrome-op-log-count.py`（読むだけ）で K1・K2 と表を出す |
+
+触らない範囲: 判定の順と結果（`decision`・`reason`・終了コード）、`tiers.json`、同意の部品（`docs/handoff/conversation-consent/hooks/consent_check.py`）、記録係の覚え方（`chrome_op_record.py`）、読む道具の通り道（状態に触らない決まり・design-ref-click.md R-B16）、週次点検。
+
+## 5. 決め事
+
+### 5-1. `ref_check` の理由の名（`ref_allow_check()` の条件の順と同じ）
+
+| 名 | 意味（落ちた条件） |
+|---|---|
+| `agent` | 条件0: サブエージェント |
+| `shape` | 条件1: `computer` の `left_click` でない・番号が無い・鍵が余計（`coordinate` 等）・タブの番号が無い |
+| `tab` | 条件2: タブが確かめ済みでない・https でない・ホストが一覧に無い |
+| `no_map` | 条件3: 覚えが無い |
+| `url_changed` | 条件3(a) |
+| `too_old` | 条件3(b)（60秒を過ぎた） |
+| `epoch` | 条件3(c)（覚えた後に覚えを捨てる操作があった） |
+| `order` | 条件3(d)（読んだ後にタブの確かめ直しが無い） |
+| `stale` | 条件3(e) |
+| `not_in_map` | 条件4 |
+| `deny_word` | 条件6（止める語を含む） |
+| `not_listed` | 条件5（一覧に無い名前・住所・役割） |
+| `error` | 判定の中で例外 |
+| `ok` | 通った |
+
+`local_exception` で先に通った行（手元の試しの画面）は `ref_check` を `skipped` とする（`ref_allow_check()` を呼ばないため。`:289`〜`:290`）。
+
+### 5-2. 押した物を覚えから引く決まり
+
+- 引くのは、`click_by=ref` で、`st.refs(sid, tab_id)` に覚えがあり、その中にその番号があるときだけ。覚えが古い（`too_old` 等）ときも引くが、そのときは `ref_check` の理由と一緒に残る（読み手は「古い覚えの名前」と分かる）。
+- 名前を残すのは役割 `button` だけ・80 文字まで（覚えは 80 文字までしか作らない design-ref-click.md §5）。`cm.looks_like_card()` か `cm.has_secret()` に当たれば名前を残さず `ref_name_masked: true`。タブは今までどおり長さだけ（名前にお客さんの入れた文が出うる。design-ref-click.md §5）。
+- 覚えは自社アプリでしか作らない（R-L5）。だから他のサイトの番号押しは `ref_check` だけで、名前は残らない（K2 は理由で満たす）。
+
+### 5-3. 欄を足す場所
+
+- R-L2 のロックの中（`chrome_op_guard.py:285` の `with cm.State() as st:` の中）で、判定の前に `tab_id`・`tab_status`・`site`・`site_path`・`click_by` を `rec` に入れる。押した物と `ref_check` も同じ所で入れる。新しいロックは取らない。
+- 欄を作る処理で例外が出たら、`rec["log_detail_error"] = true` だけ残し、判定は続ける（記録のための処理で止めない。R-L7 と同じ考え）。
+- ロックが取れずに止まる行（`lock_timeout`・`:306`〜`:307`）には欄は入らない（K1 の対象の `reason` に入れていない）。
+
+## 6. 代わりの案と選んだ理由
+
+| 案 | 選ばなかった理由 |
+|---|---|
+| 記録を足さず、今ある `tab_context` の行から割り当てる（R-L8 の数え方） | 2つ以上のサイトを開いているとき決まらない（325 回のうち 65 回） |
+| 他のサイトでも番号と名前を覚える | Gmail の件名などお客さん・取引先の文が名前になる。手元の記録に残す理由が無い。自社アプリの外は「1」なしにする予定が無い（ADR-1085 の部屋 P） |
+| 押す前に画面写しを残す | 見張りから Chrome の道具は呼べない（design-ref-click.md §6） |
+
+## 7. リスクと対処
+
+| # | リスク | 対処 | 残る部分 |
+|---|---|---|---|
+| 1 | 欄を足す処理の不具合で判定が変わる | 既存の試験の全件 PASS（K3）。欄の処理の例外は握って判定を続ける（§5-3） | — |
+| 2 | ボタンの名前にお客さんの名前が出る（自社アプリ） | 記録は手元の Mac の `~/.claude/logs/`（git に入らない・権限 0700 の置き場 `chrome_common.py:283`）。カード番号・鍵の形は残さない。タブの名前は長さだけ | ボタンの名前にお客さんの名前が出る画面があれば、その名前が手元の記録に残る |
+| 3 | 記録の行が長くなる | 足すのは 1 行あたり8つまでの短い欄 | — |
+
+戻し方: `docs/handoff/browser-operation-delegation/po-apply-chrome-guard.sh --update` を、この便の前の3ファイルの PR で流す（取り付けの台本は違うファイルだけ戻す R-L11）。記録の欄は残っても読み手は無視できる。
+
+## 8. 計画
+
+1. 便L0（この PR・文書だけ）: この設計書。審査役の審査 → PO が §12 Q1 に答える → 委任 GO → 合流。
+2. 便L1（実装・クラウドの Sonnet）: `chrome_op_guard.py` の §4・§5、`scripts/dev/chrome-op-log-count.py`、試験 T-L1〜T-L9。PO の実装承認と実装カードの後。
+3. 取り付け: PO の `!` で `po-apply-chrome-guard.sh --update`（見張りの置き場は Opus が書けない。前の便と同じ）。直後に Opus が自社アプリで「1」をもらって1回押し、記録の1行に `site`・`click_by`・`ref_check` が入ることを確かめる（T-L10）。
+4. 14日目に `chrome-op-log-count.py` を流し、K1・K2・K5。
+
+試験（便L1 で書く）:
+
+| # | 入力 | 期待 |
+|---|---|---|
+| T-L1 | 確かめ済み自社アプリのタブで、場所の左押し・同意なし | `reason=no_consent`・`site=app.salesanchor.jp`・`site_path` あり・`click_by=coordinate`・`ref_check=shape` |
+| T-L2 | 同じで同意あり | `consent_pass` で同じ欄 |
+| T-L3 | 覚えにある一覧の外のボタン（例「新規登録」）を番号で押す・同意なし | `no_consent`・`ref_role=button`・`ref_name=新規登録`・`ref_check=deny_word`（「登録」を含む） |
+| T-L4 | 61 秒前の覚えの番号で押す | `ref_check=too_old`・名前あり |
+| T-L5 | 覚えに無い番号 | `ref_check=not_in_map`・名前なし |
+| T-L6 | 確かめ済みの developers.google.com のタブ | `site=developers.google.com`・`site_path` なし |
+| T-L7 | 確かめていないタブ | `reason=tab_unverified`・`tab_status=unknown`・`site=null` |
+| T-L8 | 名前がカード番号の形のボタン | `ref_name_masked=true`・名前なし |
+| T-L9 | 欄を作る処理に例外を起こす作り物の状態 | `log_detail_error=true`・判定は T-L1 と同じ |
+| T-L10 | 取り付け直後の本物の1回 | 記録の1行（Opus が読む） |
+
+## 9. 維持の仕組み
+
+守り手: `scripts/dev/chrome-guard-tests.py`（T-L1〜T-L9。CI の `.github/workflows/agent-hooks-test.yml` が PR のたびに流す）
+
+| 何を | 誰が | いつ |
+|---|---|---|
+| 欄が入り続けること | 試験 T-L1〜T-L9（CI） | 見張りを変える PR のたび |
+| 14日の数え | Opus（`chrome-op-log-count.py`） | 取り付けから14日目。その後も「1」なしの範囲を変える前に流す |
+
+## 10. 外部・過去事例の参照と我々への応用
+
+該当事例なし。理由: 足す欄はこの見張りと Chrome 拡張の入力の形（R-L1〜R-L5）にだけ依存し、他社の事例が根拠にならない。数の根拠は R-L8・R-L9 の記録の実物。
+
+## 11. 自己審査（2026-12-01・Opus・同一 AI。独立した第二者審査ではない）
+
+| 観点 | 結果 |
+|---|---|
+| 既存の決まりとの食い違い | 読む道具は状態に触らない決まり（R-B16）を守る（欄は区分2の候補のロックの中だけ）。判定は変えない（K3） |
+| 根拠 | 行番号は origin/main cc594d044 と取り付け済みの写しが同じことを `cmp` で確かめた |
+| 受入条件の検証可能性 | K1〜K4 は数と試験で ○×。K5 は表の有無 |
+| 未解決 | §12 Q1（PO）。審査役の審査が残る |
+
+判定（自己）: APPROVE（§12 Q1 の PO の答えを条件とする）。次は審査役の審査。
+
+## 12. 未解決事項
+
+- Q1（PO）: 承認した成功条件の「ボタンの名前」を、§2 の K2 の形（番号で押したときは名前、分からなければ理由。場所で押したときは「場所で押した」と分かること）に言い直してよいか。
