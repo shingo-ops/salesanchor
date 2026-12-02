@@ -3,6 +3,7 @@ package jp.salesanchor.lineexport;
 import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationManager;
+import android.app.RemoteInput;
 import android.content.Context;
 import android.os.Bundle;
 import android.os.Environment;
@@ -70,6 +71,11 @@ public class LineNotifyListenerService extends NotificationListenerService {
     private static final String CHANNEL_ID = "sa_line_export_capture";
     private static final int NOTIFICATION_ID = 4204;
 
+    // onNotificationRemoved(sbn) の1引数版（このOSが削除理由を教えてくれない場合）で使う
+    // 「理由が取れなかった」印。Androidの REASON_* は 1 から始まる（sdk/android-34.jar を
+    // javap -v で実測）ため、0 は実在の値と衝突しない。
+    private static final int REASON_UNKNOWN = 0;
+
     private static final String[] WEEKDAY_KANJI = {"日", "月", "火", "水", "木", "金", "土"};
 
     private static final Object WRITE_LOCK = new Object();
@@ -121,10 +127,37 @@ public class LineNotifyListenerService extends NotificationListenerService {
         // 目的: メッセージが送信取消されたときに通知が消えるかを事実として捉えること。
         // ただしユーザーが既読にした場合も通知は消えるため、removed-*.jsonl の記録だけでは
         // 「取消」と「既読」を区別できない。判定は人間が他の手がかりと合わせて後で行う。
+        //
+        // 下記 onNotificationRemoved(sbn, rankingMap, reason) をこの端末のOSが呼べる場合、
+        // そちらが呼ばれてこの1引数版は呼ばれない（フレームワークは知っている最も詳しい
+        // オーバーロードだけを呼ぶ）。この1引数版が呼ばれるのはOSが reason 付きの
+        // コールバックを知らない場合のみなので、reasonはREASON_UNKNOWNで記録する。
         try {
-            handleRemoved(sbn);
+            handleRemoved(sbn, REASON_UNKNOWN);
         } catch (Throwable t) {
             Log.w(TAG, "onNotificationRemoved failed: " + t);
+        }
+    }
+
+    // NotificationListenerService.onNotificationRemoved(StatusBarNotification, RankingMap, int)
+    // はAPI24で追加されたオーバーロード（sdk/android-34.jarのjavapで確認済み。削除理由の
+    // 定数 REASON_* もAPI24追加）。このビルドのmainソースはbuild.shの方針どおりAPI23の
+    // android.jarでコンパイルする（「新しいAPIを誤って使わないため」）ため、このjarには
+    // この3引数オーバーロードもREASON_*定数も存在しない。そのため @Override は付けられない
+    // （実際に付けて javac --release 8 -cp android-23.jar でコンパイルすると
+    // "method does not override or implement a method from a supertype" で失敗することを
+    // 実測済み）。@Override無しでも引数の型（StatusBarNotification, RankingMapはAPI23の
+    // android.jarにも実在・intは組み込み型）が一致していれば素のメソッドとしてコンパイルは通り
+    // （実測済み）、API24以降の実機ではJVM/ARTの仮想メソッド呼び出しが実行時の実クラス階層
+    // （実機の本物のフレームワーク）で解決するため、このメソッドが正しくオーバーライドとして
+    // 呼ばれる。API23の実機ではこのメソッド自体をOSが知らないため呼ばれず、上の1引数版のみが
+    // 呼ばれる（後方互換・既存動作を変えない）。
+    public void onNotificationRemoved(StatusBarNotification sbn,
+            NotificationListenerService.RankingMap rankingMap, int reason) {
+        try {
+            handleRemoved(sbn, reason);
+        } catch (Throwable t) {
+            Log.w(TAG, "onNotificationRemoved(reason) failed: " + t);
         }
     }
 
@@ -256,7 +289,7 @@ public class LineNotifyListenerService extends NotificationListenerService {
         }
     }
 
-    private void handleRemoved(StatusBarNotification sbn) {
+    private void handleRemoved(StatusBarNotification sbn, int reasonCode) {
         if (sbn == null || !PACKAGE_LINE.equals(sbn.getPackageName())) {
             return;
         }
@@ -285,6 +318,8 @@ public class LineNotifyListenerService extends NotificationListenerService {
             json.put("when", formatIso8601(whenMs));
             json.put("interactive", interactive);
             json.put("keyguardLocked", keyguardLocked);
+            json.put("reasonCode", reasonCode);
+            json.put("reasonName", reasonName(reasonCode));
         } catch (JSONException e) {
             Log.w(TAG, "removed json build failed: " + e);
             return;
@@ -303,6 +338,42 @@ public class LineNotifyListenerService extends NotificationListenerService {
             } catch (IOException e) {
                 Log.w(TAG, "removed write failed: " + e);
             }
+        }
+    }
+
+    /**
+     * reasonCode（NotificationListenerServiceのREASON_*、API24で追加）の数値→定数名。
+     * このビルドのmainソースが使うandroid.jar(API23)には定数が無く参照できないため、
+     * sdk/android-34.jarをjavap -vで実測した値をリテラルで持つ。未知の値（OSが将来増やした
+     * 種別やREASON_UNKNOWN）は空文字にする（数値のreasonCode自体はそのまま記録されるため、
+     * 名前が引けないだけで情報は失わない）。
+     */
+    private static String reasonName(int reasonCode) {
+        switch (reasonCode) {
+            case 1: return "REASON_CLICK";
+            case 2: return "REASON_CANCEL";
+            case 3: return "REASON_CANCEL_ALL";
+            case 4: return "REASON_ERROR";
+            case 5: return "REASON_PACKAGE_CHANGED";
+            case 6: return "REASON_USER_STOPPED";
+            case 7: return "REASON_PACKAGE_BANNED";
+            case 8: return "REASON_APP_CANCEL";
+            case 9: return "REASON_APP_CANCEL_ALL";
+            case 10: return "REASON_LISTENER_CANCEL";
+            case 11: return "REASON_LISTENER_CANCEL_ALL";
+            case 12: return "REASON_GROUP_SUMMARY_CANCELED";
+            case 13: return "REASON_GROUP_OPTIMIZATION";
+            case 14: return "REASON_PACKAGE_SUSPENDED";
+            case 15: return "REASON_PROFILE_TURNED_OFF";
+            case 16: return "REASON_UNAUTOBUNDLED";
+            case 17: return "REASON_CHANNEL_BANNED";
+            case 18: return "REASON_SNOOZED";
+            case 19: return "REASON_TIMEOUT";
+            case 20: return "REASON_CHANNEL_REMOVED";
+            case 21: return "REASON_CLEAR_DATA";
+            case 22: return "REASON_ASSISTANT_CANCEL";
+            case 23: return "REASON_LOCKDOWN";
+            default: return "";
         }
     }
 
@@ -611,6 +682,8 @@ public class LineNotifyListenerService extends NotificationListenerService {
             json.put("title", titleStr);
             json.put("subText", isEmpty(subText) ? "" : subText.toString());
             json.put("conversationTitle", isEmpty(conversationTitle) ? "" : conversationTitle.toString());
+            json.put("number", notification.number);
+            json.put("actions", buildActionsJson(notification.actions));
         } catch (JSONException e) {
             throw new IOException("json build failed", e);
         }
@@ -625,6 +698,32 @@ public class LineNotifyListenerService extends NotificationListenerService {
                 writer.close();
             }
         }
+    }
+
+    /**
+     * 通知のアクション（返信ボタン等）の有無だけを記録する。アクションは実行しない
+     * （titleを読み、getRemoteInputs()で返信欄の有無を見るだけ）。titleは「返信」等の
+     * 短いUIラベルであり本文ではない。diag-*.jsonlはもともとtitle/subText/
+     * conversationTitle/longestTextを生のまま記録する診断専用ファイルであり、
+     * 本文を新たに外へ出す変更ではない。
+     */
+    private static JSONArray buildActionsJson(Notification.Action[] actions) throws JSONException {
+        JSONArray arr = new JSONArray();
+        if (actions == null) {
+            return arr;
+        }
+        for (Notification.Action action : actions) {
+            if (action == null) {
+                continue;
+            }
+            JSONObject a = new JSONObject();
+            CharSequence title = action.title;
+            a.put("title", title == null ? "" : title.toString());
+            RemoteInput[] remoteInputs = action.getRemoteInputs();
+            a.put("hasRemoteInput", remoteInputs != null && remoteInputs.length > 0);
+            arr.put(a);
+        }
+        return arr;
     }
 
     private static String formatIso8601(long millis) {
