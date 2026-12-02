@@ -4,8 +4,9 @@
 - 第1版: 審査1回目で REVISE（review-default-no-consent-architect-1.md、枝 `release/chrome-default-no-consent-review1`）。
 - 第2版: 審査2回目で REVISE（review-default-no-consent-architect-2.md、枝 `release/chrome-default-no-consent-review2`）。
 - 第3版: 2回目の指摘1〜8を全部受けて直した（対応は §10）。
+- 審査3回目: APPROVE（review-default-no-consent-architect-3.md、枝 `release/chrome-default-no-consent-review3`）。小さい指摘1〜7を、この版で書き足した（§10-3）。
 - 決定: §4-1 の形（通してよい名前の一覧）は PO 2026-12-02「1」で決定。
-- まだ: 再審査をしていない。実装に着手していない。
+- まだ: §2 の成功条件の PO 承認（Q2）。実装に着手していない。
 
 ## 1. 目的（PO の言葉）
 
@@ -23,9 +24,9 @@
 
 | # | 条件 | 測り方（だれでも同じ数が出る形） |
 |---|---|---|
-| M1 | 自社アプリのボタンの左押しのうち、「1」を聞いた割合が、取り付け前の割合の 70% 以下になる。前後とも7日で比べる | 割合は「`consent_pass` の数 ÷（`consent_pass` の数 ＋ `ref_allow` で通った数）」。数える範囲は、サイトが `app.salesanchor.jp`・道具が `computer`・操作が `left_click`・押し方が ref・役割が button の行だけ。後は `--since <取り付け時刻> --days 7`、前は `--since <取り付け時刻の7日前> --days 7` で台本を流し、合計の行の2つの数で割る |
-| M2a | §4-4 の4 の試験が全部合格する | `python3 -I -B scripts/dev/chrome-guard-tests.py` の T-M1〜T-M14 の結果（○×） |
-| M2b | 一覧で通った名前が、全部 §4-1 の一覧の中にある | 表3 の名前と、§4-1 の一覧を比べる。一覧の外の名前が1件でもあれば ×。目的は `tiers.json` と設計がずれていないかの確かめ |
+| M1 | 自社アプリのボタンの左押しのうち、「1」で通した割合が、取り付け前の割合の 70% 以下になる。前後とも7日で比べる | 割合は「`consent_pass` の数 ÷（`consent_pass` の数 ＋ `ref_allow` で通った数）」。「1」を聞いたが通らなかった物（`no_consent` だけの行）は数えない。数える範囲は、サイトが `app.salesanchor.jp`・道具が `computer`・操作が `left_click`・押し方が ref・役割が button の行だけ。後は `--since <取り付け時刻> --days 7`、前は `--since <取り付け時刻の7日前> --days 7` で台本を流し、合計の行の2つの数で割る。取り付け時刻は、取り付けの記録に残した UTC の ISO の時刻（例 `2026-12-07T00:30:00Z`） |
+| M2a | §4-4 の4 の試験が全部合格する | `python3 -I -B scripts/dev/chrome-guard-tests.py docs/handoff/browser-operation-delegation/hooks docs/handoff/conversation-consent/hooks <一時の場所>` の T-M1〜T-M14 の結果（○×） |
+| M2b | 一覧で通った名前が、全部 §4-1 の一覧の中にある | 表3 の `ref_role == "button"` の行の名前と、§4-1 の一覧を比べる（タブとリンクの行は比べない）。一覧の外の名前が1件でもあれば ×。目的は `tiers.json` と設計がずれていないかの確かめ |
 | M3 | 振り返りの表が毎週作られる（欠けた週が0） | `docs/handoff/browser-operation-delegation/weekly/` のファイルの数と、週の数を比べる。週は「取り付けの後の最初の月曜」から数える |
 | M4 | 一覧の名前に書き込むボタンが足されたと分かったら、その名前を一覧から外す PR を7日以内に出す | 振り返りの表の「外す名前」の行の日付と、PR の日付の差。外す名前が無い週は「対象なし」と数える |
 
@@ -174,10 +175,11 @@ OR（いずれか一致）
 ### 4-4. 便M1 で作る物（実装役が迷わない粒度）
 
 1. `tiers.json` の `ref_allow.button_names` を、§4-1 の63名前に差し替える。
-   - ほかの鍵（`deny_words`・`allow_tab_role`・`link_paths`・`local_plain_keys`・`hosts`・`max_name_len`）は変えない。
-   - 止める語の確かめ（条件4、`chrome_op_guard.py:162`〜`:167`）は、今のまま条件5より先に効かせる。
+   - `tiers.json` の `ref_allow.button_names` の値だけを変え、ほかは1字も変えない。
+   - 止める語の確かめ（コードの注「6（5より先）」、`chrome_op_guard.py:162`〜`:167`）は、今のまま条件5より先に効かせる。
 2. `scripts/dev/chrome-op-log-count.py` に次を足す。今の表1・表2は変えない。
-   - 表3: `reason == "ref_allow"` の行を、`site` × `ref_role` × `ref_name` ごとに数える（タブの行は `ref_name` が無いので「(タブ)」と書く）。
+   - 表3と合計の行は、`tg`（`is_target()` で絞った行。`:82`）ではなく、期間で絞った全部の行 `rows` から数える。`ref_allow` の行は `decision: "pass"` なので `tg` に入らないため。
+   - 表3: `reason == "ref_allow"` の行を、`site` × `ref_role` × 名前 ごとに数える。名前の列は、button なら `ref_name`、tab なら「(タブ)」、link なら `ref_href`（`chrome_op_guard.py:178`〜`:181`）。
    - 合計の行を2つ足す。数える範囲は、サイトが `app.salesanchor.jp`・`tool == "computer"`・`action == "left_click"`・`click_by == "ref"`・`ref_role == "button"` の行。
      - 1つ目: `decision == "consent_pass"` の数。
      - 2つ目: `reason == "ref_allow"` の数。
@@ -191,6 +193,10 @@ OR（いずれか一致）
    - 結果は「名前 → 使い所の file の一覧」。
    - 控え `docs/handoff/browser-operation-delegation/allowlist-usage-snapshot.json` と比べ、増えた file があれば一覧に出し、終わりの値を 1 にする。
    - 控えの更新は、survey-m0-allowlist-check.md に確かめの行を足す PR の中でだけ行う。
+   - 最初の控えの作り方:
+     - 台本を `512cd5884`（確かめ表で確かめた commit）の `frontend/src` で流し、その結果を控えにする。
+     - 続けて、便M1 の土台の main で流す。
+     - 増えた file があれば、便M1 の PR の中で確かめの行を確かめ表に足してから、控えに入れる。
 4. 試験は `scripts/dev/chrome-guard-tests.py` に T-M1〜T-M14 として足す。
    - 止まる側（`no_consent`）:
      - T-M1: 一覧に無い名前「送信」。
@@ -209,6 +215,11 @@ OR（いずれか一致）
      - T-M13: 一覧の名前の ref の左押し（自社アプリ・タブ確かめ済み）。「確認画面へ →」と、全角の括弧の名前「AND（全部一致）」で確かめる。
    - 一覧の一致:
      - T-M14: この設計の §4-1 のコードの塊と `tiers.json` の `button_names` が、数も中身も一致する。
+       - 読む物: hooks の場所の1つ上の `design-default-no-consent.md`。
+       - 読み方: 「通してよい名前の一覧」の行の後の、最初の ``` から次の ``` までの行を名前とする。行の前後の空白は取らない。
+   - 試験の入力の決まり:
+     - T-M8〜T-M12 の入力には `action_summary` を付ける。付けないと `no_action_summary` で止まり、`no_consent` にならない（`chrome_op_guard.py:376`〜`:379`）。
+     - 止まる側は `blocked_consent()` で確かめる。あわせて `ref_check` が `shape`・`not_listed`・`deny_word`・`tab` のどれかも見る（T-M1 は `deny_word`）。
 5. 触らない物: 打つ・選ぶ・キーの扱い、タブとリンクの決まり、区分3、手元の試しの画面の例外、記録の見張り（`_log_detail()`）。
 
 ## 5. 代わりの案と選んだ理由
@@ -242,7 +253,8 @@ OR（いずれか一致）
 ## 7. 計画
 
 1. 便M0（文書・済み）: ボタンの名前の一覧（survey-m0-button-names.md）と、79名前の、押したときの動きの確かめ（survey-m0-allowlist-check.md）。
-2. 再審査（クラウド）: この第3版。APPROVE になるまでくり返す。
+2. 再審査（クラウド）: 3回目で APPROVE（済み）。
+2.5. この設計と審査3回分を、文書だけの PR で main に入れる。便M1 はその後に行う（T-M14 が main の設計を読むため）。
 3. PO に §2 と §4-1 を見せ、承認をもらう（Q2）。
 4. ADR-1085 の備考に、便M（一覧の中身を63名前に広げた・PO 2026-12-02 の言葉）を足す。部屋 P の例外2（安全な一覧の名前の ref の左押し）の中身が増えるだけなので、例外を足す必要はない。
 5. 便M1（実装・クラウドの Sonnet）: §4-4。PO の実装の承認の後で行う。
@@ -294,3 +306,15 @@ ADR-1085 の Why と design.md §10（Replit・Comet など）をそのまま使
 | 6 試験の置き場・番号 | §4-4 の4 に置き場と T-M1〜T-M14 を書いた。全角・半角の括弧と一覧の一致の試験を足した |
 | 7 R-M6 の行番号 | R-M7 で `LocaleContext.tsx:64`〜`:73`（`:69`）に直した |
 | 8 M3・M4 の端 | §2 の M3（最初の月曜から）、M4 と §4-3（外す名前の書き方・対象なし）に書いた |
+
+### 10-3. 審査3回目（APPROVE・小さい指摘）
+
+| 指摘 | 対応 |
+|---|---|
+| 1 T-M14 が読む設計の置き場 | §4-4 の4 の T-M14 に読む物と読み方を書いた。§7 の2.5 で、便M1 の前に設計を main に入れる |
+| 2 表3 のリンクの行・M2b・数える元の行 | §4-4 の2 に `rows` から数えること、リンクは `ref_href` と書いた。§2 の M2b を button の行だけにした |
+| 3 控えの最初の作り方 | §4-4 の3 に `512cd5884` から作る手順を書いた |
+| 4 条件の番号と鍵の書き方 | §4-4 の1 を「6（5より先）」と「`button_names` の値だけを変える」にした |
+| 5 M1 の言葉 | §2 の M1 を「『1』で通した割合」にし、数えない物を書いた |
+| 6 コマンドの書き方 | §2 の M2a に引数3つを書いた。M1 の取り付け時刻を UTC の ISO にした |
+| 7 `action_summary` | §4-4 の4 の「試験の入力の決まり」に書いた |
