@@ -29,14 +29,17 @@ def ago(**kw):
     return datetime.now(timezone.utc) - timedelta(**kw)
 
 
-def ev(step, inc=INC_A, n=1, at=None, note="PO: 直して"):
+def ev(step, inc=INC_A, n=1, at=None, note="PO: 直して", reason=None):
     at = at or ago(minutes=2)
+    rnd = {"step": step, "n": n, "at": at.isoformat()}
+    if reason:
+        rnd["reason"] = reason
     return {
         "id": f"{step}-{inc}-{n}-{at.timestamp()}",
         "incident_id": inc,
         "occurred_at": at.isoformat(),
         "kind": "ai",
-        "detail": {"note": note, "round": {"step": step, "n": n, "at": at.isoformat()}},
+        "detail": {"note": note, "round": rnd},
     }
 
 
@@ -148,6 +151,13 @@ class AIWakeTest(unittest.TestCase):
             _, fire2, _, _ = self.run_main(api2)
         fire2.assert_not_called()
         self.assertEqual(api2.post_steps(), [("wake_skipped", "limit")])
+        # 1 日の上限だけ: wake 20 件がすべて 1 時間より前（2〜21 時間前）
+        spread = [ev("wake", INC_B, n=i + 1, at=ago(hours=2 + i)) for i in range(20)]
+        self.assertEqual(aw.count_wakes(spread, aw.now_utc()), (20, 0))
+        api3 = FakeApi(events={"approve": [ev("approve")], "wake": spread})
+        _, fire3, _, _ = self.run_main(api3)
+        fire3.assert_not_called()
+        self.assertEqual(api3.post_steps(), [("wake_skipped", "limit")])
 
     # W3
     def test_w03_one_wake_per_approve(self):
@@ -226,7 +236,7 @@ class AIWakeTest(unittest.TestCase):
     # W10
     def test_w10_limit_skip_not_repeated(self):
         wakes = [ev("wake", INC_B, n=i + 1, at=ago(minutes=5 + i)) for i in range(20)]
-        api = FakeApi(events={"approve": [ev("approve")], "wake": wakes, "wake_skipped": [ev("wake_skipped")]})
+        api = FakeApi(events={"approve": [ev("approve")], "wake": wakes, "wake_skipped": [ev("wake_skipped", reason="limit")]})
         _, fire, _, _ = self.run_main(api)
         fire.assert_not_called()
         self.assertEqual(api.posts(), [])
@@ -279,6 +289,14 @@ class AIWakeTest(unittest.TestCase):
         _, fire, _, _ = self.run_main(api)
         fire.assert_not_called()
         self.assertEqual(api.post_steps(), [("wake_skipped", "full")])
+        # 整形せず書き出すと 8000 字以下・indent=2 で書き出すと 8000 字超になる形
+        proposal = ["あ"] * 1500
+        self.assertLessEqual(len(json.dumps(proposal, ensure_ascii=False)), 8000)
+        self.assertGreater(len(json.dumps(proposal, ensure_ascii=False, indent=2)), 8000)
+        api = FakeApi(reports={INC_A: [report(proposal=proposal)]}, events={"approve": [ev("approve")]})
+        _, fire, _, _ = self.run_main(api)
+        fire.assert_not_called()
+        self.assertEqual(api.post_steps(), [("wake_skipped", "full")])
 
     # 追加: /fire の設定が空
     def test_x01_fire_not_configured(self):
@@ -324,6 +342,22 @@ class AIWakeTest(unittest.TestCase):
         fire.assert_called_once()
         self.assertEqual(len(api.posts()), 1)
         self.assertIn(INC_A, fire.call_args[0][2])
+
+    # X5: /fire の通信が ValueError・HTTPException で落ちても http=0 を返す
+    def test_x05_fire_value_and_http_errors(self):
+        for exc in (ValueError("bad"), aw.http.client.HTTPException("bad")):
+            with mock.patch.object(aw.urllib.request, "urlopen", side_effect=exc):
+                self.assertEqual(aw.fire("t", "r", "x"), "0")
+
+    # X6: wake_failed の注記自体が失敗したら、型名だけの 1 行を標準エラーに出す
+    def test_x06_wake_failed_note_fails(self):
+        api = FakeApi(events={"approve": [ev("approve")]}, fail_post_steps=("wake_failed",))
+        rc, _, _, err = self.run_main(api, "400")
+        self.assertEqual(rc, 0)
+        self.assertEqual(err.strip().splitlines(), ["ai_wake note wake_failed failed: ApiError"])
+        for s in SECRETS + (ROUTINE_ID,):
+            self.assertNotIn(s, err)
+        self.assertTrue(self.exists("ai_wake_skipped.prom"))
 
 
 if __name__ == "__main__":

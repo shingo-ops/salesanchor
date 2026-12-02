@@ -163,7 +163,7 @@ def fire(token: str, routine_id: str, text: str) -> str:
         if isinstance(e.reason, (TimeoutError, socket.timeout)):
             return "timeout"
         return "0"
-    except OSError:
+    except (OSError, ValueError, http.client.HTTPException):
         return "0"
 
 
@@ -324,8 +324,9 @@ def handle(token: str, cand: dict, events: dict[str, list[dict]], now: datetime,
         return "woke"
     try:
         note_round(token, incident_id, "wake_failed", n, f"{ROLE_NOTE} http={code}")
-    except (ApiError, OSError, ValueError, http.client.HTTPException):
-        pass  # wake の行があるので、次の回に同じ approve を起こさない
+    except (ApiError, OSError, ValueError, http.client.HTTPException) as e:
+        # wake の行があるので、次の回に同じ approve を起こさない。注記の失敗は型名だけ出す
+        print(f"ai_wake note wake_failed failed: {type(e).__name__}", file=sys.stderr)
     write_skipped()
     return "wake_failed"
 
