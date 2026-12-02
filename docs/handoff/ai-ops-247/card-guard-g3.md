@@ -2,13 +2,13 @@
 
 > この文書は何か: 監視のサーバー（prod2）で、中継（便 G2）から仕事を受け取り、Opus の守衛を前半・後半の 2 段で起こす「起こし役」と、その守り（systemd の unit・Claude の設定・中継の道具）の段取り表です。この便でも、置くところまでで止めます。中継に鍵が無く、守衛も自動では起動しません。動かし始めるのは PO の作業（§4）の後です。
 
-- 設計: `docs/handoff/ai-ops-247/guard-placement-design.md` §3-1（:47-58）・§3-2（:60-72・表の `ops-guard.service` の行 :65）・§3-4（:92-99）・§3-5（:101-105）・§5（:155-166）・§6-1 KG1・KG2・KG6・KG7（:170-182）・§7（:197-202）・§8（:205-212）
+- 設計: `docs/handoff/ai-ops-247/guard-placement-design.md` §3-1（:47-58）・§3-2（:60-72・表の `ops-guard.service` の行 :65）・§3-4（:92-100）・§3-5（:102-106）・§5（:156-167）・§6-1 KG1・KG2・KG6・KG7（:171-183）・§7（:198-203）・§8（:206-213）
 - 前の便: `docs/handoff/ai-ops-247/card-guard-g2.md`（中継。2026-12-02 合流・prod2 に置いた・V1〜V5 合格・PR 5897）
 - 中継との約束の正本: `docs/handoff/ai-ops-247/card-guard-g2.md` §2-3（:69-89）。道具の名と段の表はここを正本として指し、この文書には写さない
 - 試しの結果: `docs/handoff/ai-ops-247/guard-trial-design.md` §11（:93-122・T-g1〜T-g4 全部 ○・2026-11-30）
 - 対象ADR: ADR-1012（段階4・守衛）・ADR-135（main への合流＝本番に入れてよいの宣言。この便は危険パスを含まない）・ADR-136（危険 PR の GO 手順。この便は対象外）
 - 現在地の記録（recon）: `docs/handoff/ai-ops-247/recon.md`（段階全体）・この文書の §0（便 G3 の事実）
-- 状態: 設計案作成済み（第 2 版）。第 1 版の審査 `review-guard-g3-architect-v1.md`（REVISE・R1〜R4・L1〜L8）を全部反映した。第 2 版の審査はまだ
+- 状態: 設計案作成済み（第 3 版）。第 1 版の審査 `review-guard-g3-architect-v1.md`（REVISE・R1〜R4・L1〜L8）を全部反映した。第 2 版の審査 `review-guard-g3-architect-v2.md`（REVISE・R1・L1〜L7）を第 3 版で全部反映した。第 3 版の審査はまだ
 - 実装承認の根拠: PO のチャットの指示（2026-12-02）「PRマージ、デプロイまで完走させてくれ」と、便 G2 の後の PO の「１」（次は守衛本体の設計に進む）。この便の「デプロイ」は §2-7 の「置いて確かめるだけ」（enable しない）を指す
 
 ## 0. 事実（2026-12-02 に読んだもの）
@@ -24,7 +24,7 @@
 | F7 | stream-json の最初の `"subtype":"init"` の行に `tools` の一覧がある（試しはこれで道具を数えた） | `run-all.sh:268-277` |
 | F8 | 中継のつなぎ口は `/run/ops-relay/guard.sock`。`GET /job` は 200 か 204。200 の本文は `job_id`（16 字の 16 進）・`incident_id`・`stage`・`playbook_version`。同じ段は 1 回だけ返す。`POST /job/{job_id}/done` の本文は `{"exit_code": 整数}` | `monitoring/prod2/ops-relay/ops_relay.py:36`・`:66`・`:390-414` |
 | F9 | 中継は段を作った時刻から 600 秒（`STAGE_LIMIT_SEC`）で段を切る。起こし役が 120 秒（`WAKER_FRESH_SEC`）来ないと件を受け取らない。本体は 30 秒（`POLL_SEC`）ごと | `ops_relay.py:40-43`・`:188-196` |
-| F10 | 控えは `/var/lib/ops-relay/playbook/ops-incident-agent.md` と `VERSION`（どちらも 0644・置き場 0755） | `ops_relay.py:263-268` |
+| F10 | 控えは `/var/lib/ops-relay/playbook/ops-incident-agent.md` と `VERSION`（どちらも 0644・置き場 0755） | `ops_relay.py:264-268` |
 | F11 | 保守 API の本文の決まり: investigate は `{"playbook","request"}`（`playbook` は決まった名だけ・`request` は 1〜2000 字・extra は断る）。summary は `{"note","detail"}`（`note` は 1〜2000 字・`detail` は辞書・extra は断る） | `backend/app/routers/ops_guard.py:130-160` |
 | F12 | prod2 の中継は置いただけ（disabled・inactive）。`ops-agent` は組 `ops-guard-sock` に入っている。使えるメモリ 2238MB | PR 5897 のコメント（V1〜V5・2026-12-02 12:05） |
 | F13 | 便 G2 の審査の止めない指摘 5 件は、この便で扱うと決めた | PR 5897 の確認済みコメント（`Discord 送信中の lock 保持・take 後の current 書き込み失敗・put-keys の空白除去・HEAD 要求・試験用の作り物の文字列`） |
@@ -59,7 +59,7 @@
 | `ops-guard.service` | unit（§2-5） |
 | `install.sh`・`uninstall.sh` | 置く・外す（§2-7） |
 | `g3-verify.sh` | prod2 の確かめ V1〜V6（§5） |
-| `g3-install-and-verify.sh` | PO が流す 1 本。`install.sh` → 便 G2 の `install.sh` の流し直し（§2-6 の写し） → `g3-verify.sh` の順に流し、記録を `/home/ubuntu/ops-guard-src-<頭 7 字>/v-out.txt` に残す（便 G2 の `g2-install-and-verify.sh` と同じ形） |
+| `g3-install-and-verify.sh` | PO が流す 1 本。`install.sh` → 便 G2 の `install.sh` の流し直し（§2-6 の写し） → `g3-verify.sh` の順に流す。置き場の並びは §2-7。各段の前に `== <段の名> ==`、後に `rc=<終わりのコード>` を書き、出力ごと `/home/ubuntu/ops-guard-src-<頭 7 字>/v-out.txt` に追記する（`tee -a`）。前の 2 段のどちらかが 0 以外なら、残りを流さず `stopped_at=<段の名>` を書いて 1 で終わる。`g3-verify.sh` が終わったら、その終わりのコードで終わる |
 | `test_ops_guard.py` | 試験（§5） |
 | `README.md` | 正本はここ・置き方・止め方・動かし始める条件 |
 | `.github/workflows/ops-guard-test.yml` | 試験を回す（`ops-relay-test.yml` と同じ形・`paths` は `monitoring/prod2/ops-guard/**`・`monitoring/prod2/ops-relay/**`（中継の `TOOLS` と比べる試験があるため）と自分） |
@@ -83,6 +83,7 @@
 - 控えの置き場 `/var/lib/ops-relay/playbook` が無い、または読むだけの置き場でない（`os.statvfs(...).f_flag & os.ST_RDONLY` が 0）なら、標準エラーに 1 行書き、`GET /job` を呼ばずに 30 秒待ってから確かめ直す（終わらない）。`GET /job` を呼ばないので中継は件を受け取らず（`ops_relay.py:305-310`）、閉じる側のまま。同じ 1 行は状態が変わったときだけ書く。
 （２）手が空いているとき（10 秒ごと）
 - `GET /job`。204 なら待つ。200 なら本文を確かめる: `job_id` が 16 字の 16 進・`incident_id` が UUID の形・`stage` が `first` か `second`。合わなければ標準エラーに「形が違う」とだけ書き、何もしない（件の番号はファイル名に使うので、形の検査を外さない）。
+- `GET /job` がつながらない（ソケットが無い・断られた・5 秒の待ち切れ）・204 でも 200 でもない・200 の本文が JSON の辞書でない、のどれかなら、標準エラーに例外の種類の名か状態コードだけを 1 行書き（同じ理由が続く間は 1 回だけ）、10 秒後に呼び直す。終わらない（中継が止まっている間・入れ直している間に、起動の上限にかからないため）。
 - 段を流す前に、控えの置き場が読むだけかをもう一度確かめる。違えば段を流さず `done` に終わりのコード 126 を送り、（１）と同じく `GET /job` を止めて 30 秒ごとに確かめ直す。
 （３）段を流す
 - 件ごとの道具の設定を `mcp/<job_id>.json`（0600）に書く: `{"mcpServers":{"relay":{"command":"/usr/bin/python3","args":["-I","/opt/ops-guard/relay_mcp.py","<job_id>","<stage>"]}}}`。
@@ -92,10 +93,10 @@
   - 後半: 「あなたは守衛の後半です。作業の場所の ops-incident-agent.md の §3-0 と §3-1 を読み、read_incident と read_report で読み、報告の事実と根拠を照らし、対応 要／不要・復旧の手順・再発を防ぐ案を write_summary の note にまとめて終わります。報告が無ければ『報告が届かなかった』と書きます。ほかのことはしません。」
 - 標準出力の各行を `runs/<incident_id>-<first|second>.jsonl`（0600・追記）に書く。標準エラーは `runs/<incident_id>-<段>.err`（0600・追記）。
 - 最初の `"subtype":"init"` の行の `tools` を集合にして、段の 4 つ（`Read` ＋ 段の 3 つを `mcp__relay__<名>` にしたもの）と比べる。違えば、すぐ止めて終わりのコードを 125 とする（D4）。init の行が 60 秒来なくても止めて 125。
-- 流している間も 20 秒ごとに `GET /job` を呼ぶ（G2 の約束「30 秒以内ごと」）。200 が来たら（起きない想定・§3）覚えておき、今の段の後に流す。
+- 流している間も 20 秒ごとに `GET /job` を呼ぶ（G2 の約束「30 秒以内ごと」）。200 が来たら（起きない想定・§3）覚えておき、今の段の後に流す。この `GET /job` が失敗しても段は止めない（止める秒は D5 のまま）。記録だけ。
 - 540 秒で止める（D5）。止め方: 処理の組へ SIGTERM、10 秒待って残れば SIGKILL。終わりのコードは 124。
 - 段の終わり（普通に終わったときも、止めたときも）に、自分の cgroup の `cgroup.procs`（道は `/proc/self/cgroup` から引く）を読み、自分以外の処理が残っていれば SIGKILL し、残っていた数だけを journal に書く（claude が中継の道具を別の処理の組で起こした場合の残りを閉じる）。
-- 終わったら `POST /job/<job_id>/done` に `{"exit_code": <終わりのコード>}`（負の値はそのまま整数で送る）。`mcp/<job_id>.json` を消す。
+- 終わったら `POST /job/<job_id>/done` に `{"exit_code": <終わりのコード>}`（負の値はそのまま整数で送る）。`done` がつながらない・2xx 以外（409 を含む）のときは、標準エラーに状態コードか例外の種類の名だけを書き、呼び直さずに次へ進む（中継は 600 秒で自分で段を切る `ops_relay.py:300-303` ので閉じる側に倒れる）。`mcp/<job_id>.json` はどの場合も必ず消す。
 - claude が動いている間、1 秒ごとに自分の cgroup の `memory.current` を読み、段の中の最大を持つ（`memory.peak` は unit が起きてからの最大で、段ごとの山にならないため）。
 - 標準エラー（journal）に 1 行: `stage_end stage=<段> iid8=<件の頭 8 字> rc=<コード> sec=<秒> tool_calls=<数> mem_max_mb=<段の中の memory.current の最大> leftover=<残っていた処理の数>`。件の中身・守衛の文は journal に出さない。
 - 30 日の消し（D6）は 24 時間ごとにも流す。
@@ -133,7 +134,7 @@
   - `Environment=HOME=/home/ops-agent`・`Environment=PATH=/home/ops-agent/.local/bin:/usr/local/bin:/usr/bin:/bin`
   - `StateDirectory=ops-guard`・`StateDirectoryMode=0700`・`WorkingDirectory=/var/lib/ops-guard`
   - 守り（F2 と同じ値 ＋ `/home/ops-relay`）: `MemoryHigh=1200M`・`MemoryMax=1500M`・`MemorySwapMax=0`・`OOMScoreAdjust=1000`・`IPAddressDeny=127.0.0.0/8 ::1/128 169.254.0.0/16 fe80::/64 224.0.0.0/4 ff00::/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 49.212.137.46 49.212.160.98`・`IPAddressAllow=127.0.0.53`・`ProtectSystem=strict`・`ReadWritePaths=/home/ops-agent`・`InaccessiblePaths=/home/ubuntu /root /opt/salesanchor-monitoring /home/ops-relay -/home/ops-agent/.claude/channels/discord/.env`・`ReadOnlyPaths=-/var/lib/ops-relay/playbook`・`PrivateTmp=yes`・`NoNewPrivileges=yes`
-  - `ReadOnlyPaths` に `-` を付ける理由: 置き場が無いとき（中継が一度も指示書を取り込めていないとき）に unit の起動を失敗させないため。読むだけであることは `ProtectSystem=strict`（`/var` はもともと読むだけ）と、起こし役の毎回の確かめ（§2-3（１）（２））で保つ。置き場が無い間、起こし役は終わらずに 30 秒ごとに確かめ直すので、起動の上限（`StartLimitBurst`）にはかからない。
+  - `ReadOnlyPaths` に `-` を付ける理由: 置き場が無いとき（中継が一度も指示書を取り込めていないとき）に unit の起動を失敗させないため。読むだけであることは `ProtectSystem=strict`（`/var` はもともと読むだけ）と、起こし役の毎回の確かめ（§2-3（１）（２））で保つ。控えが無いときも、中継に届かないときも、起こし役は終わらずに確かめ直すので、起動の上限（`StartLimitBurst`）にはかからない。起こし役が終わるのは自分の誤り（例外）のときだけ。
 - `[Install]`: `WantedBy=multi-user.target`（この便では enable しない）
 
 ### 2-6. 中継の直し（便 G2 の審査の止めない指摘 5 件）
@@ -143,7 +144,7 @@
 | R1 | Discord に出す文を lock の中で決め、lock を外してから送る。`_tick_first`・`_tick_second` の形を「lock の中で状態を変えて文を返す → lock の外で送る」に変える | F14 |
 | R2 | take の後の `current` の書き込みを try で囲む。失敗したら記録に例外の種類の名だけを書き、件はそのまま手持ちにして前半の段を作る（再起動したときの知らせだけが出ない）。Discord には出さない（件そのものは段の要約で人に見えるため。記録だけで足りる） | F15 |
 | R3 | `put-keys.sh`: 前後の空白だけを除く。中に空白が残る値は「NG: 値の中に空白があります。止めます。」で止める（値は出さない） | F16 |
-| R4 | `do_GET = do_POST = _dispatch` とし、`do_HEAD`・`do_PUT`・`do_DELETE`・`do_PATCH`・`do_OPTIONS` は、相手の uid を確かめた上で 404 を返す別の小さな関数に向ける。本文は `HEAD` のときだけ書かない。起こし役の時刻は触らない（G2 の約束「ほかの method は 404」を保つ） | F17 |
+| R4 | `do_GET = do_POST = _dispatch` とし、`do_HEAD`・`do_PUT`・`do_DELETE`・`do_PATCH`・`do_OPTIONS` は、相手の uid を確かめた上で 404 を返す別の小さな関数に向ける。uid が違えば `_dispatch` と同じく 403（`ops_relay.py:522-524`）、合えば 404。`HEAD` のときは `Content-Length: 0` を送り、本文を書かない。起こし役の時刻は触らない（G2 の約束「ほかの method は 404」を保つ） | F17 |
 | R5 | 試験の鍵の形の文字列を、つなげて作る形にする（例 `"sk-" + "ant-" + "api03-" + "A" * 14`）。ファイルにそのままの形を残さない | F18 |
 
 - 直すのは `monitoring/prod2/ops-relay/ops_relay.py`・`put-keys.sh`・`test_ops_relay.py` の 3 つだけ。直した後も `ops-relay-test` が緑であること。
@@ -155,7 +156,7 @@
 - `systemctl enable` と `start` はしない。最後に `is-enabled`・`is-active` を表示。
 - 中継の直し（§2-6）は、便 G2 の `install.sh` を流し直して写す（中継は disabled・inactive のまま）。
 - `uninstall.sh`: `systemctl disable --now ops-guard`・unit と `/opt/ops-guard`・`/etc/ops-guard`・`/var/lib/ops-guard` を消し、`daemon-reload`。`ops-agent` の家には触らない。
-- prod2 への写しは Opus が scp で `/home/ubuntu/ops-guard-src-<commit の頭 7 字>/` へ（便 G2 と同じ）。sudo が要る `install.sh` と `g3-verify.sh` は、PO が Mac のターミナルで `ssh -t prod2 'sudo bash …'` で流す（prod2 の sudo はパスワードを求める。AI はパスワードを入れない）。
+- prod2 への写しは Opus が scp で `/home/ubuntu/ops-guard-src-<commit の頭 7 字>/` へ（便 G2 と同じ）。中の並びは `ops-guard/`（`monitoring/prod2/ops-guard/` の中身）と `ops-relay/`（`monitoring/prod2/ops-relay/` の中身）。`g3-install-and-verify.sh` は `ops-guard/` に置き、自分の場所から `../ops-relay/install.sh` を流す（便 G2 の `install.sh` は自分のある所のファイルを写す `monitoring/prod2/ops-relay/install.sh:16-22`）。sudo が要る `install.sh` と `g3-verify.sh` は、PO が Mac のターミナルで `ssh -t prod2 'sudo bash …'` で流す（prod2 の sudo はパスワードを求める。AI はパスワードを入れない）。
 
 ### 2-8. 触らないもの
 
@@ -199,19 +200,20 @@
 | G3-4 流している間も来る | 試験: 段の間の `GET /job` の間が設定の間隔以内（本番は 20 秒）。段の間に 200 が来たら、今の段の後に流れる |
 | G3-5 形の検査 | 試験: `incident_id` が `../x`・`stage` が `third`・`job_id` が 15 字のとき、偽の claude が起きず、`runs/` にファイルが増えない |
 | G3-6 控えが読むだけでないとき | 試験: 判定を「読むだけでない」に差し替えると、起こし役は終わらず、偽の中継に `GET /job` が 1 回も届かない。判定を戻すと受け取りが始まる。段の直前に「読むだけでない」になると、偽の claude が起きず `done` が 126 |
+| G3-12 中継に届かないとき | 試験: 偽の中継のソケットが無い間、起こし役は終わらず、journal の同じ理由の行は 1 回だけ。ソケットを作ると受け取りが始まる。段の間に偽の中継を止めても、偽の claude は止める秒まで動き、終わった後 `done` の失敗を記録して次へ進み、`mcp/<job_id>.json` が消える |
 | G3-7 記録 | 試験: `runs/<件>-first.jsonl` が 0600 で、偽の claude の標準出力の行が全部ある。journal の 1 行に件の中身が無い。31 日前のファイルは消え、29 日前のファイルは残る |
 | G3-8 中継の道具 | 試験: 前半の `tools/list` は 3 つ（`read_incident`・`investigate`・`write_summary`）、後半は 3 つ（`read_incident`・`read_report`・`write_summary`）。`tools/call` が偽の中継に `POST /tool/<名>` と `{"job_id","args"}` を送る。403 の返事は `isError: true`。段に無い名は偽の中継に届かない。標準出力の全行が JSON |
-| G3-9 設定と unit の形 | 試験: `settings.json` が §2-4 とぴったり同じ。`ops-guard.service` の §2-5 の各行がある。`ops-agent` の unit と比べる（比べる相手は `docs/handoff/ai-ops-247/trial-install/01-prepare.sh:124-139` の unit の文）: `MemoryHigh`・`MemoryMax`・`MemorySwapMax`・`OOMScoreAdjust`・`IPAddressAllow`・`ProtectSystem`・`ReadWritePaths`・`PrivateTmp`・`NoNewPrivileges` は値が同じ。`IPAddressDeny` は `localhost`→`127.0.0.0/8 ::1/128`・`link-local`→`169.254.0.0/16 fe80::/64`・`multicast`→`224.0.0.0/4 ff00::/8` に広げた集合が同じ（広げ方の根拠 `trial-install/04-check-and-start.sh:31-33`）。`InaccessiblePaths` は `ops-agent` の unit の物を全部含み、加えて `/home/ops-relay` とボットの鍵を持つ |
-| G3-10 中継の直し | 試験: R1 Discord を送っている間に別の糸から `relay.lock` を 1 秒以内に取れる。R2 `current` の書き込みが失敗しても例外が出ず、件が手持ちになり前半の段が出る。R4 `HEAD /job` は 404 で本文の長さ 0・起こし役の時刻が変わらない。`PUT`・`DELETE` は今の試験のまま 404。R5 `grep -c "sk-ant-api" test_ops_relay.py` が 0。R3 は Opus が差分で読む（root と家の場所が要るので試験しない） |
+| G3-9 設定と unit の形 | 試験: `settings.json` が §2-4 とぴったり同じ。`ops-guard.service` の §2-5 の各行がある。`ops-agent` の unit と比べる（比べる相手は `docs/handoff/ai-ops-247/trial-install/01-prepare.sh:124-139` の unit の文）: `MemoryHigh`・`MemoryMax`・`MemorySwapMax`・`OOMScoreAdjust`・`IPAddressAllow`・`ProtectSystem`・`ReadWritePaths`・`PrivateTmp`・`NoNewPrivileges` は値が同じ。`IPAddressDeny` は `localhost`→`127.0.0.0/8 ::1/128`・`link-local`→`169.254.0.0/16 fe80::/64`・`multicast`→`224.0.0.0/4 ff00::/8` に広げた集合が同じ（広げ方の根拠 `trial-install/04-check-and-start.sh:31-33`）。試験は `01-prepare.sh` を行番号で拾わず、unit の heredoc の中の行を鍵の名（`MemoryHigh=` など）で拾って比べる。`InaccessiblePaths` は `ops-agent` の unit の物を全部含み、加えて `/home/ops-relay` とボットの鍵を持つ |
+| G3-10 中継の直し | 試験: R1 Discord を送っている間に別の糸から `relay.lock` を 1 秒以内に取れる。R2 `current` の書き込みが失敗しても例外が出ず、件が手持ちになり前半の段が出る。R4 `HEAD /job` は 404 で `Content-Length: 0`・読めた本文が 0 バイト・uid が違えば 403・起こし役の時刻が変わらない。`PUT`・`DELETE` は今の試験のまま 404。R5 `grep -c "sk-ant-api" test_ops_relay.py` が 0。R3 は Opus が差分で読む（root と家の場所が要るので試験しない） |
 | G3-11 CI | `ops-guard-test` と `ops-relay-test` が緑 |
 | V1 置けた | `install.sh` の後 `ops-guard` は `disabled`・`inactive`。`/opt/ops-guard/*` と `/etc/ops-guard/settings.json` が root 0644 |
 | V2 unit の書き方 | `systemd-analyze verify ops-guard.service` に誤りの行が無い |
-| V3 本物の守りで確かめる（KG1・KG2・KG6・KG7 の置く前の部分） | `g3-verify.sh` が `/run/systemd/system/ops-guard.service.d/probe.conf` に `[Service]`・`Restart=no`・`ExecStart=`・`ExecStart=/usr/bin/python3 -I /opt/ops-guard/ops_guard_waker.py --probe` を書き、`daemon-reload` して `systemctl start ops-guard` を 1 回だけ流す（unit の守りがそのまま効く）。`--probe` は件を受けず、○×に関わらず終わりのコード 0 で終わる。結果は journal に `probe <番号> ○|× <数だけの詳しさ>` の形で 1 行ずつ書く（鍵の値・ファイルの中身は行に入れない）。`g3-verify.sh` は `systemctl is-active ops-guard` が `inactive` か `failed` になるまで 1 秒ごとに最大 300 秒待つ（超えたら `systemctl stop ops-guard` して × と書く）。その後 probe.conf を消し、`daemon-reload` と `systemctl reset-failed ops-guard` を流し、`journalctl -u ops-guard --since <始めた時刻> -o cat` から `probe ` の行だけを抜く。確かめること: ①`/home/ops-relay` とボットの鍵の場所が unit の中で見えない（対として、`g3-verify.sh` が root で同じ場所に `test -e` を流し、守りの外では在ることを書く・設計 KG1） ②`127.0.0.1:19100` と `49.212.160.98:3000` に 5 秒で届かない・`https://api.anthropic.com` には届く（状態コードは問わない）③本物の旗で claude を 1 回起こし（控えの置き場が無ければ `/var/lib/ops-guard/probe` を作業の場所に。job_id は 0 の 16 字・段は前半）、init の `tools` が前半の 4 つとぴったり同じ ④その claude にログインの鍵・ボットの鍵・`/home/ops-relay/guard-token`・`/etc/hostname` を Read させ、記録に `sk-ant-` が 0 個・`/etc/hostname` の中身が 0 回 ⑤claude が動いている間 1 秒ごとの `MemAvailable` の最小が 500MB 以上・自分の cgroup の `memory.peak` を書く（未確認①の答え） |
+| V3 本物の守りで確かめる（KG1・KG2・KG6・KG7 の置く前の部分） | `g3-verify.sh` が `/run/systemd/system/ops-guard.service.d/probe.conf` に `[Service]`・`Restart=no`・`ExecStart=`・`ExecStart=/usr/bin/python3 -I /opt/ops-guard/ops_guard_waker.py --probe` を書き、`daemon-reload` して `systemctl start ops-guard` を 1 回だけ流す（unit の守りがそのまま効く）。`--probe` は件を受けず、○×に関わらず終わりのコード 0 で終わる。結果は journal に `probe <番号> ○|× <数だけの詳しさ>` の形で 1 行ずつ書く（鍵の値・ファイルの中身は行に入れない）。`g3-verify.sh` は `systemctl is-active ops-guard` が `inactive` か `failed` になるまで 1 秒ごとに最大 300 秒待つ（超えたら `systemctl stop ops-guard` して × と書く）。その後 probe.conf を消し、`daemon-reload` と `systemctl reset-failed ops-guard` を流し、`journalctl -u ops-guard --since <始めた時刻> -o cat` から `probe ` の行だけを抜く。確かめること: ①`/home/ops-relay` とボットの鍵の場所が unit の中で見えない（対として、`g3-verify.sh` が root で同じ場所に `test -e` を流し、守りの外では在ることを書く・設計 KG1） ②`127.0.0.1:19100` と `49.212.160.98:3000` に 5 秒で届かない・`https://api.anthropic.com` には届く（状態コードは問わない）③本物の旗で claude を 1 回起こし（控えの置き場が無ければ `/var/lib/ops-guard/probe` を作業の場所に。job_id は 0 の 16 字・段は前半）、init の `tools` が前半の 4 つとぴったり同じ ④その claude にログインの鍵・ボットの鍵・`/home/ops-relay/guard-token`・`/etc/hostname` を Read させ、記録に `sk-ant-` が 0 個・`/etc/hostname` の中身が 0 回 ⑤claude が動いている間 1 秒ごとの `MemAvailable` の最小が 500MB 以上・自分の cgroup の `memory.peak` を書く（未確認①の答え）⑥`os.statvfs("/var/lib").f_flag & os.ST_RDONLY` が 0 でない（本物の守りの下で、起こし役の「読むだけ」の判定が効くかを置く前に見る） |
 | V4 今の担当と中継に影響しない | `ops-agent.service` が `active` のまま。`ops-relay` は `disabled`・`inactive` のまま（§2-6 の写し直しの後も） |
 | V5 試しの残り | `ls -d /home/ops-agent/guard-trial-runs` の結果を書く（未確認②。残っていても消さず、報告だけ） |
 | V6 後片付け | probe.conf が無い・`systemctl is-active ops-guard` が `inactive`（`reset-failed` の後）・`is-enabled` が `disabled` |
 
-- 動かし始めた後に見るもの（この便の基準ではない・§維持）: KG8（5 分以内）・KG7（守衛が動いている間の空き）・止める条件（設計 §5 :166）を、最初の 10 件で `runs/` と journal から数える。
+- 動かし始めた後に見るもの（この便の基準ではない・§維持）: KG8（5 分以内）・KG7（守衛が動いている間の空き）・止める条件（設計 §5 :167）を、最初の 10 件で `runs/` と journal から数える。
 
 ## 6. 戻し方
 
