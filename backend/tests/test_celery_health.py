@@ -175,3 +175,95 @@ async def test_metrics_viewer_gauges_zero_when_redis_none_or_raises():
         assert response.status_code == 200
         assert "viewer_inventory_updated_timestamp_seconds 0.0" in response.text
         assert "viewer_inventory_last_hold_timestamp_seconds 0.0" in response.text
+
+
+# --- 定期の報告の届いた時刻（パスキーの週報の見張り）---
+
+
+def test_record_report_delivered_sets_numeric_string():
+    client = MagicMock()
+    with patch.object(celery_health, "_get_sync", return_value=client):
+        celery_health.record_report_delivered("passkey_weekly")
+    client.hset.assert_called_once()
+    key, name, value = client.hset.call_args.args
+    assert key == "ai_ops:report_delivered_ts"
+    assert name == "passkey_weekly"
+    assert float(value) > 0
+
+
+def test_record_report_delivered_swallows_redis_errors():
+    client = MagicMock()
+    client.hset.side_effect = RuntimeError("down")
+    with patch.object(celery_health, "_get_sync", return_value=client):
+        celery_health.record_report_delivered("passkey_weekly")
+
+
+def _async_client_with_hgetall(hgetall) -> MagicMock:
+    client = MagicMock()
+    client.hgetall = hgetall
+    return client
+
+
+@pytest.mark.asyncio
+async def test_read_reports_delivered_returns_floats():
+    client = _async_client_with_hgetall(AsyncMock(return_value={"passkey_weekly": "1764000000.5"}))
+    with patch.object(celery_health, "_get_async", return_value=client):
+        assert await celery_health.read_reports_delivered() == {"passkey_weekly": 1764000000.5}
+
+
+@pytest.mark.asyncio
+async def test_read_reports_delivered_empty_dict_when_no_key():
+    client = _async_client_with_hgetall(AsyncMock(return_value={}))
+    with patch.object(celery_health, "_get_async", return_value=client):
+        assert await celery_health.read_reports_delivered() == {}
+
+
+@pytest.mark.asyncio
+async def test_read_reports_delivered_none_on_error_or_corrupt_value():
+    for hgetall in (
+        AsyncMock(side_effect=RuntimeError("down")),
+        AsyncMock(return_value={"passkey_weekly": "not-a-number"}),
+    ):
+        with patch.object(celery_health, "_get_async", return_value=_async_client_with_hgetall(hgetall)):
+            assert await celery_health.read_reports_delivered() is None
+
+
+@pytest.mark.asyncio
+async def test_read_reports_delivered_none_on_timeout():
+    async def slow(key):
+        await asyncio.sleep(5)
+
+    client = _async_client_with_hgetall(slow)
+    with (
+        patch.object(celery_health, "_get_async", return_value=client),
+        patch.object(celery_health, "READ_TIMEOUT_SEC", 0.05),
+    ):
+        assert await celery_health.read_reports_delivered() is None
+
+
+async def _get_metrics_with_delivered(delivered):
+    app = FastAPI()
+    register_metrics(app)
+    transport = ASGITransport(app=app)
+    with (
+        patch("app.metrics.read_celery_health", AsyncMock(return_value=None)),
+        patch("app.metrics.read_reports_delivered", AsyncMock(return_value=delivered)),
+    ):
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            return await client.get("/metrics")
+
+
+@pytest.mark.asyncio
+async def test_metrics_exports_scheduled_report_delivered_gauge():
+    response = await _get_metrics_with_delivered({"passkey_weekly": 1764000000.0})
+    assert response.status_code == 200
+    assert (
+        'salesanchor_scheduled_report_last_delivered_timestamp_seconds{report="passkey_weekly"} 1.764e+09'
+        in response.text
+    )
+
+
+@pytest.mark.asyncio
+async def test_metrics_ok_when_reports_delivered_unreadable():
+    response = await _get_metrics_with_delivered(None)
+    assert response.status_code == 200

@@ -463,6 +463,21 @@ groups:
           description: "さくらの点検・障害のメールを読む処理が {{ $value | humanizeDuration }} の間、受け箱を読めていません（閾値: 3 時間）。この間、さくらのお知らせは Discord に届きません。"
           runbook_url: "https://github.com/shingo-ops/salesanchor/blob/main/docs/runbooks/alerts.md#opsmailpollstale"
 
+  - name: scheduled_report_alerts
+    rules:
+      # パスキーの週報（毎週月曜 09:10 JST）が 7 日と 1 時間、管理者用 Discord に届いていない（tokens.yml: passkey_weekly_report_stale_sec=608400）
+      # backend/app/metrics.py が Redis から読んで出す。一度も届いていない（系列が無い・0）ときは鳴らない
+      - alert: PasskeyWeeklyReportMissing
+        expr: (time() - salesanchor_scheduled_report_last_delivered_timestamp_seconds{job="backend",report="passkey_weekly"}) > 608400 and salesanchor_scheduled_report_last_delivered_timestamp_seconds{job="backend",report="passkey_weekly"} > 0
+        for: 10m
+        labels:
+          severity: warning
+          tier: ticket
+        annotations:
+          summary: "パスキーの週報が届いていません"
+          description: "パスキーの週報が最後に管理者用 Discord に届いてから {{ $value | humanizeDuration }} たちました（閾値: 7 日と 1 時間。毎週月曜 09:10 JST に届きます）。"
+          runbook_url: "https://github.com/shingo-ops/salesanchor/blob/main/docs/runbooks/alerts.md#passkeyweeklyreportmissing"
+
   - name: dockerd_state_alerts
     rules:
       # docker の土台（dockerd）のメモリが 1GiB を 30 分超えた（build-on-github 便0・design.md §24-3）
