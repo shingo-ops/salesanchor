@@ -108,6 +108,8 @@
 
 ## 9. 維持の仕組み（だれが・何で）
 
+守り手: .github/workflows/monitoring-check.yml（promtool 試験・check_alert_rules.py・validate_tokens.py）・backend の pytest（必須 CI）・monitoring/prometheus/alert_rules.yml の PasskeyWeeklyReportMissing（本番の見張り）・monitoring/scripts/check_config_drift.sh（prod2 のずれを毎日数える）
+
 - 壊す変更: backend の試験（CI 必須）・promtool 試験・check_alert_rules.py・validate_tokens.py（monitoring-check.yml）が止める。
 - prod2 の置き忘れ・ずれ: check_config_drift.sh が毎日数えて鳴る。
 - 本番で止まった: この見張り（PasskeyWeeklyReportMissing）が月曜 10:20 ごろ鳴る。Mac の定期実行（毎週月曜 10:00）は二重の守りとして残す。PO が望めば、見張りが K1・K4 を2週続けて満たした後に Mac の定期実行を止める。
@@ -124,9 +126,10 @@
 - 残る見込み: Redis のキーが消えたときは鳴らない側に倒れる（§5）。Mac の定期実行を残して補う。PO に伝える。
 - 未確認: なし（Prometheus の promtool の書き方は既存の試験 :1011・:1030 と同じ形で、新しい書き方を使わない）。
 
-## 11. 外部事例
+## 11. 外部・過去事例の参照と我々への応用
 
-使わない。理由: 「最後に成功した時刻が古くなったら鳴らす」はこの会社の前例（OpsMailPollStale・CeleryHeartbeatStale・F2CleanupAbsent）が既に本番で動いており、外の事例で補う点が無い。
+- 過去事例（この会社）: 「最後に成功した時刻が古くなったら鳴らす」は OpsMailPollStale・CeleryHeartbeatStale・F2CleanupAbsent が既に本番で動いている。応用: 同じ形（Redis に書く→/metrics で出す→時間で鳴らす→promtool 試験）をそのまま使い、新しい置き場・通知の道を作らない。
+- 外部事例: 使わない。理由: 上の前例が本番で動いており、外の事例で補う点が無い。
 
 ## 12. PO に決めてもらうこと
 
