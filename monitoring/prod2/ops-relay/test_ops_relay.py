@@ -539,7 +539,7 @@ BOT_KEY = "A" * 24 + "." + "b" * 6 + "." + "C" * 27
 @pytest.mark.parametrize("tool_name", ["write_summary", "investigate"])
 @pytest.mark.parametrize(
     "secret",
-    ["sk-ant-api03-ABCDEFGHIJKLMN", BOT_KEY, TOKEN, "SECRET_WEBHOOK"],
+    ["sk-" + "ant-" + "api03-" + "A" * 14, BOT_KEY, TOKEN, "SECRET_WEBHOOK"],
 )
 def test_kg9_leak_blocked(world, relay, clock, tool_name, secret):
     if secret == "SECRET_WEBHOOK":
@@ -673,4 +673,84 @@ def test_server_replaces_stale_socket_file(relay, sock_dir):
     try:
         assert stat.S_ISSOCK(os.stat(path).st_mode)
     finally:
+        srv.server_close()
+
+
+# ---------- 便 G3 §2-6 中継の直し（G3-10） ----------
+
+
+def test_g3_r1_discord_sent_outside_lock(world, relay, clock):
+    jid = start_incident(world, relay, clock)
+    base = f"/api/incidents/{IID}"
+    world.set("POST", base + "/summary", 200, {"incident_id": IID, "recorded": True})
+    assert relay.tool("write_summary", {"job_id": jid, "args": {"note": "n", "detail": {}}})[0] == 200
+    clock.advance(R.STAGE_LIMIT_SEC + 1)
+    entered = threading.Event()
+    release = threading.Event()
+    sent = []
+
+    def slow_discord(text):
+        sent.append(text)
+        entered.set()
+        release.wait(5)
+
+    relay.discord = slow_discord
+    t = threading.Thread(target=relay.tick)
+    t.start()
+    try:
+        assert entered.wait(5)
+        got = relay.lock.acquire(timeout=1)
+        assert got, "Discord を送っている間 lock が取れない"
+        relay.lock.release()
+    finally:
+        release.set()
+        t.join(5)
+    assert len(sent) == 1 and "守衛のまとめ" in sent[0]
+    assert relay.phase == "idle"
+
+
+def test_g3_r2_current_write_failure_keeps_incident(world, relay, clock, monkeypatch):
+    def boom(*a, **k):
+        raise OSError("disk")
+
+    monkeypatch.setattr(relay, "_write_atomic", boom)
+    world.set_take(TAKE_OK)
+    relay.touch_waker()
+    relay.tick()
+    assert relay.phase == "first"
+    assert relay.current["id"] == IID
+    st, job = relay.job()
+    assert st == 200 and job["stage"] == "first"
+
+
+def test_g3_r4_other_methods(world, relay, sock_dir):
+    srv, path = serve(relay, sock_dir, os.getuid())
+    try:
+        c = UConn(path)
+        try:
+            c.request("HEAD", "/job")
+            r = c.getresponse()
+            assert r.status == 404
+            assert r.getheader("Content-Length") == "0"
+            assert r.read() == b""
+        finally:
+            c.close()
+        assert relay.waker_at is None
+        for m in ("PUT", "DELETE", "PATCH", "OPTIONS"):
+            assert call(path, m, "/job")[0] == 404
+        assert relay.waker_at is None
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    srv, path = serve(relay, sock_dir, os.getuid() + 1)
+    try:
+        c = UConn(path)
+        try:
+            c.request("HEAD", "/job")
+            assert c.getresponse().status == 403
+        finally:
+            c.close()
+        assert call(path, "PUT", "/job")[0] == 403
+    finally:
+        srv.shutdown()
         srv.server_close()

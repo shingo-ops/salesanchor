@@ -1,0 +1,43 @@
+[Unit]
+Description=ops guard waker (G3)
+Documentation=https://github.com/shingo-ops/salesanchor/blob/main/docs/handoff/ai-ops-247/card-guard-g3.md
+After=network-online.target ops-relay.service
+Wants=network-online.target
+# 落ち続けて起動を繰り返さない（起こし役が終わるのは自分の誤りのときだけ）
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+User=ops-agent
+Group=ops-agent
+SupplementaryGroups=ops-guard-sock
+ExecStart=/usr/bin/python3 -I /opt/ops-guard/ops_guard_waker.py
+Restart=on-failure
+RestartSec=30
+Environment=HOME=/home/ops-agent
+Environment=PATH=/home/ops-agent/.local/bin:/usr/local/bin:/usr/bin:/bin
+StateDirectory=ops-guard
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/ops-guard
+
+# G2 メモリ
+MemoryHigh=1200M
+MemoryMax=1500M
+MemorySwapMax=0
+OOMScoreAdjust=1000
+
+# G7 本番と監視へ届く道を塞ぐ（名前を引く 127.0.0.53 だけ開ける。Allow は Deny より先に判定される）
+IPAddressDeny=127.0.0.0/8 ::1/128 169.254.0.0/16 fe80::/64 224.0.0.0/4 ff00::/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 49.212.137.46 49.212.160.98
+IPAddressAllow=127.0.0.53
+
+# G8 監視の鍵と設定と中継の鍵を読めなくする。控えは読むだけ
+# ReadOnlyPaths の - は、置き場が無くても unit の起動を失敗させないため（読むだけの確かめは起こし役が毎回行う）
+ProtectSystem=strict
+ReadWritePaths=/home/ops-agent
+InaccessiblePaths=/home/ubuntu /root /opt/salesanchor-monitoring /home/ops-relay -/home/ops-agent/.claude/channels/discord/.env
+ReadOnlyPaths=-/var/lib/ops-relay/playbook
+PrivateTmp=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
