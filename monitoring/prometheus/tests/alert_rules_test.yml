@@ -1042,6 +1042,39 @@ tests:
         alertname: OpsMailPollStale
         exp_alerts: []
 
+  - name: PasskeyWeeklyReportMissingFiring
+    interval: 1m
+    input_series:
+      - series: 'salesanchor_scheduled_report_last_delivered_timestamp_seconds{job="backend", instance="app-vps", report="passkey_weekly"}'
+        values: '1+0x10200'
+    alert_rule_test:
+      - eval_time: 7d
+        alertname: PasskeyWeeklyReportMissing
+        exp_alerts: []
+      - eval_time: 7d1h12m
+        alertname: PasskeyWeeklyReportMissing
+        exp_alerts:
+          - exp_labels:
+              job: backend
+              instance: app-vps
+              report: passkey_weekly
+              severity: warning
+              tier: ticket
+            exp_annotations:
+              summary: "パスキーの週報が届いていません"
+              description: "パスキーの週報が最後に管理者用 Discord に届いてから 7d 1h 11m 59s たちました（閾値: 7 日と 1 時間。毎週月曜 09:10 JST に届きます）。"
+              runbook_url: "https://github.com/shingo-ops/salesanchor/blob/main/docs/runbooks/alerts.md#passkeyweeklyreportmissing"
+
+  - name: PasskeyWeeklyReportNeverDeliveredQuiet
+    interval: 1m
+    input_series:
+      - series: 'salesanchor_scheduled_report_last_delivered_timestamp_seconds{job="backend", instance="app-vps", report="passkey_weekly"}'
+        values: '0+0x10200'
+    alert_rule_test:
+      - eval_time: 7d1h12m
+        alertname: PasskeyWeeklyReportMissing
+        exp_alerts: []
+
   - name: PermissionKeyMissingFiring
     interval: 1m
     input_series:

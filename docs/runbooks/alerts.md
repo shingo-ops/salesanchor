@@ -370,6 +370,15 @@
 - 直し方：パスワードを変えた・受け箱を消したなら、PO が受け箱と GitHub の secret を直し、Opus が通常のデプロイで本番の設定に入れる。直れば自動で解決する。
 - 止め方：`amtool silence add alertname=OpsMailPollStale --duration=PERIOD --comment=REASON`
 
+## PasskeyWeeklyReportMissing
+
+- 札：ticket
+- 何が起きているか：パスキーの週報（毎週月曜 09:10 JST）が、7 日と 1 時間、管理者用 Discord に届いていない。
+- 影響：その週のパスキーとパスワードのログインの数が PO に届かない。利用者のログインには影響しない。
+- 最初に見るもの：同じ時間に CeleryHeartbeatStale が鳴っているか（鳴っていればその節）。prod1 の celery-worker のログの `passkey weekly report` の行（`is not set`＝送り先の設定が空・`discord status`＝Discord が断った・`discord error`＝送れなかった）と、`run_passkey_weekly_report` の succeeded / raised の行。週報の予定（backend/app/celery_app.py の `passkey-weekly-report`）が残っているか。
+- 直し方：送り先の設定（ADMIN_NOTIFICATION_DISCORD_WEBHOOK）が空・違うなら、PO が GitHub の secret を直し、Opus が通常のデプロイで本番の設定に入れる（.github/workflows/deploy.yml が secret から書く）。予定が消えていたら戻す PR を出す。次の月曜に届けば自動で解決する。
+- 止め方：`amtool silence add alertname=PasskeyWeeklyReportMissing --duration=PERIOD --comment=REASON`（週報をわざと止める週もこれで黙らせる）
+
 ## PermissionKeyMissing
 
 - 札：ticket

@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request, Response
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
 
 from app.cache import get_redis
-from app.celery_health import read_celery_health
+from app.celery_health import read_celery_health, read_reports_delivered
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +67,12 @@ OPS_MAIL_LAST_SAKURA_MAIL_TS = Gauge(
 OPS_MAIL_LAST_POLL_OK_TS = Gauge(
     "salesanchor_ops_mail_last_poll_success_timestamp_seconds",
     "運用の受け箱を最後に読めた時刻（UNIX 秒。0 は未設定）",
+)
+
+SCHEDULED_REPORT_LAST_DELIVERED_TS = Gauge(
+    "salesanchor_scheduled_report_last_delivered_timestamp_seconds",
+    "定期の報告が最後に Discord に届いた時刻（UNIX 秒。ラベル report は報告の名前）",
+    ("report",),
 )
 
 _VIEWER_TS_READ_TIMEOUT_SEC = 1.0
@@ -187,5 +193,9 @@ def register_metrics(app: FastAPI) -> None:
         except Exception:
             OPS_MAIL_LAST_SAKURA_MAIL_TS.set(0)
             OPS_MAIL_LAST_POLL_OK_TS.set(0)
+        delivered = await read_reports_delivered()
+        if delivered is not None:
+            for report_name, delivered_ts in delivered.items():
+                SCHEDULED_REPORT_LAST_DELIVERED_TS.labels(report_name).set(delivered_ts)
         await _update_permission_keys_gauge()
         return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)

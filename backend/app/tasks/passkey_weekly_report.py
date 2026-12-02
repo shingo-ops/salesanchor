@@ -19,10 +19,13 @@ import httpx
 from celery import shared_task
 from sqlalchemy import text
 
+from app.celery_health import record_report_delivered
+
 logger = logging.getLogger(__name__)
 
 _WEBHOOK_ENV = "ADMIN_NOTIFICATION_DISCORD_WEBHOOK"
 _JST = ZoneInfo("Asia/Tokyo")
+REPORT_NAME = "passkey_weekly"  # 見張り PasskeyWeeklyReportMissing のラベル report の値
 
 PASSKEY_PATH = "/api/v1/auth/passkey/login/verify"
 LOGIN_PATH = "/api/v1/auth/login"
@@ -113,18 +116,22 @@ async def collect(conn, start30: datetime, end: datetime) -> tuple[list[int], li
     return admin_ids, rows
 
 
-async def _post_discord(content: str) -> None:
+async def _post_discord(content: str) -> bool:
+    """送れた（Discord が 2xx を返した）ときだけ True。送れなくても例外は出さない。"""
     url = (os.getenv(_WEBHOOK_ENV) or "").strip()
     if not url:
         logger.warning("%s is not set; skip passkey weekly report", _WEBHOOK_ENV)
-        return
+        return False
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             res = await client.post(url, json={"content": content[:1800], "username": "パスキーの週報"})
-        if res.status_code >= 400:
+        if not 200 <= res.status_code < 300:
             logger.warning("passkey weekly report: discord status %s", res.status_code)
+            return False
+        return True
     except Exception as exc:  # noqa: BLE001
         logger.warning("passkey weekly report: discord error %s", type(exc).__name__)
+        return False
 
 
 async def _run_report(now: datetime | None = None) -> dict:
@@ -139,7 +146,8 @@ async def _run_report(now: datetime | None = None) -> dict:
         await _post_discord(f"🔴 パスキーの週報（ADR-1013）: 数えられなかった（{type(exc).__name__}）")
         raise
     counts = tally(admin_ids, rows, start30, start7, end)
-    await _post_discord(build_message(counts, start30, start7, end))
+    if await _post_discord(build_message(counts, start30, start7, end)):
+        record_report_delivered(REPORT_NAME)
     return {
         "counts": counts,
         "start30": start30.isoformat(),
