@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |------|------|
 | ステータス | Draft |
-| 備考 | PO 承認待ち。移り方は design.md §8。PO 2026-11-22「claude in chromeを積極的に使用してあなたが画面操作を行って私の代わりに作業をすることを許可して権限委譲させたい」「決済などに関わる重要なものは私が行う必要があり」（全文は ideal-state.md）。便M（2026-12-02）: 部屋 P の例外2（安全な一覧の名前の ref の左押し）の名前を63に広げる。中身と成功条件は design-default-no-consent.md。PO 2026-12-02「原則『1』なしにする。ただし上の1〜5に当たる操作だけは『1』を残す。毎週振り返りをする」、一覧の形と成功条件は同日「1」 |
+| 備考 | PO 承認待ち。移り方は design.md §8。PO 2026-11-22「claude in chromeを積極的に使用してあなたが画面操作を行って私の代わりに作業をすることを許可して権限委譲させたい」「決済などに関わる重要なものは私が行う必要があり」（全文は ideal-state.md）。便M（2026-12-02）: 部屋 P の例外2（安全な一覧の名前の ref の左押し）の名前を63に広げる。中身と成功条件は design-default-no-consent.md。PO 2026-12-02、Opus の案（戻せない5種類だけ「1」を残し、ほかは「1」なし・毎週振り返り。design-default-no-consent.md §1）に「1」。一覧の形と成功条件も同日「1」 |
 | 起案日 | 2026-11-22 |
 | 方針の決定者 | Shingo（PO） |
 | 関連 | [ADR-042](ADR-042-guardrails-and-release-flow.md)（Evaluator Layer 2）、[ADR-1003](ADR-1003-go-delegation-to-opus.md)（GO 委任・外部 GUI の例外を一部置き換える）、[ADR-1033](ADR-1033-conversation-consent-ticket.md)（同意票を区分2で使う）。設計: `docs/handoff/browser-operation-delegation/design.md`・仕様: `docs/specs/browser-operation-delegation/` |
