@@ -1,4 +1,4 @@
-"""chrome-guard-tests.py - chrome-op-guard（ADR-1085 便1・便B）の受入試験 T1〜T15・T17〜T19・T21・T22・T-B1〜T-B33・T-L1〜T-L12。
+"""chrome-guard-tests.py - chrome-op-guard（ADR-1085 便1・便B）の受入試験 T1〜T15・T17〜T19・T21・T22・T-B1〜T-B33・T-L1〜T-L12・T-M1〜T-M14。
 
 使い方: python3 -I -B scripts/dev/chrome-guard-tests.py <hooksのdir> <consent_check.pyのdir> <一時dir>
   偽の HOME（一時dirの中）だけを使う。本物の ~/.claude には触れない。
@@ -6,6 +6,7 @@
   T16（取り付け後の本物の置き場）・T20（取り付け直後の実物の返事）は取り付けの台本・手作業のため、ここには入れない。
   T-B1〜T-B33 は便B（ボタンの名前で通す・ref_allow）。read_page の返事は記録係へ流して覚えさせる。
   T-L1〜T-L12 は便L（記録の欄: site・click_by・ref_check・押した物。chrome-op-log-count.py の数え）。
+  T-M1〜T-M14 は便M1（「1」なしの名前を63に広げた一覧。止まる側・通る側・設計の一覧と tiers.json の一致）。
 """
 import datetime
 import importlib.util
@@ -1187,6 +1188,77 @@ cand = out.split("危ない操作の候補", 1)[1] if "危ない操作の候補"
 rep("T-L12", "危ない操作の候補 2行", len([x for x in cand.split("\n") if x.startswith("- ")]) == 2, cand)
 rep("T-L12", "読めない行 1", re.search(r"読めない行[^\n]*?\b1\b", out) is not None, out)
 rep("T-L12", "偽の記録ファイルの中身が流す前と同じ", open(fake, "rb").read() == before)
+
+# ══ 便M1: 「1」なしにする名前を63に広げる T-M1〜T-M14 ══════════════════════════════════════
+def mclick(name, ref_check_want, tid_name):
+    h = newhome()
+    t = seq(h, 'button "%s" [ref_5]' % name)
+    code, _ = rclick(h, "ref_5", t)
+    d = last_dec(h)
+    ok = code == 2 and blocked_consent(h) and (d.get("ref_check") in ref_check_want)
+    rep(tid_name, "名前「%s」の ref 左押しは同意へ（ref_check=%s）" % (name, d.get("ref_check")), ok, "code=%s d=%s" % (code, d))
+
+
+mclick("送信", ("deny_word",), "T-M1")
+mclick("English", ("not_listed",), "T-M2")
+mclick("基本情報", ("not_listed",), "T-M3")
+mclick("パスワードを表示", ("not_listed",), "T-M4")
+mclick(" 次へ", ("not_listed", "not_in_map"), "T-M5")
+mclick("詳細フィルタ (3)", ("not_listed",), "T-M6")
+mclick("AND(全部一致)", ("not_listed",), "T-M7")
+
+# T-M8
+h = newhome()
+ctx_reply(h, [tab(7, APP)], off=BASE)
+code, _ = call(h, hook("computer", {"action": "type", "text": "abc", "tabId": 7, "action_summary": "文字を打つ"}, h), BASE + 1)
+rep("T-M8", "自社アプリの computer:type は同意へ", code == 2 and blocked_consent(h), "code=%s d=%s" % (code, last_dec(h)))
+# T-M9
+h = newhome()
+ctx_reply(h, [tab(7, APP)], off=BASE)
+code, _ = call(h, hook("form_input", {"tabId": 7, "ref": "ref_1", "value": "x", "action_summary": "欄に入れる"}, h), BASE + 1)
+rep("T-M9", "自社アプリの form_input は同意へ", code == 2 and blocked_consent(h), "code=%s d=%s" % (code, last_dec(h)))
+# T-M10
+h = newhome()
+ctx_reply(h, [tab(7, APP)], off=BASE)
+codes = []
+oks = []
+for i, k in enumerate(("space", "Tab", "Down", "Tab space")):
+    c, _ = call(h, hook("computer", {"action": "key", "text": k, "tabId": 7, "action_summary": "キーを押す"}, h), BASE + 1 + i)
+    codes.append(c)
+    oks.append(blocked_consent(h))
+rep("T-M10", "自社アプリの computer:key（space・Tab・Down・Tab space）は4回とも同意へ", codes == [2, 2, 2, 2] and all(oks), "codes=%s oks=%s" % (codes, oks))
+# T-M11
+h = newhome()
+t = seq(h, 'button "次へ" [ref_5]')
+code, _ = call(h, hook("computer", click(7, "次へを押す"), h), t)
+d = last_dec(h)
+rep("T-M11", "一覧の名前を覚えた後でも coordinate だけの左押しは同意へ", code == 2 and blocked_consent(h) and d.get("ref_check") == "shape", "code=%s d=%s" % (code, d))
+# T-M12
+h = newhome()
+t = seq(h, 'button "次へ" [ref_5]', url="https://example.com/")
+code, _ = rclick(h, "ref_5", t)
+d = last_dec(h)
+rep("T-M12", "外のサイトで一覧の名前の ref 左押しは同意へ", code == 2 and blocked_consent(h) and d.get("ref_check") in ("tab", "no_map"), "code=%s d=%s" % (code, d))
+# T-M13
+for nm in ("確認画面へ →", "AND（全部一致）"):
+    h = newhome()
+    t = seq(h, 'button "%s" [ref_5]' % nm)
+    code, _ = rclick(h, "ref_5", t)
+    d = last_dec(h)
+    rep("T-M13", "一覧の名前「%s」の ref 左押しは通る" % nm, code == 0 and passed_ref(h) and d.get("ref_name") == nm, "code=%s d=%s" % (code, d))
+# T-M14
+try:
+    dl = open(os.path.join(hookdir, "..", "design-default-no-consent.md"), encoding="utf-8").read().split("\n")
+    i0 = next(i for i, x in enumerate(dl) if "通してよい名前の一覧" in x)
+    i1 = next(i for i in range(i0 + 1, len(dl)) if dl[i].startswith("```"))
+    i2 = next(i for i in range(i1 + 1, len(dl)) if dl[i].startswith("```"))
+    design_names = dl[i1 + 1:i2]
+    tier_names = json.load(open(os.path.join(hookdir, "tiers.json"), encoding="utf-8"))["ref_allow"]["button_names"]
+    rep("T-M14", "設計の一覧と tiers.json の button_names が数も中身も並びも一致（63件）",
+        len(design_names) == 63 and len(tier_names) == 63 and design_names == tier_names,
+        "design=%d tiers=%d" % (len(design_names), len(tier_names)))
+except Exception as e:
+    rep("T-M14", "設計の一覧と tiers.json の button_names が一致", False, repr(e))
 
 print("DONE pass=%d fail=%d" % (PASS[0], FAIL[0]), flush=True)
 sys.exit(1 if FAIL[0] else 0)
