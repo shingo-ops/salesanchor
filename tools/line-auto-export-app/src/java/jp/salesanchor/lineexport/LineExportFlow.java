@@ -4,6 +4,10 @@ import android.accessibilityservice.AccessibilityService;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Point;
 import android.os.Handler;
 import android.os.PowerManager;
@@ -197,6 +201,49 @@ final class LineExportFlow {
 
     private static final int NOTIFICATION_ID_EXPORT = 1003;
 
+    // ---- 元の画面へ戻す（design.md「取込の後に元の画面へ戻す」節・実装指示B）--------------------
+    //
+    // 取込が画面を奪った相手（使用中に起動した回）を、終了時に元のアプリへ戻す。書き出し
+    // （export）の手順・判定・再試行には一切触れない。触るのは「開始時に前面を1つ読む」
+    // （UnlockAccessibilityService#startUnlockFlow）・「終わりに戻す」（下記）・
+    // 「覆いの出し終わりを遅らせる」（finish/proceedToFinish）の3点のみ。
+
+    /**
+     * 戻しを試みてから、実際に前面になったか（再読み取り）を確認するまでの上限。
+     * design.md「効き目の見積り」が挙げた「1回の取込が0.3〜1秒ほど長くなる（戻す分）」の
+     * 実測見積りに十分な余裕を持たせつつ、RunStatusOverlay#BLOCKING_AUTO_REMOVE_MS
+     * （覆いの60秒強制撤去タイマー、showから60秒後に無条件発火）を大きく下回る値にする
+     * （依頼文「その上限は超えないこと」。覆いはshow()時点からの60秒固定タイマーで、
+     * この戻しの待ちはfinish()到達後にだけ追加されるため、通常回（中央値16秒・91%が
+     * 20秒以内）では合計が60秒に達する余地はほとんど無い。75秒かかった回のような極端な
+     * 外れ値では覆いが先に消えうることは「分かっていないこと」節に記録済みの既知の限界で、
+     * この便が新たに広げるものではない）。
+     */
+    private static final long RESTORE_WAIT_TIMEOUT_MS = 5000L;
+
+    /** 戻ったかどうかの再読み取り間隔。NODE_WAIT_POLL_MSと同じ刻みを流用する（新設しない）。 */
+    private static final long RESTORE_POLL_MS = NODE_WAIT_POLL_MS;
+
+    /**
+     * 出し直し（再度startActivity）の最短間隔。2026-12-01実機実測（PO報告）: 戻した電卓の
+     * 13ms後にTermux自身のstartActivityが被せて前面を奪っていた（取込アプリのstartActivity
+     * 自体はBAL_ALLOW_NON_APP_VISIBLE_WINDOWで許可されており止められていない。止められた
+     * わけではなく「早すぎて被せられた」だけだった）。見張るだけでは勝てないため、待ちの上限
+     * （RESTORE_WAIT_TIMEOUT_MS）の中で前面が目的のアプリでなければ出し直す。間隔はこの1か所
+     * だけで持ち、RESTORE_POLL_MS（300ms）そのままで毎回出し直すと連打になるため、十分空けた
+     * 値にする。実機でこの間隔自体の良し悪しはまだ測っていない（次回の実測で調整する。
+     * 依頼文「いまは変えないでください」はRESTORE_WAIT_TIMEOUT_MSに対する指示だが、この
+     * 新しい定数も同じ理由で未測定の初期値として置く）。
+     */
+    private static final long RESTORE_RELAUNCH_INTERVAL_MS = 1000L;
+
+    // 戻さなかった理由（diagExtraFields.foregroundRestoreSkippedReason）。この依頼文の
+    // 「戻すのは次の条件がすべて満たされるときだけ」の各条件に1つずつ対応する。
+    private static final String RESTORE_SKIP_LOCK_ON_FINISH = "lock_on_finish";
+    private static final String RESTORE_SKIP_SCREEN_OFF_AT_START = "screen_off_at_start";
+    private static final String RESTORE_SKIP_NO_FOREGROUND_CAPTURED = "no_foreground_captured";
+    private static final String RESTORE_SKIP_EXCLUDED_TARGET = "excluded_target";
+
     /** 完了時にUnlockAccessibilityServiceへ戻すためのコールバック（exportRunningフラグの解除用）。 */
     interface Listener {
         void onFinished();
@@ -207,6 +254,10 @@ final class LineExportFlow {
     private final boolean armRetryOnFailure;
     private final boolean forcedWhileInUse;
     private final String triggerLabel;
+    /** design.md「取込の後に元の画面へ戻す」節: 開始時の前面パッケージ名。読めていなければnull。 */
+    private final String foregroundAtStart;
+    /** 同節: 開始時に画面が点いていたか。falseなら戻す相手がいないため戻さない。 */
+    private final boolean screenOnAtStart;
     private final Listener listener;
     private final Handler handler = new Handler();
 
@@ -342,12 +393,15 @@ final class LineExportFlow {
      * 毎回載せる。
      */
     LineExportFlow(UnlockAccessibilityService service, boolean lockOnFinish, boolean armRetryOnFailure,
-            boolean forcedWhileInUse, String triggerLabel, Listener listener) {
+            boolean forcedWhileInUse, String triggerLabel, String foregroundAtStart, boolean screenOnAtStart,
+            Listener listener) {
         this.service = service;
         this.lockOnFinish = lockOnFinish;
         this.armRetryOnFailure = armRetryOnFailure;
         this.forcedWhileInUse = forcedWhileInUse;
         this.triggerLabel = triggerLabel == null ? "" : triggerLabel;
+        this.foregroundAtStart = foregroundAtStart;
+        this.screenOnAtStart = screenOnAtStart;
         this.listener = listener;
     }
 
@@ -1129,12 +1183,185 @@ final class LineExportFlow {
         }
     }
 
+    /**
+     * design.md「取込の後に元の画面へ戻す」節（実装指示B）: 戻すかどうかを判定してから
+     * proceedToFinishへ委ねる。書き出しの手順・判定・再試行（success/failedStage・
+     * armRetryOnFailure・RunScheduler呼び出し）はproceedToFinish側で一切変えていない。
+     * 戻す条件（依頼文「次の条件がすべて満たされるとき」）:
+     *   1. 開始時に画面が点いていた（screenOnAtStart==true。寝ている端末には戻す相手がいない）
+     *   2. 終わりに画面を施錠しない経路である（lockOnFinish==false。施錠するなら戻さない）
+     *   3. 覚えた前面が「意味のある相手」である（isRestoreEligibleTarget参照。除外一覧は
+     *      そのメソッド1か所だけに持つ）
+     * どれか1つでも外れたら戻しを試みず、理由をRESTORE_SKIP_*で記録して続行する。
+     */
     private void finish(boolean success, String failedStage) {
+        if (lockOnFinish) {
+            proceedToFinish(success, failedStage, false, null, null, -1L, RESTORE_SKIP_LOCK_ON_FINISH, 0);
+            return;
+        }
+        if (!screenOnAtStart) {
+            proceedToFinish(success, failedStage, false, null, null, -1L, RESTORE_SKIP_SCREEN_OFF_AT_START, 0);
+            return;
+        }
+        if (!isRestoreEligibleTarget(foregroundAtStart)) {
+            String reason = foregroundAtStart == null
+                    ? RESTORE_SKIP_NO_FOREGROUND_CAPTURED : RESTORE_SKIP_EXCLUDED_TARGET;
+            proceedToFinish(success, failedStage, false, null, null, -1L, reason, 0);
+            return;
+        }
+        attemptForegroundRestore(success, failedStage, foregroundAtStart);
+    }
+
+    /**
+     * 戻す相手として「意味のある相手」かどうか（依頼文の除外一覧）。除外一覧はこのメソッド
+     * 1か所だけに持つ（2か所に書かない、という依頼文の指示どおり）。
+     *   - 自分自身（取込アプリ）: 自分に戻す意味が無い
+     *   - LINE本体（LINE_PACKAGE_NAME）: 取込が操作した直後のLINE画面へ戻すのは危険
+     *   - 取込が最後に使うTermux（TERMUX_PACKAGE_NAME）: 今回防ぎたい「置き去り」の相手そのもの
+     *   - ホーム画面のランチャー: 固定のパッケージ名ではなく実機ごとに異なるため、文字列の
+     *     定数では持てない。PackageManagerへ毎回問い合わせて判定する（homeLauncherPackageName）。
+     */
+    private boolean isRestoreEligibleTarget(String packageName) {
+        if (packageName == null || packageName.length() == 0) {
+            return false;
+        }
+        if (packageName.equals(service.getPackageName())) {
+            return false;
+        }
+        if (packageName.equals(LINE_PACKAGE_NAME) || packageName.equals(TERMUX_PACKAGE_NAME)) {
+            return false;
+        }
+        String homeLauncher = homeLauncherPackageName();
+        if (homeLauncher != null && packageName.equals(homeLauncher)) {
+            return false;
+        }
+        return true;
+    }
+
+    /** 実機の既定ホームランチャーのパッケージ名。問い合わせに失敗したらnull（除外しない側に倒す）。 */
+    private String homeLauncherPackageName() {
+        try {
+            PackageManager pm = service.getPackageManager();
+            Intent homeIntent = new Intent(Intent.ACTION_MAIN);
+            homeIntent.addCategory(Intent.CATEGORY_HOME);
+            ResolveInfo info = pm.resolveActivity(homeIntent, 0);
+            ActivityInfo activityInfo = info != null ? info.activityInfo : null;
+            return activityInfo != null ? activityInfo.packageName : null;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "home launcher package lookup failed: " + e);
+            return null;
+        }
+    }
+
+    /**
+     * 1回分のstartActivity呼び出し（初回・出し直し共通の実体。PackageManager#
+     * getLaunchIntentForPackage + FLAG_ACTIVITY_NEW_TASK + startActivity、電話秘書アプリの
+     * OpenAppToolと同じ作法）。例外・候補なしはfalseを返すだけで、ここでは成否を確定しない
+     * （「戻ったこと」は常にpollForegroundRestoreの前面パッケージ名の再読み取りで判定する）。
+     */
+    private boolean launchForegroundTarget(String targetPackage) {
+        try {
+            PackageManager pm = service.getPackageManager();
+            Intent intent = pm.getLaunchIntentForPackage(targetPackage);
+            if (intent != null) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                service.startActivity(intent);
+                return true;
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "foreground restore startActivity failed: " + e);
+        }
+        return false;
+    }
+
+    /**
+     * 戻しを実行する。この呼び出しがAndroidに黙って止められる可能性があるため（依頼文参照）、
+     * startActivity自体の例外有無では成否を判断しない。実際に前面になったかは
+     * pollForegroundRestoreで前面パッケージ名を読み直して判定する。
+     */
+    private void attemptForegroundRestore(final boolean success, final String failedStage,
+            final String targetPackage) {
+        long restoreStartedAt = System.currentTimeMillis();
+        boolean launched = launchForegroundTarget(targetPackage);
+        if (!launched) {
+            // startActivity自体が例外・候補なしで出せなかった明確な失敗。再読み取りをしても
+            // 戻るはずがないため、ここで確定して終える（「待てば直る」種類ではない）。
+            proceedToFinish(success, failedStage, true, targetPackage, Boolean.FALSE,
+                    System.currentTimeMillis() - restoreStartedAt, null, 0);
+            return;
+        }
+        pollForegroundRestore(success, failedStage, targetPackage, restoreStartedAt, restoreStartedAt, 0);
+    }
+
+    /**
+     * 戻った先が実際に前面になったかを、前面パッケージ名を再読み取りして確認する
+     * （依頼文「『戻ったこと』は例外の有無で判断しない」「前面のパッケージ名を実際に読み直して、
+     * 目的のアプリになったかで判定する」）。RESTORE_WAIT_TIMEOUT_MSに達しても一致しなければ
+     * 失敗のまま続行する（取込の成否判定には一切影響させない）。
+     *
+     * 2026-12-01実機実測（PO報告）: startActivity自体は止められていなかったが、13ms後に
+     * 別アプリ（Termux自身の、ファイル受信を合図にした自分のstartActivity）が被せてきて
+     * 前面を奪った。見張るだけでは勝てないため、待ちの上限の中で前面が目的のアプリでなければ
+     * RESTORE_RELAUNCH_INTERVAL_MSごとに出し直す（無制限に連打しない。間隔はこの定数1か所
+     * だけで持つ）。lastLaunchAtMs/relaunchCountはこのポーリング連鎖専用の状態で、出し直した
+     * 回数（relaunchCount、初回のattemptForegroundRestoreは含まない）をlogExportEndへ記録する。
+     */
+    private void pollForegroundRestore(final boolean success, final String failedStage,
+            final String targetPackage, final long restoreStartedAt, final long lastLaunchAtMs,
+            final int relaunchCount) {
+        String currentForeground = NodeOps.currentForegroundPackageName(service);
+        boolean matched = targetPackage.equals(currentForeground);
+        long now = System.currentTimeMillis();
+        long elapsed = now - restoreStartedAt;
+        if (matched || elapsed >= RESTORE_WAIT_TIMEOUT_MS) {
+            proceedToFinish(success, failedStage, true, targetPackage, Boolean.valueOf(matched), elapsed,
+                    null, relaunchCount);
+            return;
+        }
+        long nextLastLaunchAtMs = lastLaunchAtMs;
+        int nextRelaunchCount = relaunchCount;
+        if (now - lastLaunchAtMs >= RESTORE_RELAUNCH_INTERVAL_MS) {
+            // 被せられて負けた分の出し直し。launchForegroundTargetの戻り値は見ない
+            // （判定は常に次の読み直しでmatchedを見るだけにする。依頼文の方針どおり）。
+            launchForegroundTarget(targetPackage);
+            nextLastLaunchAtMs = now;
+            nextRelaunchCount = relaunchCount + 1;
+        }
+        final long scheduledLastLaunchAtMs = nextLastLaunchAtMs;
+        final int scheduledRelaunchCount = nextRelaunchCount;
+        schedule("foregroundRestorePoll", RESTORE_POLL_MS, new Runnable() {
+            @Override
+            public void run() {
+                pollForegroundRestore(success, failedStage, targetPackage, restoreStartedAt,
+                        scheduledLastLaunchAtMs, scheduledRelaunchCount);
+            }
+        });
+    }
+
+    /**
+     * finish()の本体。design.md「取込の後に元の画面へ戻す」節に基づき、戻しの判定・実行が
+     * 終わった後（戻さない場合は即時）にここへ来る。ここより下は依頼文の「書き出しの手順・
+     * 判定・再試行は1行も変えない」対象そのもので、restoreForeground関連の6引数は
+     * logExportEndへの記録以外の用途に一切使わない（成否判定・再試行判定には影響させない）。
+     * restoreRelaunchCountはPO報告（2026-12-01実機実測）への対応: pollForegroundRestoreが
+     * 被せられて出し直した回数（試みなかった回・初回の出し直し無しに終わった回は0）。
+     */
+    private void proceedToFinish(boolean success, String failedStage, boolean restoreAttempted,
+            String restoreTarget, Boolean restoreSucceeded, long restoreMs, String restoreSkippedReason,
+            int restoreRelaunchCount) {
         // 自動取り込み中バナーを消す。施錠前の待ち（LOCK_DELAY_AFTER_EDIT_MS・
         // drainCallbackSummary、このあとのlockOnFinish分岐）には一切触れない。自動操作
         // 自体が終わった時点（finish()が呼ばれた時点）で消す、という解釈であり、画面施錠
         // （lockOnFinish==trueの場合は数秒後）より先に消えることがある（design.md追補
         // 「実行中の表示」参照）。
+        //
+        // design.md「取込の後に元の画面へ戻す」節（実装指示B）: 戻しを試みた回はproceedToFinish
+        // に来る時点（attemptForegroundRestore/pollForegroundRestoreが既に終わっている）まで
+        // バナーを出し続けており、ここでの除去が「戻し終わった後」になる。これにより「覆いが
+        // 消えた＝終わって元の画面に戻った」という合図として使える（依頼文の要求どおり）。
+        // 戻しの待ち上限（RESTORE_WAIT_TIMEOUT_MS）はRunStatusOverlay#BLOCKING_AUTO_REMOVE_MS
+        // （60秒の強制撤去タイマー）より十分短い値にしてあるため、この遅延自体が強制撤去を
+        // 誘発することは無い（定数のコメント参照）。
         overlayRemoved = overlay.remove(service);
 
         // stopWindowRecording()は履歴をクリアするため、読むのはその前に行う（診断用。
@@ -1194,7 +1421,9 @@ final class LineExportFlow {
                         releaseWakeLock();
                         postResultNotification(service, title, bodyBeforeLock);
                         logExportEnd(success, failedStage, elapsed, elapsedUptime, null,
-                                wakeHeldAtEnd, wakeHeldMs, seenPackages);
+                                wakeHeldAtEnd, wakeHeldMs, seenPackages,
+                                restoreAttempted, restoreTarget, restoreSucceeded, restoreMs,
+                                restoreSkippedReason, restoreRelaunchCount);
                         // design.md追補 2026-10-09「取り込み失敗後に30分空いていた問題」と同じ
                         // 再試行。armRetryOnFailure==true（本番実行）のときだけ張る。
                         if (!success && armRetryOnFailure) {
@@ -1221,7 +1450,8 @@ final class LineExportFlow {
             releaseWakeLock();
             postResultNotification(service, title, bodyBeforeLock);
             logExportEnd(success, failedStage, elapsed, elapsedUptime, null, wakeHeldAtEnd, wakeHeldMs,
-                    seenPackages);
+                    seenPackages, restoreAttempted, restoreTarget, restoreSucceeded, restoreMs,
+                    restoreSkippedReason, restoreRelaunchCount);
             // armRetryOnFailure==falseのため実際には呼ばれないが、lockOnFinish==trueの経路
             // （下記）と対称に条件を書いておく（design.md追補 2026-10-10の指示どおり）。
             if (!success && armRetryOnFailure) {
@@ -1266,7 +1496,9 @@ final class LineExportFlow {
                 String finalBody = bodyBeforeLock + " / " + gestureSummary + " / 施錠:" + locked;
                 postResultNotification(service, title, finalBody);
                 logExportEnd(success, failedStage, elapsed, elapsedUptime, Boolean.valueOf(locked),
-                        wakeHeldAtEnd, wakeHeldMs, seenPackages);
+                        wakeHeldAtEnd, wakeHeldMs, seenPackages,
+                        restoreAttempted, restoreTarget, restoreSucceeded, restoreMs, restoreSkippedReason,
+                        restoreRelaunchCount);
                 // design.md追補 2026-10-09「取り込み失敗後に30分空いていた問題」: 5分後に
                 // 再試行を予約する。armRetryOnFailure==true（本番実行）のときだけ対象
                 // （design.md追補2026-10-10でlockOnFinishと分離。checkResult()からの
@@ -1300,9 +1532,17 @@ final class LineExportFlow {
      * （design.md追補「遅い回の原因確定のための計測追加」）。
      * seenPackages（design.md追補 2026-11-27）はfinish()が失敗時だけ計算した値（成功時は
      * null）。ここでトップレベルに1回だけ出す。
+     *
+     * restoreAttempted以下6つはdesign.md「取込の後に元の画面へ戻す」節の記録（依頼文
+     * 「結果を必ず記録する: 戻しを試みたか・戻った先が実際に前面になったか・何秒かかったか・
+     * なぜ戻さなかったか」に対応）。戻しを試みなかった回はrestoreSkippedReasonだけを出す。
+     * restoreRelaunchCountはPO報告（2026-12-01実機実測: 戻した直後に別アプリ(Termux自身)に
+     * 被せられた）への対応で、pollForegroundRestoreが出し直した回数。試みた回だけ出す。
      */
     private void logExportEnd(boolean success, String failedStage, long elapsedMs, long elapsedUpMs,
-            Boolean locked, boolean wakeHeldAtEnd, long wakeHeldMs, String seenPackages) {
+            Boolean locked, boolean wakeHeldAtEnd, long wakeHeldMs, String seenPackages,
+            boolean restoreAttempted, String restoreTarget, Boolean restoreSucceeded, long restoreMs,
+            String restoreSkippedReason, int restoreRelaunchCount) {
         String nextTrigger = SchedulerStore.getPendingNextTrigger(service);
         Long nextAtMs = null;
         if (nextTrigger != null) {
@@ -1350,6 +1590,24 @@ final class LineExportFlow {
             // 施錠を試みていないのでnull（既存どおりlogExportEnd呼び出し側でnullを渡す）。
             if (!lockOnFinish) {
                 extraFields.put("lockSkipped", true);
+            }
+            // design.md「取込の後に元の画面へ戻す」節。戻しを試みた回だけtarget/succeeded/msを
+            // 出し、試みなかった回はskippedReasonだけを出す（依頼文の記録要件どおり）。
+            extraFields.put("foregroundRestoreAttempted", restoreAttempted);
+            if (restoreAttempted) {
+                extraFields.put("foregroundRestoreTarget", restoreTarget);
+                if (restoreSucceeded != null) {
+                    extraFields.put("foregroundRestoreSucceeded", restoreSucceeded.booleanValue());
+                }
+                if (restoreMs >= 0) {
+                    extraFields.put("foregroundRestoreMs", restoreMs);
+                }
+                // PO報告（2026-12-01実機実測）対応: 被せられて出し直した回数（初回の
+                // attemptForegroundRestoreは含まない。0なら出し直し不要だったか、出し直しの
+                // 余地なく上限に達した）。
+                extraFields.put("foregroundRestoreRelaunchCount", restoreRelaunchCount);
+            } else if (restoreSkippedReason != null) {
+                extraFields.put("foregroundRestoreSkippedReason", restoreSkippedReason);
             }
         } catch (JSONException e) {
             Log.w(TAG, "export end extra fields build failed: " + e);
