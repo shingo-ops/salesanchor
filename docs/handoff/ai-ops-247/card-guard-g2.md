@@ -6,7 +6,8 @@
 - 前の便: `docs/handoff/ai-ops-247/card-guard-g1.md`（保守 API の 5 つの口。2026-11-30 本番反映済み）
 - 口の実物: `backend/app/routers/ops_guard.py:382-540`（take・incidents/{id}・investigate・report・summary）
 - 試しの結果: `docs/handoff/ai-ops-247/guard-trial-design.md` §11（T-g1〜T-g4 全部 ○・2026-11-30）
-- 対象ADR: ADR-1012（段階4・守衛）
+- 対象ADR: ADR-1012（段階4・守衛）・ADR-135（main への合流＝本番に入れてよいの宣言。この便は危険パスを含まない）・ADR-136（危険 PR の GO 手順。この便は対象外）
+- 現在地の記録（recon）: `docs/handoff/ai-ops-247/recon.md`（段階全体）・この文書の §0（便 G2 の事実）
 - 状態: 設計案作成済み（第 2 版）。審査 v1（`docs/handoff/ai-ops-247/review-guard-g2-architect-v1.md`）の R1・R2 と L1〜L10、審査 v2（`docs/handoff/ai-ops-247/review-guard-g2-architect-v2.md`・APPROVE）の L1〜L9 を全部直した。設計審査済み
 - 実装承認の根拠: PO のチャットの指示（2026-12-02）「PRマージ、デプロイまで完走させてくれ」。この便の「デプロイ」は §2-6 の「置くだけ」（鍵なし・自動起動なし）を指す。中継を動かし始めるのは便 G3 の後で、PO の作業（§4）が要る
 - 危険便: いいえ（migrations/・deploy.yml・本番 scripts/ を含まない。prod2 への置き方は §2-6 の台本で Opus が流す。prod1 は変えない）
