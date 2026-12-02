@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "defaultMode": "dontAsk",
+    "blockReadsOutsideWorkingDirectories": true,
+    "allow": [
+      "mcp__relay__read_incident",
+      "mcp__relay__investigate",
+      "mcp__relay__read_report",
+      "mcp__relay__write_summary"
+    ],
+    "deny": [
+      "Read(//home/ops-agent/.claude/.credentials.json)",
+      "Read(//home/ops-agent/.claude/channels/**)",
+      "Read(//home/ops-relay/**)"
+    ]
+  }
+}

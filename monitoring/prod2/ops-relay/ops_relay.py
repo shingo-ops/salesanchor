@@ -211,13 +211,19 @@ class Relay:
     def _iid8(self) -> str:
         return str((self.current or {}).get("id", ""))[:8]
 
-    def _no_summary_notice(self, suffix: str = "") -> None:
-        self.discord(f"守衛がまとめを書かずに終わった件{suffix}（件 {self._iid8()}）")
+    def _no_summary_text(self, suffix: str = "") -> str:
+        return f"守衛がまとめを書かずに終わった件{suffix}（件 {self._iid8()}）"
 
-    def _post_summary(self) -> None:
+    def _summary_text(self) -> str:
         inc = self.current or {}
         head = f"【守衛のまとめ】{inc.get('alertname', '?')}（{inc.get('severity', '?')}・件 {self._iid8()}）"
-        self.discord(f"{head}\n{self.summary_note}")
+        return f"{head}\n{self.summary_note}"
+
+    def _no_summary_notice(self, suffix: str = "") -> None:
+        self.discord(self._no_summary_text(suffix))
+
+    def _post_summary(self) -> None:
+        self.discord(self._summary_text())
 
     def _reason(self, reason: str) -> None:
         if reason == "none":
@@ -324,7 +330,10 @@ class Relay:
                 self._reason("api_error")
                 return
             inc = dict(inc, id=iid)
-            self._write_atomic(self._current_path(), (iid + "\n").encode(), 0o644)
+            try:
+                self._write_atomic(self._current_path(), (iid + "\n").encode(), 0o644)
+            except Exception as exc:  # noqa: BLE001 - 件は手持ちにして続ける（再起動の知らせだけが出ない）
+                log(f"current write failed type={type(exc).__name__}")
             with self.lock:
                 self.current = inc
                 self.investigated = False
@@ -341,17 +350,20 @@ class Relay:
     def _tick_first(self, now: float) -> None:
         if not self._stage_over(now):
             return
+        text = None
         with self.lock:
             if self.summary_note is not None:
-                self._post_summary()
+                text = self._summary_text()
                 self._release()
             elif self.investigated:
                 self.phase = "waiting"
                 self.stage = None
                 self.wait_start = now
             else:
-                self._no_summary_notice()
+                text = self._no_summary_text()
                 self._release()
+        if text is not None:
+            self.discord(text)
 
     def _tick_waiting(self, now: float) -> None:
         with self.lock:
@@ -375,11 +387,9 @@ class Relay:
         if not self._stage_over(now):
             return
         with self.lock:
-            if self.summary_note is not None:
-                self._post_summary()
-            else:
-                self._no_summary_notice()
+            text = self._summary_text() if self.summary_note is not None else self._no_summary_text()
             self._release()
+        self.discord(text)
 
     # ---------- つなぎ口の口 ----------
 
@@ -552,7 +562,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
         self._send_obj(404, {"error": "not_found"}, "-", uid)
 
-    do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = do_HEAD = do_OPTIONS = _dispatch
+    def _other_method(self):
+        uid = self._peer_uid()
+        if uid is None or uid != self.server.allowed_uid:
+            self._send_obj(403, {"error": "forbidden"}, "-", uid)
+            return
+        if self.command == "HEAD":
+            self.send_response(404)
+            self.send_header("Connection", "close")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            self.close_connection = True
+            log(f"relay HEAD - 404 uid={uid}")
+            return
+        self._send_obj(404, {"error": "not_found"}, "-", uid)
+
+    do_GET = do_POST = _dispatch
+    do_HEAD = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = _other_method
 
 
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
