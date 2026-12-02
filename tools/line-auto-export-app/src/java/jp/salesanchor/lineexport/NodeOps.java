@@ -171,6 +171,23 @@ final class NodeOps {
         return sb.toString();
     }
 
+    /**
+     * 現在の前面パッケージ名（design.md「取込の後に元の画面へ戻す」節・実装指示B）。
+     * {@link #activeWindowRootExcludingSelf}をそのまま使う（新しい読み取り手段は作らない。
+     * 自分自身のウィンドウ（実行中バナー等）は既存の除外ロジックにより対象にならない）。
+     * 読めない・例外時はnull。
+     */
+    static String currentForegroundPackageName(AccessibilityService service) {
+        try {
+            AccessibilityNodeInfo root = activeWindowRootExcludingSelf(service);
+            CharSequence pkg = root != null ? root.getPackageName() : null;
+            return pkg != null ? pkg.toString() : null;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "foreground package lookup failed: " + e);
+            return null;
+        }
+    }
+
     static AccessibilityNodeInfo searchNode(AccessibilityNodeInfo node, String label) {
         if (node == null) {
             return null;

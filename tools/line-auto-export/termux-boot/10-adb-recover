@@ -1,0 +1,15 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# 端末起動時に「ADB自動復旧の見張り番」を立てる。PO決定 2026-11-29。
+#
+# なぜこの形か（すべて2026-11-29の実測にもとづく）:
+#  - ADBの入口（無線デバッグ）自体は、起動後の初回解錠のあとに端末アプリが自分で開け直す
+#    （実績4回）。足りないのは「新しいポートを探して繋ぐ」手元側の役だけなので、それを立てる。
+#  - adb は Termux 側に無く、作業環境(proot/ubuntu)の /usr/bin/adb だけにある。版も違う
+#    （proot 34.0.5 / Termux候補 37.0.0）ので、同じ窓口を奪い合わないよう Termux 側には
+#    adb を入れず、proot に入って同じ adb を使う。
+#  - 見張り番の本体とログは /root/line-auto-export/（Termux側から見ると
+#    .../containers/ubuntu/rootfs/root/line-auto-export/）＝同じ実体（inode一致）。正本は1つ。
+#  - termux-wake-lock は意図的に使わない。電池切れで端末が落ちた実績があるため
+#    （2026-11-28 00:24 の電源断）、常時スリープ禁止の代償は取らない。
+#    眠りで見張り番が止まっても、Claudeセッション開始時のフックが立て直す（二重の備え）。
+exec proot-distro login ubuntu --shared-tmp -- bash /root/line-auto-export/adb-recover-loop.sh

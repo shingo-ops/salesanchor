@@ -115,75 +115,131 @@ def _deny_norm(v):
 
 
 def ref_allow_check(hi, t, ti, st, sid, tab_id, tiers, now):
-    """設計 §5 の条件0〜6（6は5より先）。(True, info) か (False, None)。中で例外が出たら (False, None)。"""
+    """設計 §5 の条件0〜6（6は5より先）。(True, info) か (False, "<理由の名>")。中で例外が出たら (False, "error")。"""
     try:
         ra = tiers["ref_allow"]
         # 0
         if "agent_id" in hi:
-            return False, None
+            return False, "agent"
         # 1
         if t != "computer" or ti.get("action") != "left_click" or not set(ti.keys()) <= _REF_KEYS:
-            return False, None
+            return False, "shape"
         ref = ti.get("ref")
         if not isinstance(ref, str) or not _REF_RE.match(ref) or tab_id is None:
-            return False, None
+            return False, "shape"
         # 2
         tabinfo = st.tab(sid, tab_id)
         if not tabinfo or tabinfo.get("status") != "verified" or not isinstance(tabinfo.get("url"), str):
-            return False, None
+            return False, "tab"
         p = cm.parse_url(tabinfo["url"])
         if not p or p["scheme"] != "https" or p["host"] not in ra["hosts"]:
-            return False, None
+            return False, "tab"
         # 3
         r = st.refs(sid, tab_id)
         if r is None:
-            return False, None
+            return False, "no_map"
         now_ts = now.timestamp()
         if r["url"] != tabinfo["url"]:
-            return False, None
+            return False, "url_changed"
         age = now_ts - r["ts"]
         if age < 0 or age > ra["max_age_sec"]:
-            return False, None
+            return False, "too_old"
         if r["epoch"] != st.epoch(sid, tab_id):
-            return False, None
+            return False, "epoch"
         tts = tabinfo.get("ts")
         if isinstance(tts, bool) or not isinstance(tts, (int, float)) or not tts > r["ts"]:
-            return False, None
+            return False, "order"
         stale = cm.refs_stale_ts()
         if stale is not None and not stale < r["ts"]:
-            return False, None
+            return False, "stale"
         # 4（番号が返事の全部の文字で1回だけ出たものだけを覚えてあるので、覚えの中にあることが条件）
         e = r["entries"].get(ref)
         if not isinstance(e, dict):
-            return False, None
+            return False, "not_in_map"
         role, name, href = e.get("role"), e.get("name"), e.get("href")
         if not isinstance(role, str) or not isinstance(name, str) or not isinstance(href, str):
-            return False, None
+            return False, "not_in_map"
         # 6（5より先）
         deny = [_deny_norm(w) for w in ra["deny_words"]]
         for v in (name, href):
             nv = _deny_norm(v)
             if any(w and w in nv for w in deny):
-                return False, None
+                return False, "deny_word"
         # 5
         info = {"ref_role": role, "ref_deny_checked": True}
         if role == "button":
             if name not in ra["button_names"]:
-                return False, None
+                return False, "not_listed"
             info["ref_name"] = name
         elif role == "tab":
             if not name or not ra["allow_tab_role"]:
-                return False, None
+                return False, "not_listed"
             info["ref_name_len"] = len(name)
         elif role == "link":
             if href not in ra["link_paths"]:
-                return False, None
+                return False, "not_listed"
             info["ref_href"] = href
         else:
-            return False, None
+            return False, "not_listed"
         return True, info
     except Exception:
-        return False, None
+        return False, "error"
+
+
+_DETAIL_KEYS = ("tab_id", "tab_status", "site", "site_path", "click_by", "ref_role", "ref_name", "ref_name_masked",
+                "ref_href", "ref_href_listed", "ref_name_len")
+
+
+def _log_detail(rec, st, sid, tab_id, ti, tiers):
+    """記録に「どのサイトで・どう押したか・何を押したか」の欄を足す（便L）。判定には使わない。返り値なし。"""
+    ra = tiers["ref_allow"]
+    rec["tab_id"] = tab_id
+    tabinfo = st.tab(sid, tab_id) if tab_id is not None else None
+    status = tabinfo.get("status") if isinstance(tabinfo, dict) else None
+    tab_status = status if status in ("verified", "unknown") else "none"
+    rec["tab_status"] = tab_status
+    site, parsed = None, None
+    if tab_status == "verified":
+        parsed = cm.parse_url(tabinfo.get("url"))
+        if parsed:
+            site = parsed["host"]
+    rec["site"] = site
+    if site is not None and site in ra["hosts"]:
+        rec["site_path"] = parsed["path"]
+    if "ref" in ti:
+        click_by = "ref"
+    elif "coordinate" in ti or "start_coordinate" in ti:
+        click_by = "coordinate"
+    else:
+        click_by = "none"
+    rec["click_by"] = click_by
+    if click_by != "ref" or tab_id is None:
+        return
+    r = st.refs(sid, tab_id)
+    if not isinstance(r, dict):
+        return
+    ents = r.get("entries")
+    e = ents.get(ti.get("ref")) if isinstance(ents, dict) and isinstance(ti.get("ref"), str) else None
+    if not isinstance(e, dict):
+        return
+    role, name, href = e.get("role"), e.get("name"), e.get("href")
+    if not isinstance(role, str):
+        return
+    rec["ref_role"] = role
+    if role == "button":
+        if isinstance(name, str):
+            if cm.looks_like_card(name) or cm.has_secret(name, tiers):
+                rec["ref_name_masked"] = True
+            else:
+                rec["ref_name"] = name[:80]
+    elif role == "link":
+        if isinstance(href, str) and href in ra["link_paths"]:
+            rec["ref_href"] = href
+        else:
+            rec["ref_href_listed"] = False
+    elif role == "tab":
+        if isinstance(name, str):
+            rec["ref_name_len"] = len(name)
 
 
 def _iso(now):
@@ -281,6 +337,12 @@ def _decide(hi, now, consent_home):
     if tier == 2:
         try:
             with cm.State() as st:
+                try:
+                    _log_detail(rec, st, sid, tab_id, ti, tiers)
+                except Exception:
+                    for k in _DETAIL_KEYS:
+                        rec.pop(k, None)
+                    rec["log_detail_error"] = True
                 if cls.get("lowerable") and tab_id is not None:
                     tabinfo = st.tab(sid, tab_id)
                     if tabinfo and tabinfo.get("status") == "verified":
@@ -288,6 +350,7 @@ def _decide(hi, now, consent_home):
                 ref_ok, ref_info = False, None
                 if not verified_local:
                     ref_ok, ref_info = ref_allow_check(hi, t, ti, st, sid, tab_id, tiers, now)
+                rec["ref_check"] = "skipped" if verified_local else ("ok" if ref_ok else (ref_info or "error"))
                 if verified_local:
                     tier, reason = 1, "local_exception"
                 elif ref_ok:

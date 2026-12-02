@@ -1,0 +1,40 @@
+[Unit]
+Description=ops-relay (guard relay between maintenance API, guard waker and Discord)
+Documentation=https://github.com/shingo-ops/salesanchor/blob/main/docs/handoff/ai-ops-247/card-guard-g2.md
+# 鍵が無ければ起動しない（便 G2 では鍵を置かないので起動しない）
+ConditionPathExists=/home/ops-relay/guard-token
+ConditionPathExists=/home/ops-relay/discord-webhook
+After=network-online.target
+Wants=network-online.target
+# 落ち続けて指示書の取得と起動時の知らせを繰り返さない（ops-agent と同じ）
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+User=ops-relay
+Group=ops-relay
+SupplementaryGroups=ops-guard-sock
+ExecStart=/usr/bin/python3 -I /opt/ops-relay/ops_relay.py
+Restart=on-failure
+RestartSec=30
+
+StateDirectory=ops-relay
+StateDirectoryMode=0755
+RuntimeDirectory=ops-relay
+RuntimeDirectoryMode=0755
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+MemoryMax=200M
+MemorySwapMax=0
+OOMScoreAdjust=500
+
+# 網: 内側・prod2 自身を塞ぎ、名前を引く 127.0.0.53 だけ開ける（49.212.137.46 の保守 API は塞がない）
+IPAddressDeny=127.0.0.0/8 ::1/128 169.254.0.0/16 fe80::/64 224.0.0.0/4 ff00::/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 49.212.160.98
+IPAddressAllow=127.0.0.53
+
+[Install]
+# この便では enable しない（便 G3 の後・PO の作業）
+WantedBy=multi-user.target

@@ -18,7 +18,14 @@ lo,hi=int(sys.argv[1]),int(sys.argv[2])
 def probe(p):
     s=socket.socket(); s.settimeout(0.15)
     try:
-        s.connect(('127.0.0.1',p)); return p
+        s.connect(('127.0.0.1',p))
+        # 自己接続の除外（2026-11-29実機確認）: source port が偶然 p と同じ番号を引くと、
+        # p に待ち受けが無くても自分自身への connect が成功してしまう。走査ごとに毎回
+        # 違う1ポートが誤検出として出るのはこれが原因。getsockname()のポート番号が p と
+        # 同じならそれは自己接続であり、本物の待ち受けではないので候補から外す。
+        if s.getsockname()[1] == p:
+            return None
+        return p
     except Exception: return None
     finally: s.close()
 with ThreadPoolExecutor(max_workers=600) as ex:
@@ -29,6 +36,7 @@ scan_rc=$?
 # 走査自体が失敗/タイムアウトした場合（python3が無い、timeout 180 で打ち切られた等）。
 [ "$scan_rc" -ne 0 ] && exit 1
 # 走査範囲に待ち受けポートが1つも無い＝ワイヤレスデバッグOFF、またはWi-Fi未接続。
+# または adb_wifi_enabled が1のまま adbd が死んだ状態（2026-11-27実機確認、cycleで復旧）。
 [ -z "$candidates" ] && exit 2
 
 for p in $candidates; do
