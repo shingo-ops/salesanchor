@@ -21,14 +21,24 @@ fi
 
 read -rs -p "守衛の鍵を貼って Enter（画面に出ません）: " TOKEN
 echo
-TOKEN="${TOKEN//[[:space:]]/}"
+TOKEN="${TOKEN#"${TOKEN%%[![:space:]]*}"}"
+TOKEN="${TOKEN%"${TOKEN##*[![:space:]]}"}"
+if [[ "${TOKEN}" =~ [[:space:]] ]]; then
+  echo "NG: 値の中に空白があります。止めます。" >&2
+  exit 1
+fi
 if [ -z "${TOKEN}" ]; then
   echo "NG: 守衛の鍵が空です。止めます。" >&2
   exit 1
 fi
 read -rs -p "Discord の webhook を貼って Enter（画面に出ません）: " HOOK
 echo
-HOOK="${HOOK//[[:space:]]/}"
+HOOK="${HOOK#"${HOOK%%[![:space:]]*}"}"
+HOOK="${HOOK%"${HOOK##*[![:space:]]}"}"
+if [[ "${HOOK}" =~ [[:space:]] ]]; then
+  echo "NG: 値の中に空白があります。止めます。" >&2
+  exit 1
+fi
 if [ -z "${HOOK}" ]; then
   echo "NG: webhook が空です。止めます。" >&2
   exit 1
