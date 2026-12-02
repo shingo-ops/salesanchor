@@ -5,7 +5,7 @@
 
 - あるべき姿（PO の言葉のみ・正本）: [ideal-state.md](./ideal-state.md)
 - KGI（合格の見方）: [kgi.md](./kgi.md)
-- ステータス: 段1（WhatsApp の送受信＋広告フォームのリード）の KGI を PO 承認（2026-11-30）。recon・設計は未着手。実装は Messenger/Instagram の審査（2026-11-23 申請・審査中）が通ってから始める。
+- ステータス: 段1（WhatsApp の送受信＋広告フォームのリード）の KGI を PO 承認（2026-11-30）。送り事項5件の答えを記録（2026-12-02、kgi.md）。次は便1-A（WhatsApp）の recon（まだ無し）。実装は Messenger/Instagram の審査（2026-11-23 申請・審査中）が通ってから始める。
 
 ## 子文書（この仕様書にぶら下がる文書）
 - この仕様書を作ったときの記録: [recon](../../handoff/meta-integration-spec-bin1-kgi/recon.md)・[design](../../handoff/meta-integration-spec-bin1-kgi/design.md)
