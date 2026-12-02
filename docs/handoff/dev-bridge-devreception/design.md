@@ -6,7 +6,7 @@
 | 状態 | 設計（2026-12-02）。実装はこの PR の差分そのもの |
 | 対象ADR | ADR-1094（電話秘書の受付を VPS に置く。入口・置き場・付け足しの作法の正本）／ADR-137（nginx 設定変更時の作り直しと自動の戻し）／ADR-133（変数経由の `proxy_pass` と resolver）／ADR-1052（nginx の設定検査） |
 | 設計仕様書 | 対象外（この変更は既存の入口に経路を足すだけで、新しい業務領域の仕様を作らない） |
-| 仕組みの正本 | `GEN-RYU-System/phone-secretary` の `docs/dev-bridge/design.md`（方式の比較・OAuth の方式・実測） |
+| 仕組みの正本 | `GEN-RYU-System/phone-secretary` の docs/dev-bridge/design.md（別リポジトリ）（方式の比較・OAuth の方式・実測） |
 | 相方 | [recon.md](recon.md)・[review-opus.md](review-opus.md) |
 
 ## 1. 決めたこと
@@ -80,9 +80,9 @@ nginx は中身（乱数）を知らずには振り分けられない。そこ�
 
 | 段 | 足すもの | 失敗したときの振る舞い |
 |---|---|---|
-| 完成品の受け取り | `pull-images.sh` に開発口のひとかたまり | 警告を出して**本体の反映は続ける** |
-| 起こす | `deploy.yml` の段 `Start phone-secretary-devreception` | `continue-on-error`＋`exit 0`。**アプリも電話秘書も止めない** |
-| 合言葉 | `deploy.yml` の段 `Setup devreception passphrase from secret` | 秘密が未登録なら何もしない（認可画面は拒否のまま） |
+| 完成品の受け取り | `scripts/deploy/pull-images.sh` に開発口のひとかたまり | 警告を出して**本体の反映は続ける** |
+| 起こす | `.github/workflows/deploy.yml` の段 `Start phone-secretary-devreception` | `continue-on-error`＋`exit 0`。**アプリも電話秘書も止めない** |
+| 合言葉 | `.github/workflows/deploy.yml` の段 `Setup devreception passphrase from secret` | 秘密が未登録なら何もしない（認可画面は拒否のまま） |
 
 **未設定のときに何も起きないこと**を設計の要にした。
 
@@ -122,3 +122,27 @@ nginx は中身（乱数）を知らずには振り分けられない。そこ�
 4. ChatGPT に**別のコネクタ**として登録（住所は開発口の MCP の URL。鍵の取り方は ChatGPT が自分で見つける）
 
 **1〜3 が済むまで、この PR は本番の振る舞いを変えない。**
+
+## 7. 外部・過去事例の参照と我々への応用
+
+| 出どころ | 何を学んだか | この設計への応用 |
+|---|---|---|
+| **自リポジトリ ADR-1094（電話秘書の受付を VPS へ）** | 付け足しの機能は「専用の compose ファイル＋別プロジェクト名＋`.github/workflows/deploy.yml` の専用の段」で起こし、**失敗してもアプリの反映を止めない**（`continue-on-error`＋警告だけ出して `exit 0`） | その形をそのまま写した。本体の `docker-compose.yml` に足す当初案は捨てた |
+| **自リポジトリ 2026-11-30 の本番停止（受付が503を返し続けた）** | 真因は「意図（どの完成品を使うつもりか）」と「現物（`docker compose up` が実際に見た image）」が噛み合っていなかったこと | 起こす段で `docker inspect` して**実際に起きた容器の完成品**をログに残す |
+| **自リポジトリ #5863 の実測** | 倉庫の鍵は「受け取りの間だけ」置く作法なので、容器を起こす段で `docker pull` しても**ログインしておらず必ず失敗する** | 完成品の受け取りは `scripts/deploy/pull-images.sh`（鍵がある段）に置いた |
+| **自リポジトリ ADR-137・ADR-1052（nginx の設定配備）** | `nginx/**` の変更は、本番と同じ取り付けで `nginx -t` を通してから作り直し、443 がダメなら自動で元に戻す | 入口の追加はこの仕組みに乗せる。手元でも同じ検査（偽の証明書＋`nginx -t`＋421の数え合わせ）を先に通した |
+| **自リポジトリ ADR-1055（置き場の所有者）** | 容器は `appuser` で動くので、host 側の `mkdir` のままだと受付が `path.txt` を書けず起動を繰り返す | 起こす段に `chown` を入れた |
+| **RFC 9728 / RFC 8414（OAuth のメタデータ）** | 保護対象リソースは「resource のパスに well-known を挿入する」書式を許す。認可サーバーの情報も同様にパス挿入形が使える | 接尾辞つき（`.../devbridge/...`）の2経路だけを開発口へ振り、**接尾辞なしの素のパスは今までどおり秘書だけが答える**ので曖昧さが残らない |
+| **外部（OpenAI 公式 "custom MCP server" ドキュメント）** | ChatGPT のコネクタで選べる認証は「OAuth」「認証なし」「OAuthまたは認証なし」の3つだけで、**静的トークンの入力欄が無い** | 固定トークンで繋ぐ案は成立しないと判明。開発口が自分で OAuth 2.1 を発行する形にした（認証の実装は電話秘書と同じ1つのファイルを使い回す） |
+
+## 8. 維持の仕組み（壊れたら気づける形）
+
+| 守りたいこと | 気づく仕組み | 壊すと何が起きるか |
+|---|---|---|
+| 入口の設定が壊れていない | `.github/workflows/nginx-config-check.yml`（PR ごと）＋ `.github/workflows/deploy.yml` の作り直し時の `nginx -t` と自動の戻し（ADR-137・ADR-1052） | PR が赤になる。配備時なら自動で元の設定に戻る |
+| 421 の書き忘れが無い | `backend/tests/ops/test_nginx_case_api_guard.py`（11件） | PR が赤になる |
+| `.github/workflows/deploy.yml` に `pull_request` を足していない | `.github/workflows/workflow-lint.yml` の整合性検査 | PR が赤になる |
+| 開発口の鍵の置き場が秘書のものと混ざらない | **開発口が起動時に検査**し、開発口の置き場の外を指していたら起動を中止する（仕組みの正本側の実装） | 容器が起きず、警告が残る（秘書は無事） |
+| 開発口から DB・redis に届かない | 起こす段の probe（届いたら警告。K4 と同じ） | 配備のログに警告が出る |
+| 「意図」と「現物」がずれていない | 起こす段の `docker inspect`（実際に起きた容器の完成品をログに出す） | ログで食い違いが見える |
+| 未手配のまま配備されても害が無い | 変数・`devreception.env`・秘密のいずれかが無ければ**何もしない**作り | 何も起きない（警告のみ） |
