@@ -90,4 +90,33 @@ if [ -n "${PHONE_SECRETARY_IMAGE:-}" ]; then
     echo "::warning::電話秘書の専用の完成品を受け取れませんでした（受付は従来の完成品で起こします。本体の反映は続けます）"
   fi
 fi
+
+# 開発の依頼口（devreception）: ChatGPT から Claude Code への開発依頼を受ける受付。
+# 中身は組織の非公開リポジトリ GEN-RYU-System/phone-secretary の devreception/。
+# 居場所は環境変数 PHONE_SECRETARY_DEVRECEPTION_IMAGE（deploy.yml が GitHub の
+# 変数から渡す。決め打ちは書かない）。
+#
+# 電話秘書の受付と同じ理由でここで受け取る: 倉庫の鍵は「受け取りの間だけ」置く
+# 作法なので、容器を起こす段で docker pull してもログインしておらず必ず失敗する。
+#
+# 付け足しの機能なので、受け取れなくても本体の反映は止めない。受け取れなかった
+# ときは、起こす段が警告を出して何もしない（開発の依頼が使えないだけで、本体の
+# アプリと電話秘書には影響しない）。
+if [ -n "${PHONE_SECRETARY_DEVRECEPTION_IMAGE:-}" ]; then
+  _dr_ok=false
+  for _a in 1 2 3; do
+    if _err="$(docker pull -q "${PHONE_SECRETARY_DEVRECEPTION_IMAGE}" 2>&1)"; then
+      _dr_ok=true
+      break
+    fi
+    # 失敗の理由を必ず残す（握りつぶすと原因が分からない）。
+    echo "pull attempt ${_a} failed (devreception): ${_err}"
+    sleep "${PULL_RETRY_SLEEP:-15}"
+  done
+  if [ "${_dr_ok}" = "true" ]; then
+    echo "pulled devreception の完成品"
+  else
+    echo "::warning::開発の依頼口の完成品を受け取れませんでした（開発の依頼は使えませんが、本体の反映と電話秘書は続けます）"
+  fi
+fi
 exit 0
