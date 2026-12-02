@@ -218,5 +218,6 @@
 - 正本は `monitoring/prod2/ops-relay/`。prod2 のファイルは直接直さず、ここを直して `install.sh` で写し直す（README に書く）。
 - 道具の名と段の表（§2-3）は便 G3 の中継の道具と同じでなければならない。便 G3 のカードで、この表を正本として指す。
 - 試験は `ops-relay-test` が PR ごとに回る。
+- 守り手: .github/workflows/ops-relay-test.yml
 
 END OF CARD
