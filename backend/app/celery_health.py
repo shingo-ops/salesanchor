@@ -61,6 +61,17 @@ def record_task_failure(task_name: str) -> None:
         logger.warning("celery 失敗数の記録に失敗（処理は継続）: task=%s", task_name, exc_info=True)
 
 
+REPORT_DELIVERED_KEY = "ai_ops:report_delivered_ts"
+
+
+def record_report_delivered(report_name: str) -> None:
+    """定期の報告が Discord に届いた（2xx）ときに呼ぶ。報告の名前ごとに今の時刻（秒）を書く。"""
+    try:
+        _get_sync().hset(REPORT_DELIVERED_KEY, report_name, str(time.time()))
+    except Exception:
+        logger.warning("報告の届いた時刻の記録に失敗（処理は継続）: report=%s", report_name, exc_info=True)
+
+
 READ_TIMEOUT_SEC = 1.5  # /metrics を遅らせない上限（Prometheus の scrape の制限時間より十分短く）
 
 
@@ -85,4 +96,14 @@ async def read_celery_health() -> Optional[tuple[float, dict[str, int], int]]:
         return ts, failures, int(queue_len)
     except Exception:
         logger.warning("celery の健康の読み取りに失敗", exc_info=True)
+        return None
+
+
+async def read_reports_delivered() -> Optional[dict[str, float]]:
+    """報告の名前ごとの、最後に Discord に届いた時刻を返す。読めなければ None（見張りの値は前のまま）。"""
+    try:
+        raw = await asyncio.wait_for(_get_async().hgetall(REPORT_DELIVERED_KEY), READ_TIMEOUT_SEC)
+        return {name: float(ts) for name, ts in (raw or {}).items()}
+    except Exception:
+        logger.warning("報告の届いた時刻の読み取りに失敗", exc_info=True)
         return None
