@@ -8,7 +8,12 @@
 
 ## 1. 既存 ADR の検索
 - 段1の KGI を入れた前の PR の記録: [../meta-integration-spec-bin1-kgi/recon.md](../meta-integration-spec-bin1-kgi/recon.md) §1（WhatsApp の送受信を決めた ADR は無い）。今回は答えの記録だけで、新しい判断は無い。
-- リアクションの今の仕組み（Discord 用）: migrations/20260927_100000_create_meta_message_reactions.sql:63-77（reactor_discord_user_id が NOT NULL）、backend/app/routers/discord_reactions.py:1-11（送る道は Discord だけ）、frontend/src/pages/inbox/MessageReactionBadges.tsx:1-6（吹き出しの下に出す）。これは問5の前提の事実で、作り方は次の便1-A の recon で細かく調べる。
+- リアクションの今の仕組み（Discord 用）:
+  - `migrations/20260927_100000_create_meta_message_reactions.sql:52`（reactor_discord_user_id が NOT NULL）
+  - `backend/app/routers/discord_reactions.py:6`（送る・取り消すは Discord API を呼ぶだけ）
+  - `frontend/src/pages/inbox/MessageReactionBadges.tsx:2`（吹き出しの下端に出す）
+  - `backend/app/services/meta_graph.py:52`（Instagram のリアクションは受け取る設定がある）
+  これは問5の前提の事実で、作り方は次の便1-A の recon で細かく調べる。
 
 ## 2. PO の答えの出どころ
 - 2026-11-30〜12-02 の会話。原文は ideal-state.md §4 にそのまま写した。
