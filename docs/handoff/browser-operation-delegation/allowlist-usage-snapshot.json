@@ -1,0 +1,410 @@
+{
+  "AND（全部一致）": [
+    "components/InventorySearchBar.tsx"
+  ],
+  "Discord設定を開く": [
+    "pages/channels/ChannelsPage.tsx",
+    "pages/inbox/discordSendError.ts"
+  ],
+  "FAQ": [
+    "App.tsx",
+    "features/supplier-master/SupplierDetailDrawer.tsx",
+    "pages/design-system/DesignSystemPage.tsx",
+    "pages/inbox/InboxPage.tsx",
+    "pages/inbox/InboxThreadHeaderMobile.tsx",
+    "pages/super-admin/ExtractionPromptConfigTab.tsx",
+    "pages/super-admin/components/LineWorkflowGuidePanel.tsx",
+    "pages/super-admin/components/RuleDrawer.tsx",
+    "pages/super-admin/components/UnitIgnorePhrasesPanel.tsx"
+  ],
+  "OR（いずれか一致）": [
+    "components/InventorySearchBar.tsx"
+  ],
+  "← 一覧に戻る": [
+    "features/tcg-analysis-review/SupplierDetailView.tsx"
+  ],
+  "← 前へ": [
+    "pages/buyback-prices/BuybackByProductPage.tsx",
+    "pages/buyback-prices/BuybackPricesPage.tsx",
+    "pages/conditions/ConditionsPage.tsx",
+    "pages/dashboard/FollowUpsPage.tsx",
+    "pages/inventory/OwnInventoryPage.tsx",
+    "pages/note-master/NoteMasterPage.tsx",
+    "pages/product-categories/ProductCategoriesPage.tsx",
+    "pages/products/ProductsPage.tsx",
+    "pages/status-master/StatusMasterPage.tsx",
+    "pages/super-admin/components/ConditionDefsMasterPanel.tsx",
+    "pages/super-admin/components/ConditionsMasterPanel.tsx",
+    "pages/super-admin/components/NoteMasterPanel.tsx",
+    "pages/super-admin/components/ProductCategoriesMasterPanel.tsx",
+    "pages/super-admin/components/ProductFormatsMasterPanel.tsx",
+    "pages/super-admin/components/ProductKindsMasterPanel.tsx",
+    "pages/super-admin/components/ProductLinesMasterPanel.tsx",
+    "pages/super-admin/components/QuantityUnitsMasterPanel.tsx",
+    "pages/super-admin/components/RuleManagementPanel.tsx",
+    "pages/super-admin/components/SupplierMasterPanel.tsx",
+    "pages/super-admin/components/TypeMasterPanel.tsx",
+    "pages/super-admin/components/UnitMasterPanel.tsx",
+    "pages/super-admin/components/WeightClassesMasterPanel.tsx",
+    "pages/suppliers/SuppliersPage.tsx",
+    "pages/units/UnitsPage.tsx"
+  ],
+  "お知らせ": [
+    "components/NoticeBell.tsx",
+    "features/supplier-master/SupplierDetailDrawer.tsx",
+    "lib/apiErrorReason.ts",
+    "pages/super-admin/ExtractionPromptConfigTab.tsx",
+    "pages/super-admin/components/LineWorkflowGuidePanel.tsx",
+    "pages/super-admin/components/RuleDrawer.tsx",
+    "pages/super-admin/components/UnitIgnorePhrasesPanel.tsx"
+  ],
+  "さらに読み込む": [
+    "pages/super-admin/components/ExtractionErrorLogPanel.tsx"
+  ],
+  "すべて": [
+    "components/Tabs.tsx",
+    "features/tcg-import-workflow/ImportWorkflowPanel.tsx",
+    "pages/dashboard/FollowUpsPage.tsx",
+    "pages/design-preview/sections/TabsSection.tsx",
+    "pages/design-system/DesignSystemPage.tsx",
+    "pages/inbox/InboxSettingsModal.tsx",
+    "pages/inventory/InventoryFilterPanel.tsx",
+    "pages/inventory/InventoryPage.tsx",
+    "pages/inventory/InventoryToolbar.tsx",
+    "pages/orders/OrdersPage.tsx",
+    "pages/staff-reports/StaffReportsPage.tsx",
+    "pages/super-admin/LoginRequestsPage.tsx",
+    "pages/super-admin/MetaReviewPage.tsx",
+    "pages/super-admin/ViewerAccountsPage.tsx",
+    "pages/super-admin/components/ProductMasterPanel.tsx",
+    "pages/super-admin/components/SoldOutResultsPanel.tsx"
+  ],
+  "その他のオプション": [
+    "pages/schedule/SchedulePageImpl.tsx"
+  ],
+  "その他の操作": [
+    "pages/inbox/InboxConversationListMobile.tsx",
+    "pages/inbox/InboxKartePanel.tsx",
+    "pages/inbox/InboxMessageThread.tsx",
+    "pages/inbox/InboxThreadHeaderMobile.tsx"
+  ],
+  "サプライヤーを確認 →": [
+    "pages/super-admin/components/AnalysisDashboardPanel.tsx"
+  ],
+  "テンプレート": [
+    "components/HeaderButton.tsx",
+    "pages/inbox/InboxPage.tsx",
+    "pages/inbox/InboxThreadHeaderMobile.tsx",
+    "pages/super-admin/ViewerAccountsPage.tsx"
+  ],
+  "フルページで開く": [
+    "components/Drawer.tsx"
+  ],
+  "マスタを検索": [
+    "features/tcg-analysis-review/ProductMasterDrawer.tsx"
+  ],
+  "メニュー": [
+    "components/MobileShell.tsx",
+    "pages/schedule/SchedulePageImpl.tsx"
+  ],
+  "メンバー": [
+    "lib/apiErrorReason.ts",
+    "pages/teams/TeamsPage.tsx"
+  ],
+  "ユーザーメニューを開く": [
+    "components/DesktopShell.tsx"
+  ],
+  "一覧に戻る": [
+    "pages/conditions/ConditionImportPage.tsx",
+    "pages/note-master/NoteMasterImportPage.tsx",
+    "pages/product-categories/ProductCategoriesImportPage.tsx",
+    "pages/status-master/StatusMasterImportPage.tsx",
+    "pages/super-admin/ConditionImportPage.tsx",
+    "pages/super-admin/NoteMasterImportPage.tsx",
+    "pages/super-admin/ProductCategoriesImportPage.tsx",
+    "pages/super-admin/StatusMasterImportPage.tsx",
+    "pages/super-admin/SupplierExtractionRulesPage.tsx",
+    "pages/super-admin/SupplierImportPage.tsx",
+    "pages/super-admin/UnitImportPage.tsx",
+    "pages/suppliers/SupplierImportPage.tsx",
+    "pages/units/UnitImportPage.tsx"
+  ],
+  "一覧へ戻る": [
+    "pages/inbox/InboxMessageThread.tsx",
+    "pages/inbox/InboxThreadHeaderMobile.tsx"
+  ],
+  "今日": [
+    "pages/schedule/SchedulePageImpl.tsx"
+  ],
+  "仕入元マスタを確認 →": [
+    "pages/super-admin/components/AnalysisDashboardPanel.tsx"
+  ],
+  "会社を開く": [
+    "pages/dashboard/WeeklyAdvisorSection.tsx"
+  ],
+  "会社情報": [
+    "config/routeTitles.ts",
+    "constants/menuPermissions.ts",
+    "features/supplier-master/SupplierDetailDrawer.tsx",
+    "pages/admin/AdminHubPage.tsx",
+    "pages/admin/TenantProfilePage.tsx",
+    "pages/invoice-create/InvoiceCreatePage.tsx",
+    "pages/management-center/ManagementCenterPage.tsx",
+    "pages/super-admin/ExtractionPromptConfigTab.tsx",
+    "pages/super-admin/components/LineWorkflowGuidePanel.tsx",
+    "pages/super-admin/components/RuleDrawer.tsx",
+    "pages/super-admin/components/UnitIgnorePhrasesPanel.tsx"
+  ],
+  "先頭へ": [
+    "pages/super-admin/components/SoldOutResultsPanel.tsx"
+  ],
+  "全ステータス": [
+    "pages/invoices/InvoicesPage.tsx",
+    "pages/leads/LeadsPage.tsx",
+    "pages/quotes/QuotesPage.tsx"
+  ],
+  "再読み込み": [
+    "features/supplier-master/SupplierDetailDrawer.tsx",
+    "pages/channels/ChannelsPage.tsx",
+    "pages/inbox/InboxConversationRows.tsx",
+    "pages/super-admin/components/ProductMasterPanel.tsx"
+  ],
+  "再読込": [
+    "features/supplier-master/SupplierDetailDrawer.tsx",
+    "pages/super-admin/components/SoldOutResultsPanel.tsx"
+  ],
+  "前のページ": [
+    "components/DataTable.tsx"
+  ],
+  "前の月": [
+    "pages/schedule/SchedulePageImpl.tsx"
+  ],
+  "前へ": [
+    "features/tcg-analysis-review/SourceRawPane.tsx",
+    "features/tcg-import-workflow/ExtractionAttemptHistory.tsx",
+    "features/tcg-import-workflow/ImportWorkflowPanel.tsx",
+    "pages/design-preview/sections/DataTableSection.tsx",
+    "pages/inventory/InventoryPage.tsx",
+    "pages/schedule/SchedulePageImpl.tsx",
+    "pages/super-admin/SupplierExtractionRulesPage.tsx",
+    "pages/super-admin/components/ProductMasterPanel.tsx",
+    "pages/super-admin/components/SoldOutResultsPanel.tsx"
+  ],
+  "原文を見る": [
+    "features/inventory/inventoryColumns.tsx",
+    "pages/inbox/InboxMessageThread.tsx"
+  ],
+  "取り込んだ投稿を確認": [
+    "features/tcg-import-workflow/ImportWorkflowPanel.tsx"
+  ],
+  "取引先の画面を開く": [
+    "pages/invoice-create/InvoiceShipToSection.tsx",
+    "pages/quote-detail/QuoteDetailPage.tsx"
+  ],
+  "受信箱の設定": [
+    "components/HeaderButton.tsx",
+    "features/supplier-master/SupplierDetailDrawer.tsx",
+    "pages/inbox/InboxPage.tsx",
+    "pages/inbox/InboxSettingsModal.tsx",
+    "pages/inbox/InboxThreadHeaderMobile.tsx",
+    "pages/super-admin/ExtractionPromptConfigTab.tsx",
+    "pages/super-admin/components/LineWorkflowGuidePanel.tsx",
+    "pages/super-admin/components/RuleDrawer.tsx",
+    "pages/super-admin/components/UnitIgnorePhrasesPanel.tsx"
+  ],
+  "商品別": [
+    "pages/buyback-prices/BuybackPricesPage.tsx"
+  ],
+  "売上": [
+    "components/OrderFinancialPanel.tsx",
+    "pages/dashboard/DashboardPage.tsx",
+    "pages/goal-setting/GoalSettingPage.tsx",
+    "pages/sales/SalesPage.tsx"
+  ],
+  "失注": [
+    "pages/dashboard/FunnelReasonsPage.tsx",
+    "pages/dashboard/FunnelSection.tsx",
+    "utils/statusPresentation.ts"
+  ],
+  "店舗別": [
+    "pages/buyback-prices/BuybackPricesPage.tsx"
+  ],
+  "成約": [
+    "pages/dashboard/FunnelReasonsPage.tsx",
+    "pages/goal-setting/GoalSettingPage.tsx",
+    "utils/statusPresentation.ts"
+  ],
+  "成約数": [
+    "pages/goal-setting/GoalSettingPage.tsx"
+  ],
+  "戻る": [
+    "components/MergeCompanyModal.tsx",
+    "components/MergeContactModal.tsx",
+    "components/MergeLeadModal.tsx",
+    "features/auth/LoginRequestDecision.tsx",
+    "features/tcg-analysis-review/ReviewFixWizard.tsx",
+    "pages/coming-soon/ComingSoonPage.tsx",
+    "pages/inbox/InboxKartePanel.tsx",
+    "pages/inbox/OutboundTranslationPreview.tsx",
+    "pages/super-admin/components/AiJobsSection.tsx",
+    "pages/super-admin/components/ConditionDefsMasterPanel.tsx",
+    "pages/super-admin/components/ConditionsMasterPanel.tsx",
+    "pages/super-admin/components/NoteMasterPanel.tsx",
+    "pages/super-admin/components/ProductCategoriesMasterPanel.tsx",
+    "pages/super-admin/components/ProductFormatsMasterPanel.tsx",
+    "pages/super-admin/components/ProductKindsMasterPanel.tsx",
+    "pages/super-admin/components/ProductLinesMasterPanel.tsx",
+    "pages/super-admin/components/QuantityUnitsMasterPanel.tsx",
+    "pages/super-admin/components/SupplierMasterPanel.tsx",
+    "pages/super-admin/components/TypeMasterPanel.tsx",
+    "pages/super-admin/components/UnitIgnorePhrasesPanel.tsx",
+    "pages/super-admin/components/UnitMasterPanel.tsx",
+    "pages/super-admin/components/WeightClassesMasterPanel.tsx"
+  ],
+  "抽出結果をすべて見る": [
+    "features/tcg-import-workflow/ImportWorkflowPanel.tsx"
+  ],
+  "最新の内容を読み直す": [
+    "features/supplier-master/SupplierDetailDrawer.tsx",
+    "features/tcg-product-import/TcgProductDetailDrawer.tsx"
+  ],
+  "検索": [
+    "components/ChannelTypeCombobox.tsx",
+    "components/CountryCombobox.tsx",
+    "features/tcg-analysis-review/ProductMasterDrawer.tsx",
+    "pages/admin/DutyRuleFormModal.tsx",
+    "pages/conditions/ConditionsPage.tsx",
+    "pages/inbox/InboxConversationList.tsx",
+    "pages/inbox/InboxConversationListMobile.tsx",
+    "pages/leads/LeadEditPage.tsx",
+    "pages/leads/LeadFormFields.tsx",
+    "pages/leads/LeadsPage.tsx",
+    "pages/orders/OrdersFilterBar.tsx",
+    "pages/product-categories/ProductCategoriesPage.tsx",
+    "pages/products/ProductsPage.tsx",
+    "pages/schedule/SchedulePageImpl.tsx",
+    "pages/status-master/StatusMasterPage.tsx",
+    "pages/super-admin/KnowledgeAliasesTab.tsx",
+    "pages/super-admin/components/ProductCategoriesMasterPanel.tsx",
+    "pages/super-admin/components/ProductMasterPanel.tsx",
+    "pages/super-admin/components/RuleManagementPanel.tsx",
+    "pages/super-admin/components/SoldOutResultsPanel.tsx",
+    "pages/super-admin/components/SupplierMasterPanel.tsx",
+    "pages/super-admin/components/UnitMasterPanel.tsx",
+    "pages/suppliers/SuppliersPage.tsx",
+    "pages/units/UnitsPage.tsx"
+  ],
+  "次のページ": [
+    "components/DataTable.tsx"
+  ],
+  "次の月": [
+    "pages/schedule/SchedulePageImpl.tsx"
+  ],
+  "次へ": [
+    "components/MergeLeadModal.tsx",
+    "features/tcg-analysis-review/SourceRawPane.tsx",
+    "features/tcg-import-workflow/ExtractionAttemptHistory.tsx",
+    "features/tcg-import-workflow/ImportWorkflowPanel.tsx",
+    "pages/design-preview/sections/DataTableSection.tsx",
+    "pages/integrations/FedexEtdSetupGuide.tsx",
+    "pages/inventory/InventoryPage.tsx",
+    "pages/schedule/SchedulePageImpl.tsx",
+    "pages/super-admin/SupplierExtractionRulesPage.tsx",
+    "pages/super-admin/components/AiJobsSection.tsx",
+    "pages/super-admin/components/ProductMasterPanel.tsx",
+    "pages/super-admin/components/SoldOutResultsPanel.tsx"
+  ],
+  "次へ →": [
+    "pages/buyback-prices/BuybackByProductPage.tsx",
+    "pages/buyback-prices/BuybackPricesPage.tsx",
+    "pages/conditions/ConditionsPage.tsx",
+    "pages/dashboard/FollowUpsPage.tsx",
+    "pages/inventory/OwnInventoryPage.tsx",
+    "pages/note-master/NoteMasterPage.tsx",
+    "pages/product-categories/ProductCategoriesPage.tsx",
+    "pages/products/ProductsPage.tsx",
+    "pages/status-master/StatusMasterPage.tsx",
+    "pages/super-admin/components/ConditionDefsMasterPanel.tsx",
+    "pages/super-admin/components/ConditionsMasterPanel.tsx",
+    "pages/super-admin/components/NoteMasterPanel.tsx",
+    "pages/super-admin/components/ProductCategoriesMasterPanel.tsx",
+    "pages/super-admin/components/ProductFormatsMasterPanel.tsx",
+    "pages/super-admin/components/ProductKindsMasterPanel.tsx",
+    "pages/super-admin/components/ProductLinesMasterPanel.tsx",
+    "pages/super-admin/components/QuantityUnitsMasterPanel.tsx",
+    "pages/super-admin/components/RuleManagementPanel.tsx",
+    "pages/super-admin/components/SupplierMasterPanel.tsx",
+    "pages/super-admin/components/TypeMasterPanel.tsx",
+    "pages/super-admin/components/UnitMasterPanel.tsx",
+    "pages/super-admin/components/WeightClassesMasterPanel.tsx",
+    "pages/suppliers/SuppliersPage.tsx",
+    "pages/units/UnitsPage.tsx"
+  ],
+  "確認する →": [
+    "pages/super-admin/components/AnalysisDashboardPanel.tsx"
+  ],
+  "確認画面へ →": [
+    "pages/super-admin/components/AnalysisDashboardPanel.tsx"
+  ],
+  "種別": [
+    "lib/apiErrorReason.ts",
+    "pages/admin/ChannelMastersPage.tsx",
+    "pages/buyback-prices/BuybackPricesPage.tsx",
+    "pages/dashboard/PriorityProspectsSection.tsx",
+    "pages/erp/ERPPage.tsx",
+    "pages/inventory/InventoryPage.tsx",
+    "pages/inventory/InventoryToolbar.tsx",
+    "pages/shifts/ShiftsPage.tsx",
+    "pages/super-admin/components/ViewerBillingSection.tsx"
+  ],
+  "絞り込み": [
+    "features/tcg-import-workflow/ImportWorkflowPanel.tsx",
+    "pages/inbox/InboxConversationList.tsx",
+    "pages/inbox/InboxConversationListMobile.tsx",
+    "pages/inbox/InboxPage.tsx"
+  ],
+  "編集に戻る": [
+    "features/supplier-master/SupplierDetailDrawer.tsx",
+    "features/tcg-product-import/TcgProductDetailDrawer.tsx"
+  ],
+  "要確認アイテムを確認する": [
+    "pages/super-admin/components/AnalysisDashboardPanel.tsx"
+  ],
+  "見積履歴": [
+    "pages/invoices/InvoicesPage.tsx",
+    "pages/quotes/QuotesPage.tsx"
+  ],
+  "試行履歴と原因を確認": [
+    "features/tcg-import-workflow/ExtractionAttemptHistory.tsx"
+  ],
+  "詳細": [
+    "features/tcg-import-workflow/ImportWorkflowPanel.tsx",
+    "pages/invoices/InvoicesPage.tsx",
+    "pages/quotes/QuotesPage.tsx",
+    "pages/super-admin/TcgLineImportPage.tsx"
+  ],
+  "詳細へ": [
+    "pages/invoice-create/InvoiceCreatedModal.tsx"
+  ],
+  "詳細フィルタ": [
+    "pages/inventory/InventoryToolbar.tsx"
+  ],
+  "認証情報タブを開く": [
+    "pages/integrations/FedexEtdSetupGuide.tsx"
+  ],
+  "請求書": [
+    "lib/apiErrorReason.ts",
+    "pages/invoices/InvoicesPage.tsx",
+    "pages/quotes/QuotesPage.tsx"
+  ],
+  "顧客情報": [
+    "components/CompanyContactSelector.tsx",
+    "config/routeTitles.ts",
+    "pages/companies/CompaniesPage.tsx",
+    "pages/contacts/ContactsPage.tsx",
+    "pages/crm/CustomerHubPage.tsx",
+    "pages/inbox/InboxKartePanel.tsx",
+    "pages/inbox/InboxMessageThread.tsx",
+    "pages/inbox/InboxThreadHeaderMobile.tsx"
+  ]
+}
