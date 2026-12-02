@@ -2,6 +2,8 @@
 
 状態: 設計案作成済み・自己審査済み（§10）・PO 実装承認済み（2026-12-02 チャット「1」）・実装カード card-report-missing-watch.md
 親: docs/handoff/passkey-autofill-first/sustain-design.md §5-1・§9（ADR-1013）
+現在地の土台: docs/handoff/passkey-autofill-first/recon.md（パスキーの仕事全体の事実）。この便で新たに読んだ事実は §2 に file:line で書く。
+対象ADR: ADR-1013（パスキーの週報）・ADR-1012（backend/app/celery_health.py の記録と /metrics の読み取りの土台。段階1 便5）
 きっかけ: PO 2026-12-02「2」（Mac が閉じていても確かめられるよう、本番のサーバー側の見張りを考える）
 
 ## 1. 目的（PO の言葉で）
