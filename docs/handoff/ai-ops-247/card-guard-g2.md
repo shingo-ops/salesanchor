@@ -7,7 +7,7 @@
 - 口の実物: `backend/app/routers/ops_guard.py:382-540`（take・incidents/{id}・investigate・report・summary）
 - 試しの結果: `docs/handoff/ai-ops-247/guard-trial-design.md` §11（T-g1〜T-g4 全部 ○・2026-11-30）
 - 対象ADR: ADR-1012（段階4・守衛）
-- 状態: 設計案作成済み（第 2 版）。審査 v1（`docs/handoff/ai-ops-247/review-guard-g2-architect-v1.md`）の REVISE の R1・R2 と L1〜L10 を直した。審査 v2 待ち
+- 状態: 設計案作成済み（第 2 版）。審査 v1（`docs/handoff/ai-ops-247/review-guard-g2-architect-v1.md`）の R1・R2 と L1〜L10、審査 v2（`docs/handoff/ai-ops-247/review-guard-g2-architect-v2.md`・APPROVE）の L1〜L9 を全部直した。設計審査済み
 - 実装承認の根拠: PO のチャットの指示（2026-12-02）「PRマージ、デプロイまで完走させてくれ」。この便の「デプロイ」は §2-6 の「置くだけ」（鍵なし・自動起動なし）を指す。中継を動かし始めるのは便 G3 の後で、PO の作業（§4）が要る
 - 危険便: いいえ（migrations/・deploy.yml・本番 scripts/ を含まない。prod2 への置き方は §2-6 の台本で Opus が流す。prod1 は変えない）
 - 実装担当: クラウドの Sonnet（RemoteTrigger の一回実行）。new-worktree.sh で場所を作り、push して止まる。PR は Opus が作る
@@ -70,7 +70,7 @@
 - 受けた接続ごとに `SO_PEERCRED` で相手の uid を読み、`pwd.getpwnam("ops-agent").pw_uid` と違えば 403 を返して閉じる（記録に uid だけを出す）。
 - ソケットのファイルは作った後に組を `ops-guard-sock`、権限を 0660 にする。
 - 口は 3 種だけ。ほかの道・ほかの method は 404。
-  - `GET /job` → 渡す段があれば 200 `{"job_id","incident_id","stage":"first"|"second","playbook_version"}`、無ければ 204。つなぎ口の 3 種の口（`GET /job`・`POST /job/{job_id}/done`・`POST /tool/{name}`）のどれかが、許した相手から呼ばれるたびに「起こし役が来た時刻」を更新する（D3）。便 G3 への約束: 起こし役は段を流している間も 30 秒以内ごとに `GET /job` を呼ぶ（長い段の後に `no_waker` が出ないように。審査 v1 L1）。同じ段は 1 回だけ返す（2 回目以降は 204）。
+  - `GET /job` → 渡す段があれば 200 `{"job_id","incident_id","stage":"first"|"second","playbook_version"}`、無ければ 204。つなぎ口の 3 種の口（`GET /job`・`POST /job/{job_id}/done`・`POST /tool/{name}`）のどれかが、許した相手から呼ばれるたびに「起こし役が来た時刻」を更新する（D3）。便 G3 への約束: 起こし役は段を流している間も 30 秒以内ごとに `GET /job` を呼ぶ（長い段の後に `no_waker` が出ないように。審査 v1 L1）。起こし役は `STAGE_LIMIT_SEC`（600 秒）で守衛を止める（審査 v2 L2）。同じ段は 1 回だけ返す（2 回目以降は 204）。
   - `POST /job/{job_id}/done` 本文 `{"exit_code": 整数}` → 今の段の job_id なら 200 `{"ok": true}`、違えば 409。
   - `POST /tool/{name}` 本文 `{"job_id": 文字列, "args": {...}}` → §2-4（３）の決まりで保守 API へ取り次ぎ、保守 API の応答コードと本文をそのまま返す（ただし §2-5 の漏れ止めに当たったら保守 API へ送らず 422 `{"error":"secret_shape"}`）。
 - 道具の名と段（設計 §3-4 の「段ごとに 4 つ」のうち中継の道具の 3 つ）:
@@ -84,7 +84,7 @@
 
   - 件の番号は守衛から受けない。中継が手持ちの件の番号を使う（守衛が別の件を読む道を作らない）。
   - job_id が今の段のものでない・段で × の道具・表に無い名 → 403 `{"error":"not_allowed"}`。保守 API へは送らない。
-  - `investigate` が 200 なら「調べを頼んだ」印、`write_summary` が 200 なら「まとめを書いた」印と note を覚える。
+  - `investigate` が 200 なら「調べを頼んだ」印、`write_summary` が 200 なら「まとめを書いた」印と note を覚える。`investigate` が 502 `OPS_GUARD_FIRE_FAILED`（出来事は記録済み・F7）でも印は付けない。その件は前半の終わりに「まとめを書かずに終わった件」の知らせで終わる（審査 v2 L3）。
 
 ### 2-4. 本体の流れ（30 秒ごと）
 
@@ -133,7 +133,7 @@
   - 組 `ops-guard-sock` を作る（無ければ）。利用者 `ops-relay` を作る（無ければ・`--system --user-group --create-home --home-dir /home/ops-relay --shell /usr/sbin/nologin`）。家を 0700 にする。
   - `ops-agent` を組 `ops-guard-sock` に足す（`usermod -aG`。`ops-agent` が無ければ止まる）。
   - `/opt/ops-relay/` を作り（root・0755）、`ops_relay.py` を 0644 で写す。unit を `/etc/systemd/system/ops-relay.service`（0644）に写し、`systemctl daemon-reload`。
-  - `systemctl enable` と `start` はしない。最後に `systemctl is-enabled ops-relay`（`disabled` が出る）と `systemctl is-active ops-relay`（`inactive`）を表示する。
+  - `systemctl enable` と `start` はしない。最後に `systemctl is-enabled ops-relay`（`disabled` が出る）・`systemctl is-active ops-relay`（`inactive`）・`id ops-relay`・`getent group ops-guard-sock` を表示する。
   - 鍵には触らない。`set -x` を使わない。
 - prod2 で流すのは Opus（PO の許可「SSHへの無制限鍵へのアクセス」2026-12-02）。写し方は `monitoring/prod2/gemini-egress/README.md:17-22` と同じく scp で写してから流す。
 
@@ -155,9 +155,10 @@
 | 1 | `socketserver.UnixStreamServer` で `SO_PEERCRED` が読めない（CI の Linux で） | 止めて報告。別の書き方に替えない |
 | 2 | 試験で、相手の uid の不一致を作れない | 許す uid を「試験を流す利用者の uid ＋ 1」にして 403 を確かめる（本物の別の利用者は作らない） |
 | 3 | 「同じ段を 1 回だけ返す」と「done の前に起こし役が死んだ」の扱いが合わない | `STAGE_LIMIT_SEC` で切れる（§2-4（２））のでそのまま。足さない |
-| 4 | `ProtectHome=read-only` で `/home/ops-relay` の鍵が読めない | prod2 の確かめ（§5 V3）で分かる。直さずに止めて報告（Opus が判断） |
+| 4 | `ProtectHome=read-only` で `/home/ops-relay` の鍵が読めない | prod2 の確かめ（§5 V5 ③）で家の場所を読めるかが分かる。読めなければ直さずに止めて報告（Opus が判断） |
 | 5 | CI の workflow の追加が見張りに止められる | 止めて報告。workflow を外さない |
 | 6 | 1 ファイルが 600 行を超える | そのままでよい。分けない |
+| 7 | 時間切れの直前に飛んだ `write_summary`・`investigate` が保守 API で通った（中継は手放した後） | 知らせが 1 回余分に出る・後半は起きない。受け入れる。補わない（審査 v2 L2） |
 
 ## 4. PO の作業（便 G3 の後・この便では頼まない）
 
@@ -168,13 +169,13 @@
 
 ## 5. 受け入れ基準
 
-試験の書き方: `Relay` をコンストラクタで作り、偽の保守 API と偽の Discord（`http.server` を 127.0.0.1 の空いた番号で起こす）と、差し替えた時刻を使う。つなぎ口は `tmp_path` に本物の unix ソケットを作る。網の外へは出ない。
+試験の書き方: `Relay` をコンストラクタで作り、偽の保守 API と偽の Discord（`http.server` を 127.0.0.1 の空いた番号で起こす）と、差し替えた時刻を使う。つなぎ口は `tmp_path` 直下の短い名（例 `g.sock`）に本物の unix ソケットを作る。道が 108 字を超えるなら `tempfile.mkdtemp(dir="/tmp")` を使う（審査 v2 L4）。網の外へは出ない。
 
 | 基準 | 検証方法 |
 |---|---|
 | KG2 段ごとの道具（中継の部分） | 試験: 前半で `read_report`、後半で `investigate`、表に無い名、古い job_id が 403 で、偽の保守 API に届いた回数 0。前半の 3 つ・後半の 3 つは取り次がれる |
 | KG5 中継の項目（設計 :177 の後半） | 試験: 手持ちの件がある間は take の回数が増えない／`limit_day` を 3 回続けて受けると Discord 1 回、`none` を挟んでまた `limit_day` で 2 回目／`no_floor` で Discord 1 回／前半が investigate で終わると知らせ 0 回で報告待ちに入り、報告 200 で後半の段が出る／報告が 10 分 404 でも後半の段が出る／前半がどちらも呼ばずに done で知らせ 1 回／後半が 10 分 done なしでまとめ無しなら知らせ 1 回／まとめを書いた件は Discord にまとめが 1 回／起動時に `current` が残っていれば知らせ 1 回で消える。`ops_relay.py` に回数・上限・全停止の数えが無い（`grep -n "limit_day\|limit_hour\|halted"` が理由の文字の扱いだけ） |
-| KG6 つなぎ口（中継の部分） | 試験: 許した uid と違う相手は 403。ソケットの権限が 0660。prod2 の V3 で組が `ops-guard-sock` |
+| KG6 つなぎ口（中継の部分） | 試験: 許した uid と違う相手は 403。ソケットの権限が 0660。本物の unix ソケットで `GET /job` が 204 を返し、記録（capsys）に例外が出ない。`POST /tool/<名>` だけでも起こし役の時刻が更新される（審査 v2 L1）。prod2 の V3 で組が `ops-guard-sock` |
 | KG9 漏れ止め | 試験: `sk-ant-` の形・ボットの鍵の形・守衛の鍵の値・webhook の値を含む `write_summary` と `investigate` が 422 で、保守 API への到達 0、Discord には「止めた」だけで中身なし。Discord に送った本文のすべてに `"allowed_mentions": {"parse": []}` |
 | G2-1 起こし役が来ないと受け取らない（D3） | 試験: `GET /job` が 120 秒来ていない間は take 0 回、`no_waker` の知らせ 1 回。来た後は take が呼ばれる |
 | G2-2 鍵が出ない | 試験: 偽の保守 API が 500 と例外を返すとき、記録（capsys）とつなぎ口の返事と Discord の本文に、鍵と webhook の値が無い。偽の Discord が 4xx・5xx を返すとき・届かないときも、記録に出るのは状態コードと例外の種類の名だけで、webhook の値が無い（`urllib.error.HTTPError` は文に URL を持つため・審査 v1 L6） |
@@ -182,9 +183,9 @@
 | G2-4 CI | `ops-relay-test` が緑 |
 | V1 prod2 に置けた | `install.sh` の出力で `is-enabled`=`disabled`・`is-active`=`inactive`。`id ops-relay`・`getent group ops-guard-sock` に `ops-agent` |
 | V2 動いていない | `systemctl start ops-relay` を流しても鍵が無いので起動しない（判定は `systemctl status ops-relay` に `ConditionPathExists` の行があることだけ。文言は版で違うため） |
-| V5 網の守りで外へ出られる・鍵の置き場を読める | install.sh の後、Opus が `systemd-run --uid=ops-relay --wait --pipe` に unit と同じ `-p IPAddressDeny=…`・`-p IPAddressAllow=127.0.0.53`・`-p ProtectSystem=strict`・`-p ProtectHome=read-only` を付けて `/usr/bin/python3 -I -c` を流す: ①`https://api.github.com/repos/shingo-ops/salesanchor/commits/main` を urllib で 1 回取り状態コード 200 ②`http://49.212.160.98:3000` に 5 秒で届かない ③`os.listdir("/home/ops-relay")` が例外なく返る（鍵は置いていないので空）。鍵は使わない（審査 v1 R1。V2 は中継を起動しないので、網の誤りはこれが無いと便 G3 の後まで見つからない） |
 | V3 守りの形 | `systemd-analyze security ops-relay` の表を残す（点数は基準にしない・記録だけ）。`/opt/ops-relay/ops_relay.py` が root 0644 |
 | V4 今の担当に影響しない | `systemctl is-active ops-agent.service` が `active` のまま。`free -m` の使えるメモリが 500MB 以上 |
+| V5 網の守りで外へ出られる・鍵の置き場を読める | install.sh の後、Opus が `systemd-run --uid=ops-relay --wait --pipe` に unit と同じ `-p "IPAddressDeny=127.0.0.0/8 ::1/128 … 49.212.160.98"`（値全体を 1 つの引数として引用符で囲む）・`-p IPAddressAllow=127.0.0.53`・`-p ProtectSystem=strict`・`-p ProtectHome=read-only` を付けて `/usr/bin/python3 -I -c` を流す: ①`https://api.github.com/repos/shingo-ops/salesanchor/commits/main` を urllib で 1 回取り状態コード 200 ②`http://49.212.160.98:3000` に 5 秒で届かない ③`os.listdir("/home/ops-relay")` が例外なく返る（鍵は置いていないので空）④`POST https://api.salesanchor.jp/api/v1/ops/guard/take` を鍵なしで流し 401（保守 API への道が塞がれていない・F6 と同じ確かめ）。鍵は使わない（審査 v1 R1。V2 は中継を起動しないので、網の誤りはこれが無いと便 G3 の後まで見つからない） |
 
 ## 6. 戻し方
 
@@ -197,7 +198,7 @@
 （１）設計審査をクラウドで受け、APPROVE を得る。
 （２）クラウドの Sonnet に、このカードの §0・§2・§3・§5 を渡す（new-worktree.sh で場所を作る・push して止まる）。
 （３）Opus が差分を読み、PR を作る。CI 緑・審査役（reviewer・opus）APPROVE・確認済みコメントの後に合流。
-（４）Opus が prod2 に置き（§2-6）、V1〜V4 を確かめて PR に書く。
+（４）Opus が prod2 に置き（§2-6）、V1〜V5 を確かめて PR に書く。
 
 ## 8. 外部・過去事例
 
@@ -209,7 +210,7 @@
 - 設計 §3-1（２）〜（１０）の中継の動きは §2-4 に全部ある。（２）手が空いた時だけ・（３）理由の知らせ・（４）前半・（６）調べは保守 API が起こす・（７）報告待ち 10 分・（８）後半・（９）Discord・（１０）途中で止まった件と再起動。
 - 数えは保守 API の 1 か所のまま。中継は理由の文字を表示するだけ。
 - 設計から決めたこと D1〜D4 は §1。審査で見てほしい。
-- 未確認: `ProtectHome=read-only` の下で `/home/ops-relay` の 0600 の鍵を `ops-relay` が読めるか（V2 では鍵が無いので確かめられない。便 G3 の後の動かし始めで確かめる。読めないときは unit を直す PR を出す）。
+- 未確認: `ProtectHome=read-only` の下で `/home/ops-relay` の 0600 の鍵を `ops-relay` が読めるか（V5 ③で家の場所を読めることは見る。0600 の鍵のファイルを読めるかは鍵を置いた後の動かし始めで確かめる。読めないときは unit を直す PR を出す）。
 
 ## 維持の仕組み
 
