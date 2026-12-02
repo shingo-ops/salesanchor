@@ -6,6 +6,8 @@
   --since 既定は `site` の欄を持つ最初の行の ts
   --days  既定は区切らない。指定時は since から N 日
   --tiers 既定は docs/handoff/browser-operation-delegation/hooks/tiers.json（ref_allow.hosts を読む）
+  表3（便M1）: 「1」なしで通した物（reason が ref_allow の行）を site × ref_role × 名前で数える。
+  合計の行（便M1）: 自社アプリのボタンの ref の左押しを、「1」で通した数と一覧で通した数に分けて出す。
 標準出力に Markdown を出す。ファイルには何も書かない。
 """
 import argparse
@@ -142,6 +144,36 @@ def main():
     print("|---|---|---|")
     for k in sorted(t2):
         print("| %s | %s | %d |" % (k[0], k[1], t2[k]))
+    print("")
+
+    t3 = collections.Counter()
+    for r in rows:
+        if r.get("reason") != "ref_allow":
+            continue
+        role = str(r.get("ref_role"))
+        if role == "button":
+            what = str(r.get("ref_name"))
+        elif role == "tab":
+            what = "(タブ)"
+        elif role == "link":
+            what = str(r.get("ref_href"))
+        else:
+            what = "(欄なし)"
+        t3[(str(r.get("site")), role, what)] += 1
+    print("## 表3: 「1」なしで通した物（ref_allow）")
+    print("")
+    print("| site | ref_role | 名前 | 数 |")
+    print("|---|---|---|---|")
+    for k in sorted(t3):
+        print("| %s | %s | %s | %d |" % (k + (t3[k],)))
+    print("")
+
+    def own_btn(r):
+        return (r.get("site") in hosts and r.get("tool") == "computer" and r.get("action") == "left_click"
+                and r.get("click_by") == "ref" and r.get("ref_role") == "button")
+
+    print("自社アプリのボタンを「1」で通した数: %d" % sum(1 for r in rows if own_btn(r) and r.get("decision") == "consent_pass"))
+    print("自社アプリのボタンを一覧で通した数: %d" % sum(1 for r in rows if own_btn(r) and r.get("reason") == "ref_allow"))
     print("")
 
     print("## 危ない操作の候補")

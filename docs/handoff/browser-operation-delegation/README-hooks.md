@@ -51,3 +51,9 @@ python3 docs/handoff/browser-operation-delegation/chrome-consent-line.py '<tool_
 - 区分2の候補の行に `tab_id`・`tab_status`・`site`・`site_path`（自社アプリのときだけ）・`click_by`・`ref_check` を足す。番号で押した行は `ref_role` と押した物（`ref_name`／`ref_name_masked`・`ref_href`／`ref_href_listed`・`ref_name_len`）も残る。欄の処理が例外なら `log_detail_error=true`。判定は変わらない。
 - 数えは `python3 -I -B scripts/dev/chrome-op-log-count.py [--log <path>] [--since <ISO時刻>] [--days <N>] [--tiers <path>]`（読むだけ）。K1a・K1b・K2 の数、表1・表2、危ない操作の候補を出す。
 - 試験は `scripts/dev/chrome-guard-tests.py` の T-L1〜T-L12。調べた記録は [impl-op-log-audit.md](impl-op-log-audit.md)。
+
+## 便M1: 「1」なしの名前を63に広げる（ADR-1085・設計 [design-default-no-consent.md](design-default-no-consent.md) §4-1・§4-4）
+
+- `hooks/tiers.json` の `ref_allow.button_names` を63名前にした（判定のコードは変えていない）。試験は `scripts/dev/chrome-guard-tests.py` の T-M1〜T-M14。調べた記録は [impl-default-no-consent-audit.md](impl-default-no-consent-audit.md)。
+- `chrome-op-log-count.py` に表3（`ref_allow` で通した物）と合計の2行（自社アプリのボタンを「1」で通した数・一覧で通した数）を足した。
+- `python3 -I -B scripts/dev/chrome-allowlist-usage.py [--src <dir>] [--snapshot <path>] [--print-json]`（読むだけ）。一覧の名前の使い所を `frontend/src` で探し、[allowlist-usage-snapshot.json](allowlist-usage-snapshot.json) と比べる。増えた使い所があれば終わりの値 1。
