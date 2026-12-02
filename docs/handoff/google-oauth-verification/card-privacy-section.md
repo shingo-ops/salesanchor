@@ -51,7 +51,7 @@
 ```
 
 ## 触らない
-- 節 1〜13 の本文・番号。§7.2 の表。`LegalLayout.astro`。ほかの LP のページ。`frontend/`・`backend/`。
+- 節 1〜13 の本文・番号。§7.2 の表。`lp/src/layouts/LegalLayout.astro`。ほかの LP のページ。`frontend/`・`backend/`。
 
 ## 確かめ（実装役が行い、生の出力を PR 本文に貼る）
 | 基準 | 確かめ方 |

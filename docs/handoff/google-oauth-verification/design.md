@@ -93,10 +93,10 @@ PO の決定: アプリが求める許可を `calendar` から `calendar.events.
 
 ## 4-1. 承認された文と置き場所（PO 2026-12-02「1」）
 
-- PO は「この文の案で出す（公開から14日後に効く形・前回 1.8 と同じやり方）」を「1」で選んだ。文は実装カード `card-privacy-section.md` の変更2のとおり。
+- PO は「この文の案で出す（公開から14日後に効く形・前回 1.8 と同じやり方）」を「1」で選んだ。文は実装カード `docs/handoff/google-oauth-verification/card-privacy-section.md` の変更2のとおり。
 - 置き場所: 今の §14（連絡先）の前に §14 として足し、連絡先を §15 にする。§5〜§13 の番号を変えないのは、本文の「Section 7・9・13」の参照と改定履歴の「§」をずらさないため（今の §14 を参照する文は 0 件・2026-12-02 origin/main で grep）。
 - Limited Use の1文は、Google の「OAuth API verification FAQs」（support.google.com/cloud/answer/9110914）の見本「{App's} use and transfer to any other app of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements.」に合わせ、草案に無かった「to any other app」を足した（2026-12-02 の検索結果の引用で確かめた。ページ本体は JavaScript で描かれ、取得した本文には出なかった）。
-- 事実の裏づけ: 合鍵の暗号化は `backend/app/routers/google_calendar.py:122-125`（`encrypt`）。秘書チャットが AI に送るのは利用者の文・時刻・作りかけの予定の時間だけで、取り込んだ予定は送らない（`backend/app/routers/assistant.py:201-204`）。予定の処理（`calendar_service.py`・`google_calendar.py`）に Gemini の呼び出しは 0 件。
+- 事実の裏づけ: 合鍵の暗号化は `backend/app/routers/google_calendar.py:122-125`（`encrypt`）。秘書チャットが AI に送るのは利用者の文・時刻・作りかけの予定の時間だけで、取り込んだ予定は送らない（`backend/app/routers/assistant.py:201-204`）。予定の処理（`backend/app/services/calendar_service.py`・`backend/app/routers/google_calendar.py`）に Gemini の呼び出しは 0 件。
 - 個人情報のページ 12.1 は、大きな改定でダッシュボードとメールでも知らせると書く。前回 1.8 でそれを行ったかは未確認。今回は Web の公開と 14 日の期間だけを行う（PO の選んだ「前回と同じやり方」）。
 
 ## 5. 代わりの案と選んだ理由
