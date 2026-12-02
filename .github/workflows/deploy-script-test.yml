@@ -20,6 +20,8 @@ on:
       - 'scripts/ops/first_aid.py'
       - 'scripts/ops/first_aid_actions.json'
       - 'scripts/tests/test_first_aid.py'
+      - 'scripts/ops/ai_wake.py'
+      - 'scripts/tests/test_ai_wake.py'
       - '.github/workflows/deploy-script-test.yml'
   push:
     branches-ignore:
@@ -38,6 +40,8 @@ on:
       - 'scripts/ops/first_aid.py'
       - 'scripts/ops/first_aid_actions.json'
       - 'scripts/tests/test_first_aid.py'
+      - 'scripts/ops/ai_wake.py'
+      - 'scripts/tests/test_ai_wake.py'
       - '.github/workflows/deploy-script-test.yml'
 
 jobs:
@@ -68,6 +72,9 @@ jobs:
 
       - name: Run first_aid tests
         run: python3 scripts/tests/test_first_aid.py
+
+      - name: Run ai_wake tests
+        run: python3 scripts/tests/test_ai_wake.py
 
       - name: Install PyYAML (pull/prune image tests)
         run: pip install pyyaml --quiet
