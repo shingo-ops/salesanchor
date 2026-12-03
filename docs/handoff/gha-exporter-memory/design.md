@@ -1,6 +1,6 @@
-# 設計 — gha-exporter のメモリ上限を 64M → 128M（2026-12-03 Opus 草案・GOMEMLIMIT は PO 決定済み・反映は PO 未承認）
+# 設計 — gha-exporter のメモリ上限を 64M → 128M（2026-12-03 Opus・PO 承認 12/3「1」・反映は 12/4 の7日目の確認の後）
 
-状態: 設計案作成済み・同一AIの自己審査済み・PO 承認待ち・実装未着手。根拠は recon.md。
+状態: 設計案作成済み・同一AIの自己審査済み・PO 承認済み（12/3「1」）・クラウドの担当が実装済み（447a8f3f）・prod2 への反映は未実施。根拠は docs/handoff/gha-exporter-memory/recon.md。実装カードは docs/handoff/gha-exporter-memory/card.md。
 
 ## 0. 発端
 - 監視サーバー担当の毎日の確認 4日目（12/1）が、gha-exporter の再起動回数 +1 で × になった。原因はこの部品が自分の箱のメモリ上限 64MiB に当たって止められたこと（recon.md「止まった事実」）
