@@ -136,3 +136,9 @@ PostgreSQL の仕様の一部（ビューの持ち主の権限で行の制限が
 - ADR-SA-18: アプリの DB 最小権限ロール（salesanchor_app）。今回の `ai_reader` はその考え方を読み取り側に広げる
 - ADR-136 の GO 手順（CLAUDE.md:57）: 危険パス（`migrations/`）を含む実装の GO の取り方
 - ADR-113: 設計持ち込みの様式（recon → 設計確定 → 整合検査 → 実装）
+
+### 改訂（予定の中身、2026-12-03）
+
+- 決定: 列名の拒否リストに加え、表を決めて外す列の一覧（`hide`）を `migrations/20261017_130100_create_ai_ro_views.sql` に置く。最初の対象は calendar_events の title・description・location・meet_url・recurrence_rule。
+- Why: Google から取り込んだ予定の中身を、開発・運用の AI が常に読める状態は、Google API Services User Data Policy の Limited Use（人が読むのは同意・不具合や悪用の調べ・法令・集計に限る）と、個人情報のページ §14 の記載に合わない。列名（title など）はほかの表にもあり、列名の規則では外せない。
+- 中身が要る調べ: PO が画面で見るか、その回だけ PO の許可を取る（ADR-1052 の伏せを外す道と同じ考え）。
