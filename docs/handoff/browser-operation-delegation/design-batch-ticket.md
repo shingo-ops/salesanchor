@@ -1,6 +1,6 @@
 # 設計: Chrome の画面操作を「1」1回でまとめて通す票（ADR-1085 便N）
 
-- 状態: **設計案 第3.1版**（2026-12-04 Opus・設計審査3回目 APPROVE（必須0）・勧められた推奨の直しを反映・PO 承認前）。
+- 状態: **第3.1版・PO 承認済み**（2026-12-04 Opus・設計審査3回目 APPROVE（必須0）・勧められた推奨の直しを反映。PO 2026-12-04 08:20 JST ごろ「1」で Q1 の上限とこの設計で作ることを承認）。
 - 親: ADR-1085（Chrome の画面操作の区分）・ADR-1033（同意票）。前の便: `docs/handoff/browser-operation-delegation/design-default-no-consent.md`（便M）。
 - 基準: `origin/main`（2026-12-04 JST に読んだ。f3aa7fff7）。
 - 審査1回目: `origin/release/chrome-batch-ticket-review1` の docs/handoff/browser-operation-delegation/review-batch-ticket-architect-1.md（その枝だけにある）（REVISE・指摘1〜12）。直した対応は §10。
@@ -177,7 +177,7 @@
 
 ## 8. 未解決事項
 
-- Q1（PO）: 上限を50行・60分・番号の順に前へだけ進める（飛ばした行は使えない）、にしてよいか。撮影では YouTube のファイル送りの前で票を分けるので「1」は2回になる。
+- Q1（PO・2026-12-04「1」で承認済み）: 上限を50行・60分・番号の順に前へだけ進める（飛ばした行は使えない）、にしてよいか。撮影では YouTube のファイル送りの前で票を分けるので「1」は2回になる。
 - Q2（審査で解決）: `check()` に kind を足す形を採る（審査 指摘6 の比べ）。
 
 ## 9. 外部・過去事例

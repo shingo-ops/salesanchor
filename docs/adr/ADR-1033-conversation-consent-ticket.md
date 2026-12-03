@@ -6,7 +6,7 @@
 | 備考 | PO 2026-10-19「会話の中で合意した事項であれば許可して再度許可を発行しなくても進めてほしい」「権限不足で毎回止まるのをやめ、本当に判断が必要な時だけ止まりたい」 |
 | 起案日 | 2026-10-19 |
 | 方針の決定者 | Shingo（PO）。設計は同日 PO 承認（選択肢「1. この設計で進める」に「1」と回答） |
-| 関連 | ADR-1003（GO 発行の委譲。許可券の運用は 45 行目）、ADR-136（危険 PR の GO 手順。本 ADR は代わりにならない）、ADR-1011（週次の保守） |
+| 関連 | ADR-1003（GO 発行の委譲。許可券の運用は 45 行目）、ADR-136（危険 PR の GO 手順。本 ADR は代わりにならない）、ADR-1011（週次の保守）、ADR-1085（Chrome の画面操作。便N の `[画面同意票]` は本 ADR の30分の例外） |
 
 ---
 
@@ -17,6 +17,7 @@
    - PO が typed（打ち込み）で「1」だけを答えると、その完全一致のコマンドが1回だけ通る。「1」から30分で失効する。
    - 判定は新しい部品 `consent_check.py` が、会話記録の末尾から必要なだけ（最大 64MB）読んで行う（10 段の判定）。貼り付け・サブエージェントの報告・task-notification・`!` の出力・channel・queued の「1」は同意にならない。
    - 同じ同意票の同じ操作は1回だけ。使用済みの台帳（`consent-used.jsonl`）に flock で排他して記録する。
+   - 例外（ADR-1085 What 5・便N・PO 2026-12-04「1」）: Chrome の画面操作だけに使う `[画面同意票]` は、1枚50行・「1」から60分・番号の順に前へだけ進め、使わずに飛ばした行は使えない（「30分」と「同じ操作は1回だけ」の例外）。Bash の操作には使えない。詳細は `docs/handoff/browser-operation-delegation/design-batch-ticket.md`。
 2. 同意で通さない操作（除外）を置く。main/develop への push、force push、`git reset --hard`、`DROP DATABASE`、`clasp push`、見張り役そのものの設定、Branch Protection・Ruleset、`workflow-lint.yml`、本店の破壊系 git など（設計 §4-4）。
 3. 同意の偽造を防ぐ見張りを足す。会話記録・台帳の Bash／Write／Edit／MultiEdit／NotebookEdit での操作、tmux・osascript・`/chat/queue` による端末への入力注入を止め、`consent_guard_blocked` を記録する（設計 §4-5）。
 4. 不要な停止を減らす。`rm -rf` の対象が `/tmp/CC報告ファイル/`・`/private/tmp/claude-501/`・作業場所の下なら止めない（設計 §4-6(a)）。`--body-file` が読めない停止の文に手順を示す（同 (b)）。
