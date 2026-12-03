@@ -56,7 +56,7 @@
 ### 2. `docs/handoff/browser-operation-delegation/hooks/chrome_op_guard.py`
 
 - `:387` の2つの呼び方（`consent_home` のあり・なし）の両方に `kind="chrome"` を付ける。
-- `:387` の `_why` を捨てずに、`:391` の止める文の後ろに ` （理由: <_why>）` を足す（審査3回目 指摘4）。`done(...)` の最後の引数 `"no_consent"` は変えない（週次の数えと今の試験の `blocked_consent` が読むため）。
+- `:387` の `_why` を捨てずに、`:391` の止める文の**頭**に `（理由: <_why>）` を足す（審査3回目 指摘4）。形は `"（理由: %s）同意票に次の1行を書いて PO の『1』をもらってください: %s" % (_why, line)`。同意票の1行は今までどおり文の最後に置く（今の試験 T19 `scripts/dev/chrome-guard-tests.py:607` が `ください: ` の後ろ全部を1行として読むため。後ろに足すと T19 が7件落ちる。2026-12-04 実装1回目の NEEDS_DECISION を受けて Opus が決めた。T19 は変えない）。`done(...)` の最後の引数 `"no_consent"` は変えない（週次の数えと今の試験の `blocked_consent` が読むため）。
 - ほかは1字も変えない。
 
 ### 3. `scripts/dev/consent-audit.py`
