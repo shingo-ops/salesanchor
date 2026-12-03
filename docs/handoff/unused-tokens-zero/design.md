@@ -14,7 +14,7 @@
 | K1 | 監査の出力が「✅ 未使用トークンはありません」 | 作業枝で `npm run audit:unused-tokens`（frontend/）の生出力 |
 | K2 | 消した 21 件の名前が、本番に配る CSS に 0 回 | 作業枝の `npm run build` 後、dist/assets/*.css を 21 件の名前で数える（0）。合流後は本番の CSS を同じく数える |
 | K3 | 残る CSS の値は変わらない（見た目が変わらない） | origin/main と作業枝の build CSS を比べ、差分が「消した 21 件の定義行と空になった @media ブロック」だけ（AY-2v と同じやり方） |
-| K4 | 既存の見張りが緑 | 作業枝で check-color-token-sync.js・lint・build・backend/tests/test_event_colors_tokens.py。PR の CI 全部緑 |
+| K4 | 既存の見張りが緑 | 作業枝で check-color-token-sync.js・lint・build と、tokens.css の差分に `--event-color-` の行が 0。backend/tests/test_event_colors_tokens.py は PR の CI の必須チェック pytest で確かめる（クラウドに pytest が無いため・2026-12-03 改訂）。PR の CI 全部緑 |
 | K5 | 監査の数え違いが直る | 直した監査を origin/main の写しに流すと 20 件（消す 21 件のうち、見本の説明文に名前が書かれた --inbox-panel-group-heading-size を除く 20 件）。直す前は 40 件 |
 | K6 | 合流後の週次の回で 0 件 | 合流後の最初の定時の回（毎週月曜）の design-token-audit の実行記録で 0 件 |
 

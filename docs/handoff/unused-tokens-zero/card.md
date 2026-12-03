@@ -29,7 +29,7 @@
 
 ## 止まる条件（2段）
 
-- 停止する（BLOCKED: で報告して終わる）: 場所づくり・switch・commit・push のどれかが失敗した。見張り（フック）に止められた。置き換え台本が「止めました」で終わった。手順4の最後の監査が「未使用トークンはありません」でない。手順6のどれかが失敗した。手順7の数が 0 でない。
+- 停止する（BLOCKED: で報告して終わる）: 場所づくり・switch・commit・push のどれかが失敗した。見張り（フック）に止められた。置き換え台本が「止めました」で終わった。手順4の最後の監査が「未使用トークンはありません」でない。手順6のどれかが失敗した（予定の色の行の数が 0 でない場合を含む）。手順7の数が 0 でない。
 - 止まらない（値を記録して先へ進む）: 手順3の件数が 40 と違う。手順4の最初の件数が 20 と違う。build の所要時間。ADR 一覧の再生成で差分が出たかどうか。
 - 見張りに止められたら、命令を言い換えない。止められた手順・最後の命令・理由を報告して終わる。
 - sleep で待たない。
@@ -364,10 +364,11 @@ if __name__ == "__main__":
     cd ~/worktrees/salesanchor/release-unused-tokens-zero/frontend && node scripts/check-color-token-sync.js
     cd ~/worktrees/salesanchor/release-unused-tokens-zero/frontend && npm run lint
     cd ~/worktrees/salesanchor/release-unused-tokens-zero/frontend && npm run build
-    cd ~/worktrees/salesanchor/release-unused-tokens-zero && python3 -m pytest backend/tests/test_event_colors_tokens.py -q
+    cd ~/worktrees/salesanchor/release-unused-tokens-zero && git diff -U0 -- frontend/src/tokens.css | grep -c -e '--event-color-'
+    （予定の色の行に触れていないことを数える。期待する出力: 0。grep の終了コード 1 は「0 件」の意味なので失敗として扱わない。backend の試験 test_event_colors_tokens.py はクラウドに pytest が無いため流さず、PR の CI の必須チェック pytest で確かめる・設計担当 2026-12-03 改訂）
     cd ~/worktrees/salesanchor/release-unused-tokens-zero && node scripts/generate-adr-index.js
     cd ~/worktrees/salesanchor/release-unused-tokens-zero && git status --short docs/adr/README.md
-    期待する出力: すべて成功。README.md に差分が出たら手順8で commit に含める
+    期待する出力: 上の数は 0、ほかは成功。README.md に差分が出たら手順8で commit に含める
 
 手順7 配る CSS に消した名前が無いことを数える（K2）
     cd ~/worktrees/salesanchor/release-unused-tokens-zero/frontend && cat dist/assets/*.css | grep -o -E -e '--(space-9|size-avatar-sm|toggle-height|inbox-panel-group-heading-size|schedule-allday-row-h|schedule-cell-border|schedule-control-border|input-width-qty|input-width-product-name|table-col-product-name-min-w|input-width-weight|table-min-width-base|table-col-min-width|modal-commission-w|modal-detail-max-w|color-blue-700|color-gray-100|color-gray-600|color-red-700|color-amber-800|color-border-subtle)[^a-z0-9-]' | wc -l
