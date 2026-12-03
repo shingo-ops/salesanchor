@@ -11,9 +11,18 @@ from tests.test_tcg_work_matching_integration import pg as pg  # noqa: F401  fix
 from tests.test_viewer_contract_public_tables_pg import (
     _api_or_error,
     _app_conn_and_url,
-    _setup,
     needs_ci_pg,
 )
+from tests.test_viewer_contract_public_tables_pg import (
+    _setup as _base_setup,
+)
+
+
+def _setup(conn, async_url):
+    """使い捨て DB でもアプリの役割が会社の表を読めるようにする（本番と同じ。前例 test_line_import_devices_pg.py:40）。"""
+    cur = _base_setup(conn, async_url)
+    cur.execute("GRANT SELECT ON public.tenants TO salesanchor_app")
+    return cur
 
 PRODUCTS = "/api/v1/super-admin/sa-products"
 PLANS = "/api/v1/super-admin/sa-plans"
