@@ -1,6 +1,6 @@
 # 全停止スイッチの画面（止める・戻す）— 設計
 
-- 状態: 設計案 第3版（Opus 作成。第1版 `ac1def068`・第2版 `ff88d05dc` はクラウドの審査で REVISE。§12・§13 で全部の指摘に答えた。PO の実装承認はまだ）
+- 状態: 設計案 第4版（Opus 作成。第1版 `ac1def068`・第2版 `ff88d05dc`・第3版 `fa05d30dc` はクラウドの審査で REVISE。§12・§13・§14 で全部の指摘に答えた。PO の実装承認はまだ）
 - 現在地: `docs/handoff/ai-ops-247/halt-switch-ui-recon.md`（以下 recon）
 - 関連 ADR: ADR-1012（Decision 3・4: 全停止は保守 API の 1 か所）、ADR-1039 Decision 5（再開は super admin のログインだけ）、ADR-1010（API の形の正本は FastAPI のスキーマ・手書きの型を新しく作らない）、ADR-1054（画面のデータの取り方は写しの置き場 1 つ）、ADR-152、ADR-1071（失敗の文に次にすることを書く）、ADR-144（金型）、ADR-067（デザイントークン）、ADR-027（i18n）
 - PO の決定:
@@ -72,6 +72,8 @@ ADR-1010 は Accepted で「手書きの型を新しく作らない」「型の�
 - 読み直し（§4-6）: `const res = await control.refetch()`。写しの置き場は `staleTime` を持たない（`frontend/src/lib/query/apiQuery.ts:23-31`）ので、必ず API を読む。取り直した値は写しに入り、画面も同じ値になる。
 - 画面の中で新しい値を作らない。保存は API だけ。localStorage 等に写さない。
 - 状態の名前: `set〇〇Loading(true)` の形の行は作らない（`frontend/scripts/check-loading-clear.js:29` が新しいファイルの 1 行でも赤にする）。読み込み中は `control.isLoading`、読み直し中は `isRechecking`、送っている間は `isSubmitting` という名前の `useState` にする。
+- 押した向き: `const [pendingAction, setPendingAction] = useState<"halt" | "resume" | null>(null)`。これはサーバーの値の写しではなく、押した人の意図だけを持つ（K5b の「状態を写す行」に当たらない）。決め方は §4-6。
+- 取り直し中（`control.isFetching` が true で `control.isLoading` が false の間・タブに戻った時や送った後）: 中身を消さず、見出しの横に金型 `Spinner size="sm"`（`frontend/src/components/loading/Spinner.tsx:5・27`）を出す（ADR-1054:21）。新しい CSS は作らない。
 
 ### 4-2. 「誰」の出し方（PO「1」）
 
@@ -94,11 +96,12 @@ ADR-1010 は Accepted で「手書きの型を新しく作らない」「型の�
 | 今の状態 | `ReadOnlyField`（label=`fieldState`）の value に `Badge`。動いている=`variant="success"`（`badgeRunning`）・止めている=`variant="danger"`（`badgeHalted`） | `frontend/src/components/ReadOnlyField.tsx:14-20`、`frontend/src/components/Badge.tsx:16` |
 | いつ・誰が・なぜ | `ReadOnlyField` 3 つ（label=`fieldChangedAt`・`fieldChangedBy`・`fieldReason`）。いつ は既存の `formatDate(iso, i18n.language)`（日本時間・分まで・`frontend/src/features/tcg-analysis-review/formatDateTime.ts:2-12`。super-admin の `frontend/src/pages/super-admin/MetaReviewPage.tsx` が既に同じものを使う） | 同上 |
 | 止まる物の説明 | `Callout variant="info"`。title=`calloutTitle`、本文=`calloutBody` | `frontend/src/components/Callout.tsx:13・19・25`、recon §4 |
-| ボタン | 動いている時は `Button variant="danger"`（`buttonHalt`）、止めている時は `Button variant="primary"`（`buttonResume`）。1 画面に 1 個だけ出す。`isRechecking` の間は押せない | `frontend/src/components/Button.tsx:7・13` |
-| 確かめの小窓 | `ConfirmModal`。title=`confirmHaltTitle` か `confirmResumeTitle`、確定の文字=`buttonHalt` か `buttonResume`。message の中に、読み直した今の記録（いつ・誰が・なぜ を `ReadOnlyField` で）と `overwriteNote` と `Textarea`（label=`reasonLabel`・`maxLength={500}`）。理由が空白だけの間は `confirmDisabled`。`isSubmitting` の間は `confirmLoading`。止める時だけ `danger` | `frontend/src/components/ConfirmModal.tsx:6-19`、`frontend/src/components/Textarea.tsx:28-29`、`backend/app/routers/ops.py:707`（1〜500 字） |
-| 読み込み中 | `control.isLoading` の間は `LoadingBlock` | `docs/CC_UI_GOVERNANCE.md:27` |
+| ボタン | 動いている時は `Button variant="danger"`（`buttonHalt`）、止めている時は `Button variant="primary"`（`buttonResume`）。1 画面に 1 個だけ出す。`isRechecking` の間は `loading`（`frontend/src/components/Button.tsx:31`）で押せない。`control.isFetching` の間も押せない | `frontend/src/components/Button.tsx:7・13・31` |
+| 確かめの小窓 | `ConfirmModal`（open=`pendingAction !== null`）。title・確定の文字・送り先の口・`danger` は `pendingAction` の値だけで決める（`control.data.halt_all` から決めない・§4-6）。title=`confirmHaltTitle` か `confirmResumeTitle`、確定の文字=`buttonHalt` か `buttonResume`。message の中に、読み直した今の記録（いつ・誰が・なぜ を `ReadOnlyField` で）と `overwriteNote` と `Textarea`（label=`reasonLabel`・`maxLength={500}`）。理由が空白だけの間は `confirmDisabled`。`isSubmitting` の間は `confirmLoading`。止める時だけ `danger` | `frontend/src/components/ConfirmModal.tsx:6-19`、`frontend/src/components/Textarea.tsx:28-29`、`backend/app/routers/ops.py:707`（1〜500 字） |
+| 読み込み中 | `control.isLoading` の間は `LoadingBlock`。取り直し中は §4-1 の小さな `Spinner` | `docs/CC_UI_GOVERNANCE.md:27`、ADR-1054:21 |
 | 失敗・状態の変化 | `Callout variant="warning"`。title=`noticeTitle`、本文は §4-7 の表の文 | `frontend/src/components/Callout.tsx:13・19` |
 
+- 画面の外側は `PageLayout navKey="nav.superAdminOpsHalt"` で包む。403 の表示も同じ `PageLayout` で包む（手本 `frontend/src/pages/super-admin/TaxRatesPage.tsx:124-131`）。
 - 色・余白の直値、生の `<textarea>`・`<button>`、`ui-allow` は 0 件にする。
 - 文言のキーは §4-7 の表がすべて（ここに出た名前は `superAdmin.opsHalt.` の後ろ）。表に無い文言を足さない。
 
@@ -120,10 +123,13 @@ ADR-1010 は Accepted で「手書きの型を新しく作らない」「型の�
 
 `ops_control` は id=1 の 1 行の上書きで、前の `changed_by`・`reason` は消える（履歴はサーバーのログ `backend/app/routers/ops.py:743` だけ）。古い画面で押すと、ほかの人の記録を知らずに消してしまう。
 
+0. ボタンを押した瞬間に向きを決める。押した時の `control.data.halt_all` が false なら `"halt"`、true なら `"resume"`。この値を手元の変数に持ち、下の 3 で一致したら `setPendingAction(その値)` で小窓を開く。小窓の見出し・送り先の口・`danger` は以後この値だけで決める。
 1. ボタンを押すと、小窓を開く前に `control.refetch()` で 1 回読み直す（`isRechecking` の間はボタンを押せない）。
 2. 読み直しが失敗（`res.isError`）: 小窓を開かずに `errorLoad` を出す。何も送らない。
 3. 読み直した `res.data.halt_all` が、押したボタンの前提（押した時の `control.data.halt_all`）と違うとき: 小窓を開かずに `stateChanged` を出す。画面は写しが新しい値になっているので、そのまま新しい状態を出す。何も送らない。
 4. 同じとき: 小窓に読み直した今の記録（いつ・誰が・なぜ）を出し、`overwriteNote` を添える。
+4b. 小窓を開いている間（`isSubmitting` でない間）に写しが取り直され（タブに戻った時など・`frontend/src/lib/query/apiQuery.ts:5`・ADR-1054:18）、`control.data.halt_all` が `pendingAction` の前提（halt なら false・resume なら true）と違ったら、小窓を閉じ（`setPendingAction(null)`）、`stateChanged` を出す。何も送らない。
+4c. 送って成功したら、先に `setPendingAction(null)` で小窓を閉じてから取り直す（4b が自分の送った結果で動かないように）。失敗したら小窓は開いたままで §4-7 の文を出す。
 5. 読み直しと送る間の数秒に、ほかの人が切り替える場合は残る。API は上書きで、同じ向きに何度送っても結果は同じ（`backend/app/routers/ops.py:710-718`）。逆向きに切り替わっていた場合も、送った後の取り直しで画面が正しい状態になる。
 
 ### 4-7. 文言（すべてのキー）
@@ -189,15 +195,17 @@ ADR-1010 は Accepted で「手書きの型を新しく作らない」「型の�
 
 | 基準 | 検証方法 |
 |---|---|
+| K0 試験の作り（K1〜K4c 共通） | `useAuth` を uid 付きの偽物に、`useSuperAdmin` を true/false を返す偽物に `vi.mock` で差し替える（手本 `frontend/src/components/AccountCompanySaveButtonMigration.test.tsx:14-16`・`frontend/src/pages/super-admin/settings/SettingsHubPage.test.tsx:10`）。`useApiQuery` は uid が無いと読みに行かず（`frontend/src/lib/query/apiQuery.ts:56・69`）、本物の `useSuperAdmin` は `/me/permissions` を読む（`frontend/src/hooks/useSuperAdmin.ts:20`）ため。`api.get` の回数は第1引数が `/ops/control` の呼び出しだけを数える |
 | K1 最高管理者には全体設定の左メニューに組「保守」と項目「AI保守の止めスイッチ」が出る。最高管理者でなければ画面は「権限がありません」で、`/ops/control` を読みに行かない | vitest（`useSuperAdmin` を true/false にして描画・`frontend/src/pages/super-admin/settings/SettingsHubPage.test.tsx` の組と項目の数・false の時 `api.get` が 0 回）＋本番で PO の目視 |
 | K2 4 項目（状態・いつ・誰・なぜ）が出る。誰は §4-2 の 5 通りすべてで期待の文言 | vitest（`api.get` の返り値の `changed_by` を 5 通り与える） |
-| K3 理由が空なら確定を押せない。入れて押すと止める/戻すの口に `{reason}` を 1 回だけ送り、その後 `/ops/control` を取り直して画面の Badge が切り替わる | vitest（`api` を vi.mock し、`api.get` は 1 回目=前の状態・2 回目=読み直し・3 回目=切り替え後を返す。`api.post` の呼ばれ方と回数・`api.get` が 3 回・画面の Badge）。各試験の後に `queryClient.clear()`（手本 `frontend/src/components/AccountCompanySaveButtonMigration.test.tsx:10・33`） |
+| K3 理由が空なら確定を押せない。入れて押すと止める/戻すの口に `{reason}` を 1 回だけ送り、その後 `/ops/control` を取り直して画面の Badge が切り替わる | vitest（`api` を vi.mock し、`api.get` は 1 回目=前の状態・2 回目=読み直し・3 回目=切り替え後を返す。`api.post` の呼ばれ方と回数・`/ops/control` への `api.get` が 3 回・画面の Badge）。各試験の後に `queryClient.clear()`（手本 `frontend/src/components/AccountCompanySaveButtonMigration.test.tsx:10・33`） |
 | K4 失敗のとき（403・422・500・読み直しの失敗）に §4-7 の文言が出て、状態は変わらない | vitest（`api.post` / `api.get` を失敗させる） |
-| K4b 小窓を開く前の読み直しで `halt_all` が違えば、`api.post` は 0 回で、画面が読み直した状態になり `stateChanged` が出る | vitest（`api.get` の 2 回目に逆の値を返す） |
+| K4b 小窓を開く前の読み直しで `halt_all` が違えば、`api.post` は 0 回で、画面が読み直した状態になり `stateChanged` が出る | vitest（`/ops/control` への `api.get` の 2 回目に逆の値を返す） |
+| K4c 「止める」で小窓を開いた後、写しが取り直されて `halt_all` が true（ほかの人が止めた）になると、小窓が閉じて `stateChanged` が出る。`api.post` は 0 回（戻すの口にも止めるの口にも送らない） | vitest（小窓を開いた後に `invalidateApi(["ops","control"])` 相当で取り直させ、3 回目の `api.get` に `halt_all: true` を返す。`api.post` が 0 回・小窓の見出しが消える・`stateChanged` が出る） |
 | K5 金型以外の部品・色/px の直値・`ui-allow` が 0 件。ja/en のキーが同じ。`check:error-text-next-action`・`check:loading-clear` が緑で、例外の表に変更 0 | CI（`check:all`・UI ガバナンス検査・i18n 検査）＋ PR の差分の grep |
 | K5b 3 つの口の 200 の型が `OpsControlState`。画面に手書きの interface が 0 件。画面に `useState` で状態を写す行と `api.get(` の直書きが 0 件 | CI（`.github/workflows/api-contract-check.yml`）＋ §4-0 の 3 の pytest ＋ PR の差分の grep（`interface OpsControl`・`api.get(` が OpsHaltPage.tsx に 0 件） |
 | K6 本番で PO が画面から止めると、止めた後の最初の起こす係の回の記録が `result=halted` になる（PO 承認の目標（４）「1 分以内」の値） | PO の `!` 台本が `GET /ops/control` の `changed_at` の生の値（秒まで）と、`/tmp/ai-wake.log` の行の時刻を読む。行の時刻は回の始まりで、秒は切り捨て（`scripts/ops/ai_wake.py:340`）。判定:「`changed_at` より後に始まった最初の回の行が `result=halted`」かつ「その行の時刻 − `changed_at` ≦ 60 秒」（PO 承認の値のまま）。61 秒以上のときは自分で○にせず、回の始まりの遅れの秒を添えて PO に返す。画面の時刻（分まで）は使わない。指標 `salesanchor_ai_wake_halted` が 1 になるのを Opus が Grafana（読むだけ）で読む（`scripts/ops/ai_wake.py:196-204`） |
-| K7 戻すと、戻した後の最初の回の記録が `result=halted` 以外になり、指標が 0 に戻る | K6 と同じ台本。判定:「戻した `changed_at` より後に始まった最初の回の行が、`result=` を含み `result=halted` ではない」かつ「行の時刻 − `changed_at` ≦ 60 秒」（61 秒以上は K6 と同じく PO に返す）。`ai_wake failed:` の行（`scripts/ops/ai_wake.py:353・361`。台本の記録には標準エラーも入る）は `result=` を含まないので○に数えない |
+| K7 戻すと、戻した後の最初の回の記録が `result=halted` 以外になり、指標が 0 に戻る | K6 と同じ台本。判定:「戻した `changed_at` より後に始まった最初の回の行が、`result=` を含み `result=halted` ではない」かつ「行の時刻 − `changed_at` ≦ 60 秒」（61 秒以上は K6 と同じく PO に返す）。`ai_wake failed:` の行（`scripts/ops/ai_wake.py:353・361`。台本の記録には標準エラーも入る）は `result=` を含まないので○に数えない。戻した `changed_at` より後の最初の回が `ai_wake failed:` の行だったら、K7 は×として PO に返す（次の回を待って○にしない。その道では記録の書き込み `write_run` が呼ばれず指標も 1 のまま残る・`scripts/ops/ai_wake.py:344・357`）。返すときは failed の行の数と中身の1行目を添える |
 | K8 K6・K7 の間に、ほかの指標の悪化（AIWake・FirstAid の鳴らす条件）が 0 件 | Grafana の `ALERTS` |
 | K9（参考） 止めている間、起こした行（wake）の件数が増えない | 台本で止める前と戻す直前に `/ops/events?kind=ai&round_step=wake` の件数を数える（4b の台本3と同じ読み方・Mac の ~/CC報告ファイル-keep/ai-wake-4b/script3.sh の 100〜102 行目）。あわせて起こす候補があったかを記録する。候補が 0 件なら K9 は「止めなくても増えない」ので、V4 の判定には使わない |
 
@@ -214,7 +222,7 @@ V4（`docs/handoff/ai-ops-247/card-stage4-bin4.md:213`「全停止を入れた 2
 
 ## 9. 継続（維持の仕組み）と別テーマ
 
-- 守り手: 試験 OpsHaltPage.test.tsx（K1〜K4b）・pytest（§4-0 の 3）・CI の `api-contract-check`・UI ガバナンス／i18n・`check:error-text-next-action`・`check:loading-clear`（K5・K5b）。backend の権限は既存の `backend/tests/test_ops_router.py:355-395`。
+- 守り手: 試験 OpsHaltPage.test.tsx（K1〜K4c）・pytest（§4-0 の 3）・CI の `api-contract-check`・UI ガバナンス／i18n・`check:error-text-next-action`・`check:loading-clear`（K5・K5b）。backend の権限は既存の `backend/tests/test_ops_router.py:355-395`。
 - 別テーマの候補（今回は作らない・PO 判断）:
   - 止めたままを知らせる鳴らす条件（例: `salesanchor_ai_wake_halted == 1` が 30 分続く）
   - agent-console の誤り報告の側も全停止を見る（ADR-1039:29 と実物の差・recon §4）
@@ -255,3 +263,13 @@ V4（`docs/handoff/ai-ops-247/card-stage4-bin4.md:213`「全停止を入れた 2
 | (6) Callout は title が必須 | 小さい | `calloutTitle`・`noticeTitle` を足した（§4-3・§4-7） |
 | (8) §6 の 403 の根拠の行・§4-0 の 5 の grep の書き方・§4-0 の 3 の行の消し方・SettingsHubPage の試験の行 | 小さい | 読む・止める口 `:115-130`、戻す口 `:133-147` に分けた。grep は `password_changed_at` などの別の列を除くと書き、/tmp の記録を根拠から外した。`_clear_control` と `ops_control_lock` を書いた。試験の行を `:41-53` にした |
 | (9) 文言のキーが表に全部無い | 小さい | §4-7 にすべてのキーと ja/en を書いた |
+
+## 14. 第3版の審査（クラウド・2026-12-04・REVISE）への答え
+
+| 指摘 | 重さ | 直したところ |
+|---|---|---|
+| 1 小窓の見出し・口・danger を何から決めるかが無い。小窓の間に取り直されると逆の向きを送るおそれ | 直さないと実装できない | 押した時に向きを `pendingAction` に固定し、見出し・口・danger はその値だけで決める。小窓の間に状態が変わったら閉じて `stateChanged`（§4-1・§4-3・§4-6 の 0・4b・4c）。試験 K4c を足した（§7） |
+| 2 試験で `useAuth`・`useSuperAdmin` を偽物にすると書いていない。get の回数が崩れる | 直したほうがよい | K0 に偽物の作りを書き、`/ops/control` への get だけを数える（§7） |
+| 3 戻した後の最初の回が `ai_wake failed:` のときの K7 が決まっていない | 直したほうがよい | ×として PO に返す（60 秒の基準を緩めない）。failed の行の数と1行目を添える（§7 K7） |
+| 4 取り直しの間に何を出すかが無い（ADR-1054:21） | 小さい | ボタンは `loading`、見出しの横に `Spinner size="sm"`。中身は消さない（§4-1・§4-3） |
+| 5 `PageLayout` で包むかが無い | 小さい | 403 の表示も含めて `PageLayout navKey="nav.superAdminOpsHalt"` で包む（§4-3） |
