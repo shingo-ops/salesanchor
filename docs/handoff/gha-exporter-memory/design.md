@@ -25,21 +25,26 @@
 prod2 の空き: 12/1 時点 available 2337MB（daily-04.txt:7）。増える分は最大 64MiB で、下限 500MB に対して十分。
 
 ## 4. 反映の手順（順番どおり。1つでも想定と違えば止めて PO へ）
-1. PR を main へ合流（docs と compose の2点のみ）
-2. prod2 で控え: `mkdir -p /opt/salesanchor-monitoring/backups/gha-exporter-128m && cp -p /opt/salesanchor-monitoring/docker-compose.monitoring.yml /opt/salesanchor-monitoring/backups/gha-exporter-128m/`
-3. main の compose を prod2 に写し、sha256 が main と一致することを確かめる
+前提（前例 docs/handoff/outage-recovery-watch/card-bin2.md §8 と同じ形）:
+- prod2 の /opt/salesanchor-monitoring は制限付きの鍵では書けない。書き込みは無制限鍵（ssh の接続名 prod2・利用者 ubuntu）を使う。
+- 無制限鍵は、PO の同意票（ADR-1033）に「1」を受けた Opus だけが使う。自動の許可判定に止められたら言い換えず、PO に `!` での実行を頼む。
+- 反映前に、prod2 で gha-exporter 以外の箱の名前と再起動回数を `docker ps -a --format '{{.Names}}'` と `docker inspect --format '{{.RestartCount}}'` で控える（K3 の比べる元）。
+
+1. PR を main へ合流する。合流は手順2〜6と同じ時間帯に続けて行い、09:23 の設定ずれの見回りより前に手順6まで終える（マージから反映までに見回りを挟むと MonitoringConfigDrift の warning が1件鳴る。鳴ったら反映後に monitoring-config-drift.yml を workflow_dispatch で流し直し、0 に戻ったことを確かめる）
+2. prod2 で控え: `mkdir -p /opt/salesanchor-monitoring/backups/gha-exporter-128m && cp -p /opt/salesanchor-monitoring/docker-compose.monitoring.yml /opt/salesanchor-monitoring/backups/gha-exporter-128m/docker-compose.monitoring.yml.bak-20261204` の後、元と控えの sha256 を出し、マージ commit の1つ前（`git show <マージcommit>^1:docker-compose.monitoring.yml | shasum -a 256`）と一致することを確かめる
+3. 写す: 手元で `git show <マージcommit>:docker-compose.monitoring.yml > /tmp/CC報告ファイル/gha-128m/docker-compose.monitoring.yml` → `scp` で prod2 の `/opt/salesanchor-monitoring/tmp-gha-128m/` に送る → prod2 で `install -m 644` で本番の場所に置く → 置いたファイルの sha256 が手元の版と一致することを出す → `docker compose -f docker-compose.monitoring.yml config -q`（書式の検査。落ちたら §6 で戻す）
 4. 試し: `cd /opt/salesanchor-monitoring && docker compose -f docker-compose.monitoring.yml --dry-run up -d --no-deps --no-build gha-exporter` → gha-exporter だけが作り直しになること
 5. 本番: 同じ命令から `--dry-run` を外して流す
 6. 確認（§5 の K1〜K3）
 
-時期: 12/4 04:30 の 7日目の確認が終わってから（確認の数字を動かさないため）。
+時期: 12/4 04:30 の 7日目の確認が終わってから、09:23 の見回りの前（確認の数字を動かさないため・見回りの警報を出さないため）。
 
 ## 5. 受け入れ基準
 | 基準 | 検証方法 |
 |---|---|
 | K1 箱の上限が 134217728、かつ環境に GOMEMLIMIT=120586240 がある | `docker inspect … --format '{{.HostConfig.Memory}}'` と `{{range .Config.Env}}` で GOMEMLIMIT の行だけ表示 |
 | K2 prod2 の compose が main と同じ | sha256 一致、翌 09:23 のずれ確認が 0 |
-| K3 作り直し後 5 分以内に healthy・Prometheus で up{job="gha-exporter"}=1・他 10 個の箱の再起動回数が反映前と同じ | docker inspect と Prometheus の照会 |
+| K3 作り直し後 5 分以内に healthy・Prometheus で up{job="gha-exporter"}=1・gha-exporter 以外の全部の箱（前提で控えた名前の一覧）の再起動回数が反映前と同じ | docker inspect と Prometheus の照会 |
 | K4 = G1 反映後 14 日で上限停止 2 回以下 | カーネル日誌の CONSTRAINT_MEMCG かつ Killed process gha-exporter の行数 |
 
 ## 6. 戻し方
