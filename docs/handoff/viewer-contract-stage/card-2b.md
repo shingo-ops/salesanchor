@@ -1,6 +1,6 @@
 # card: 便2b 商材とプランの登録画面（ADR-1061）
 
-- 状態: 実装の承認済み。設計の審査 1回目 REVISE（ブランチ origin/release/viewer-contract-card-2b-review1 の docs/handoff/viewer-contract-stage/review-2b-architect-1.md）の R1 と L1〜L6・L8・L9 を反映済み（審査 2回目 APPROVE（ブランチ origin/release/viewer-contract-card-2b-review2 の review-2b-architect-2.md）の L1〜L4 も反映済み（L5 は画面から起きないので直さない）。L7・L10 は直さない。理由は審査のとおり前例の画面と同じ・起きる幅が狭い）。設計は PO 承認済み（2026-11-12、ideal-state 54。§3-4d は PO 2026-11-09「2」「1」・2026-11-11「1」）。PO 2026-11-30「2」（振込先の登録は後にして、請求書作成ページの整備の次の段に進む）。この指示書が main に入ってからクラウドに渡す。
+- 状態: 実装の承認済み。設計の審査 1回目 REVISE（ブランチ origin/release/viewer-contract-card-2b-review1 の docs/handoff/viewer-contract-stage/review-2b-architect-1.md）の R1 と L1〜L6・L8・L9 を反映済み（審査 2回目 APPROVE（ブランチ origin/release/viewer-contract-card-2b-review2 の review-2b-architect-2.md）の L1〜L4 も反映済み（L5 は画面から起きないので直さない）。L7・L10 は直さない。理由は審査のとおり前例の画面と同じ・起きる幅が狭い）。設計は PO 承認済み（2026-11-12、ideal-state 54。§3-4d は PO 2026-11-09「2」「1」・2026-11-11「1」）。PO 2026-12-04 00:46「2」（振込先の実データ登録は飛ばし、請求書作成ページの整備の次の段に進む）。この指示書が main に入ってからクラウドに渡す。
 - きっかけ: 全体設定の「商材とプラン」は今「準備中」の画面（frontend/src/App.tsx:333〜:341 の ComingSoonPage）。書く口も無い。便3（請求書）の前に PO が最初の商材・プランをこの画面で入れる（design.md §4 の（２））。
 - 設計: docs/handoff/viewer-contract-stage/design.md §3-4d（画面・口・値の決まり）・§3-4（表と RLS の決まり）・§8 A45。
 - 担当: クラウドの Sonnet。§1 のファイルだけを作る・直す。本番・secrets・DB・migrations には触らない。PR は作らない（Opus が作る）。
@@ -164,7 +164,7 @@ DB を使わない（test_super_admin_sa_products.py。形は test_viewer_contra
    - ja.json と en.json の superAdmin.saProducts のキーが同じことを `node -e` で数えて報告する。
    - `cd frontend && npm run check:i18n-missing-keys`・`npm run check:loading-clear`・`npm run check:error-text-next-action`・`npm run check:page-layout`・`npm run check:page-size`（CI の check:all の一部。1つずつ）。
 5. 日本語の直書きが無いことを確かめる: `cd frontend && grep -nP '[\x{3040}-\x{30ff}\x{4e00}-\x{9fff}]' src/pages/super-admin/SaProductsPage.tsx src/pages/super-admin/SaProductModal.tsx src/pages/super-admin/SaPlanModal.tsx src/pages/super-admin/saProductsForm.ts`（コメント以外で0行）。
-6. 口の形の書き出しを作り直す（手順4の最初で1回だけ流す。ここに来たら流し直さず、`git diff --stat -- frontend/api-contract/` で差だけ確かめる。CI「API contract is up to date」。.github/workflows/api-contract-check.yml:34〜:57）: `cd backend && ENVIRONMENT=test python3.12 -m tools.export_openapi ../frontend/api-contract/openapi.json`。差は新しい口5本と型だけのはず。それ以外の差が出たら BLOCKED。
+6. 口の形の書き出しを作り直す（手順4の2つ目（生成の箇条書き）で1回だけ流す。ここに来たら流し直さず、`git diff --stat -- frontend/api-contract/` で差だけ確かめる。CI「API contract is up to date」。.github/workflows/api-contract-check.yml:34〜:57）: `cd backend && ENVIRONMENT=test python3.12 -m tools.export_openapi ../frontend/api-contract/openapi.json`。差は新しい口5本と型だけのはず。それ以外の差が出たら BLOCKED。
 7. commit の文は Write で /tmp/commit-msg-2b.txt に書き、`git commit -F /tmp/commit-msg-2b.txt` で記録する。git は1回に1つの命令。push は `git push -u origin release/viewer-contract-bin2b-sa-products`。push のあと `git log --oneline -3 origin/release/viewer-contract-bin2b-sa-products` で確かめる。
 
 ## 4. 止まる条件（BLOCKED か NEEDS_DECISION で止め、理由を書く）
