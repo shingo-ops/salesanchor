@@ -13,7 +13,7 @@
   - そのあと1時間、Opus は票の操作を順に行い、仕事を最後まで終える。
   - 票に無い操作が要るときは止まり、新しい票を出す（今と同じ）。
   - Bash（コマンド）の票と、PO 本人だけの画面（区分3: 支払い・鍵・2段階認証など）は変わらない。
-- 最初に使う仕事: Google の審査に出すデモ動画の撮影と公開（`docs/handoff/google-oauth-verification/demo-script.md`）。今の仕組みでは「1」が4〜5回要る（§3 R-N5）。
+- 最初に使う仕事: Google の審査に出すデモ動画の撮影と公開（PR 5921 の台本 demo-script.md。まだ合流前）。今の仕組みでは「1」が4〜5回要る（§3 R-N5）。
 
 ## 2. 成功条件（PO の承認が要る）
 
@@ -32,9 +32,9 @@
 
 - R-N1【事実】同意票の形は、見出し `[同意票]`・選択肢の行 `1. 上の同意票の操作を実行する`・操作の行は `操作1:`〜`操作10:` の最大10行（`docs/handoff/conversation-consent/hooks/consent_check.py:23`〜`:25`、`docs/handoff/conversation-consent/design.md:60`）。
 - R-N2【事実】「1」から使える時間は30分（`docs/handoff/conversation-consent/hooks/consent_check.py:22`）。
-- R-N3【事実】票の照合は、Bash の見張りと Chrome の見張りが同じ部品 `consent_check.py` の `check()` を使う。Chrome の見張りは、操作を1行の文（`chrome <道具> <action> <要約> 文字:<長さ>:<sha8> 回数:<n> 修飾:<m>`）にしてから照らす（`docs/handoff/browser-operation-delegation/hooks/chrome_op_guard.py:24`・`:382`〜`:391`、`docs/handoff/browser-operation-delegation/hooks/chrome_common.py:249`〜`:274`）。
+- R-N3【事実】票の照合は、Bash の見張りと Chrome の見張りが同じ部品 `docs/handoff/conversation-consent/hooks/consent_check.py` の `check()` を使う。Chrome の見張りは、操作を1行の文（`chrome <道具> <action> <要約> 文字:<長さ>:<sha8> 回数:<n> 修飾:<m>`）にしてから照らす（`docs/handoff/browser-operation-delegation/hooks/chrome_op_guard.py:24`・`:382`〜`:391`、`docs/handoff/browser-operation-delegation/hooks/chrome_common.py:249`〜`:274`）。
 - R-N4【事実】票の1行は1回だけ使える。使った印は `~/.claude/logs/consent-used.jsonl` に（票の sha256・「1」の時刻・操作番号）で残る（`docs/handoff/conversation-consent/hooks/consent_check.py:408`〜`:411`）。同じ文の行が2つあっても、照合は番号の小さい方だけを見る。それが使用済みなら止まる（`:395`〜`:400`）。
-- R-N5【事実】デモ動画の撮影と公開の操作は、台本（`docs/handoff/google-oauth-verification/demo-script.md` §3）の場面13と YouTube への公開で、数えると約35〜40個。そのうち「1」なしで通るのは文字を打たない画面移動の数個だけ。10個ずつだと「1」が4〜5回要る。
+- R-N5【事実】デモ動画の撮影と公開の操作は、台本（PR 5921 の台本（demo-script.md §3。まだ合流前））の場面13と YouTube への公開で、数えると約35〜40個。そのうち「1」なしで通るのは文字を打たない画面移動の数個だけ。10個ずつだと「1」が4〜5回要る。
 - R-N6【事実】区分3の画面は、票の照合より前に止まる（`docs/handoff/browser-operation-delegation/hooks/chrome_op_guard.py:321`）。票では開けない。
 - R-N7【事実】票の1行の文は、押す先（ref）を含まない。だから「この文の操作」として通ったクリックが、どのボタンに当たったかは見張りが知らない（ADR-1085 受け入れるリスク）。
 - R-N8【事実】「1」と票の間に人の入力か会話のまとめ（compact）が入ると、票は無効になる（`docs/handoff/conversation-consent/design.md` §4-2 の6）。
@@ -58,24 +58,24 @@
 - PO への説明は日常語で、場面ごとにまとめて書く（例「設定の画面で連携を外し、つなぎ直す（8操作）」）。
 - 使える時間は「1」から60分。
 
-### 4-2. 照合の変え方（`consent_check.py`）
+### 4-2. 照合の変え方（`docs/handoff/conversation-consent/hooks/consent_check.py`）
 
 - `check()` に引数 `kind` を足す。既定は `"bash"` で、今の動きのまま（見出し `[同意票]`・10行・30分）。
 - `kind="chrome"` のときだけ、次の2つのどちらかを受ける。
   - 今の `[同意票]`（10行・30分）。今の Chrome の票がそのまま使える（N7）。
   - `[画面同意票]`（50行・60分・全行 `chrome ` で始まる）。
-- Bash の見張り（`agent-danger-hook.sh`）は `kind` を渡さないので、`[画面同意票]` を読まない（N5）。
+- Bash の見張り（`docs/handoff/conversation-consent/hooks/agent-danger-hook.sh`）は `kind` を渡さないので、`[画面同意票]` を読まない（N5）。
 - 同じ文の行が複数あるときは、番号の小さい順に、まだ使っていない行を1つ使う（N4）。この直しは両方の票に効く。Bash の票では、同じコマンドを2行書いた時に2回目も通るようになる。これは PO が2回と書いて見た通りの動きなので、安全側を損なわない。
 - 台帳の鍵の形（票の sha256・「1」の時刻・操作番号）は変えない。
 
-### 4-3. Chrome の見張りの変え方（`chrome_op_guard.py`）
+### 4-3. Chrome の見張りの変え方（`docs/handoff/browser-operation-delegation/hooks/chrome_op_guard.py`）
 
 - `cc.check(hi, line, now)` を `cc.check(hi, line, now, kind="chrome")` に変える（`:387` の1か所）。
 - 区分3・道具の許可表・秘密の形・サブエージェントの止め方は変えない（照合より前のまま）。
 
 ### 4-4. Opus の使い方（運用）
 
-- 仕事の前に、台本どおりの操作を `chrome-consent-line.py` で1行ずつ作り、票にする（文字を打つ操作は、打つ文字が先に決まっている物だけ書ける）。
+- 仕事の前に、台本どおりの操作を `docs/handoff/browser-operation-delegation/chrome-consent-line.py` で1行ずつ作り、票にする（文字を打つ操作は、打つ文字が先に決まっている物だけ書ける）。
 - 票に無い画面が出たら（例 再ログイン・予期しない確認窓）、そこで止まり、新しい票を出す。言い換えて通そうとしない。
 - 実行中に PO が何か入力すると、票は無効になる（R-N8）。PO には「終わるまで入力しないでください」と票の上に書く。
 - 会話のまとめ（compact）が起きても票は無効になる。止まったら新しい票を出す。
@@ -109,14 +109,14 @@
 1. この設計の審査（クラウドの architect）→ 指摘を直す。
 2. PO に §2 の成功条件と §4-1 の上限（50行・60分）の承認をもらう。
 3. 実装カードを書き、クラウドの Sonnet が `docs/handoff/conversation-consent/hooks/consent_check.py`・`docs/handoff/browser-operation-delegation/hooks/chrome_op_guard.py`・試験2本を直す（PO の実装の承認の後）。
-4. 取り付け: PO が `!` で `po-apply-consent.sh` と `po-apply-chrome-guard.sh` を流す（AI は自分の見張りを入れ替えない）。
+4. 取り付け: PO が `!` で `docs/handoff/conversation-consent/po-apply-consent.sh` と `docs/handoff/browser-operation-delegation/po-apply-chrome-guard.sh` を流す（AI は自分の見張りを入れ替えない）。
 5. 最初の撮影で N8 を数える。
 6. ADR-1085 の備考に便N（PO 2026-12-04「1」）を足す。ADR-1033 には「画面同意票は ADR-1085 便N」と関連の1行を足す。
 
 ## 8. 未解決事項
 
 - Q1（PO）: 上限を50行・60分にしてよいか。
-- Q2（審査）: `consent_check.py` の `check()` に引数を足す形と、Chrome 専用の部品を別に作る形のどちらが試験と取り付けで安全か。
+- Q2（審査）: `docs/handoff/conversation-consent/hooks/consent_check.py` の `check()` に引数を足す形と、Chrome 専用の部品を別に作る形のどちらが試験と取り付けで安全か。
 
 ## 9. 外部・過去事例
 
