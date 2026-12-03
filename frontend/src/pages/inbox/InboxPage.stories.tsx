@@ -3,7 +3,7 @@
  *
  * このカタログは以下を視覚的に確認するためのものです:
  * - --inbox-panel-label-size (12px ラベル)
- * - --inbox-panel-group-heading-size (11.2px グループ見出し)
+ * - --karte-font-sec (11px グループ見出し)
  * - ライト / ダークモード両対応
  */
 import type { Meta, StoryObj } from '@storybook/react-vite'
@@ -109,7 +109,7 @@ export const TypographyScale: Story = {
       </div>
       <div>
         <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 4 }}>
-          .right-panel-group-heading → var(--inbox-panel-group-heading-size) = var(--font-2xs) ≒ 11.2px
+          .right-panel-group-heading → var(--karte-font-sec) = 11px
         </div>
         <p className="right-panel-group-heading" style={{ margin: 0, border: 'none', padding: 0 }}>グループ見出し</p>
       </div>

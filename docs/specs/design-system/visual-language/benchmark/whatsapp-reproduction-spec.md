@@ -212,7 +212,7 @@ bottom_nav 360x80dp
 
 ## 5-4. 既存トークンとの対応（用途別に機械照合した結果）
 
-測定値を `frontend/src/tokens.css` と `frontend/src/index.css` の既存トークンに照合した。**数値だけで一致を見ると用途違いのトークンを拾うため**（15px が影のぼかし量 `--shadow-lg` に、22px がトグルの高さ `--toggle-height` に当たる）、**用途（余白 / 角丸 / 部品の大きさ）で分けて照合した**。
+測定値を `frontend/src/tokens.css` と `frontend/src/index.css` の既存トークンに照合した。**数値だけで一致を見ると用途違いのトークンを拾うため**（15px が影のぼかし量 `--shadow-lg` に、22px がトグルの高さ `--toggle-height` に当たる。`--toggle-height` は 2026-12 に未使用のため削除）、**用途（余白 / 角丸 / 部品の大きさ）で分けて照合した**。
 
 | 用途 | 測定値 | 同じ用途の既存トークン |
 |---|---|---|
@@ -220,7 +220,7 @@ bottom_nav 360x80dp
 | 部品の大きさ | 44px（タップ領域の最小） | `--size-icon-btn-lg` / `--comp-input-height-mobile` |
 | 部品の大きさ | 20px（未読バッジ） | `--comp-badge-height-sm` / `--icon-base` |
 | 部品の大きさ | 56px（上部バー・入力欄の帯） | `--topbar-height` |
-| 部品の大きさ | 32px（入力欄の文字部分・ナビのアイコン） | `--size-avatar-sm` / `--comp-table-row-h-compact` |
+| 部品の大きさ | 32px（入力欄の文字部分・ナビのアイコン） | `--comp-table-row-h-compact` |
 | 余白 | 16px / 10px / 8px / 6px / 2px | `--space-4` / `--space-10px` / `--space-2` / `--space-6px` / `--space-2px` |
 | 角丸 | 10px（吹き出し） | `--radius-badge` |
 | 角丸 | 4px（入力欄・約3〜4px） | `--radius-sm` |

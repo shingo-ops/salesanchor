@@ -78,7 +78,6 @@
   --space-5:  20px;
   --space-6:  24px;
   --space-8:  32px;
-  --space-9:  36px;   /* アイコンボタン・中型クリックターゲット */
   --space-10: 40px;
   --space-12: 48px;
 
@@ -269,7 +268,6 @@
   --size-check-mark-w: 5px;  /* チェックマーク幅（::after 擬似要素） */
 
   /* ---- Avatar sizes（アバター専用 — SSoT: icon sizes とは意味的に分離） ---- */
-  --size-avatar-sm:  32px;   /* センドカード・コンパクトリスト */
   --size-avatar-md:  40px;   /* 右パネル・ポップオーバー */
   --size-avatar-lg:  48px;   /* 会話リスト（1カラム目）*/
 
@@ -321,7 +319,6 @@
   /* ---- Promoted tokens（InboxPage由来 → アプリ標準へ昇格 / ADR-069） ---- */
   --send-top-row-padding:    var(--space-10px) var(--space-10px) var(--space-6px);
   --center-header-min-h:     81px;   /* パネル中央ヘッダー最小高（受信箱実測値） */
-  --toggle-height:           22px;   /* トグルスイッチ高さ */
   --toggle-thumb-size:       16px;   /* トグルサムサイズ */
   --right-panel-avatar-size: var(--size-avatar-md);  /* 右パネルアバター（40px） */
   --mc-subnav-width:         200px;  /* 管理センターサブナビ幅 */
@@ -340,7 +337,6 @@
 
   /* ---- Inbox typography roles (SSoT for label/heading font scale) ---- */
   --inbox-panel-label-size:         var(--font-xs);   /* 12px ラベル（可読性改善: 11.2px→12px） */
-  --inbox-panel-group-heading-size: var(--font-2xs);  /* 11.2px グループ見出し（10px→token化） */
 
   /* ---- Inbox layout ---- */
   --inbox-left-panel-min-w:  220px;  /* 受信箱左パネル最小幅（タブレット） */
@@ -399,7 +395,6 @@
 
   /* ---- Schedule page ---- */
   --schedule-mini-size:      46px;   /* スケジュールイベントミニサイズ */
-  --schedule-allday-row-h:   24px;   /* 終日エリア固定高（デスクトップ≥1280px） */
   --schedule-day-num-size:   1.625rem; /* 26px — カレンダー日付数字（曜日ヘッダー） */
   --schedule-today:          var(--accent-bright); /* 今日の丸囲み・アクティブ強調 */
   --schedule-gridline:       var(--calendar-grid-border); /* 時間グリッド/日列の罫線 */
@@ -429,13 +424,11 @@
   --schedule-month-daynum-size: 24px;  /* 月ビューの日付の丸（今日の丸・Google の実測 24px） */
   --schedule-rail-bg:        var(--bg-surface); /* 左パネル/レール面背景 */
   --schedule-rail-border:    var(--border); /* 左パネル/レール枠線 */
-  --schedule-cell-border:    var(--schedule-gridline); /* 時間グリッド罫線 */
   --schedule-hour-bg:        var(--bg-surface); /* 時刻列背景 */
   --schedule-hour-label:     var(--text-muted); /* 時刻列ラベル色 */
   --schedule-day-min-w:      10rem;    /* 日列の最小幅 */
   --schedule-empty-icon-bg:  var(--calendar-google-blue-light); /* 空状態アイコン背景 */
   --schedule-empty-icon-color: var(--calendar-google-blue); /* 空状態アイコン前景 */
-  --schedule-control-border: var(--border); /* ビュー/操作コントロール枠線 */
   --schedule-gridline-w:      1px;      /* 時間割の罫線の太さ */
   --schedule-hour-tick-w:     var(--space-2); /* 毎時の線が時刻の列へ出る長さ（Google 実測 9px・G38） */
   --schedule-event-border-w:  2px;      /* 予定の枠の太さ（見積もり・重なり） */
@@ -478,10 +471,6 @@
 
   /* ---- Phase 5: 入力フィールド幅 (ADR-067) ---- */
   --size-thread-avatar:    36px;   /* 受信箱スレッド送信者アバター */
-  --input-width-qty:       70px;   /* 数量入力フィールド */
-  --input-width-product-name: 280px; /* 商品名入力フィールド (見積/明細) */
-  --table-col-product-name-min-w: 320px; /* 明細テーブル商品名カラム最小幅 */
-  --input-width-weight:    80px;   /* 重量入力フィールド */
   --input-width-year:      90px;   /* 年・単価入力フィールド */
   --input-width-price:     120px;  /* 単価入力フィールド (見積/明細・金型 sm) */
   --input-width-country-code:    80px;  /* 国コード入力フィールド (FedEx 見積) */
@@ -489,8 +478,6 @@
   --input-width-month:     60px;   /* 月入力フィールド */
 
   /* ---- Phase 5: テーブル構造 (ADR-067) ---- */
-  --table-min-width-base:  720px;  /* テーブル最小幅（見積もり等） */
-  --table-col-min-width:   280px;  /* テーブルカラム最小幅 */
   --col-width-checkbox:     40px;  /* チェックボックス列幅 */
   --col-width-medium:      200px;  /* 中幅カラム（エラーセル・検索フィールド） */
   --col-width-wide:        360px;  /* 広めカラム（解析レビューの商品名/ID 列等。QA 2026-05-30 で 240→360 拡幅） */
@@ -509,8 +496,6 @@
   --comp-hover-card-blur: 12px;   /* 浮くカードのすりガラスの強さ（schedule.css の前例と同じ値） */
   --comparison-label-col-w: 72px;  /* 比較表の項目ラベル列幅 */
   --comparison-source-col-w: 112px; /* 比較表の採用元列の内容幅（「Gemini抽出値を採用」が収まる幅） */
-  --modal-commission-w:    760px;  /* 手数料パネル */
-  --modal-detail-max-w:    720px;  /* 売上情報パネル */
   --dropdown-list-h:       280px;  /* マージモーダル候補リスト高さ */
   --dropdown-results-max-h: 320px; /* 在庫検索候補リスト最大高 */
   --dropdown-min-width:    400px;  /* 在庫検索候補リスト最小幅 (商品名 + 仕入元オファー表示) */
@@ -673,17 +658,6 @@
   --event-color-cocoa:           #795548;
   --event-color-graphite:        #616161;
   --event-color-birch:           #a79b8e;
-}
-
-/* ============================================================
-   レスポンシブ トークン上書き（受信箱と同一ブレークポイント基準）
-   ============================================================ */
-
-/* タブレット（≤1279px） */
-@media (max-width: 1279px) {
-  :root {
-    --schedule-allday-row-h: 14px;  /* 終日エリア固定高（タブレット） */
-  }
 }
 
 /* ---- Schedule category dark palette ---- */

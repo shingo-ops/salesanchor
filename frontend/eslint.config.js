@@ -80,7 +80,7 @@ export default [{ ignores: ["src/api/generated/**"] }, {
         selector:
           "JSXAttribute[name.name='style'] Property[key.name='width'][value.type='Literal'][value.raw=/^\\d+(\\.\\d+)?$/]",
         message:
-          "❌ width 数値直書き禁止（ADR-067 Phase 5）→ style={{ width: 'var(--input-width-qty)' }}",
+          "❌ width 数値直書き禁止（ADR-067 Phase 5）→ style={{ width: 'var(--input-width-price)' }}",
       },
       {
         selector:
@@ -92,7 +92,7 @@ export default [{ ignores: ["src/api/generated/**"] }, {
         selector:
           "JSXAttribute[name.name='style'] Property[key.name='minWidth'][value.type='Literal'][value.raw=/^[1-9]\\d*(\\.\\d+)?$/]",
         message:
-          "❌ minWidth 数値直書き禁止（ADR-067 Phase 5）→ style={{ minWidth: 'var(--table-col-min-width)' }}",
+          "❌ minWidth 数値直書き禁止（ADR-067 Phase 5）→ style={{ minWidth: 'var(--min-width-input-sm)' }}",
       },
       {
         selector:
@@ -182,7 +182,7 @@ export default [{ ignores: ["src/api/generated/**"] }, {
         selector:
           "JSXAttribute[name.name='style'] Property[key.name='width'][value.type='Literal'][value.raw=/^\\d+(\\.\\d+)?$/]",
         message:
-          "❌ width 数値直書き禁止（ADR-067 Phase 5）→ style={{ width: 'var(--input-width-qty)' }}",
+          "❌ width 数値直書き禁止（ADR-067 Phase 5）→ style={{ width: 'var(--input-width-price)' }}",
       },
       {
         selector:
@@ -194,7 +194,7 @@ export default [{ ignores: ["src/api/generated/**"] }, {
         selector:
           "JSXAttribute[name.name='style'] Property[key.name='minWidth'][value.type='Literal'][value.raw=/^[1-9]\\d*(\\.\\d+)?$/]",
         message:
-          "❌ minWidth 数値直書き禁止（ADR-067 Phase 5）→ style={{ minWidth: 'var(--table-col-min-width)' }}",
+          "❌ minWidth 数値直書き禁止（ADR-067 Phase 5）→ style={{ minWidth: 'var(--min-width-input-sm)' }}",
       },
       {
         selector:
