@@ -53,16 +53,12 @@ src/index.css      — カラートークン（:root ライト / :root.force-dar
 | `--badge-padding-x` | `var(--space-2)` | バッジ横余白 |
 | `--min-width-input-md` | `200px` | 検索バー等の中型入力 |
 | `--input-width-month` | `60px` | 2桁数値入力（月） |
-| `--input-width-qty`   | `70px` | 数量入力 |
-| `--input-width-weight`| `80px` | 重量・小数点入力 |
 | `--input-width-year`  | `90px` | 年・金額入力 |
 | `--input-width-price` | `120px` | 単価入力（請求書・見積の明細、金型 sm） |
 | `--input-width-country-code` | `80px` | 国コード入力（FedEx 見積） |
 | `--input-width-shipping-weight` | `100px` | 発送重量入力（FedEx 見積） |
 | `--size-thread-avatar`| `36px` | 受信箱スレッド送信者アバター |
 | `--size-icon-btn`     | `36px` | ヘッダーアクション・アイコンボタン共通サイズ（SSoT） |
-| `--table-min-width-base` | `720px` | テーブル最小幅（見積等） |
-| `--table-col-min-width`  | `280px` | テーブルカラム最小幅 |
 | `--col-width-checkbox`   | `40px`  | チェックボックス列幅 |
 | `--col-width-medium`     | `200px` | 中幅カラム |
 | `--col-width-wide`       | `360px` | 広めカラム |
@@ -92,8 +88,6 @@ src/index.css      — カラートークン（:root ライト / :root.force-dar
 | `--ease-pop` | `cubic-bezier(0.2, 0.9, 0.3, 1.15)` | 浮くカード（HoverCard）が少し行き過ぎて戻りながら出る動き |
 | `--comp-hover-card-blur` | `12px` | HoverCard のすりガラスの強さ（schedule.css の前例と同じ値） |
 | `--modal-wide-w`         | `880px` | 広めモーダル（詳細・配送パネル） |
-| `--modal-commission-w`   | `760px` | 手数料パネル |
-| `--modal-detail-max-w`   | `720px` | 売上情報パネル |
 | `--dropdown-list-h`      | `280px` | マージモーダル候補リスト高さ |
 | `--dropdown-results-max-h` | `320px` | 在庫検索候補リスト最大高 |
 | `--textarea-min-h-lg`    | `120px` | 大テキストエリア最小高 |

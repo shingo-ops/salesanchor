@@ -27,8 +27,8 @@ mode: handoff
 ### 5.1 参照の3層（一方向: パレット → 用途 → 部品 → ページ）
 | 層 | 理想のルール | 素人向けに言うと |
 |---|---|---|
-| 層0 パレット | 色そのものに名前を付ける。--color-{色相}-{階調}（例: --color-blue-700: #1d4ed8）。値はhex直値。index.css の :root / :root.force-dark にペアで定義（ADR-067 dark-parity必須） | 絵の具に名前を付ける |
-| 層1 用途トークン | 役割に色を割り当てる。--{役割}（例: --accent: var(--color-blue-700)）。値はパレットへのalias参照。hex直値を用途トークンに書かない。:root / :root.force-dark ペア | 「アクセントは青」と決める 例外: 予定の画面（SchedulePageImpl の根と金型 EditorPage）だけは範囲の札 `.gcal-colors` で Google カレンダーの色に置き換える（ADR-1074）。ほかで使うと `frontend/src/components/gcalColorsUsage.test.ts` が止める。 |
+| 層0 パレット | 色そのものに名前を付ける。--color-{色相}-{階調}（例: --color-red-50: #fef2f2）。値はhex直値。index.css の :root / :root.force-dark にペアで定義（ADR-067 dark-parity必須） | 絵の具に名前を付ける |
+| 層1 用途トークン | 役割に色を割り当てる。--{役割}（例: --color-error-bg: var(--color-red-50)）。値はパレットへのalias参照。hex直値を用途トークンに書かない。:root / :root.force-dark ペア | 「アクセントは青」と決める 例外: 予定の画面（SchedulePageImpl の根と金型 EditorPage）だけは範囲の札 `.gcal-colors` で Google カレンダーの色に置き換える（ADR-1074）。ほかで使うと `frontend/src/components/gcalColorsUsage.test.ts` が止める。 |
 | 層2 共通部品 | プルダウン・検索欄・ボタン・アイコン・テキスト書式・ページ骨格・カード・表・バッジ・空状態は1部品=1定義。差分はprops(variant/size)で吸収。色は用途トークンのみ参照 | 部品の金型は各1つ |
 | 層3 ページ | 部品をimportして使うだけ。部品再定義・生値ベタ書き・パレット直参照を禁止（用途トークン経由のみ） | 画面は部品を並べるだけ |
 | 支え1 カタログ | 全共通部品と使用例をStorybookに常備（KGI④） | 部品の見本帳 |
@@ -4279,3 +4279,9 @@ Architect 審査（AY-2p）: Fable 設計審査 r1 APPROVE（MEDIUM 2・LOW 3 �
 - 変更: frontend/src/locales/ja.json・en.json の roles に `currentColorBadge`（ja「現在」・en「Current」）を追加。RolesPage.tsx の `.color-swatch-legacy` の label に `data-current-label={t("roles.currentColorBadge")}` を追加。pages-layout.css の `.color-swatch-legacy::after` を `content: attr(data-current-label);` に変更（前例: components.css の `content: attr(data-tooltip);`）。::after の位置・大きさ・色は変更なし。
 - 確認結果（1280 幅・ライト／ダーク、前は origin/main の build CSS、後は作業ツリーの build CSS）: 前 ja と 後 ja の ::after（content・font-size・color・bottom・left・transform・white-space）の差は 0（ライト 0・ダーク 0）。後 en の content は "Current"（ライト・ダークとも）。後 en で前 ja と違うのは transform の水平移動量だけ（-11.2031px から -20.7578px。文字幅が変わるため。中央寄せの宣言は同じ）。CSS の content に日本語は 0 件（git grep）。
 - 証跡: docs/handoff/design-system-recon/evidence-20260910/ay5c-measure.cjs・ay5c-render.tsx・ay5c-measure.json・ay5c-measure.txt。
+
+## 未使用トークン 0 件化（2026-12）
+
+- PO 決定: 2026-12-03「1」。設計: docs/handoff/unused-tokens-zero/design.md（recon.md 併置）。
+- 変更: 使用 0 の 21 件を tokens.css・index.css・schedule.css から削除（--space-9・--size-avatar-sm・--toggle-height・--inbox-panel-group-heading-size・--schedule-allday-row-h・--schedule-cell-border・--schedule-control-border・--input-width-qty・--input-width-product-name・--table-col-product-name-min-w・--input-width-weight・--table-min-width-base・--table-col-min-width・--modal-commission-w・--modal-detail-max-w・--color-blue-700・--color-gray-100・--color-gray-600・--color-red-700・--color-amber-800・--color-border-subtle）。監査 check-unused-tokens.js の数え方を直した（試験ファイルを数えない・コメントを除く・var(--頭-${ を頭で数える・見本ページの name を数える）。
+- 上の過去の記録（3306・3488・4102 など）に出る名前は当時の記録として残す。

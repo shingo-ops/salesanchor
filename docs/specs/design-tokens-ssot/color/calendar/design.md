@@ -2,6 +2,8 @@
 
 親: [../../README.md](../../README.md)（design-tokens-ssot の表紙。color/ 直下に表紙は無い）
 
+> 状態: 終了。対象の `frontend/src/features/schedule/calendars.config.ts` は 2026-11-25（206b4104e）に削除された。この仕様が流用先に挙げた `--color-red-700`・`--color-amber-800`・`--color-gray-100`・`--color-gray-600`・`--color-border-subtle` は使用 0 のため 2026-12 に削除（docs/handoff/unused-tokens-zero/design.md）。
+
 > 1行要約: `calendars.config.ts` の 7 カレンダー直書き hex を `index.css` の CSS 変数参照に変え、既存土台色を流用できるものは流用し、識別に必要なものだけを新規値として定義する。
 
 ## 1. あるべき姿

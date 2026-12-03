@@ -1102,7 +1102,7 @@
        .inbox-thread-action-btn                 36px だが**スマホでは非表示**（:1075 の
                                                 .inbox-thread-actions { display: none; }）＝対象外
        .inbox-mobile-filter-toggle              36px（--size-icon-btn・.icon-btn 経由）
-       .inbox-send-btn                          スマホで 32px（--size-avatar-sm）に縮めていた
+       .inbox-send-btn                          スマホで 32px に縮めていた
      このうち**ピルの外側にある3つ**を 44px にする。トークンは既にある
      --size-icon-btn-lg（44px・コメントに「モバイルタッチターゲット基準 WCAG 2.5.5」）。
      お手本（WhatsApp）は入力欄の操作ボタンが全て 48x48dp で、行自体が高い。

@@ -5,6 +5,12 @@
  * tokens.css + index.css に定義された CSS カスタムプロパティのうち、
  * src/ 配下のファイルで var(--xxx) として参照されていないものを報告する。
  *
+ * 数え方（docs/handoff/unused-tokens-zero/design.md 2-1）:
+ *   - 試験ファイル（*.test.ts / *.test.tsx）は数えない。見本（*.stories.tsx）は数える
+ *   - コメントを除いてから数える
+ *   - var(--頭-${...}) の形があれば、その頭で始まるトークンをすべて使用とする
+ *   - 見本ページ DesignSystemPage.tsx の name: "--x" は使用とする（var(${t.name}) で描くため）
+ *
  * 注意: CI ブロックなし（終了コード 0）。定期的な監査目的。
  * 使用方法: npm run audit:unused-tokens
  */
@@ -63,7 +69,7 @@ function collectFiles(dir, results = []) {
     const stat = statSync(full);
     if (stat.isDirectory()) {
       collectFiles(full, results);
-    } else if (SEARCH_EXTS.has(extname(entry))) {
+    } else if (SEARCH_EXTS.has(extname(entry)) && !/\.test\.[jt]sx?$/.test(entry)) {
       results.push(full);
     }
   }
@@ -84,13 +90,26 @@ for (const tokenFile of TOKEN_FILES) {
 // src/ 配下の全ファイルを検索して var(--xxx) 参照を収集
 const allFiles = collectFiles(SRC_DIR);
 const usedTokens = new Set();
+const usedPrefixes = new Set();
 
 for (const file of allFiles) {
-  const content = readFileSync(file, 'utf8');
+  const content = readFileSync(file, 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|\s)\/\/.*$/gm, '$1');
   const regex = /var\((--[\w-]+)/g;
   let m;
   while ((m = regex.exec(content)) !== null) {
     usedTokens.add(m[1]);
+  }
+  const pre = /var\((--[\w-]+-)\$\{/g;
+  while ((m = pre.exec(content)) !== null) {
+    usedPrefixes.add(m[1]);
+  }
+  if (file.endsWith(join('design-system', 'DesignSystemPage.tsx'))) {
+    const cat = /name:\s*"(--[\w-]+)"/g;
+    while ((m = cat.exec(content)) !== null) {
+      usedTokens.add(m[1]);
+    }
   }
 }
 
@@ -99,7 +118,7 @@ const unused = [];
 for (const [name, source] of allTokens) {
   if (EXEMPT_PREFIXES.some((p) => name.startsWith(p))) continue;
   if (EXEMPT_NAMES.has(name)) continue;
-  if (!usedTokens.has(name)) {
+  if (!usedTokens.has(name) && ![...usedPrefixes].some((p) => name.startsWith(p))) {
     unused.push({ name, source });
   }
 }

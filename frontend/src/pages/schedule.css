@@ -7,14 +7,12 @@
   --schedule-month-cell-min-h: 7.5rem;
   --schedule-rail-bg: var(--bg-surface);
   --schedule-rail-border: var(--border);
-  --schedule-cell-border: var(--schedule-gridline);
   --schedule-hour-bg: var(--bg-surface);
   --schedule-hour-label: var(--text-muted);
   --schedule-day-min-w: 10rem;
   --schedule-event-gap: var(--space-1);
   --schedule-empty-icon-bg: var(--calendar-google-blue-light);
   --schedule-empty-icon-color: var(--calendar-google-blue);
-  --schedule-control-border: var(--border);
   /* day head height: pad-top(8) + weekday-name-lh(18) + gap(2) + day-circle(46) + pad-bottom(8) = 82px */
   --schedule-day-head-h: 82px;
   /* sticky z-index layers within .schedule-grid__viewport scroll container */
