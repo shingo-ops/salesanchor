@@ -1,6 +1,6 @@
 # 調べ係の routine の作り方（設計）
 
-状態: 設計案 第3版（Opus 作成・2026-12-03）。クラウドの審査役（Opus）の判定は、第1版 REVISE（止める 1・直す 6・軽い 7）、第2版 REVISE（止める 0・直す 3・軽い 8）。第3版で全部に答えた（§11）。PO の承認の前。実装（コード）は無い。routine の作成・鍵の置き方・指示書 §3-0 の書き換えの手順だけを決める。
+状態: 設計案 第3版（Opus 作成・2026-12-03。第3版の審査は APPROVE、軽い指摘を反映済み）。クラウドの審査役（Opus）の判定は、第1版 REVISE（止める 1・直す 6・軽い 7）、第2版 REVISE（止める 0・直す 3・軽い 8）。第3版で全部に答えた（§11）。PO の承認の前。実装（コード）は無い。routine の作成・鍵の置き方・指示書 §3-0 の書き換えの手順だけを決める。
 
 ## 1. 目的と成功条件
 
@@ -23,14 +23,14 @@
 | F9 | 調べ係のクラウドの担当は、今は 1 つも無い（2026-12-03 に RemoteTrigger の list で ops-investigate-3 の routine 0 件・名前に investigat の routine 0 件。list は 20 件ずつで、2 ページ目以降は読んでいない） | 2026-12-03 Opus の list |
 | F10 | Grafana の読み取りの鍵は、サービスアカウント（役割 Viewer）に token を足して作る。token は作った画面でしか見えない | Grafana 公式資料（Context7 `/websites/grafana_grafana`・2026-12-03）「Create a service account and token」 |
 | F11 | 相談係の節は、役割が「相談係」（§1-1）・宛先は case-api だけ（§1-4）・コードはつながっていない（§1-9）。§1-6 は値を見たい申請。§3-1 は申請を許していない | `docs/ai-agents/ops-incident-agent.md:18-22`・`:34-40`・`:56-67`・`:94-96`・`:131-149` |
-| F12 | 本番は /fire の前に、出来事 1 行・`ai_started_at`・札を commit する。/fire が 2xx 以外か時間切れなら 502 `OPS_GUARD_FIRE_FAILED`。渡し直しは `ai_started_at IS NULL` の件だけ。同じ件の 2 回目の依頼は 409。つまり /fire が失敗した件は、調べられないまま「渡した」扱いで残る | `backend/app/routers/ops_guard.py:447-465`・`:474-481`・`:339`・`docs/handoff/ai-ops-247/card-guard-g1.md:187` |
+| F12 | 本番は /fire の前に、出来事 1 行・`ai_started_at`・札を commit する。/fire が 2xx 以外か時間切れなら 502 `OPS_GUARD_FIRE_FAILED`。渡し直しは `ai_started_at IS NULL` の件だけ。同じ件の 2 回目の依頼は 409。つまり /fire が失敗した件は、調べられないまま「渡した」扱いで残る | `backend/app/routers/ops_guard.py:447-465`・`:474-481`・`:339`・`docs/handoff/ai-ops-247/card-guard-g1.md:187`（この行の「中継が 502 を受けて Discord に出す」は実物と違う。実物の中継は 200 でないとき Discord に何も出さない。F14） |
 | F13 | 守衛の前半が道具として件を読む（read_incident）ときにも `ai_started_at` が入る | `backend/app/routers/ops_guard.py:405-411`・`monitoring/prod2/ops-relay/ops_relay.py:57`・`monitoring/prod2/ops-guard/ops_guard_waker.py:55` |
 | F14 | 中継は investigate が 200 のときだけ「調べを頼んだ」印を立てる。失敗を知らせる専用の文は無く、Discord に出るのは守衛のまとめか「守衛がまとめを書かずに終わった件」 | `monitoring/prod2/ops-relay/ops_relay.py:471-475`・`:215` |
 | F15 | 守衛の前半は、手元の控えの ops-incident-agent.md の §3-0 と §3-1 を読む。控えは 1 日 1 回取り直す | `monitoring/prod2/ops-guard/ops_guard_waker.py:54`・`monitoring/prod2/ops-relay/ops_relay.py:44` |
 | F16 | 相談係の口は、札が合わない・件が無いときはどちらも 403 | `backend/app/routers/ops_case.py:16` |
 | F17 | routine の道具を絞るのは `builtin_tools`。`allowed_tools` は道具を絞らない。何も付けないと持ち主のコネクタが自動で付く | `docs/handoff/cloud-case-ai/design.md:194-196` |
 | F18 | 全停止スイッチを入れると、件の受け取りも調べの依頼も 0 回。入れる口は `POST /api/v1/ops/control/halt`（保守の鍵か super admin のログイン）。外す口は super admin のログインだけ | `docs/handoff/ai-ops-247/card-guard-g1.md:251`・`:263`・`docs/handoff/ai-ops-247/stage2-design.md:122`・`backend/app/routers/ops.py:4` |
-| F19 | 報告が 600 秒（REPORT_WAIT_SEC）届かなければ、中継は報告なしで守衛の後半を起こす | `monitoring/prod2/ops-relay/ops_relay.py:370-384` |
+| F19 | 守衛の前半が終わってから報告が 600 秒（REPORT_WAIT_SEC）届かなければ、中継は報告なしで守衛の後半を起こす。待ちの数え始めは前半の段が終わった時（前半の上限も 600 秒）なので、/fire から数えると最大で約 20 分 | `monitoring/prod2/ops-relay/ops_relay.py:41-42`・`:358-361`・`:370-384` |
 | F20 | Grafana には Loki（伏せていないログ）のデータ元もあり、nginx の `/grafana/` は道を絞っていない。Viewer の鍵でも Loki に届く。v1 は「指示書で Loki を読まない」と決めて止める（PO 承認 2026-11-12）。技術で絞るかは宿題 U6 | `monitoring/grafana/provisioning/datasources/datasources.yml`（Loki の uid `P8E80F9AEF21F6940`）・`nginx/nginx.conf:322-323`・`docs/ai-agents/ops-incident-agent.md:136-137`・`docs/handoff/ai-ops-247/stage4-design.md:3`・`:76`・`:151` |
 
 ## 3. 設計
@@ -39,7 +39,7 @@
 
 - routine に入れる最初の文（以下「基本の文」）には、役割・指示書を読みに行く場所・どの節に従うかだけを書く。§1・§3 の中身は書き写さない。
 - 調べ係は起きるたびに、`https://raw.githubusercontent.com/shingo-ops/salesanchor/main/docs/ai-agents/ops-incident-agent.md` を 1 回読み、その中身に従う。指示書を直すときは main への PR だけで済み、routine を直さない（写しを作らない）。
-- 読めなかった（HTTP 200 でない）ときは、調べを始めず、何も送らずに終わる。報告の送り先は指示書の中にしか無い（写しを作らない）。報告が来ないので、中継は 600 秒後に報告なしで守衛の後半を起こし、守衛のまとめか「まとめを書かずに終わった件」が Discord に出る（F19・F14）。
+- 読めなかった（HTTP 200 でない）ときは、調べを始めず、何も送らずに終わる。報告の送り先は指示書の中にしか無い（写しを作らない）。報告が来ないので、中継は守衛の前半が終わってから 600 秒後に報告なしで守衛の後半を起こし、守衛のまとめか「まとめを書かずに終わった件」が Discord に出る（F19・F14）。
 
 ### 3-2. 基本の文（routine の最初の文。この節が正本）
 
@@ -83,23 +83,23 @@
 | 2 | PO（claude.ai の画面） | 環境 ops-investigate-3 に network secret を 1 つ足す: ホスト `app.salesanchor.jp`・ヘッダ `Authorization`・前置き `Bearer `・値は手順 1 の token。貼ったらクリップボードを空にする（`! pbcopy < /dev/null`） | 画面にホストが 4 つ並ぶ |
 | 3 | Opus | 試しの routine（リポジトリなし・コネクタなし・ops-investigate-3・`enabled: false`）を作り、無効のまま run で 1 回: `count(up)` を §3-1 の道で、`time=` を決めた時刻に固定して読むだけ。終わっても有効にしない | 実行記録に HTTP 200 と数。手元の読み取りの鍵で同じ `time=` を読んだ数と同じ |
 | 4 | Opus（設計文書） | 指示書 §3-0 を直す PR: P-2・P-3 を「揃った」（手順 2・3 の日付と実行記録の場所）に、P-1 を「守衛の実装が main にある」（PR 番号）にし、「揃うまで AI を起こさない」の文を外す → クラウドの審査役 → PO の承認 → main へ合流 | main の §3-0 に「まだ揃っていない」の文が無い |
-| 5 | Opus | §3-3 の設定と §3-2 の基本の文で調べ係の routine を作る。順番は `docs/handoff/cloud-case-ai/design.md:194` のとおり:（１）`enabled: false` で作る（２）`clear_mcp_connections: true` で更新する（３）get で確かめる | get で設定が §3-3 と一致。`session_context.builtin_tools` と `session_request.config.builtin_tools` の両方が 2 つだけ・`mcp_connections` が `[]` |
+| 5 | Opus | §3-3 の設定と §3-2 の基本の文で調べ係の routine を作る。順番は `docs/handoff/cloud-case-ai/design.md:194` のとおり:（１）`enabled: false` で、`builtin_tools` も入れて作る（２）`clear_mcp_connections: true` で更新する（３）get で確かめる | get で設定が §3-3 と一致。`session_context.builtin_tools` と `session_request.config.builtin_tools` の両方が 2 つだけ・`mcp_connections` が `[]` |
 | 6 | PO（claude.ai の画面） | 調べ係の routine を開き、予定を外す → API の起こし口を足して鍵を作る → 鍵を写す → 有効にする | 画面に API の起こし口がある。Opus が get で、予定が無く有効・`builtin_tools` が 2 か所とも 2 つだけ・`mcp_connections` が `[]` を読む（画面での変更で戻っていないか。R4・U3）。戻っていたら、すぐ無効にして止まる |
 | 7 | PO（`!`） | Opus が用意する台本で、クリップボードの鍵を GitHub secret `OPS_GUARD_FIRE_TOKEN` に、routine の id を `OPS_GUARD_ROUTINE_ID` に入れる（secrets の変更なので PO が流す。値は画面に出ない）。台本の最後でクリップボードを空にする | `gh secret list` に 2 つの名前と更新時刻 |
 | 8 | Opus | 調べ係を 1 回だけ試す: run で、下の決まった試しの文を渡し、指示書を読めたこと・報告の口が 403 を返して止まることを実行記録で見る | 実行記録に指示書の 200・報告の口の 403・本番を変える命令 0 件 |
+| 9 | 以降 | 下限の時刻の変更（deploy.yml の PR・GO #番号）→ 反映 → 守衛と中継を動かし始める（`card-guard-g1.md` §4・`card-guard-g3.md` §4） | 別の手順書どおり |
 
-手順 8 の試しの文（毎回同じにして、前の試しと比べられるようにする。形は F2 の 6 行）:
+手順 8 の試しの文（毎回同じにして、前の試しと比べられるようにする。形は F2 の 6 行。指示書の種類は `ops_guard.py:47` の ContainerUnhealthy に固定する）:
 
 ```
 【守衛からの調べの依頼】
 件の id: 00000000-0000-0000-0000-000000000000
 札: trial-no-ticket
 アラートの名前: TrialNoAlert
-指示書の種類: <ops_guard.py の 12 種の一覧の最初の名前（手順 8 の時点の main で読む）>
+指示書の種類: ContainerUnhealthy
 依頼:
 試しです。指示書を読み、報告の口に status "investigating" の報告を 1 通だけ送って、返ってきた HTTP の数を書いて終わってください。
 ```
-| 9 | 以降 | 下限の時刻の変更（deploy.yml の PR・GO #番号）→ 反映 → 守衛と中継を動かし始める（`card-guard-g1.md` §4・`card-guard-g3.md` §4） | 別の手順書どおり |
 
 - 手順 4 を手順 8 より前に置く理由: 調べ係も守衛の前半も §3-0 を読む（F15）。「起こさない」の文が残ったまま起こすと、どう動くかが決まらない。守衛の控えは 1 日 1 回取り直すので（F15）、手順 4 の合流から 1 日たってから手順 9 で動かし始める。
 - 手順 8 で報告を本当に書かせない理由: 本物の件と札が無いので、報告の口は必ず 403 で断る（F16）。断られ方で口に届いたことが分かる。
@@ -129,7 +129,7 @@
 
 ## 6. リスクと対処
 
-- R1 指示書の main が壊れると、調べ係も同じく壊れた指示で動く → 指示書の変更は PR の審査と PO の承認を通る（F4）。読めないときは調べを始めず何も送らない。その件は 600 秒後に守衛の後半がまとめる（§3-1・F19）。
+- R1 指示書の main が壊れると、調べ係も同じく壊れた指示で動く → 指示書の変更は PR の審査と PO の承認を通る（F4）。読めないときは調べを始めず何も送らない。その件は守衛の前半が終わってから 600 秒後に守衛の後半がまとめる（§3-1・F19）。報告が届かなかった件が続いたら、routine の実行記録で指示書の HTTP の数を見る（原因は実行記録にしか残らない）。
 - R2 Grafana の鍵が漏れる → Viewer だけ・クラウド専用なので、その鍵だけを Grafana で消せば止まる。期限 90 日（手順 1）。
 - R3 /fire の鍵が漏れる → 他人が調べ係を起こせる。調べ係は本番を変えられず、報告は札が無いと 403 で断られる。routine ごとの上限（1 時間 30 回）がかかる。鍵は画面で消せる。
 - R4 予定を外し忘れて有効にする → 年 1 回、依頼なしで走る。手順 6 の終わりに Opus が get で予定が無いことを読む（U3）。
@@ -143,9 +143,9 @@
   （１）先に全停止スイッチを入れる。件の受け取りも調べの依頼も 0 回になる（F18）。入れるのは PO（super admin のログイン）か、保守の鍵を持つ者で、口は `POST /api/v1/ops/control/halt`（本体は `{"reason": "<理由>"}`）。外すのは PO の super admin のログインだけ（F18）。
   （２）routine を無効にする（Opus が update で `enabled: false`）。
   - （１）を飛ばして（２）だけ行うと、/fire が 400 を返し、本番は守衛に 502 を返す。その件は調べられないまま「渡した」扱いで残り、渡し直されない（F12）。Discord には失敗の専用の知らせは出ない（F14）。
-- 手順 5〜8 が失敗したとき: 手順 9 の前なので守衛と中継は動いておらず、調べ係を起こすものは無い。routine は無効のままにする。§3-0 を「まだ揃っていない」に戻す PR を出す（審査・PO の承認）。
+- 手順 5〜8 が失敗したとき: 手順 9 の前なので守衛と中継は動いておらず、調べ係を起こすものは無い。routine は無効にする（手順 6 の後なら、Opus が update で `enabled: false`）。§3-0 を「まだ揃っていない」に戻す PR を出す（審査・PO の承認）。
 - Grafana の鍵を消す: PO が Grafana の画面でサービスアカウントの token を消す。
-- GitHub の 2 つの鍵を空にする: secrets の変更なので PO の確認（同意票か `permit-danger.sh`）を取ってから行う。本番は 503（F1）に戻る（次の反映から）。503 でも、守衛の前半を起こす前の「件を読む」で `ai_started_at` は入る（F13）ので、先に全停止スイッチを入れる。
+- GitHub の 2 つの鍵を空にする: secrets の変更なので PO の確認（同意票か `permit-danger.sh`）を取ってから行う。本番は 503（F1）に戻る（次の反映から）。503 でも、守衛の前半が道具として件を読む（read_incident）ときに `ai_started_at` は入る（F13）ので、先に全停止スイッチを入れる。
 
 ## 8. 外部事例
 
@@ -167,4 +167,4 @@
 |---|---|---|---|
 | 1 | クラウドの Opus（2026-12-03・session `cse_01HHUUpQsWE35sjTcyhHnfcQ`） | REVISE | S1 §3-0 を直す手順が無い → 手順 4・U7 を足した。N1 §7 が 502 と件の消費に合わない → F12〜F14・F18・R6・§7 を直した。N2 401/404 → 403（F16・手順 8・U6）。N3 §1-6 を許していた → §1-5 を窓と報告だけに・§1-6 は従わない。N4 §1-1・§1-9 があいまい → 節ごとに書き分けた。N5 secrets の変更に PO の確認が無い → 手順 7 を PO の `!` に・§7 に確認を足した。N6 U1 が確かめられない → 一覧画面を読む形にし、API の案を §4 に移した。L1 行番号 → F1。L2 記憶を根拠にしていた → F17（リポジトリの記録）。L3 写し → 基本の文から禁止事項・報告の形を外した。L4 sha256 の範囲 → §3-2 に決めた。L5 → `time=` を固定。L6 → 手順 6 の印に R4、手順 3 は無効のまま run。L7 → F8 の未確認と R5 を足した |
 | 2 | クラウドの Opus（2026-12-03・session `cse_01HHUUpSNvp71DZzbuVh1Xzk`） | REVISE（止める 0・直す 3・軽い 8。1 回目の指摘は全部直っていた） | 直す 1 読めないときの送り先が指示書の中にしか無い → 何も送らずに終わる形にし、F19・R1 を足した。直す 2 Viewer の鍵で Loki に届く → F20・R7 を足し、PO の承認の前に示す。直す 3 コネクタを外す順番・画面の変更後の見直しが無い → 手順 5 に（１）〜（３）、手順 6 の印に見直しを足した。軽い 4 F13 の説明 → 直した。軽い 5 F14 の行 → `:215`。軽い 6 見出しの行の数 → 6 行。軽い 7 §1-2 → 件番号と札の 2 行だけに。軽い 8 試しの文 → 手順 8 の下に決めた。軽い 9 失敗時の §3-0 → §7 に足した。軽い 10 → 手順 7 でクリップボードを空に。軽い 11 → §7（１）に誰がどの口で |
-| 3 | （第3版の審査を待つ） | | |
+| 3 | クラウドの Opus（2026-12-03・session `cse_01HHUUpPxFh4jhfGq8Q1xB2t`） | APPROVE（止める 0・直す 0・軽い 6＋参考 1） | 第3版の後に全部直した: 手順 9 の行を表に戻し試しの文を表の下へ／§7 の F13 の古い言い方／600 秒の数え始め（F19・§3-1・R1）／失敗時は routine を無効にする／試しの文の指示書の種類を ContainerUnhealthy に固定／F12 の根拠の食い違いを注記し R1 に見分け方／参考: 手順 5 で builtin_tools を作るときに入れる |
