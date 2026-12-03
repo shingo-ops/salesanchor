@@ -37,3 +37,41 @@
 ## 未確認
 - 137 回の再起動の理由（日誌の期間外）
 - 128MiB で何日もつか（本数の増え方はブランチの数で変わり、決まった割合ではない）
+
+## 追加調査（2026-12-03 PO「不具合とエラーを省略せず確認」を受けて・読み取りのみ）
+生出力: Mac の /tmp/CC報告ファイル/workresv/gha-v2/
+
+### F1 部品の記録は 7/18 から先頭からは読めない
+- `docker logs`（先頭から）は 2026-07-18T05:56:45Z で止まる（logs-full.txt 末尾）。`--since` も 0 行（logcheck2.txt）。`--tail` では 12/3 まで読める（logcheck3.txt）
+- 7/18 14:52〜14:56 JST に機械が3回起動し直している（journalctl --list-boots、logcfg.txt）。壊れた行そのものは権限不足で未確認
+- prod2 の箱は記録の大きさの上限が無い（LogConfig json-file・Config {}、logcfg.txt）。prod1 側は max-size 5m×2（docker-compose.yml:574-578）
+
+### F2 再起動 161 回の内訳（`--tail 3000000` の 9/14 以降、starts-by-day.txt）
+- 11/01 09:01〜11:52 UTC に 137 回。すべて `panic: counter cannot decrease in value`、collector.go:262（gha_workflow_elapsed_seconds に「更新時刻−作成時刻」を足す所。負の値で落ちる）。other-lines.txt
+- 落ちるたびに直近2時間を集め直し、GitHub の回数制限（1時間5000回）を使い切った。403 の行 117 件、10:15〜12:41 UTC。その間 CI の数字は集まっていない
+- どの走りが負の値だったかは未確認（今 GitHub で調べると更新<作成は 0 件。negative-runs.txt）
+- 作り手側に同じ報告は 0 件。最新版は v0.0.15 のまま（upstream-issues.txt）
+- 残りの再起動はカーネルのメモリ上限停止と日付が一致（9/20〜11/29）
+- 9/30・10/30 の「giving up after 5 attempt(s)」3 件は再起動なしで次の回に続いた
+
+### F3 数字が消えない仕組み（v0.0.15 のプログラムを読んだ事実）
+- collector.go:19-60 の7種の数字はすべて ref（ブランチ名）を札に持つ。削除の処理は 0 件
+- collector.go:68,179 走りの番号の表 seenRuns も消さない
+- 設定項目に札を減らすものは無い（gha-help.txt）
+
+### F4 再起動のたびに数字が二重になる
+- 起動直後は直近2時間に終わった走りを全部数え直す（collector.go:117-126、--backfill）
+- 11/29 21:53:48 の再起動直後に数えた 150 件は、150 件とも停止前に数え済み（after.txt と before.txt の重なり 150）
+- 画面は increase() で数える（github-actions-ci.json:95,146 ほか、monitoring-main.json:1269）。0 に戻った後の増加は足されるため、再起動1回ごとに約150件が多く数えられる
+
+### F5 本番アプリ側（prod1）にも同じ部品が動いている
+- astro-webapp-gha-exporter-1、2026-09-27 作成、11/09 から再起動 0 回、上限 128MiB、今 108.9MiB（prod1-gha2.txt）
+- GitHub の鍵（App ID）は prod2 と同じ（指紋一致、appid-compare.txt）。回数制限を両方で分け合う
+- これを集めている所は無い（prod1 に Prometheus 無し、prod1-ps.txt。prod2 の集め先は gha-exporter:8080 だけ）
+- ADR-080（docs/adr/ADR-080-monitoring-vps-separation.md:34）は gha-exporter を監視サーバーへ「移動するもの」と定める。prod1 に残っているのはこれと食い違う。main の docker-compose.yml:552-580 に定義が残る
+- 同じ部品が上限 128MiB で 24 日止まらずに動いている。ただし今 109/128MiB で上限に近い
+
+### F6 prod2 の箱の今のメモリ（cgroup-now.txt、12/3）
+- memory.max 67108864、current 61194240、peak 67194880（上限に到達済み）
+- memory.events: max 69（上限で押し戻された回数）、oom_kill 0（今回の起動では未停止）
+- 内訳: anon 42.5MB、file 17.5MB（押し戻せる分）
