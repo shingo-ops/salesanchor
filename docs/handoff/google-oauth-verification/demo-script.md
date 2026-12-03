@@ -25,7 +25,7 @@ Google の審査の人が、動画だけで「アプリ名」「クライアン�
 - 言語の切り替え: 画面右上の利用者の欄（引き出し）の地球の印のボタン（`frontend/src/components/DesktopShell.tsx:473-479`）。押すと英語になる。
 - 連携の場所: 予定の設定ページ `https://app.salesanchor.jp/schedule/settings` の「Google Calendar connection」の節（`frontend/src/pages/schedule/ScheduleSettingsPage.tsx:636`、文は `frontend/src/locales/en.json:3650-3659`）。
 - 連携できるのは会社の管理者だけ（`backend/app/routers/google_calendar.py:196` `require_tenant_admin`）。撮る人は管理者のアカウントで入る。
-- 同意画面は毎回出る（`backend/app/services/google_calendar.py:163` `prompt="consent"`）。同じタブで Google の画面へ移る（`ScheduleSettingsPage.tsx:305` `window.location.href`）。だからアドレスバーに Google の住所と `client_id` が出る。
+- 同意画面は毎回出る（`backend/app/services/google_calendar.py:163` `prompt="consent"`）。同じタブで Google の画面へ移る（`frontend/src/pages/schedule/ScheduleSettingsPage.tsx:305` `window.location.href`）。だからアドレスバーに Google の住所と `client_id` が出る。
 - 今つないでいる会社で撮ると、一度「Disconnect」してからつなぎ直すことになる。外している間（1〜2分）は、その会社の予定が Google に送られない。【未確認】つなぎ直しで変更の知らせ（webhook）が自動で付き直るか。撮った後に「Google Calendar connected」と「Last sync」の表示で確かめる。
 - この「外す→つなぐ」は、手順4の本番の確かめ（外すと Google の許可が取り消される）も兼ねる。
 - Google のアカウント側: 撮影の前に Google の言語を英語にする（myaccount.google.com の言語）。同意画面を英語で映すため。
@@ -59,11 +59,16 @@ Google の審査の人が、動画だけで「アプリ名」「クライアン�
 - `https://www.googleapis.com/auth/calendar.calendars.readonly`: Sales Anchor reads the calendar's event label settings (the 24 label colors) so that an event colored in Google Calendar shows the same color in the app. The app never changes calendar settings.
 - 文は手順8の同意票の前に、Google の入力欄の字数の上限を見て直す。
 
-## 5. 決めてもらうこと（PO）
+## 5. 維持の仕組み
+
+- 守り手: Opus（設計担当）。画面の文（`frontend/src/locales/en.json:3650-3659`）か連携の流れが変わったら、撮り直しが要るかをこの台本の場面の表と照らして決める。
+- 審査に出した後に Google から動画の直しを求められたら、この台本を直してから撮り直す。
+
+## 6. 決めてもらうこと（PO）
 
 1. 誰がどの会社のアカウントで撮るか（design.md §9-3）。今つないでいる会社で撮るなら、外す1〜2分の間は予定が Google に送られない。
 2. いつ撮るか（手順4の本番の確かめを同じ時に行う）。
 
-## 6. 外部事例
+## 7. 外部・過去事例の参照と我々への応用
 
 - 使わない。理由: 動画の条件は Google の公式の決まり（recon §4）そのもので、他社の動画は条件の証明にならない。
