@@ -129,10 +129,10 @@ from app.routers import (
     super_admin_product_kinds,  # 大分類マスタ中央 admin
     super_admin_product_lines,  # 小分類マスタ中央 admin
     super_admin_quantity_units,  # 数量単位マスタ中央 admin
+    super_admin_sa_products,  # ADR-1061 便2b: 商材とプラン
     super_admin_status_master,  # ステータスマスタ中央 admin
     super_admin_suppliers,
     super_admin_tax_rates,  # ADR-1061 便2-2a: 消費税率
-    super_admin_sa_products,  # ADR-1061 便2b: 商材とプラン
     super_admin_tcg,
     super_admin_tenants,
     super_admin_unit_ignore_phrases,  # 単位にしない言い回し中央 admin
