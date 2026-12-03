@@ -1,0 +1,38 @@
+name: ops-guard test
+
+# 便 G3（card-guard-g3.md §2-1）: prod2 の守衛（monitoring/prod2/ops-guard/）の試験を回す。
+# 中継の TOOLS と比べる試験があるため、中継の置き場の変更でも回す。標準の python と pytest だけ。Linux で回る。
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'monitoring/prod2/ops-guard/**'
+      - 'monitoring/prod2/ops-relay/**'
+      - '.github/workflows/ops-guard-test.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'monitoring/prod2/ops-guard/**'
+      - 'monitoring/prod2/ops-relay/**'
+      - '.github/workflows/ops-guard-test.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  ops-guard-test:
+    name: ops-guard test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 試験
+        run: |
+          python -m pip install --quiet pytest
+          python -m pytest --noconftest -o addopts="" -p no:cacheprovider monitoring/prod2/ops-guard/test_ops_guard.py

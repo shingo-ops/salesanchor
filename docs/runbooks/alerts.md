@@ -1,6 +1,6 @@
 # 見張りのルール別 手順書
 
-この文書は何か：見張り（アラート）のルールごとの手順書です。ルールの正本は `monitoring/prometheus/alert_rules.yml`（Prometheus 41 本）と `monitoring/loki/rules/jarvis/alerts.yml`（Loki 6 本）です。各ルールの `runbook_url` はこの文書の同名の見出しを指します。見出しはルール名と同じにしてあります。札とリンクの欠けは `monitoring/scripts/check_alert_rules.py` が CI で検査します。
+この文書は何か：見張り（アラート）のルールごとの手順書です。ルールの正本は `monitoring/prometheus/alert_rules.yml`（Prometheus 43 本）と `monitoring/loki/rules/jarvis/alerts.yml`（Loki 6 本）です。各ルールの `runbook_url` はこの文書の同名の見出しを指します。見出しはルール名と同じにしてあります。札とリンクの欠けは `monitoring/scripts/check_alert_rules.py` が CI で検査します。
 
 ### 札（tier）の意味
 
@@ -370,6 +370,15 @@
 - 直し方：パスワードを変えた・受け箱を消したなら、PO が受け箱と GitHub の secret を直し、Opus が通常のデプロイで本番の設定に入れる。直れば自動で解決する。
 - 止め方：`amtool silence add alertname=OpsMailPollStale --duration=PERIOD --comment=REASON`
 
+## PasskeyWeeklyReportMissing
+
+- 札：ticket
+- 何が起きているか：パスキーの週報（毎週月曜 09:10 JST）が、7 日と 1 時間、管理者用 Discord に届いていない。
+- 影響：その週のパスキーとパスワードのログインの数が PO に届かない。利用者のログインには影響しない。
+- 最初に見るもの：同じ時間に CeleryHeartbeatStale が鳴っているか（鳴っていればその節）。prod1 の celery-worker のログの `passkey weekly report` の行（`is not set`＝送り先の設定が空・`discord status`＝Discord が断った・`discord error`＝送れなかった）と、`run_passkey_weekly_report` の succeeded / raised の行。週報の予定（backend/app/celery_app.py の `passkey-weekly-report`）が残っているか。
+- 直し方：送り先の設定（ADMIN_NOTIFICATION_DISCORD_WEBHOOK）が空・違うなら、PO が GitHub の secret を直し、Opus が通常のデプロイで本番の設定に入れる（.github/workflows/deploy.yml が secret から書く）。予定が消えていたら戻す PR を出す。次の月曜に届けば自動で解決する。
+- 止め方：`amtool silence add alertname=PasskeyWeeklyReportMissing --duration=PERIOD --comment=REASON`（週報をわざと止める週もこれで黙らせる）
+
 ## PermissionKeyMissing
 
 - 札：ticket
@@ -422,6 +431,30 @@
 - 最初に見るもの：prod1 の `crontab -l` に first_aid の行があるか → `/tmp/first-aid.log` の最後の行（失敗のときだけ書かれる。保守 API に届かない・鍵が読めない・docker が読めない など）→ `/home/ubuntu/node_exporter_textfile/first_aid_run.prom` の時刻。
 - 直し方：ログの原因を切り分けて Opus に報告する。応急処置を急いで止めたいときは、保守 API の止める札を立てる。
 - 止め方：`amtool silence add alertname=FirstAidStale --duration=PERIOD --comment=REASON`
+
+## AIWakeSkipped
+
+- 札：ticket
+- 何が起きているか：prod1 の起こす係（`scripts/ops/ai_wake.py`）が、PO が許可（approve）した件の実行係を起こさなかった、または起こせなかった。直近 30 分に障害記録の wake_skipped か wake_failed を書いた。30 分鳴って自然に止む。
+- 最初に見るもの：その件の出来事（kind ai の round の step と reason）。reason は次のどれか。
+  - `limit`：1 時間 20 回・1 日 20 回の上限に届いていた。上限で起こさなかった許可は、PO がもう一度許可を出す（n を 1 増やした新しい approve）まで起こさない。
+  - `no_report`：使える報告（種類 investigation・status reported・proposal が空でない）が無い。
+  - `full`：実行係へ送る文が 8000 字を超えた。
+  - wake_failed（note の http=数 か http=timeout）：/fire が失敗した。400「Routine is paused.」なら routine が無効なので、PO に画面での有効化を頼む（勝手に有効にしない）。http=timeout の回は実際には起きていることがあるので、実行係の実行記録を確かめる。
+- 直し方：
+  - `no_report`（その件に種類 investigation の報告がまだ 1 通も無いとき）：相談係に「種類 investigation・status reported・proposal を入れて」報告を出させ、出たら PO が新しい approve を出す。報告は件ごと・種類ごとに 1 通で、出した後は直せない。
+  - `full`、または `no_report` で使えない報告（status investigating だけ・proposal が空）が既にあるとき：その件は起こす係では起こせない。full のときは、note を短くした新しい approve を 1 回だけ試してよい。それでも full なら、実行係を手で起こすか何もしないかを PO が決める。
+  - 手で実行係を起こした回は wake の行が無く、1 時間・1 日の上限の数にも入らない。起こした件に、round なしの kind ai の注記を 1 行残す。
+  - 1 日に 2 回以上鳴ったら、上限 B3 の見直しを PO に聞く。
+- 止め方：`amtool silence add alertname=AIWakeSkipped --duration=PERIOD --comment=REASON`
+
+## AIWakeStale
+
+- 札：ticket
+- 何が起きているか：prod1 の起こす係が 5 分以上、最後まで動いていない、または値が無い状態が 2 分続いた。この間、PO が許可しても実行係は起きない。止める札（halt_all）で止めている間は印を書くので鳴らない。/fire の鍵（`AI_WAKE_EXECUTE_FIRE_TOKEN`）か routine の id（`AI_WAKE_EXECUTE_ROUTINE_ID`）が `.env` で空のときも、許可の件があると何も書かずに終わるのでここで気づく。
+- 最初に見るもの：prod1 の `crontab -l` に ai_wake の行があるか → `/tmp/ai-wake.log` の最後の行（毎回 1 行出る。失敗は `ai_wake failed:` で始まり、保守 API に届かない・鍵が読めない・wake の注記が失敗した などが分かる。鍵と文の中身は出ない）→ `/home/ubuntu/node_exporter_textfile/ai_wake_run.prom` の時刻。
+- 直し方：ログの原因を切り分けて Opus に報告する。急いで止めたいときは、保守 API の止める札を立てる。
+- 止め方：`amtool silence add alertname=AIWakeStale --duration=PERIOD --comment=REASON`
 
 ## DeployMigrationFailed
 

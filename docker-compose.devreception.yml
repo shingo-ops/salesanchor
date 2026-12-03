@@ -1,0 +1,100 @@
+# 開発の依頼口（devreception）を起こすための定義。
+#
+# これは何か: ChatGPT（Live でも可。実測で確認済み）から話しかけた開発の依頼を
+# 受け取り、端末（Termux の proot）で動く Claude Code に渡すための受付。
+# 電話秘書の受付（docker-compose.phone-secretary.yml）とは**別の容器・別の鍵・
+# 別の権限区分（dev:exec）・別の記録**にする。開発の口が壊れても電話秘書は
+# 止まらない（手元の nginx で実測済み。開発口を止めても秘書の経路は 200 のまま、
+# 開発口だけが 503 を返す）。
+#
+# 【正本の在り処】受付の中身（コード）は組織の非公開リポジトリ
+# GEN-RYU-System/phone-secretary の devreception/ にある。ここに残るのは
+# 「どう起こすか」だけ。完成品は同リポジトリの build-devreception.yml が
+# ghcr.io/gen-ryu-system/phone-secretary-devreception へ送り、居場所は
+# GitHub の変数 PHONE_SECRETARY_DEVRECEPTION_IMAGE で渡す（deploy.yml）。
+#
+# 設計の正本: GEN-RYU-System/phone-secretary の docs/dev-bridge/design.md
+#   （11-2 同じドメインの別パス／13 OAuth の方式／14 実測の結果）
+#   と docs/dev-bridge/nginx-location.md（nginx の差分と手元での実測）。
+#
+# 起動（deploy.yml が行う）:
+#   docker compose -p astro-webapp-devreception -f docker-compose.devreception.yml up -d --force-recreate --no-build
+# 止める: docker stop phone-secretary-devreception
+#   （ChatGPT からの開発依頼が止まる。電話秘書・本体のアプリには影響しない）
+#
+# name は astro-webapp-devreception：deploy の --remove-orphans に消されないよう
+#   本体とも電話秘書とも別のプロジェクトにする。
+#   .env の COMPOSE_PROJECT_NAME が top-level の name: より優先されるため、
+#   起動は必ず -p astro-webapp-devreception を付ける。
+# frontnet だけに入れる（backnet には入れない＝DB・redis には届かない）。
+#   ports は公開しない（nginx の secretary.salesanchor.jp の /devbridge/ から
+#   だけ、frontnet の中で http://phone-secretary-devreception:8866）。
+name: astro-webapp-devreception
+
+services:
+  phone-secretary-devreception:
+    # 専用の完成品の居場所（決め打ちを書かない）。未設定なら compose を即失敗
+    # させる（素通りで別の完成品を起こさない。電話秘書の受付と同じ考え方。
+    # deploy.yml の起動段は失敗を警告にして本体の反映は止めない）。
+    image: ${PHONE_SECRETARY_DEVRECEPTION_IMAGE:?開発の依頼口の完成品の居場所（PHONE_SECRETARY_DEVRECEPTION_IMAGE）が未設定です}
+    container_name: phone-secretary-devreception
+    command: ["python", "-m", "devreception.server"]
+    env_file:
+      - /home/ubuntu/.config/salesanchor/devreception.env
+    environment:
+      SECRETARY_DEV_HOST: "0.0.0.0"
+      SECRETARY_DEV_PORT: "8866"
+      SECRETARY_DEV_PUBLIC_BASE: "https://secretary.salesanchor.jp"
+      SECRETARY_DEV_DATA_DIR: "/data"
+      # 認証の中身は reception/oauth.py（電話秘書と同じ実装）を import して使う。
+      # そのモジュールは **取り込んだ瞬間に** 無印の環境変数で置き場を決めるので、
+      # ここで開発口の置き場の配下（/data/oauth）に向ける。
+      # 向け忘れ・向け間違いは devreception 側が起動時に検査して止める
+      # （どの変数がどこを指しているかを出して起動中止）。電話秘書の鍵の置き場を
+      # 開発口が触ることは、この検査で起こらない。
+      SECRETARY_DATA_DIR: "/data/oauth"
+      # 固定トークンの退避路は本番では使わない。
+      # SECRETARY_DEV_ALLOW_STATIC_TOKEN は設定しない（env_file にも書かない）。
+      # 未設定なら固定トークンは一切受け付けない作りになっている。
+      #
+      # 以下は devreception.env 側で渡す（値はここに書かない。PO 恒久ルール
+      # 「秘密を記録に書かない」「ハードコード禁止」）:
+      #   SECRETARY_DEV_DEVICE_TOKEN    … 端末（devlink）用の鍵
+      #   SECRETARY_DEV_PULL_WAIT       … 端末の長い待ち受けの秒数（例 25）
+      #   SECRETARY_DEV_JOB_TIMEOUT     … 1ジョブの上限秒（例 600）
+      #   SECRETARY_DEV_DAILY_LIMIT     … 1日の件数（例 20）
+      #   SECRETARY_DEV_APPROVAL_TTL    … 承認の有効期限（秒）
+      #   SECRETARY_DEV_APPROVAL_SOURCE … device_or_voice（PO 決定 2026-12-02）
+      #   SECRETARY_DEV_REPOS           … 触ってよいリポジトリ名（カンマ区切り）
+      # 開発口専用の合言葉は deploy.yml の専用の段が設定する
+      #   （ハッシュだけが /data/oauth に残る。平文は VPS にも記録にも残さない）。
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8866/health', timeout=4).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    volumes:
+      # 開発口の全状態（ジョブ置き場と /data/oauth 配下の合言葉のハッシュ・
+      # 利用者の鍵・凍結・記録）が、このホストの1か所に収まる。
+      # 電話秘書の置き場（.../phone-secretary/data）とは別。
+      - type: bind
+        source: /home/ubuntu/.config/salesanchor/devreception/data
+        target: /data
+        bind:
+          create_host_path: false
+    networks:
+      - frontnet
+
+networks:
+  frontnet:
+    external: true
+    name: astro-webapp_frontnet

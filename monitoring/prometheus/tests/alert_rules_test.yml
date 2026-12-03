@@ -1042,6 +1042,39 @@ tests:
         alertname: OpsMailPollStale
         exp_alerts: []
 
+  - name: PasskeyWeeklyReportMissingFiring
+    interval: 1m
+    input_series:
+      - series: 'salesanchor_scheduled_report_last_delivered_timestamp_seconds{job="backend", instance="app-vps", report="passkey_weekly"}'
+        values: '1+0x10200'
+    alert_rule_test:
+      - eval_time: 7d
+        alertname: PasskeyWeeklyReportMissing
+        exp_alerts: []
+      - eval_time: 7d1h12m
+        alertname: PasskeyWeeklyReportMissing
+        exp_alerts:
+          - exp_labels:
+              job: backend
+              instance: app-vps
+              report: passkey_weekly
+              severity: warning
+              tier: ticket
+            exp_annotations:
+              summary: "パスキーの週報が届いていません"
+              description: "パスキーの週報が最後に管理者用 Discord に届いてから 7d 1h 11m 59s たちました（閾値: 7 日と 1 時間。毎週月曜 09:10 JST に届きます）。"
+              runbook_url: "https://github.com/shingo-ops/salesanchor/blob/main/docs/runbooks/alerts.md#passkeyweeklyreportmissing"
+
+  - name: PasskeyWeeklyReportNeverDeliveredQuiet
+    interval: 1m
+    input_series:
+      - series: 'salesanchor_scheduled_report_last_delivered_timestamp_seconds{job="backend", instance="app-vps", report="passkey_weekly"}'
+        values: '0+0x10200'
+    alert_rule_test:
+      - eval_time: 7d1h12m
+        alertname: PasskeyWeeklyReportMissing
+        exp_alerts: []
+
   - name: PermissionKeyMissingFiring
     interval: 1m
     input_series:
@@ -1258,6 +1291,82 @@ tests:
     alert_rule_test:
       - eval_time: 16m
         alertname: FirstAidStale
+        exp_alerts: []
+
+  - name: AIWakeSkippedFiring
+    interval: 1m
+    input_series:
+      - series: 'salesanchor_ai_wake_skipped_timestamp_seconds{instance="app-vps",job="node-exporter"}'
+        values: '240x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AIWakeSkipped
+        exp_alerts:
+          - exp_labels:
+              instance: app-vps
+              job: node-exporter
+              severity: warning
+              tier: ticket
+            exp_annotations:
+              summary: "許可された件を、起こす係が実行係に渡せませんでした"
+              description: "prod1 の起こす係が、PO が許可した件の実行係を起こしませんでした（上限・使える報告が無い・文が長すぎる・/fire の失敗 のどれか）。障害記録の wake_skipped・wake_failed の reason を見てください。"
+              runbook_url: "https://github.com/shingo-ops/salesanchor/blob/main/docs/runbooks/alerts.md#aiwakeskipped"
+
+  - name: AIWakeSkippedQuiet
+    interval: 1m
+    input_series:
+      - series: 'salesanchor_ai_wake_skipped_timestamp_seconds{instance="app-vps",job="node-exporter"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: AIWakeSkipped
+        exp_alerts: []
+
+  - name: AIWakeStaleFiring
+    interval: 1m
+    input_series:
+      - series: 'salesanchor_ai_wake_last_run_timestamp_seconds{instance="app-vps",job="node-exporter"}'
+        values: '60x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: AIWakeStale
+        exp_alerts:
+          - exp_labels:
+              instance: app-vps
+              job: node-exporter
+              severity: warning
+              tier: ticket
+            exp_annotations:
+              summary: "起こす係が 5 分以上動いていません"
+              description: "prod1 の scripts/ops/ai_wake.py が 5 分以上、最後まで動いていません。この間、PO が許可しても実行係は起きません。"
+              runbook_url: "https://github.com/shingo-ops/salesanchor/blob/main/docs/runbooks/alerts.md#aiwakestale"
+
+  - name: AIWakeStaleAbsent
+    interval: 1m
+    input_series:
+      - series: 'up{job="node-exporter",instance="app-vps"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AIWakeStale
+        exp_alerts:
+          - exp_labels:
+              instance: app-vps
+              severity: warning
+              tier: ticket
+            exp_annotations:
+              summary: "起こす係が 5 分以上動いていません"
+              description: "prod1 の scripts/ops/ai_wake.py が 5 分以上、最後まで動いていません。この間、PO が許可しても実行係は起きません。"
+              runbook_url: "https://github.com/shingo-ops/salesanchor/blob/main/docs/runbooks/alerts.md#aiwakestale"
+
+  - name: AIWakeFresh
+    interval: 1m
+    input_series:
+      - series: 'salesanchor_ai_wake_last_run_timestamp_seconds{instance="app-vps",job="node-exporter"}'
+        values: '0+60x20'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: AIWakeStale
         exp_alerts: []
 
   - name: DeployMigrationFailedFiring

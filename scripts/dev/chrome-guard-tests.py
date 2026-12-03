@@ -1,10 +1,12 @@
-"""chrome-guard-tests.py - chrome-op-guard（ADR-1085 便1・便B）の受入試験 T1〜T15・T17〜T19・T21・T22・T-B1〜T-B33。
+"""chrome-guard-tests.py - chrome-op-guard（ADR-1085 便1・便B）の受入試験 T1〜T15・T17〜T19・T21・T22・T-B1〜T-B33・T-L1〜T-L12・T-M1〜T-M14。
 
 使い方: python3 -I -B scripts/dev/chrome-guard-tests.py <hooksのdir> <consent_check.pyのdir> <一時dir>
   偽の HOME（一時dirの中）だけを使う。本物の ~/.claude には触れない。
   各試験の結果を `PASS T<n> <名>` か `FAIL T<n> <名> <理由>` で1行ずつ出し、最後に `DONE pass=<n> fail=<n>`。fail>0 なら exit 1。
   T16（取り付け後の本物の置き場）・T20（取り付け直後の実物の返事）は取り付けの台本・手作業のため、ここには入れない。
   T-B1〜T-B33 は便B（ボタンの名前で通す・ref_allow）。read_page の返事は記録係へ流して覚えさせる。
+  T-L1〜T-L12 は便L（記録の欄: site・click_by・ref_check・押した物。chrome-op-log-count.py の数え）。
+  T-M1〜T-M14 は便M1（「1」なしの名前を63に広げた一覧。止まる側・通る側・設計の一覧と tiers.json の一致）。
 """
 import datetime
 import importlib.util
@@ -1051,6 +1053,212 @@ h = newhome()
 t = seq(h, 'link "リード" [ref_9] href="/crm/leads"')
 code, _ = rclick(h, "ref_9", t)
 rep("T-B33", "（対照）名前が止める語でなければ通る", code == 0 and passed_ref(h), "code=%s d=%s" % (code, last_dec(h)))
+
+# ══ 便L: 記録に「どのサイトで・どう押したか・何を押したか」を足す T-L1〜T-L12 ═══════════════════
+def cpass(h, ti, off, tid_for_ctx=None):
+    """同意票つきで computer を呼ぶ。"""
+    tp = consented(h, [cm.consent_line("computer", ti)])
+    return call(h, hook("computer", ti, h, tp), off)
+
+
+# T-L1
+h = newhome()
+ctx_reply(h, [tab(7, APP)], off=BASE)
+code, _ = call(h, hook("computer", click(7), h), BASE + 1)
+d = last_dec(h)
+rep("T-L1", "確かめ済み自社アプリの場所の左押し・同意なし", code == 2 and d.get("reason") == "no_consent" and d.get("site") == "app.salesanchor.jp"
+    and d.get("site_path") == "/crm/leads" and d.get("click_by") == "coordinate" and d.get("ref_check") == "shape"
+    and d.get("tab_status") == "verified" and d.get("tab_id") == 7, "code=%s d=%s" % (code, d))
+# T-L2
+h = newhome()
+ctx_reply(h, [tab(7, APP)], off=BASE)
+code, _ = cpass(h, click(7), BASE + 1)
+d = last_dec(h)
+rep("T-L2", "同意ありは consent_pass で同じ欄", code == 0 and d.get("decision") == "consent_pass" and d.get("site") == "app.salesanchor.jp"
+    and d.get("click_by") == "coordinate" and d.get("ref_check") == "shape", "code=%s d=%s" % (code, d))
+# T-L3
+h = newhome()
+t = seq(h, TXT)
+code, _ = rclick(h, "ref_19", t)
+d = last_dec(h)
+rep("T-L3", "一覧の外のボタンを番号で押す: 名前が残り ref_check=deny_word", code == 2 and d.get("reason") == "no_consent" and d.get("ref_role") == "button"
+    and d.get("ref_name") == "新規登録" and d.get("ref_check") == "deny_word" and d.get("click_by") == "ref", "code=%s d=%s" % (code, d))
+# T-L4
+h = newhome()
+t = seq(h, TXT)
+code, _ = rclick(h, "ref_64", t + 60)
+d = last_dec(h)
+rep("T-L4", "61秒前の覚えの番号は ref_check=too_old・名前あり", code == 2 and d.get("ref_check") == "too_old" and d.get("ref_name") == "お知らせ"
+    and d.get("ref_role") == "button", "code=%s d=%s" % (code, d))
+# T-L5
+h = newhome()
+t = seq(h, TXT)
+code, _ = rclick(h, "ref_99", t)
+d = last_dec(h)
+rep("T-L5", "覚えに無い番号は ref_check=not_in_map・名前なし", code == 2 and d.get("ref_check") == "not_in_map" and "ref_name" not in d
+    and "ref_role" not in d and d.get("click_by") == "ref", "code=%s d=%s" % (code, d))
+# T-L6
+h = newhome()
+ctx_reply(h, [tab(7, "https://developers.google.com/maps/doc")], off=BASE)
+code, _ = call(h, hook("computer", click(7), h), BASE + 1)
+d = last_dec(h)
+rep("T-L6", "developers.google.com は site のみ・site_path なし", d.get("site") == "developers.google.com" and "site_path" not in d, "d=%s" % d)
+# T-L7
+h = newhome()
+ctx_reply(h, [tab(7, APP)], off=BASE)
+code1, _ = cpass(h, click(7), BASE + 1)
+code2, _ = call(h, hook("computer", click(7, "別を押す"), h), BASE + 2)
+d = last_dec(h)
+rep("T-L7", "通した後に確かめ直し無しの次は tab_unverified・tab_status=unknown・site=null",
+    code1 == 0 and code2 == 2 and d.get("reason") == "tab_unverified" and d.get("tab_status") == "unknown" and d.get("site") is None
+    and "site" in d, "code1=%s code2=%s d=%s" % (code1, code2, d))
+# T-L8
+h = newhome()
+t = seq(h, 'button "4242 4242 4242 4242" [ref_5]')
+code, _ = rclick(h, "ref_5", t)
+d = last_dec(h)
+rep("T-L8", "カード番号の形の名前は ref_name_masked=true・名前なし", d.get("ref_name_masked") is True and "ref_name" not in d
+    and "4242" not in raw_log(h), "d=%s" % d)
+# T-L9
+h = newhome()
+ctx_reply(h, [tab(7, APP)], off=BASE)
+orig_ld = guard._log_detail
+
+
+def _boom(*a, **k):
+    raise RuntimeError("boom")
+
+
+guard._log_detail = _boom
+try:
+    code, _ = call(h, hook("computer", click(7), h), BASE + 1)
+finally:
+    guard._log_detail = orig_ld
+d = last_dec(h)
+rep("T-L9", "_log_detail が例外: log_detail_error=true・欄なし・ref_check あり・判定は T-L1 と同じ",
+    code == 2 and d.get("reason") == "no_consent" and d.get("log_detail_error") is True and "site" not in d and "click_by" not in d
+    and "tab_id" not in d and d.get("ref_check") == "shape", "code=%s d=%s" % (code, d))
+# T-L10b
+h = newhome()
+ctx_reply(h, [tab(7, APP)], off=BASE)
+code, _ = cpass(h, click(None), BASE + 1)
+d = last_dec(h)
+rep("T-L10b", "tabId 無しの左押し・同意あり: tab_id=null・tab_status=none・site=null",
+    code == 0 and d.get("decision") == "consent_pass" and d.get("tab_id") is None and "tab_id" in d and d.get("tab_status") == "none"
+    and d.get("site") is None and "site" in d, "code=%s d=%s" % (code, d))
+# T-L11
+h = newhome()
+t = seq(h, 'link "a" [ref_5] href="mailto:a@example.com"\nlink "b" [ref_6] href="/crm/leads?q=x"')
+rclick(h, "ref_5", t)
+d5 = last_dec(h)
+rclick(h, "ref_6", t + 1)
+d6 = last_dec(h)
+rep("T-L11", "一覧の外の link は ref_href を残さず ref_href_listed=false・生の記録に宛先も検索語も無い",
+    all(x.get("ref_role") == "link" and "ref_href" not in x and x.get("ref_href_listed") is False for x in (d5, d6))
+    and "a@example.com" not in raw_log(h) and "q=x" not in raw_log(h), "d5=%s d6=%s" % (d5, d6))
+# T-L12
+h = newhome()
+fake = os.path.join(h, "fake-ops.jsonl")
+rows = [
+    {"ts": "2026-12-03T01:00:00Z", "tool": "computer", "action": "left_click", "decision": "consent_pass", "reason": None, "site": "app.salesanchor.jp",
+     "click_by": "coordinate", "ref_check": "shape", "tab_status": "verified", "tab_id": 7},
+    {"ts": "2026-12-03T01:01:00Z", "tool": "computer", "action": "left_click", "decision": "consent_pass", "reason": None, "site": "app.salesanchor.jp",
+     "click_by": "coordinate", "ref_check": "shape", "tab_status": "verified", "tab_id": 7},
+    {"ts": "2026-12-03T01:02:00Z", "tool": "computer", "action": "scroll", "decision": "consent_pass", "reason": None, "site": None,
+     "click_by": "none", "ref_check": "shape", "tab_status": "none", "tab_id": None},
+    {"ts": "2026-12-03T01:03:00Z", "tool": "computer", "action": "left_click", "decision": "block", "reason": "no_consent", "log_detail_error": True,
+     "ref_check": "shape"},
+    {"ts": "2026-12-03T01:04:00Z", "tool": "computer", "action": "left_click", "decision": "block", "reason": "no_consent", "site": "app.salesanchor.jp",
+     "click_by": "ref", "ref_role": "button", "ref_name": "新規登録", "ref_check": "deny_word", "tab_status": "verified", "tab_id": 7},
+    {"ts": "2026-12-03T01:05:00Z", "tool": "computer", "action": "left_click", "decision": "consent_pass", "reason": None, "site": "mail.google.com",
+     "click_by": "coordinate", "ref_check": "shape", "tab_status": "verified", "tab_id": 7},
+]
+with open(fake, "w", encoding="utf-8") as f:
+    f.write("\n".join(json.dumps(r, ensure_ascii=False) for r in rows[:5] + [rows[5]]) + "\n")
+    f.write("これはJSONではない\n")
+before = open(fake, "rb").read()
+cnt = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chrome-op-log-count.py")
+p = subprocess.run([sys.executable, "-I", "-B", cnt, "--log", fake, "--tiers", os.path.join(GUARD_DIR, "tiers.json")],
+                   capture_output=True, text=True, env={"HOME": h, "PATH": os.environ.get("PATH", "")})
+out = p.stdout
+rep("T-L12", "数えの台本: 終了コード0", p.returncode == 0, "rc=%s err=%s" % (p.returncode, p.stderr))
+rep("T-L12", "K1a 欠け 1", re.search(r"K1a 欠け[^\n]*?\b1\b", out) is not None, out)
+rep("T-L12", "K1b サイト不明 1（tab_status=none 1）", re.search(r"K1b サイト不明[^\n]*?\b1\b", out) is not None and re.search(r"tab_status=none[^\n]*?\b1\b", out) is not None, out)
+cand = out.split("危ない操作の候補", 1)[1] if "危ない操作の候補" in out else ""
+rep("T-L12", "危ない操作の候補 2行", len([x for x in cand.split("\n") if x.startswith("- ")]) == 2, cand)
+rep("T-L12", "読めない行 1", re.search(r"読めない行[^\n]*?\b1\b", out) is not None, out)
+rep("T-L12", "偽の記録ファイルの中身が流す前と同じ", open(fake, "rb").read() == before)
+
+# ══ 便M1: 「1」なしにする名前を63に広げる T-M1〜T-M14 ══════════════════════════════════════
+def mclick(name, ref_check_want, tid_name):
+    h = newhome()
+    t = seq(h, 'button "%s" [ref_5]' % name)
+    code, _ = rclick(h, "ref_5", t)
+    d = last_dec(h)
+    ok = code == 2 and blocked_consent(h) and (d.get("ref_check") in ref_check_want)
+    rep(tid_name, "名前「%s」の ref 左押しは同意へ（ref_check=%s）" % (name, d.get("ref_check")), ok, "code=%s d=%s" % (code, d))
+
+
+mclick("送信", ("deny_word",), "T-M1")
+mclick("English", ("not_listed",), "T-M2")
+mclick("基本情報", ("not_listed",), "T-M3")
+mclick("パスワードを表示", ("not_listed",), "T-M4")
+mclick(" 次へ", ("not_listed", "not_in_map"), "T-M5")
+mclick("詳細フィルタ (3)", ("not_listed",), "T-M6")
+mclick("AND(全部一致)", ("not_listed",), "T-M7")
+
+# T-M8
+h = newhome()
+ctx_reply(h, [tab(7, APP)], off=BASE)
+code, _ = call(h, hook("computer", {"action": "type", "text": "abc", "tabId": 7, "action_summary": "文字を打つ"}, h), BASE + 1)
+rep("T-M8", "自社アプリの computer:type は同意へ", code == 2 and blocked_consent(h), "code=%s d=%s" % (code, last_dec(h)))
+# T-M9
+h = newhome()
+ctx_reply(h, [tab(7, APP)], off=BASE)
+code, _ = call(h, hook("form_input", {"tabId": 7, "ref": "ref_1", "value": "x", "action_summary": "欄に入れる"}, h), BASE + 1)
+rep("T-M9", "自社アプリの form_input は同意へ", code == 2 and blocked_consent(h), "code=%s d=%s" % (code, last_dec(h)))
+# T-M10
+h = newhome()
+ctx_reply(h, [tab(7, APP)], off=BASE)
+codes = []
+oks = []
+for i, k in enumerate(("space", "Tab", "Down", "Tab space")):
+    c, _ = call(h, hook("computer", {"action": "key", "text": k, "tabId": 7, "action_summary": "キーを押す"}, h), BASE + 1 + i)
+    codes.append(c)
+    oks.append(blocked_consent(h))
+rep("T-M10", "自社アプリの computer:key（space・Tab・Down・Tab space）は4回とも同意へ", codes == [2, 2, 2, 2] and all(oks), "codes=%s oks=%s" % (codes, oks))
+# T-M11
+h = newhome()
+t = seq(h, 'button "次へ" [ref_5]')
+code, _ = call(h, hook("computer", click(7, "次へを押す"), h), t)
+d = last_dec(h)
+rep("T-M11", "一覧の名前を覚えた後でも coordinate だけの左押しは同意へ", code == 2 and blocked_consent(h) and d.get("ref_check") == "shape", "code=%s d=%s" % (code, d))
+# T-M12
+h = newhome()
+t = seq(h, 'button "次へ" [ref_5]', url="https://example.com/")
+code, _ = rclick(h, "ref_5", t)
+d = last_dec(h)
+rep("T-M12", "外のサイトで一覧の名前の ref 左押しは同意へ", code == 2 and blocked_consent(h) and d.get("ref_check") in ("tab", "no_map"), "code=%s d=%s" % (code, d))
+# T-M13
+for nm in ("確認画面へ →", "AND（全部一致）"):
+    h = newhome()
+    t = seq(h, 'button "%s" [ref_5]' % nm)
+    code, _ = rclick(h, "ref_5", t)
+    d = last_dec(h)
+    rep("T-M13", "一覧の名前「%s」の ref 左押しは通る" % nm, code == 0 and passed_ref(h) and d.get("ref_name") == nm, "code=%s d=%s" % (code, d))
+# T-M14
+try:
+    dl = open(os.path.join(hookdir, "..", "design-default-no-consent.md"), encoding="utf-8").read().split("\n")
+    i0 = next(i for i, x in enumerate(dl) if "通してよい名前の一覧" in x)
+    i1 = next(i for i in range(i0 + 1, len(dl)) if dl[i].startswith("```"))
+    i2 = next(i for i in range(i1 + 1, len(dl)) if dl[i].startswith("```"))
+    design_names = dl[i1 + 1:i2]
+    tier_names = json.load(open(os.path.join(hookdir, "tiers.json"), encoding="utf-8"))["ref_allow"]["button_names"]
+    rep("T-M14", "設計の一覧と tiers.json の button_names が数も中身も並びも一致（63件）",
+        len(design_names) == 63 and len(tier_names) == 63 and design_names == tier_names,
+        "design=%d tiers=%d" % (len(design_names), len(tier_names)))
+except Exception as e:
+    rep("T-M14", "設計の一覧と tiers.json の button_names が一致", False, repr(e))
 
 print("DONE pass=%d fail=%d" % (PASS[0], FAIL[0]), flush=True)
 sys.exit(1 if FAIL[0] else 0)

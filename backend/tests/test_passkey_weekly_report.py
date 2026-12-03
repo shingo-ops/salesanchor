@@ -109,25 +109,31 @@ async def test_w7_sends_report():
             _result([(1, m.PASSKEY_PATH, 200, None, _jst(2026, 11, 25))]),
         ]
     )
-    with patch("app.database.engine", _engine_with(execute)), patch.object(
-        m, "_post_discord", new_callable=AsyncMock
-    ) as post:
+    with (
+        patch("app.database.engine", _engine_with(execute)),
+        patch.object(m, "_post_discord", new_callable=AsyncMock, return_value=True) as post,
+        patch.object(m, "record_report_delivered") as rec,
+    ):
         out = await m._run_report(_jst(2026, 11, 30, 9, 10))
     post.assert_awaited_once()
     assert post.await_args.args[0].splitlines()[0].startswith("🔑 パスキーの週報")
     assert out["counts"][1]["7"]["passkey"] == 1
+    rec.assert_called_once_with("passkey_weekly")
 
 
 @pytest.mark.asyncio
 async def test_w8_failure_notifies_and_raises():
     execute = AsyncMock(side_effect=RuntimeError("boom"))
-    with patch("app.database.engine", _engine_with(execute)), patch.object(
-        m, "_post_discord", new_callable=AsyncMock
-    ) as post:
+    with (
+        patch("app.database.engine", _engine_with(execute)),
+        patch.object(m, "_post_discord", new_callable=AsyncMock) as post,
+        patch.object(m, "record_report_delivered") as rec,
+    ):
         with pytest.raises(RuntimeError):
             await m._run_report(_jst(2026, 11, 30, 9, 10))
     post.assert_awaited_once()
     assert post.await_args.args[0].startswith("🔴")
+    rec.assert_not_called()
 
 
 def test_w9_beat_schedule_registered():
@@ -141,3 +147,59 @@ def test_w9_beat_schedule_registered():
     s = entry["schedule"]
     assert isinstance(s, crontab)
     assert s._orig_hour == 9 and s._orig_minute == 10 and str(s._orig_day_of_week) == "1"
+
+
+@pytest.mark.asyncio
+async def test_w10_not_recorded_when_post_fails():
+    execute = AsyncMock(
+        side_effect=[
+            _result([(1,)]),
+            _result([(1, m.PASSKEY_PATH, 200, None, _jst(2026, 11, 25))]),
+        ]
+    )
+    with (
+        patch("app.database.engine", _engine_with(execute)),
+        patch.object(m, "_post_discord", new_callable=AsyncMock, return_value=False),
+        patch.object(m, "record_report_delivered") as rec,
+    ):
+        await m._run_report(_jst(2026, 11, 30, 9, 10))
+    rec.assert_not_called()
+
+
+def _http_client_cm(post: AsyncMock) -> MagicMock:
+    client = MagicMock()
+    client.post = post
+    cm = MagicMock()
+    cm.__aenter__ = AsyncMock(return_value=client)
+    cm.__aexit__ = AsyncMock(return_value=False)
+    return cm
+
+
+@pytest.mark.asyncio
+async def test_w11_post_false_when_webhook_unset(monkeypatch):
+    monkeypatch.delenv("ADMIN_NOTIFICATION_DISCORD_WEBHOOK", raising=False)
+    assert await m._post_discord("x") is False
+
+
+@pytest.mark.asyncio
+async def test_w12_post_true_on_2xx(monkeypatch):
+    monkeypatch.setenv("ADMIN_NOTIFICATION_DISCORD_WEBHOOK", "https://example.invalid/webhook")
+    post = AsyncMock(return_value=MagicMock(status_code=204))
+    with patch.object(m.httpx, "AsyncClient", return_value=_http_client_cm(post)):
+        assert await m._post_discord("x") is True
+
+
+@pytest.mark.asyncio
+async def test_w13_post_false_on_500(monkeypatch):
+    monkeypatch.setenv("ADMIN_NOTIFICATION_DISCORD_WEBHOOK", "https://example.invalid/webhook")
+    post = AsyncMock(return_value=MagicMock(status_code=500))
+    with patch.object(m.httpx, "AsyncClient", return_value=_http_client_cm(post)):
+        assert await m._post_discord("x") is False
+
+
+@pytest.mark.asyncio
+async def test_w14_post_false_on_connect_error(monkeypatch):
+    monkeypatch.setenv("ADMIN_NOTIFICATION_DISCORD_WEBHOOK", "https://example.invalid/webhook")
+    post = AsyncMock(side_effect=m.httpx.ConnectError("x"))
+    with patch.object(m.httpx, "AsyncClient", return_value=_http_client_cm(post)):
+        assert await m._post_discord("x") is False

@@ -1292,3 +1292,153 @@ PR #5811 が `tools/line-auto-export-app/build.sh` に入れた刻印（`BuildSt
 1. 見送り開始から書き出しまでの遅れが2分以内に収まったか
 2. 強行回の失敗率が3%台に戻ったか
 3. 見送り1〜2回（2分以内）で済んだ回の割合
+
+## 追補 2026-12-02 取込終了後に開始時の前面アプリへ戻す（実装指示B）
+
+対象ADR: ADR-1090（端末アプリ全般の方針の芯はここ。本件は記録の追加と、画面操作の後始末という
+既存方針の延長にとどまる新しいADRは起票しない）。
+
+### ①なぜやるか（実測）
+
+取込は人が使っている最中に画面を奪い、終わっても**元のアプリに戻さない**。2026-12-01の実測
+（電卓を前面にしてから取込を起こし、前面アプリを2秒おきに読み取った）で確認済み:
+
+```
+14:16:50 BEFORE fg=電卓(popupcalculator) overlay=0
+14:16:50 TRIGGERED
+14:16:50 fg=ホーム画面          overlay=1
+14:16:53 fg=LINE(ChatMenu)      overlay=1
+14:16:57 fg=LINE(ChatSetting)   overlay=1
+14:17:01 fg=Termux(FileReceiver) overlay=0  ← 覆いは消えた（約11秒）
+14:17:04 fg=Termux             overlay=0
+   …（36秒後まで Termux のまま。電卓には戻らない）
+```
+
+取込は書き出したファイルをTermuxへ渡して終わるため、終わったときの前面は常にTermux
+（詳細は上の「『取込の後に元の画面へ戻す』は作れるか」節）。人にとって不便なだけでなく、
+秘書（電話秘書アプリ）が画面を触る機能にとっても誤タップの事故の素になっていた。
+
+### ②やったこと（3点だけ。書き出しの手順そのものは触っていない）
+
+1. **開始時に「どのアプリが前面だったか」を覚える**（`foregroundAtStart`）。
+   `UnlockAccessibilityService#startUnlockFlow`で、既存の`startScreenOn`/`startKeyguardLocked`
+   を取得する**同じ場所**で取得する。読み取り手段は新設せず、既存の`NodeOps`の仕組み
+   （`NodeOps#currentForegroundPackageName` → 既存の`activeWindowRootExcludingSelf`を再利用。
+   自分自身のウィンドウは既存の除外ロジックでそもそも対象にならない）をそのまま使う。
+   `requestExport`（EXPORT単体の手動検証経路）は`startUnlockFlow`を経由しないため、古い
+   実行チェーンの値を使い回す事故を避けるため、この経路だけ`foregroundAtStart=null`・
+   `screenOnAtStart=false`を明示的に渡して戻し機能自体を無効化する。
+2. **終わりに、そのアプリへ戻す**（`LineExportFlow#finish`→`attemptForegroundRestore`）。
+   やり方は電話秘書アプリの`OpenAppTool`と同じ（`PackageManager#getLaunchIntentForPackage`＋
+   `FLAG_ACTIVITY_NEW_TASK`＋`startActivity`）。戻すのは次の条件が**すべて**満たされるときだけ
+   （`LineExportFlow#finish`の判定一覧。1つでも外れたら理由を記録して戻さない）:
+   - 開始時に画面が点いていた（`screenOnAtStart==true`。寝ている端末には戻す相手がいない）
+   - 終わりに画面を施錠しない経路である（`lockOnFinish==false`。施錠するなら戻さない）
+   - 覚えた前面が「意味のある相手」である（`LineExportFlow#isRestoreEligibleTarget`に
+     除外一覧を1か所だけ持つ。自分＝lineexport／LINE本体／取込が最後に使うTermux／
+     ホーム画面のランチャー。ランチャーは実機ごとにパッケージ名が異なるため文字列定数では
+     持てず、`PackageManager#resolveActivity(ACTION_MAIN+CATEGORY_HOME)`で毎回問い合わせる）
+   「戻ったこと」は**例外の有無で判断しない**（黙って失敗する種類があるため）。前面の
+   パッケージ名を実際に読み直して、目的のアプリになったかで判定する（`pollForegroundRestore`）。
+3. **戻し終わるまで「自動取り込み中」の覆いを出したままにする**（`proceedToFinish`冒頭の
+   `overlay.remove()`を、戻しの判定・実行が終わった後に遅らせる）。覆いが消えた時点では
+   画面がまだ移動中（上の実測で覆い消滅の3秒後に落ち着いた）だったため、戻し完了まで保つと
+   「覆いが消えた＝終わって元の画面に戻った」という信頼できる合図になる。戻しの待ちには
+   上限（`RESTORE_WAIT_TIMEOUT_MS`＝5000ms）を置き、`RunStatusOverlay#BLOCKING_AUTO_REMOVE_MS`
+   （覆いの60秒強制撤去タイマー）を超えないようにしている。
+
+### ③覆いを保つ理由は2つある（1つは実機で確定した新事実）
+
+- 合図としての理由（上記②-3）: 覆いが消えた＝戻って落ち着いた、と秘書側が使える。
+- **許可を保つための理由（2026-12-01実機実測で確定）**: 取込アプリ自身の`startActivity`が
+  Androidの背面起動制限（Background Activity Launch）で止められるかは当初**未測定**
+  だったが、実機のlogcatで確認した。
+
+  ```
+  22:24:58.166 START ... cmp=com.sec.android.app.popupcalculator/.Calculator ...
+               from uid 10462 (jp.salesanchor.lineexport) (BAL_ALLOW_NON_APP_VISIBLE_WINDOW) result code=2
+  22:24:58.176 START ... cmp=com.termux/.app.TermuxActivity ...
+               from uid 10420 (com.termux) (BAL_ALLOW_VISIBLE_WINDOW)
+  22:24:59.375 START ... cmp=com.sec.android.app.popupcalculator/.Calculator ...
+               from uid 10462 (jp.salesanchor.lineexport) (BAL_ALLOW_NON_APP_VISIBLE_WINDOW) result code=2
+  ```
+
+  許可の理由が`BAL_ALLOW_NON_APP_VISIBLE_WINDOW`（見えているウィンドウを持つ呼び元は許す）で
+  あることから、**覆いを出しているからこそ取込アプリのstartActivityが許可されている**。
+  つまり覆いを保つ作りは、合図のためだけでなく**startActivityの許可を保つためにも必要**。
+  覆いを消した状態でstartActivityを呼んでいたら、この便の戻し自体が成立しなかった可能性がある。
+
+### ④出し直し（PO報告・2026-12-01実機実測で発覚し、直した）
+
+上のlogcatが示すとおり、戻し自体は止められていなかったが、**10ms後にTermux自身の
+startActivity（ファイル受信を合図にした自分の起動）に被せられて負けた**。見張るだけ
+（`pollForegroundRestore`が前面パッケージ名を読み直すだけ）では勝てないため、待ちの上限
+（`RESTORE_WAIT_TIMEOUT_MS`）の中で前面が目的のアプリでなければ、一定間隔
+（`RESTORE_RELAUNCH_INTERVAL_MS`＝1000ms、定数1か所・無制限に連打しない）ごとに出し直す
+よう直した（`LineExportFlow#launchForegroundTarget`を初回・出し直し共通の実体にした）。
+上のlogcatの3行目（22:24:59.375、初回の1209ms後）が出し直しの成功そのもの。
+
+### ⑤実機実測（版32・0.28.1-stage3、2026-12-01 22:24 導入〜2026-12-02 09:41、全16回）
+
+| 指標 | 値 |
+|---|---|
+| 取込の成否 | **16回すべてsuccess**（比較: 11-20〜12-01 22:24の1,096回は1,074成功=98.0%） |
+| 戻しを試みた回 | 8回すべて成功。所要1511〜1521ms（中央1514ms）、出し直し回数はすべて1回 |
+| 戻した相手 | 電卓7回、YouTube 1回（07:31:58＝人が見ていた画面がそのまま戻った実例） |
+| 見送った回 | 8回すべて`lock_on_finish`（`screenOnAtStart=false`＝寝ている端末。施錠して終わる経路のため設計どおり戻さない） |
+| 開始時の前面の記録 | 16回すべてに値が入っていた（記録なし0件） |
+| 取込1回の所要秒（`unlock start`〜`export end`）の中央値 | 版32より前14.0秒（n=1091）→版32以降15.5秒（n=16）。延びは戻しの約1.5秒分 |
+
+### ⑥分かっている穴（直していない・次便の候補）
+
+開始時の前面が`com.android.systemui`（ロック画面・通知シェード）だった回が8回あった
+（いずれも`lock_on_finish`で見送られたため戻しは走っていない）。もし将来「画面が点いている
+＋施錠しない経路＋前面がsystemui」の回が来ると、除外一覧にsystemuiが無いため戻しを試みる。
+ただし**`com.android.systemui`には起動用の画面が無いことを実機で確認済み**
+（`cmd package resolve-activity --brief -c android.intent.category.LAUNCHER com.android.systemui`
+→`No activity found`）。この場合`getLaunchIntentForPackage`が`null`を返し`launched=false`に
+なるだけで、何も起動せず「試みて失敗」（`foregroundRestoreSucceeded=false`）と記録されるだけ
+であり、害は無い。今回は実機で11時間動いた版（32）をそのまま出す方針のため直していない。
+次便で除外一覧に`com.android.systemui`を加える候補として記録する。
+
+### ⑦見送りの条件と記録の項目名
+
+戻す条件（②参照）のどれかが外れたら、`LineExportFlow#finish`が理由を
+`RESTORE_SKIP_LOCK_ON_FINISH`(`lock_on_finish`)／`RESTORE_SKIP_SCREEN_OFF_AT_START`
+(`screen_off_at_start`)／`RESTORE_SKIP_NO_FOREGROUND_CAPTURED`(`no_foreground_captured`)／
+`RESTORE_SKIP_EXCLUDED_TARGET`(`excluded_target`)のいずれかで記録し、戻しを試みない。
+
+記録先は`run-YYYYMMDD.jsonl`:
+
+- `unlock`/`phase:"end"`行: `foregroundAtStart`（開始時の前面パッケージ名。読めなければ
+  フィールド自体を出さない）
+- `export`/`phase:"end"`行: `foregroundRestoreAttempted`（bool）・`foregroundRestoreTarget`
+  （試みた回だけ）・`foregroundRestoreSucceeded`（試みた回だけ、前面パッケージ名の再読み取り
+  で判定）・`foregroundRestoreMs`（試みた回だけ）・`foregroundRestoreRelaunchCount`（試みた回
+  だけ、出し直した回数。初回の起動は含まない）・`foregroundRestoreSkippedReason`（試みなかった
+  回だけ、上記4値のいずれか）
+
+### ⑧守ること・変えていないもの
+
+書き出し（export）の手順・判定・再試行（`clickWithRetry`・`scrollFindAndClick`・
+`waitForEditDialogClosed`・施錠前の待ち・`RunScheduler.scheduleRetryAfterFailure`呼び出し・
+段階名・既存の待ち時間定数）は1行も変えていない。戻しに失敗しても取込の成否判定
+（success/failure）は変えない（記録に戻しの失敗を残すだけ）。`RunStatusOverlay`の
+`BLOCKING_AUTO_REMOVE_MS`（60秒）・`overlayBlocking`の判定・`lockOnFinish`/`armRetryOnFailure`
+の分岐・`accessibility_service_config.xml`・`NodeOps`の既存メソッドの挙動・`RunScheduler`の
+予約／補完／再試行の仕組みとキーガード判定は変更していない。
+
+### ⑨外部・過去事例
+
+- `startActivity`の作法（`getLaunchIntentForPackage`＋`FLAG_ACTIVITY_NEW_TASK`）は電話秘書
+  アプリ（`tools/line-auto-export-app`とは別アプリ）の`OpenAppTool`をそのまま踏襲した
+  （新しい起動の作法を作らない）。
+- Androidの背面起動制限（Background Activity Launch、Android 10以降の一般仕様）は、見える
+  ウィンドウを持つ呼び元の起動を許す（`BAL_ALLOW_VISIBLE_WINDOW`系）。本件はこの一般仕様を
+  当該端末（SC-51G）のlogcatで実際に確認した（③参照）。推測ではなく一次情報で裏取りしている。
+
+### ⑩版
+
+`versionCode` 30→31→32、`versionName` 0.27.0-stage3→0.28.0-stage3→0.28.1-stage3
+（31は開始時記録＋戻し本体、32は出し直しの直し）。32は2026-12-01 22:24に実機へ導入し、
+2026-12-02 09:41まで11時間17分・全16回で実測した（⑤の表）。

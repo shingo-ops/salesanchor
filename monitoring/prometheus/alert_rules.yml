@@ -463,6 +463,21 @@ groups:
           description: "さくらの点検・障害のメールを読む処理が {{ $value | humanizeDuration }} の間、受け箱を読めていません（閾値: 3 時間）。この間、さくらのお知らせは Discord に届きません。"
           runbook_url: "https://github.com/shingo-ops/salesanchor/blob/main/docs/runbooks/alerts.md#opsmailpollstale"
 
+  - name: scheduled_report_alerts
+    rules:
+      # パスキーの週報（毎週月曜 09:10 JST）が 7 日と 1 時間、管理者用 Discord に届いていない（tokens.yml: passkey_weekly_report_stale_sec=608400）
+      # backend/app/metrics.py が Redis から読んで出す。一度も届いていない（系列が無い・0）ときは鳴らない
+      - alert: PasskeyWeeklyReportMissing
+        expr: (time() - salesanchor_scheduled_report_last_delivered_timestamp_seconds{job="backend",report="passkey_weekly"}) > 608400 and salesanchor_scheduled_report_last_delivered_timestamp_seconds{job="backend",report="passkey_weekly"} > 0
+        for: 10m
+        labels:
+          severity: warning
+          tier: ticket
+        annotations:
+          summary: "パスキーの週報が届いていません"
+          description: "パスキーの週報が最後に管理者用 Discord に届いてから {{ $value | humanizeDuration }} たちました（閾値: 7 日と 1 時間。毎週月曜 09:10 JST に届きます）。"
+          runbook_url: "https://github.com/shingo-ops/salesanchor/blob/main/docs/runbooks/alerts.md#passkeyweeklyreportmissing"
+
   - name: dockerd_state_alerts
     rules:
       # docker の土台（dockerd）のメモリが 1GiB を 30 分超えた（build-on-github 便0・design.md §24-3）
@@ -516,6 +531,33 @@ groups:
           summary: "応急処置係が 5 分以上動いていません"
           description: "prod1 の scripts/ops/first_aid.py が 5 分以上、最後まで動いていません。この間、コンテナが不健康になっても自動で再起動されません。"
           runbook_url: "https://github.com/shingo-ops/salesanchor/blob/main/docs/runbooks/alerts.md#firstaidstale"
+
+  - name: ai_wake_alerts
+    rules:
+      # 起こす係（実行係）が許可の件を起こさなかった・起こせなかった（ADR-1012 段階4 便4b）
+      # prod1 の scripts/ops/ai_wake.py が wake_skipped・wake_failed を書いた時刻を textfile に書く。30 分鳴って自然に止む
+      - alert: AIWakeSkipped
+        expr: (time() - salesanchor_ai_wake_skipped_timestamp_seconds{instance="app-vps"}) < 1800
+        for: 0m
+        labels:
+          severity: warning
+          tier: ticket
+        annotations:
+          summary: "許可された件を、起こす係が実行係に渡せませんでした"
+          description: "prod1 の起こす係が、PO が許可した件の実行係を起こしませんでした（上限・使える報告が無い・文が長すぎる・/fire の失敗 のどれか）。障害記録の wake_skipped・wake_failed の reason を見てください。"
+          runbook_url: "https://github.com/shingo-ops/salesanchor/blob/main/docs/runbooks/alerts.md#aiwakeskipped"
+
+      # 起こす係が 5 分動いていない（cron の停止・保守 API に届かない・鍵が読めない・/fire の鍵か routine の id が空）。止める札で止めている間は印を書くので鳴らない
+      - alert: AIWakeStale
+        expr: changes(salesanchor_ai_wake_last_run_timestamp_seconds{instance="app-vps"}[5m]) == 0 or absent(salesanchor_ai_wake_last_run_timestamp_seconds{instance="app-vps"})
+        for: 2m
+        labels:
+          severity: warning
+          tier: ticket
+        annotations:
+          summary: "起こす係が 5 分以上動いていません"
+          description: "prod1 の scripts/ops/ai_wake.py が 5 分以上、最後まで動いていません。この間、PO が許可しても実行係は起きません。"
+          runbook_url: "https://github.com/shingo-ops/salesanchor/blob/main/docs/runbooks/alerts.md#aiwakestale"
 
   - name: deploy_migration_alerts
     rules:

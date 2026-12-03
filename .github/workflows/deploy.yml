@@ -295,12 +295,16 @@ jobs:
           # 置く作法なので、ログインしているこの段で一緒に受け取る（#5863 の実測で、
           # 受付を起こす段で取ろうとすると必ず失敗すると分かった）。
           PHONE_SECRETARY_IMAGE: ${{ vars.PHONE_SECRETARY_IMAGE }}
+          # 開発の依頼口（devreception）の完成品。電話秘書と同じ理由でこの段で
+          # 一緒に受け取る（倉庫の鍵はこの段にしか置かれない）。
+          # 変数が未設定なら pull-images.sh は何もしない＝今までどおり動く。
+          PHONE_SECRETARY_DEVRECEPTION_IMAGE: ${{ vars.PHONE_SECRETARY_DEVRECEPTION_IMAGE }}
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
-          envs: GHCR_USER,GHCR_PULL_TOKEN,BACKEND_REF,FRONTEND_REF,GEMINI_EGRESS_REF,GHA_EXPORTER_REF,SECRETARY_AGENT_REF,SECRETARY_CODEX_REF,PHONE_SECRETARY_IMAGE
+          envs: GHCR_USER,GHCR_PULL_TOKEN,BACKEND_REF,FRONTEND_REF,GEMINI_EGRESS_REF,GHA_EXPORTER_REF,SECRETARY_AGENT_REF,SECRETARY_CODEX_REF,PHONE_SECRETARY_IMAGE,PHONE_SECRETARY_DEVRECEPTION_IMAGE
           script: |
             set -e
             echo "============================================"
@@ -943,6 +947,116 @@ jobs:
             docker exec -e SECRETARY_PASSPHRASE="${SECRETARY_PASSPHRASE}" phone-secretary-mcp \
               python -m app.ops.phone_secretary.oauth set-passphrase --from-env \
               || echo "::warning::合言葉を設定できませんでした（受付は動いていますが認可画面は拒否のままです）"
+            exit 0
+
+      # 開発の依頼口（devreception）を起こす。ChatGPT（Live でも可）から話しかけた
+      # 開発の依頼を受け、端末（Termux の proot）の Claude Code に渡す受付。
+      # 電話秘書とは別の容器・別の鍵・別の権限区分（dev:exec）・別の記録。
+      # 付け足しの機能なので、どの手順が失敗してもアプリの反映も電話秘書も止めない
+      # （警告だけ出して exit 0。continue-on-error も電話秘書の段と同じ）。
+      # 設計の正本: GEN-RYU-System/phone-secretary の docs/dev-bridge/design.md。
+      # 手元で実測済み: 開発口を止めても秘書の経路は 200 のまま、開発口だけが 503。
+      - name: Start phone-secretary-devreception
+        if: ${{ success() }}
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1
+        env:
+          # 完成品の居場所（決め打ちを書かない）。未設定なら何も起こさない。
+          PHONE_SECRETARY_DEVRECEPTION_IMAGE: ${{ vars.PHONE_SECRETARY_DEVRECEPTION_IMAGE }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          envs: PHONE_SECRETARY_DEVRECEPTION_IMAGE
+          command_timeout: 10m
+          script: |
+            cd /home/ubuntu/salesanchor
+            _dr_img="${PHONE_SECRETARY_DEVRECEPTION_IMAGE:-}"
+            if [ -z "${_dr_img}" ]; then
+              echo "開発の依頼口の完成品の居場所（変数 PHONE_SECRETARY_DEVRECEPTION_IMAGE）が未設定のため、起こしません（アプリの反映・電話秘書には影響しません）"
+              exit 0
+            fi
+            # 受け取りは「Deploy to VPS」の段で済んでいる（倉庫の鍵はそこにしか無い）。
+            # ここでは手元にあるかだけを見る。
+            if ! docker image inspect "${_dr_img}" >/dev/null 2>&1; then
+              echo "::warning::開発の依頼口の完成品が prod1 にありません（受け取りの段の結果を確かめてください。アプリの反映・電話秘書には影響しません）"
+              exit 0
+            fi
+            # K4 と同じ考え方: 開発口から DB・redis に届かないこと（frontnet だけ）。
+            probe_rc=0
+            docker run --rm --network astro-webapp_frontnet --read-only --cap-drop ALL --security-opt no-new-privileges:true "${_dr_img}" python -c "
+            import socket, sys
+            reached = False
+            for host, port in (('postgres', 5432), ('redis', 6379)):
+                try:
+                    socket.create_connection((host, port), timeout=3).close()
+                    reached = True
+                except OSError:
+                    pass
+            sys.exit(1 if reached else 0)
+            " || probe_rc=$?
+            if [ "$probe_rc" -eq 1 ]; then
+              echo "::warning::K4 不合格: 開発の依頼口から DB か redis に届きました"
+            elif [ "$probe_rc" -ne 0 ]; then
+              echo "::warning::開発の依頼口の probe を流せませんでした（終了コード $probe_rc）"
+            fi
+            if [ ! -r /home/ubuntu/.config/salesanchor/devreception.env ]; then
+              echo "::warning::devreception.env が読めないため開発の依頼口を起こしません（PO が用意するまで待ちます）"
+              exit 0
+            fi
+            mkdir -p /home/ubuntu/.config/salesanchor/devreception/data
+            # 容器は appuser で動くので置き場の所有者を合わせる（host 側の mkdir は
+            # ssh の利用者の所有になるため、そのままだと受付が path.txt を1文字も
+            # 書けずに起動を繰り返す。電話秘書の段で踏んだのと同じ罠）。
+            docker run --rm -u 0 \
+              -v /home/ubuntu/.config/salesanchor/devreception/data:/d \
+              "${_dr_img}" sh -c 'chown -R appuser:appgroup /d && chmod 700 /d' \
+              || echo "::warning::置き場の所有者を直せませんでした（受付が書けずに落ちる可能性があります）"
+            PHONE_SECRETARY_DEVRECEPTION_IMAGE="${_dr_img}" \
+              docker compose -p astro-webapp-devreception -f docker-compose.devreception.yml up -d --force-recreate --no-build \
+              || echo "::warning::開発の依頼口を起こせませんでした（アプリの反映・電話秘書には影響しません）"
+            # 「意図」ではなく「現物」を残す（電話秘書の段で 2026-11-30 の本番停止の
+            # 真因になった噛み合わせのズレを、同じ形で防ぐ）。
+            if _running_img="$(docker inspect -f '{{.Config.Image}} {{.Image}}' phone-secretary-devreception 2>/dev/null)"; then
+              echo "起きた容器が実際に使っている完成品: ${_running_img}"
+            else
+              echo "::warning::起きた容器の完成品を確かめられませんでした"
+            fi
+            exit 0
+
+      # 開発の依頼口の合言葉（認可画面で人が打つもの）を GitHub の秘密から設定する。
+      # 電話秘書の合言葉とは**別の秘密**（SECRETARY_DEV_PASSPHRASE）。置き場も別
+      # （開発口の容器の /data/oauth。SECRETARY_DATA_DIR で向けてある）。
+      # 平文は VPS にも記録にも残らない（ハッシュだけ・値は出さない）。
+      # 秘密が未登録のときは何もしない（認可画面は常に拒否のまま）。
+      - name: Setup devreception passphrase from secret
+        if: ${{ success() }}
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1
+        env:
+          SECRETARY_PASSPHRASE: ${{ secrets.SECRETARY_DEV_PASSPHRASE }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          envs: SECRETARY_PASSPHRASE
+          command_timeout: 3m
+          script: |
+            set -e
+            if [ -z "${SECRETARY_PASSPHRASE}" ]; then
+              echo "::warning::SECRETARY_DEV_PASSPHRASE が未登録のため開発の依頼口の合言葉は設定しません（認可画面は拒否のままです）"
+              exit 0
+            fi
+            if ! docker ps --format '{{.Names}}' | grep -qx phone-secretary-devreception; then
+              echo "::warning::phone-secretary-devreception が動いていないため合言葉を設定できません"
+              exit 0
+            fi
+            # 開発口の容器にも同じ oauth.py が入っている（正本は1つ）。置き場は
+            # 容器の SECRETARY_DATA_DIR=/data/oauth なので、電話秘書の合言葉は
+            # 1文字も触らない。
+            docker exec -e SECRETARY_PASSPHRASE="${SECRETARY_PASSPHRASE}" phone-secretary-devreception \
+              python -m app.ops.phone_secretary.oauth set-passphrase --from-env \
+              || echo "::warning::開発の依頼口の合言葉を設定できませんでした（受付は動いていますが認可画面は拒否のままです）"
             exit 0
 
       # ADR-1058 段3: ChatGPT の秘書の容器（secretary-codex）を作って起こす。secretary-agent と同じく付け足しの機能なので、

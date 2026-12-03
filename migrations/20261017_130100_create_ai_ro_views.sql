@@ -21,6 +21,8 @@ DECLARE
   vname text;
   prefix text;
   deny constant text := '^password|_encrypted$|_secret|_token|hash|^secret|^api_key|private_key|credential|account_number|^iban$';
+  -- 表を決めて外す列（ADR-1024 改訂 2026-12-03）。Google から取り込む予定の中身を AI に読ませない。
+  hide constant text[] := ARRAY['calendar_events.title', 'calendar_events.description', 'calendar_events.location', 'calendar_events.meet_url', 'calendar_events.recurrence_rule'];
 BEGIN
   FOR t IN
     SELECT c.oid AS oid, n.nspname AS sch, c.relname AS rel
@@ -33,9 +35,9 @@ BEGIN
   LOOP
     SELECT
       string_agg(quote_ident(a.attname), ', ' ORDER BY a.attnum)
-        FILTER (WHERE lower(a.attname) !~ deny),
-      count(*) FILTER (WHERE lower(a.attname) !~ deny),
-      count(*) FILTER (WHERE lower(a.attname) ~ deny)
+        FILTER (WHERE lower(a.attname) !~ deny AND NOT ((t.rel || '.' || lower(a.attname)) = ANY (hide))),
+      count(*) FILTER (WHERE lower(a.attname) !~ deny AND NOT ((t.rel || '.' || lower(a.attname)) = ANY (hide))),
+      count(*) FILTER (WHERE lower(a.attname) ~ deny OR (t.rel || '.' || lower(a.attname)) = ANY (hide))
     INTO cols, n_kept, n_ex
     FROM pg_attribute a
     WHERE a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped;
