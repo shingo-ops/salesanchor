@@ -3,7 +3,7 @@
 本カードの許可・禁止は過去便の禁止条項をすべて上書きする。
 
 - 設計（正）: docs/handoff/unused-tokens-zero/design.md 「2. 変更前後」。現在地: recon.md。
-- PO の実装承認: （PO の明示の承認を受けてから日付と原文をここに書く。空のまま実行しない）
+- PO の実装承認: 2026-12-03 PO「1,このセッションでは素人にも分かるように簡潔に話してくれ、…確立したなら進める。離席するので、このセッションだけで最後まで完結させる。…PRマージ、デプロイまで完走させてくれ。」（選択肢「1. 作り始める」への回答）
 - 枝: release/unused-tokens-zero（設計書の commit を push 済み）。
 - 実装役: クラウドの Sonnet。役割は「作る・試す・push する」まで。PR の作成・本文の変更・マージはしない（手元の Opus が行う）。
 - 触ってよいファイルは 12 本だけ: frontend/scripts/check-unused-tokens.js・frontend/src/tokens.css・frontend/src/index.css・frontend/src/pages/schedule.css・frontend/eslint.config.js・frontend/src/pages/inbox/InboxPage.stories.tsx・frontend/src/pages/inbox/InboxPage.css・docs/adr/ADR-067-design-token-enforcement.md・docs/specs/design-system/design.md・docs/specs/design-system/visual-language/benchmark/whatsapp-reproduction-spec.md・docs/specs/design-system/visual-language/design.md・docs/specs/design-tokens-ssot/color/calendar/design.md（ADR 一覧の再生成で差分が出た場合だけ docs/adr/README.md も）。
