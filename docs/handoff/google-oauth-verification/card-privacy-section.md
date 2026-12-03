@@ -14,8 +14,8 @@
 ```
 変更後:
 ```
-    Effective Date: December 16, 2026<br>
-    Last Updated: December 2, 2026<br>
+    Effective Date: December 17, 2026<br>
+    Last Updated: December 3, 2026<br>
     Version: 1.9
 ```
 
@@ -47,7 +47,7 @@
 ## 変更3 改定履歴に 1 行足す（`lp/src/pages/privacy.astro:395` の 1.8 の行の直後）
 
 ```html
-      <tr><td>1.9</td><td>2026-12-02</td><td>§14 added: Google Calendar Integration (data accessed, use, storage, sharing, disconnecting, Limited Use statement); former §14 Contact Information renumbered to §15 (effective December 16, 2026)</td></tr>
+      <tr><td>1.9</td><td>2026-12-03</td><td>§14 added: Google Calendar Integration (data accessed, use, storage, sharing, disconnecting, Limited Use statement); former §14 Contact Information renumbered to §15 (effective December 17, 2026)</td></tr>
 ```
 
 ## 触らない
@@ -56,7 +56,7 @@
 ## 確かめ（実装役が行い、生の出力を PR 本文に貼る）
 | 基準 | 確かめ方 |
 |---|---|
-| P1 版が 1.9・効き始め December 16, 2026 | `grep -n "Version: 1.9\|Effective Date: December 16, 2026\|Last Updated: December 2, 2026" lp/src/pages/privacy.astro` が 3 行 |
+| P1 版が 1.9・効き始め December 17, 2026 | `grep -n "Version: 1.9\|Effective Date: December 17, 2026\|Last Updated: December 3, 2026" lp/src/pages/privacy.astro` が 3 行 |
 | P2 新しい節が 14 番で 1 つ | `grep -c "<h2>14. Google Calendar Integration</h2>" lp/src/pages/privacy.astro` が 1 |
 | P3 連絡先が 15 番 | `grep -n "<h2>15. Contact Information</h2>\|<h3>15.1\|<h3>15.2" lp/src/pages/privacy.astro` が 3 行・`grep -c "<h[23]>14\.[0-9]" lp/src/pages/privacy.astro` が 0 |
 | P4 宣言の文が Google の見本どおり | `grep -c "use and transfer to any other app of information received from Google APIs will adhere to" lp/src/pages/privacy.astro` が 1 |
