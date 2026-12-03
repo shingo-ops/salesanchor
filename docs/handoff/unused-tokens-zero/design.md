@@ -1,6 +1,6 @@
 # design: 未使用デザイントークン 40件 → 0件（見た目を変えずに）
 
-- 現在地: [recon.md](recon.md)（基準 origin/main 31942f198）
+- 現在地: [docs/handoff/unused-tokens-zero/recon.md](recon.md)（基準 origin/main 31942f198）
 - 関連 ADR: ADR-073（rubric #4「audit:unused-tokens が 0件」）・ADR-067（トークン強制・部品トークン表）・ADR-125（FedEx 色の出どころ）
 - PO 決定: 2026-12-03「1」（古い書類にだけ名前が残る 14 件を消し、ADR と書類の一覧からも外す。予定の色の仕様は「対象が消えたため終了」とする。監査の数え方も直す。どこからも参照の無い 6 件も消す）
 - 状態: 設計案作成済み・設計審査（自己審査）済み・実装は PO の実装承認待ち
@@ -9,7 +9,7 @@
 
 週次のデザイン監査が「未使用トークン 0 件」を報告し、どの画面の見た目も変わらない。
 
-| # | 基準（○×） | 検証方法 |
+| # | 基準 | 検証方法 |
 |---|---|---|
 | K1 | 監査の出力が「✅ 未使用トークンはありません」 | 作業枝で `npm run audit:unused-tokens`（frontend/）の生出力 |
 | K2 | 消した 21 件の名前が、本番に配る CSS に 0 回 | 作業枝の `npm run build` 後、dist/assets/*.css を 21 件の名前で数える（0）。合流後は本番の CSS を同じく数える |
@@ -79,7 +79,7 @@ recon.md「B 削除する 21 件」の定義行をすべて消す。`--schedule-
 
 ## 6. 維持の仕組み
 
-- 守り手: 週次の design-token-audit.yml（毎週月曜・Discord 通知）と、合流前の審査役。
+- 守り手: 週次の .github/workflows/design-token-audit.yml（毎週月曜・Discord 通知）が frontend/scripts/check-unused-tokens.js を流す。合流前は審査役。
 - 直した監査が毎週月曜に数え、1 件でも出れば Discord に知らせる（design-token-audit.yml・#5705 で届くことを確認済み）。
 - 数え違い（試験の文字・組み立てた名前・見本ページ）は 2-1 で台本に入るため、同じ種類の誤りは再発しない。
 
