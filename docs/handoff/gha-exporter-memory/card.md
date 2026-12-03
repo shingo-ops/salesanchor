@@ -22,12 +22,13 @@
     変更前の行  - GHA_OWNER=shingo-ops
     足す行      - GOMEMLIMIT=120586240
 
-変更B: gha-exporter の deploy.resources.limits の memory。ファイル中に memory: 64M は1つだけのはず（2つ以上なら停止）。
+変更B: gha-exporter の deploy.resources.limits の memory だけ。memory: 64M はファイル中に5か所ある（node-exporter・gha-exporter・pushgateway・github-collector・recovery-check）。gha-exporter 以外の4か所は触らない。Edit の old_string は、gha-exporter の healthcheck の test 行（8080/metrics を含む行・ファイル中に1つだけ）から memory: 64M の行までの9行をまとめて指定し、最後の行の 64M だけを 128M にする。
 
-    変更前  memory: 64M
-    変更後  memory: 128M
+    old_string の最初の行  test: ["CMD-SHELL", "curl -fs http://127.0.0.1:8080/metrics >/dev/null"]
+    old_string の最後の行  memory: 64M
+    new_string             同じ9行で、最後の行だけ memory: 128M
 
-行番号は目印（変更A は 111 行の後、変更B は 128 行）。ずれていたら前後の文で探す。
+行番号は目印（変更A は 111 行の後、変更B は 120〜128 行）。ずれていたら前後の文で探す。
 
 ## 3. 手順
 
@@ -47,10 +48,12 @@
 手順3 変える前の点検
 
     cd 作業場所 && grep -c "memory: 64M" docker-compose.monitoring.yml
+    cd 作業場所 && grep -c "8080/metrics" docker-compose.monitoring.yml
     cd 作業場所 && grep -n "GHA_OWNER=shingo-ops" docker-compose.monitoring.yml
     cd 作業場所 && grep -c "GOMEMLIMIT" docker-compose.monitoring.yml
+    cd 作業場所 && sed -n 103,131p docker-compose.monitoring.yml
 
-期待する出力: 1、1行、0。違えば停止して BLOCKED: で報告する。
+期待する出力: 5、1、111 行の1行、0。sed の出力が gha-exporter: で始まり、memory: 64M を含む。違えば停止して BLOCKED: で報告する。
 
 手順4 §2 の変更A と変更B を Edit の道具で当てる（シェルの sed は使わない）
 
@@ -59,10 +62,11 @@
     cd 作業場所 && grep -n -A1 "GHA_OWNER=shingo-ops" docker-compose.monitoring.yml
     cd 作業場所 && grep -c "memory: 64M" docker-compose.monitoring.yml
     cd 作業場所 && grep -n "memory: 128M" docker-compose.monitoring.yml
+    cd 作業場所 && sed -n 103,132p docker-compose.monitoring.yml
     cd 作業場所 && git diff --numstat
     cd 作業場所 && git diff
 
-期待する出力: GHA_OWNER の次の行が - GOMEMLIMIT=120586240、64M が 0、128M が gha-exporter の deploy の中に1行、numstat が「2 1 docker-compose.monitoring.yml」の1行だけ。違えば停止して BLOCKED: で報告する。
+期待する出力: GHA_OWNER の次の行が - GOMEMLIMIT=120586240、64M が 4（ほかの4つの箱はそのまま）、128M が 129 行の1行だけ、sed の出力で 128M が gha-exporter: の下にある、numstat が「2 1 docker-compose.monitoring.yml」の1行だけ。違えば停止して BLOCKED: で報告する。
 
 commit 文: Write の道具で /tmp/gha-commit-msg.txt に次の3行を書く。
 - 1行目「fix(monitoring): gha-exporter のメモリ上限を 128M にし GOMEMLIMIT を入れる」
@@ -83,7 +87,7 @@ commit 文: Write の道具で /tmp/gha-commit-msg.txt に次の3行を書く。
 
 | 基準 | 検証方法 |
 |---|---|
-| 変更は2か所だけ | 手順5 の numstat が 2 1 の1行 |
+| 変更は2か所だけ・ほかの箱の 64M は4か所のまま | 手順5 の numstat が 2 1 の1行 |
 | GOMEMLIMIT が gha-exporter の environment に入った | 手順5 の grep -A1 |
 | 上限が 128M | 手順5 の grep |
 | 送った | 手順6 の ls-remote と git log の番号が一致 |
