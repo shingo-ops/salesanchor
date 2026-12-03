@@ -1,6 +1,6 @@
 # card: 便2b 商材とプランの登録画面（ADR-1061）
 
-- 状態: 実装の承認済み。設計は PO 承認済み（2026-11-12、ideal-state 54。§3-4d は PO 2026-11-09「2」「1」・2026-11-11「1」）。PO 2026-11-30「2」（振込先の登録は後にして、請求書作成ページの整備の次の段に進む）。この指示書が main に入ってからクラウドに渡す。
+- 状態: 実装の承認済み。設計の審査 1回目 REVISE（ブランチ origin/release/viewer-contract-card-2b-review1 の docs/handoff/viewer-contract-stage/review-2b-architect-1.md）の R1 と L1〜L6・L8・L9 を反映済み（L7・L10 は直さない。理由は審査のとおり前例の画面と同じ・起きる幅が狭い）。設計は PO 承認済み（2026-11-12、ideal-state 54。§3-4d は PO 2026-11-09「2」「1」・2026-11-11「1」）。PO 2026-11-30「2」（振込先の登録は後にして、請求書作成ページの整備の次の段に進む）。この指示書が main に入ってからクラウドに渡す。
 - きっかけ: 全体設定の「商材とプラン」は今「準備中」の画面（frontend/src/App.tsx:333〜:341 の ComingSoonPage）。書く口も無い。便3（請求書）の前に PO が最初の商材・プランをこの画面で入れる（design.md §4 の（２））。
 - 設計: docs/handoff/viewer-contract-stage/design.md §3-4d（画面・口・値の決まり）・§3-4（表と RLS の決まり）・§8 A45。
 - 担当: クラウドの Sonnet。§1 のファイルだけを作る・直す。本番・secrets・DB・migrations には触らない。PR は作らない（Opus が作る）。
@@ -12,11 +12,17 @@
 
 - D1 新しい口は backend/app/routers/super_admin_sa_products.py の1ファイルに置く。形は backend/app/routers/super_admin_tax_rates.py と同じ（text() の SQL・`dependencies=[Depends(require_super_admin)]`・書く処理だけ `set_operator_context` を try の中で張り finally で `reset_operator_context`・`_sqlstate` で 23505 を見分ける）。router は prefix なしの `APIRouter(tags=["super-admin"])` で、道は `/super-admin/sa-products`・`/super-admin/sa-products/{product_id}`・`/super-admin/sa-products/{product_id}/plans`・`/super-admin/sa-plans/{plan_id}` を各関数に書く。backend/app/main.py に import（`super_admin_tax_rates,` の行の直後に `super_admin_sa_products,  # ADR-1061 便2b: 商材とプラン`）と include_router（税率の塊の直後に同じ形の塊）を足す。
 - D2 含む機能の型は router のファイルの頭に `FeatureKey = Literal["inventory_view", "sheet_distribution"]` で置く（並びは移行の CHECK と同じ）。画面は別に一覧を持たない（design.md §3-4d「含む機能の一覧の正本」）。
-- D3 GET /super-admin/sa-products: `{"products": [...], "sellers": [...]}` を返す。products は public.sa_products を id の順、各商材の plans は public.sa_plans を id の順。seller_tenant_name は public.tenants.tenant_name を JOIN で読む（写さない）。plans の feature_keys は public.sa_plan_features を読み、FeatureKey の並びの順に並べた配列（無ければ []）。使わない行（is_active false）も返す。sellers は public.tenants の id・tenant_name・is_active を id の順。表を読む SQL は3本まで（商材と会社・プラン・機能）で、商材ごとに SQL を流さない。
-- D4 POST /super-admin/sa-products（201）: 受け取りは code・name・seller_tenant_id・default_payment_days（既定 3）。`extra="forbid"`。code は `Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,49}$")`、name は前後の空白を取って1〜100字（空白だけは 422）、default_payment_days は1〜90。seller_tenant_id の会社が public.tenants に無ければ書かずに 422 detail "sa_product.seller_not_found"。code の重なり（23505）は 409 "sa_product.code_taken"。返すのは D3 の商材1行の形（plans は []）。
-- D5 PUT /super-admin/sa-products/{product_id}: 受け取りは name・default_payment_days・is_active（どれも省いてよい）と、直せない項目 code・seller_tenant_id（省いてよい欄として持つ）。`extra="forbid"`。処理の最初で code か seller_tenant_id が送られていたら（`model_fields_set` で見る）何も書かずに 422 "sa_product.immutable"。行が無ければ 404 "sa_product.not_found"。送られた項目だけ `UPDATE … SET …, updated_at = now() WHERE id = :id` し、変えた行数が1でなければ RuntimeError（design.md §8 A31 の処理の動き）。返すのは D3 の商材1行の形（plans 付き）。
-- D6 POST /super-admin/sa-products/{product_id}/plans（201）: 受け取りは code・name・billing_type（Literal["one_time","subscription"]）・billing_interval（Literal["month","year"] か null。既定 null）・unit_price_jpy（0以上の整数）・feature_keys（list[FeatureKey]。既定 []）。商材が無ければ 404 "sa_product.not_found"。one_time で billing_interval がある、subscription で無い、のどちらも書かずに 422 "sa_plan.billing_interval_mismatch"。feature_keys に重なりがあれば 422 "sa_plan.feature_keys_duplicate"。1つの取引でプランを INSERT し、機能を1行ずつ INSERT。商材内の code の重なり（23505）は 409 "sa_plan.code_taken"。返すのはプラン1行の形（D3 の plans の1つ）。
-- D7 PUT /super-admin/sa-plans/{plan_id}: 受け取りは name・unit_price_jpy・is_active・feature_keys（どれも省いてよい）と、直せない項目 code・billing_type・billing_interval（省いてよい欄として持つ）。どれかが送られていたら何も書かずに 422 "sa_plan.immutable"。行が無ければ 404 "sa_plan.not_found"。feature_keys の重なりは 422 "sa_plan.feature_keys_duplicate"。1つの取引で、送られた列を UPDATE（変えた行数が1でなければ RuntimeError）し、feature_keys が送られたときだけ `DELETE FROM public.sa_plan_features WHERE plan_id = :id` してから入れ直す。返すのはプラン1行の形。
+- D3 GET /super-admin/sa-products: `{"products": [...], "sellers": [...]}` を返す。products は public.sa_products を id の順、各商材の plans は public.sa_plans を id の順。seller_tenant_name は public.tenants.tenant_name を JOIN で読む（写さない）。plans の feature_keys は public.sa_plan_features を読み、FeatureKey の並びの順に並べた配列（無ければ []）。使わない行（is_active false）も返す。sellers は public.tenants の id・tenant_name・is_active を id の順（is_active は列が NULL を許すので型は `bool | None`。値を作り替えない）。表を読む SQL は4本まで（商材と発行元の名前の JOIN・プラン・機能・sellers）で、商材ごとに SQL を流さない。
+- D3b 受け取りの値の決まり（全部の書き込みの口で同じ。表の CHECK・NOT NULL に DB で当たる前に 422 で止め、500 にしない）:
+  - 共通の型をファイルの頭に置く: `ProductCode = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,49}$")]`（プランの code も同じ）、`NameStr` = 前後の空白を取って1〜100字（空白だけは 422。StringConstraints(strip_whitespace=True, min_length=1, max_length=100)）、`PaymentDays = Annotated[int, Field(ge=1, le=90)]`、`PriceJpy = Annotated[int, Field(ge=0, le=999_999_999_999)]`（列は BIGINT。上限は画面の数の桁が狂わない範囲。StrictInt にして 1.5 を 422 にする）。
+  - 返す形も pydantic の型（SaPlanOut・SaProductOut・SellerOut・SaProductListOut）で書き、各口に `response_model` を付ける（ADR-1010 の Decision 1。画面は生成された型を使う。D11）。
+  - PUT の直せる欄は `X | None = None` で持ち、`@model_validator(mode="after")` で「model_fields_set にあって値が None の欄」があれば ValueError（→ 422）。feature_keys の null も同じ 422。DB の NOT NULL まで届かせない。
+  - PUT の直せない欄（code・seller_tenant_id・billing_type・billing_interval）は `Any = None` で持つ。値が null でも送られた物として immutable の 422 にする（D5・D7）。
+  - PUT で送られた直せる欄が0（`{}`）でも、`UPDATE … SET updated_at = now() WHERE id = :id` を流し、変えた行数が1でなければ RuntimeError（行が無いときは先に 404）。
+- D4 POST /super-admin/sa-products（201）: 受け取りは code（ProductCode）・name（NameStr）・seller_tenant_id（int）・default_payment_days（PaymentDays。既定 3）。`extra="forbid"`。seller_tenant_id の会社が public.tenants に無ければ書かずに 422 detail "sa_product.seller_not_found"。code の重なり（23505）は 409 "sa_product.code_taken"。返すのは D3 の商材1行の形（plans は []）。
+- D5 PUT /super-admin/sa-products/{product_id}: 受け取りは name（NameStr）・default_payment_days（PaymentDays）・is_active（bool）（どれも省いてよい。null は D3b で 422）と、直せない項目 code・seller_tenant_id（D3b の Any）。`extra="forbid"`。処理の最初で code か seller_tenant_id が送られていたら（`model_fields_set` で見る）何も書かずに 422 "sa_product.immutable"。行が無ければ 404 "sa_product.not_found"。送られた項目だけ `UPDATE … SET …, updated_at = now() WHERE id = :id` し、変えた行数が1でなければ RuntimeError（design.md §8 A31 の処理の動き）。返すのは D3 の商材1行の形（plans 付き）。
+- D6 POST /super-admin/sa-products/{product_id}/plans（201）: 受け取りは code（ProductCode）・name（NameStr）・billing_type（Literal["one_time","subscription"]）・billing_interval（Literal["month","year"] か null。既定 null）・unit_price_jpy（PriceJpy）・feature_keys（list[FeatureKey]。既定 []）。`extra="forbid"`。商材が無ければ 404 "sa_product.not_found"。one_time で billing_interval がある、subscription で無い、のどちらも書かずに 422 "sa_plan.billing_interval_mismatch"。feature_keys に重なりがあれば 422 "sa_plan.feature_keys_duplicate"。1つの取引でプランを INSERT し、機能を1行ずつ INSERT。商材内の code の重なり（23505）は 409 "sa_plan.code_taken"。返すのはプラン1行の形（D3 の plans の1つ）。
+- D7 PUT /super-admin/sa-plans/{plan_id}: 受け取りは name（NameStr）・unit_price_jpy（PriceJpy）・is_active（bool）・feature_keys（list[FeatureKey]）（どれも省いてよい。null は D3b で 422）と、直せない項目 code・billing_type・billing_interval（D3b の Any）。`extra="forbid"`。どれかが送られていたら何も書かずに 422 "sa_plan.immutable"。行が無ければ 404 "sa_plan.not_found"。feature_keys の重なりは 422 "sa_plan.feature_keys_duplicate"。1つの取引で、送られた列と updated_at を UPDATE（feature_keys だけのときも updated_at を進める。変えた行数が1でなければ RuntimeError）し、feature_keys が送られたときだけ `DELETE FROM public.sa_plan_features WHERE plan_id = :id` してから入れ直す。返すのはプラン1行の形。
 - D8 DELETE の道は作らない。
 - D9 backend/app/realtime/topics.py の、`("DELETE", "/api/v1/super-admin/tax-rates/{rate_id}"): …,` の行の直後に4行を足す。値は税率の行と同じ書き方の理由の文:
   - `("POST", "/api/v1/super-admin/sa-products"): "商材とプラン ADR-1061 便2b: 最高管理者だけが使う商材の追加で画面更新の通知対象外（保存した画面は自分で読み直す）",`
@@ -25,7 +31,7 @@
   - `("PUT", "/api/v1/super-admin/sa-plans/{plan_id}"): "商材とプラン ADR-1061 便2b: 最高管理者だけが使うプランの直しで画面更新の通知対象外（保存した画面は自分で読み直す）",`
 - D10 誤りの detail はキーの文字だけ（日本語の文を入れない）。画面の理由コードの表 frontend/src/lib/apiErrorReason.ts には足さない（税率の画面と同じく、画面の中で detail を t() のキーに直す）。detail に `not_found:` の形は使わない。
 - D11 画面のファイル:
-  - frontend/src/pages/super-admin/saProductsForm.ts: 型（SaProduct・SaPlan・Seller・SaProductList）・`FEATURE_KEYS` は置かない（D2）。入力の形⇔送る形の変換（商材の作る形・直す形、プランの作る形・直す形。直す形には直せない項目を入れない）・請求の種類の選択の値（"one_time"・"month"・"year" の3つ）と billing_type／billing_interval の対応・detail から文言キーへの変換（D12 のキー。知らない値は errorGeneric）。
+  - frontend/src/pages/super-admin/saProductsForm.ts: 型は手で書かず、生成された型から取る（`import type { components } from "../../api/generated/schema";` で `components["schemas"]["SaProductOut"]` など。前例 frontend/src/features/tcg-sold-out/soldOutApi.ts:3〜:9。ADR-1010）。含む機能の一覧の定数も置かない（D2。型は生成された型の feature_keys の要素の型を使う）。入力の形⇔送る形の変換（商材の作る形・直す形、プランの作る形・直す形。直す形には直せない項目を入れない）・請求の種類の選択の値（"one_time"・"month"・"year" の3つ）と billing_type／billing_interval の対応・detail から文言キーへの変換（D12 のキー。知らない値は errorGeneric）。
   - frontend/src/pages/super-admin/SaProductsPage.tsx: 画面の本体（一覧・Drawer）。
   - frontend/src/pages/super-admin/SaProductModal.tsx・SaPlanModal.tsx: 足す・直すの Modal（作るときと直すときで同じ部品。直すときは直せない欄を disabled で見せる）。
   - frontend/src/App.tsx: import 1行（`import TaxRatesPage …` の直後に `import SaProductsPage from "./pages/super-admin/SaProductsPage";`）と、sa-products の Route の element を `<SaProductsPage />` に差し替え（ComingSoonPage の塊を1行の `<Route path="sa-products" element={<SaProductsPage />} />` にする）。ComingSoonPage の import は他でも使うので消さない。
@@ -119,22 +125,23 @@ RECEIVED viewer-contract-bin2b HEAD=（git rev-parse HEAD の40文字）
 
 DB を使わない（test_super_admin_sa_products.py。形は test_viewer_contract_public_tables_pg.py:45〜:72 の非 PG の部分）:
 - T1 最高管理者でない人は5本の口（GET・POST 商材・PUT 商材・POST プラン・PUT プラン）がすべて 403。
-- T2 422 の形: 商材の code "A-1"・"-a"・51字、name ""・"   "・101字、default_payment_days 0・91、知らない欄。プランの unit_price_jpy -1・1.5、billing_type "weekly"、feature_keys ["x"]。
+- T2 422 の形: 商材の code "A-1"・"-a"・51字、name ""・"   "・101字、default_payment_days 0・91、知らない欄。プランの code "A-1"、name "   "、unit_price_jpy -1・1.5・1000000000000、billing_type "weekly"、feature_keys ["x"]。商材の PUT の name ""・name null・default_payment_days 0・is_active null。プランの PUT の unit_price_jpy -1・name null・feature_keys null・is_active null。どれも 422（DB を使わないので、検証で止まることの確かめ）。
+- T4 `app.routes` に `/api/v1/super-admin/sa-products` と `/api/v1/super-admin/sa-plans` で始まる DELETE の道が0本（A45「消す道が無い」）。
 - T3 router の FeatureKey の並び（typing.get_args）が、移行のファイルの `ck_sa_plan_features_feature_key` の CHECK の IN の中の並びと同じ（ファイルを読んで正規表現で取り出す。A45）。
 
 実 PostgreSQL（test_super_admin_sa_products_pg.py。`needs_ci_pg`・pg fixture・`_setup`・`_app_conn_and_url`・`_api` を流用。書くのはアプリの役割 salesanchor_app の URL）:
 - K1 商材を足す（201）→ GET に出る。seller_tenant_name が会社 999 の tenant_name と同じ。sellers に会社 999 がいる。
 - K2 同じ code の商材は 409 sa_product.code_taken。会社 123456 は 422 sa_product.seller_not_found。どちらも sa_products の行の数が変わらない。
-- K3 商材の PUT で name・default_payment_days・is_active が変わる。code か seller_tenant_id を送ると 422 sa_product.immutable で行が変わらない（updated_at も同じ）。無い id は 404 sa_product.not_found。
+- K3 商材の PUT で name・default_payment_days・is_active が変わる。code か seller_tenant_id を送ると（値が null でも）422 sa_product.immutable で行が変わらない（updated_at も同じ）。name null を送ると 422 で行が変わらない（updated_at も同じ）。`{}` を送ると 200 で updated_at だけ進む。無い id は 404 sa_product.not_found。
 - K4 プランを足す: subscription・month・feature_keys ["sheet_distribution","inventory_view"] で 201。GET の feature_keys が ["inventory_view","sheet_distribution"] の順。one_time と month の組、subscription と null の組は 422 sa_plan.billing_interval_mismatch。同じ商材で同じ code は 409 sa_plan.code_taken。別の商材なら同じ code が通る。無い商材は 404 sa_product.not_found。feature_keys の重なりは 422 sa_plan.feature_keys_duplicate。
-- K5 プランの PUT: unit_price_jpy・name・is_active が変わる。feature_keys [] で機能の行が0になる。feature_keys を送らないと機能の行は変わらない。code・billing_type・billing_interval のどれかを送ると 422 sa_plan.immutable で行が変わらない。無い id は 404 sa_plan.not_found。
+- K5 プランの PUT: unit_price_jpy・name・is_active が変わる。feature_keys [] で機能の行が0になる。feature_keys を送らないと機能の行は変わらない。code・billing_type・billing_interval のどれかを送ると 422 sa_plan.immutable で行が変わらない。name null か feature_keys null を送ると 422 で行も機能の行も変わらない（updated_at も同じ）。無い id は 404 sa_plan.not_found。
 - K6 使わないにした商材とプランも GET に出る（is_active false）。
 - K7 印が張られないと書けない（A31 の処理の動き）: `app.routers.super_admin_sa_products.set_operator_context` を何もしない関数に差し替え、商材の POST が 500 になり行が増えない。商材の PUT は変えた行数が0で RuntimeError（500）になり行が変わらない（前例 test_viewer_contract_public_tables_pg.py の `_no_flag` と `_api_or_error`）。
 
 画面（saProductsForm.test.ts）:
 - 請求の種類の3つの値と billing_type／billing_interval の往復。
 - 直す形に直せない項目が入らない。空の名前の前後の空白を取る。
-- detail のキー11種から文言キーへ。知らない値は errorGeneric。
+- detail のキー9種（D13 の8つと feature_keys_duplicate）から文言キーへ。422 で detail がキーでない（配列）ときは入力の形の文、知らない値は errorGeneric。合わせて11の文。
 
 画面（SaProductsPage.test.tsx。形は TaxRatesPage.test.tsx）:
 - 最高管理者でないと「権限がありません」で api.get を呼ばない。
@@ -150,12 +157,14 @@ DB を使わない（test_super_admin_sa_products.py。形は test_viewer_contra
 3. §1 のファイルを D1〜D14 のとおり作る・直す。
 4. 試験を流す（1つずつ）:
    - `cd backend && python3.12 -m pytest tests/test_super_admin_sa_products.py tests/test_super_admin_sa_products_pg.py tests/test_realtime_topics.py tests/test_viewer_contract_public_tables_pg.py -q`（Python 3.12 の venv。先例 docs/handoff/auth-new-device-approval/stageW-card.md:163〜:164）
-   - `cd frontend && npx vitest run src/pages/super-admin/saProductsForm.test.ts src/pages/super-admin/SaProductsPage.test.tsx src/pages/super-admin/settings/SettingsHubPage.test.tsx src/pages/super-admin/TaxRatesPage.test.tsx`
+   - 先に手順6を流して openapi.json を作り直し、`cd frontend && npm run generate:api-types` で生成された型を作る（生成物 src/api/generated/ は commit しない。.gitignore:128）。
+   - `cd frontend && npx vitest run --config vitest.unit.config.ts --project unit src/pages/super-admin/saProductsForm.test.ts src/pages/super-admin/SaProductsPage.test.tsx src/pages/super-admin/settings/SettingsHubPage.test.tsx src/pages/super-admin/TaxRatesPage.test.tsx`
    - `cd frontend && npx tsc --noEmit -p .`
    - `cd frontend && npx eslint src/pages/super-admin/SaProductsPage.tsx src/pages/super-admin/SaProductModal.tsx src/pages/super-admin/SaPlanModal.tsx src/pages/super-admin/saProductsForm.ts src/App.tsx`
    - ja.json と en.json の superAdmin.saProducts のキーが同じことを `node -e` で数えて報告する。
+   - `cd frontend && npm run check:i18n-missing-keys`・`npm run check:loading-clear`・`npm run check:error-text-next-action`・`npm run check:page-layout`・`npm run check:page-size`（CI の check:all の一部。1つずつ）。
 5. 日本語の直書きが無いことを確かめる: `cd frontend && grep -nP '[\x{3040}-\x{30ff}\x{4e00}-\x{9fff}]' src/pages/super-admin/SaProductsPage.tsx src/pages/super-admin/SaProductModal.tsx src/pages/super-admin/SaPlanModal.tsx src/pages/super-admin/saProductsForm.ts`（コメント以外で0行）。
-6. 口の形の書き出しを作り直す（CI「API contract is up to date」。.github/workflows/api-contract-check.yml:34〜:57）: `cd backend && ENVIRONMENT=test python3.12 -m tools.export_openapi ../frontend/api-contract/openapi.json`。差は新しい口5本と型だけのはず。それ以外の差が出たら BLOCKED。
+6. 口の形の書き出しを作り直す（手順4の前に流す。CI「API contract is up to date」。.github/workflows/api-contract-check.yml:34〜:57）: `cd backend && ENVIRONMENT=test python3.12 -m tools.export_openapi ../frontend/api-contract/openapi.json`。差は新しい口5本と型だけのはず。それ以外の差が出たら BLOCKED。
 7. commit の文は Write で /tmp/commit-msg-2b.txt に書き、`git commit -F /tmp/commit-msg-2b.txt` で記録する。git は1回に1つの命令。push は `git push -u origin release/viewer-contract-bin2b-sa-products`。push のあと `git log --oneline -3 origin/release/viewer-contract-bin2b-sa-products` で確かめる。
 
 ## 4. 止まる条件（BLOCKED か NEEDS_DECISION で止め、理由を書く）
