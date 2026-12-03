@@ -405,7 +405,7 @@ API（/api/v1 の下。すべて dependencies=[Depends(require_super_admin)]。�
 | POST | /super-admin/sa-products/{id}/plans | code・name・billing_type・billing_interval・unit_price_jpy・feature_keys | 作ったプラン。商材内で code が重なると 409 sa_plan.code_taken。one_time で billing_interval を送る、subscription で送らないと 422 sa_plan.billing_interval_mismatch |
 | PUT | /super-admin/sa-plans/{id} | name・unit_price_jpy・is_active・feature_keys | 直したプラン。code・billing_type・billing_interval を送ると 422 sa_plan.immutable。feature_keys は丸ごと入れ替える（1つの取引で消して入れ直す） |
 
-- 値の決まり: code は英小文字・数字・ハイフン・下線の1〜50字。name は1〜100字。default_payment_days は1〜90の整数。unit_price_jpy は0以上の整数（税抜）。feature_keys は0個以上で重なり無し。
+- 値の決まり: code は英小文字・数字・ハイフン・下線の1〜50字。name は1〜100字。default_payment_days は1〜90の整数。unit_price_jpy は0以上 999,999,999,999 以下の整数（税抜。上限は BIGINT と画面の数の桁の範囲。便2b）。feature_keys は0個以上で重なり無し。
 - 誤りの detail はキー（例 sa_product.code_taken）で返し、画面が t() で文にする（§3-4b と同じ）。
 - PUT の受け取りの形（直せない項目の扱い）: 2つの PUT の受け取りの形は、直せない項目（商材は code・seller_tenant_id、プランは code・billing_type・billing_interval）も「省いてよい欄」として持つ。処理の最初で、どれかが送られていたら何も書かずに 422（sa_product.immutable／sa_plan.immutable）を返す。表に無い欄が来たら受け付けない（model_config = ConfigDict(extra="forbid")。今の書き方 backend/app/routers/ops.py:352 と同じ）。直せない項目を形から外すだけだと、送られても黙って捨てられ 422 にならないため。
 - DELETE の道は作らない。

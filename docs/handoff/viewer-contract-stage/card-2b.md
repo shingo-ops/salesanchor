@@ -1,6 +1,6 @@
 # card: 便2b 商材とプランの登録画面（ADR-1061）
 
-- 状態: 実装の承認済み。設計の審査 1回目 REVISE（ブランチ origin/release/viewer-contract-card-2b-review1 の docs/handoff/viewer-contract-stage/review-2b-architect-1.md）の R1 と L1〜L6・L8・L9 を反映済み（L7・L10 は直さない。理由は審査のとおり前例の画面と同じ・起きる幅が狭い）。設計は PO 承認済み（2026-11-12、ideal-state 54。§3-4d は PO 2026-11-09「2」「1」・2026-11-11「1」）。PO 2026-11-30「2」（振込先の登録は後にして、請求書作成ページの整備の次の段に進む）。この指示書が main に入ってからクラウドに渡す。
+- 状態: 実装の承認済み。設計の審査 1回目 REVISE（ブランチ origin/release/viewer-contract-card-2b-review1 の docs/handoff/viewer-contract-stage/review-2b-architect-1.md）の R1 と L1〜L6・L8・L9 を反映済み（審査 2回目 APPROVE（ブランチ origin/release/viewer-contract-card-2b-review2 の review-2b-architect-2.md）の L1〜L4 も反映済み（L5 は画面から起きないので直さない）。L7・L10 は直さない。理由は審査のとおり前例の画面と同じ・起きる幅が狭い）。設計は PO 承認済み（2026-11-12、ideal-state 54。§3-4d は PO 2026-11-09「2」「1」・2026-11-11「1」）。PO 2026-11-30「2」（振込先の登録は後にして、請求書作成ページの整備の次の段に進む）。この指示書が main に入ってからクラウドに渡す。
 - きっかけ: 全体設定の「商材とプラン」は今「準備中」の画面（frontend/src/App.tsx:333〜:341 の ComingSoonPage）。書く口も無い。便3（請求書）の前に PO が最初の商材・プランをこの画面で入れる（design.md §4 の（２））。
 - 設計: docs/handoff/viewer-contract-stage/design.md §3-4d（画面・口・値の決まり）・§3-4（表と RLS の決まり）・§8 A45。
 - 担当: クラウドの Sonnet。§1 のファイルだけを作る・直す。本番・secrets・DB・migrations には触らない。PR は作らない（Opus が作る）。
@@ -14,7 +14,7 @@
 - D2 含む機能の型は router のファイルの頭に `FeatureKey = Literal["inventory_view", "sheet_distribution"]` で置く（並びは移行の CHECK と同じ）。画面は別に一覧を持たない（design.md §3-4d「含む機能の一覧の正本」）。
 - D3 GET /super-admin/sa-products: `{"products": [...], "sellers": [...]}` を返す。products は public.sa_products を id の順、各商材の plans は public.sa_plans を id の順。seller_tenant_name は public.tenants.tenant_name を JOIN で読む（写さない）。plans の feature_keys は public.sa_plan_features を読み、FeatureKey の並びの順に並べた配列（無ければ []）。使わない行（is_active false）も返す。sellers は public.tenants の id・tenant_name・is_active を id の順（is_active は列が NULL を許すので型は `bool | None`。値を作り替えない）。表を読む SQL は4本まで（商材と発行元の名前の JOIN・プラン・機能・sellers）で、商材ごとに SQL を流さない。
 - D3b 受け取りの値の決まり（全部の書き込みの口で同じ。表の CHECK・NOT NULL に DB で当たる前に 422 で止め、500 にしない）:
-  - 共通の型をファイルの頭に置く: `ProductCode = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,49}$")]`（プランの code も同じ）、`NameStr` = 前後の空白を取って1〜100字（空白だけは 422。StringConstraints(strip_whitespace=True, min_length=1, max_length=100)）、`PaymentDays = Annotated[int, Field(ge=1, le=90)]`、`PriceJpy = Annotated[int, Field(ge=0, le=999_999_999_999)]`（列は BIGINT。上限は画面の数の桁が狂わない範囲。StrictInt にして 1.5 を 422 にする）。
+  - 共通の型をファイルの頭に置く: `ProductCode = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,49}$")]`（プランの code も同じ）、`NameStr` = 前後の空白を取って1〜100字（空白だけは 422。StringConstraints(strip_whitespace=True, min_length=1, max_length=100)）、`PaymentDays = Annotated[int, Field(ge=1, le=90)]`、`PriceJpy = Annotated[StrictInt, Field(ge=0, le=999_999_999_999)]`（列は BIGINT。上限は画面の数の桁が狂わない範囲。StrictInt なので 1.5・1.0・true は 422）。
   - 返す形も pydantic の型（SaPlanOut・SaProductOut・SellerOut・SaProductListOut）で書き、各口に `response_model` を付ける（ADR-1010 の Decision 1。画面は生成された型を使う。D11）。
   - PUT の直せる欄は `X | None = None` で持ち、`@model_validator(mode="after")` で「model_fields_set にあって値が None の欄」があれば ValueError（→ 422）。feature_keys の null も同じ 422。DB の NOT NULL まで届かせない。
   - PUT の直せない欄（code・seller_tenant_id・billing_type・billing_interval）は `Any = None` で持つ。値が null でも送られた物として immutable の 422 にする（D5・D7）。
@@ -126,8 +126,8 @@ RECEIVED viewer-contract-bin2b HEAD=（git rev-parse HEAD の40文字）
 DB を使わない（test_super_admin_sa_products.py。形は test_viewer_contract_public_tables_pg.py:45〜:72 の非 PG の部分）:
 - T1 最高管理者でない人は5本の口（GET・POST 商材・PUT 商材・POST プラン・PUT プラン）がすべて 403。
 - T2 422 の形: 商材の code "A-1"・"-a"・51字、name ""・"   "・101字、default_payment_days 0・91、知らない欄。プランの code "A-1"、name "   "、unit_price_jpy -1・1.5・1000000000000、billing_type "weekly"、feature_keys ["x"]。商材の PUT の name ""・name null・default_payment_days 0・is_active null。プランの PUT の unit_price_jpy -1・name null・feature_keys null・is_active null。どれも 422（DB を使わないので、検証で止まることの確かめ）。
-- T4 `app.routes` に `/api/v1/super-admin/sa-products` と `/api/v1/super-admin/sa-plans` で始まる DELETE の道が0本（A45「消す道が無い」）。
 - T3 router の FeatureKey の並び（typing.get_args）が、移行のファイルの `ck_sa_plan_features_feature_key` の CHECK の IN の中の並びと同じ（ファイルを読んで正規表現で取り出す。A45）。
+- T4 `app.routes` に `/api/v1/super-admin/sa-products` と `/api/v1/super-admin/sa-plans` で始まる DELETE の道が0本（A45「消す道が無い」）。
 
 実 PostgreSQL（test_super_admin_sa_products_pg.py。`needs_ci_pg`・pg fixture・`_setup`・`_app_conn_and_url`・`_api` を流用。書くのはアプリの役割 salesanchor_app の URL）:
 - K1 商材を足す（201）→ GET に出る。seller_tenant_name が会社 999 の tenant_name と同じ。sellers に会社 999 がいる。
@@ -157,14 +157,14 @@ DB を使わない（test_super_admin_sa_products.py。形は test_viewer_contra
 3. §1 のファイルを D1〜D14 のとおり作る・直す。
 4. 試験を流す（1つずつ）:
    - `cd backend && python3.12 -m pytest tests/test_super_admin_sa_products.py tests/test_super_admin_sa_products_pg.py tests/test_realtime_topics.py tests/test_viewer_contract_public_tables_pg.py -q`（Python 3.12 の venv。先例 docs/handoff/auth-new-device-approval/stageW-card.md:163〜:164）
-   - 先に手順6を流して openapi.json を作り直し、`cd frontend && npm run generate:api-types` で生成された型を作る（生成物 src/api/generated/ は commit しない。.gitignore:128）。
+   - 先に手順6を1回だけ流して openapi.json を作り直し、`cd frontend && npm run generate:api-types` で生成された型を作る（生成物 src/api/generated/ は commit しない。.gitignore:128）。
    - `cd frontend && npx vitest run --config vitest.unit.config.ts --project unit src/pages/super-admin/saProductsForm.test.ts src/pages/super-admin/SaProductsPage.test.tsx src/pages/super-admin/settings/SettingsHubPage.test.tsx src/pages/super-admin/TaxRatesPage.test.tsx`
    - `cd frontend && npx tsc --noEmit -p .`
    - `cd frontend && npx eslint src/pages/super-admin/SaProductsPage.tsx src/pages/super-admin/SaProductModal.tsx src/pages/super-admin/SaPlanModal.tsx src/pages/super-admin/saProductsForm.ts src/App.tsx`
    - ja.json と en.json の superAdmin.saProducts のキーが同じことを `node -e` で数えて報告する。
    - `cd frontend && npm run check:i18n-missing-keys`・`npm run check:loading-clear`・`npm run check:error-text-next-action`・`npm run check:page-layout`・`npm run check:page-size`（CI の check:all の一部。1つずつ）。
 5. 日本語の直書きが無いことを確かめる: `cd frontend && grep -nP '[\x{3040}-\x{30ff}\x{4e00}-\x{9fff}]' src/pages/super-admin/SaProductsPage.tsx src/pages/super-admin/SaProductModal.tsx src/pages/super-admin/SaPlanModal.tsx src/pages/super-admin/saProductsForm.ts`（コメント以外で0行）。
-6. 口の形の書き出しを作り直す（手順4の前に流す。CI「API contract is up to date」。.github/workflows/api-contract-check.yml:34〜:57）: `cd backend && ENVIRONMENT=test python3.12 -m tools.export_openapi ../frontend/api-contract/openapi.json`。差は新しい口5本と型だけのはず。それ以外の差が出たら BLOCKED。
+6. 口の形の書き出しを作り直す（手順4の最初で1回だけ流す。ここに来たら流し直さず、`git diff --stat -- frontend/api-contract/` で差だけ確かめる。CI「API contract is up to date」。.github/workflows/api-contract-check.yml:34〜:57）: `cd backend && ENVIRONMENT=test python3.12 -m tools.export_openapi ../frontend/api-contract/openapi.json`。差は新しい口5本と型だけのはず。それ以外の差が出たら BLOCKED。
 7. commit の文は Write で /tmp/commit-msg-2b.txt に書き、`git commit -F /tmp/commit-msg-2b.txt` で記録する。git は1回に1つの命令。push は `git push -u origin release/viewer-contract-bin2b-sa-products`。push のあと `git log --oneline -3 origin/release/viewer-contract-bin2b-sa-products` で確かめる。
 
 ## 4. 止まる条件（BLOCKED か NEEDS_DECISION で止め、理由を書く）
