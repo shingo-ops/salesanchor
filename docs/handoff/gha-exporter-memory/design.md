@@ -10,17 +10,18 @@
 - G1: 反映後 14 日間の gha-exporter のメモリ上限停止が 2 回以下（反映前の直近 30 日は 9 回 = 14 日あたり約 4.2 回）
 
 ## 2. 対象と対象外
-- 対象: docker-compose.monitoring.yml の2行。128 行の `memory: 64M` を `memory: 128M` にする。environment に `GOMEMLIMIT=115MiB` を足す（PO 12/3「1」で同時に入れると決定）。リポジトリと prod2 の写しの両方
+- 対象: docker-compose.monitoring.yml の2行。128 行の `memory: 64M` を `memory: 128M` にする。environment に `GOMEMLIMIT=120586240` を足す（PO 12/3「1」で同時に入れると決定）。リポジトリと prod2 の写しの両方
 - 対象外（別テーマ。recon.md 追加調査 F1〜F5）: 11/01 の落ちの連続（部品の不具合・作り手に直し無し）、再起動ごとの二重計上、prod1 に残る同じ部品（ADR-080 と食い違い）、prod2 の記録の大きさの上限、cpus、部品の版
 
 ## 3. 変更前後
 ```
 変更前  docker-compose.monitoring.yml:108-111  environment: GHA_APP_ID / GHA_APP_KEY_FILE / GHA_OWNER
-変更後  同上に1行追加                         - GOMEMLIMIT=115MiB
+変更後  同上に1行追加                         - GOMEMLIMIT=120586240
 変更前  docker-compose.monitoring.yml:128          memory: 64M
 変更後  docker-compose.monitoring.yml:129          memory: 128M（1行足すため行番号が1つ下がる）
 ```
-115MiB の根拠: 128MiB の約 10% 下（Go 公式 https://go.dev/doc/gc-guide「5〜10% の余裕」）。書き方 `115MiB` は Go の runtime 文書の形（MiB 単位可）。
+120586240（=115MiB）の根拠: 128MiB の約 10% 下（Go 公式 https://go.dev/doc/gc-guide「5〜10% の余裕」）。単位付きの書き方は Context7 で確かめられなかったため、単位なしのバイト数で書く。
+注意: Go 1.19 の公開文書は「数十MB以下の上限は守られにくい」と書く（https://go.dev/doc/go1.19）。115MiB は効き目が保証されない。効き目は K4 の停止回数で測る
 prod2 の空き: 12/1 時点 available 2337MB（daily-04.txt:7）。増える分は最大 64MiB で、下限 500MB に対して十分。
 
 ## 4. 反映の手順（順番どおり。1つでも想定と違えば止めて PO へ）
@@ -36,7 +37,7 @@ prod2 の空き: 12/1 時点 available 2337MB（daily-04.txt:7）。増える分
 ## 5. 受け入れ基準
 | 基準 | 検証方法 |
 |---|---|
-| K1 箱の上限が 134217728、かつ環境に GOMEMLIMIT=115MiB がある | `docker inspect … --format '{{.HostConfig.Memory}}'` と `{{range .Config.Env}}` で GOMEMLIMIT の行だけ表示 |
+| K1 箱の上限が 134217728、かつ環境に GOMEMLIMIT=120586240 がある | `docker inspect … --format '{{.HostConfig.Memory}}'` と `{{range .Config.Env}}` で GOMEMLIMIT の行だけ表示 |
 | K2 prod2 の compose が main と同じ | sha256 一致、翌 09:23 のずれ確認が 0 |
 | K3 作り直し後 5 分以内に healthy・Prometheus で up{job="gha-exporter"}=1・他 10 個の箱の再起動回数が反映前と同じ | docker inspect と Prometheus の照会 |
 | K4 = G1 反映後 14 日で上限停止 2 回以下 | カーネル日誌の CONSTRAINT_MEMCG かつ Killed process gha-exporter の行数 |
