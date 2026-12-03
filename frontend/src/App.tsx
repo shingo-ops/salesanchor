@@ -97,6 +97,7 @@ import SettingsHubPage from "./pages/super-admin/settings/SettingsHubPage";
 import SettingsMasterPage from "./pages/super-admin/settings/SettingsMasterPage";
 import FxRatePage from "./pages/super-admin/FxRatePage";
 import TaxRatesPage from "./pages/super-admin/TaxRatesPage";
+import SaProductsPage from "./pages/super-admin/SaProductsPage";
 import LoginRequestsPage from "./pages/super-admin/LoginRequestsPage";
 import MetaReviewPage from "./pages/super-admin/MetaReviewPage";
 import TenantLoginRequestsPage from "./pages/management-center/TenantLoginRequestsPage";
@@ -330,15 +331,8 @@ function App() {
                       <Route path="fx-rate" element={<FxRatePage />} />
                       {/* 消費税率（ADR-1061 便2-2a） */}
                       <Route path="tax-rates" element={<TaxRatesPage />} />
-                      <Route
-                        path="sa-products"
-                        element={
-                          <ComingSoonPage
-                            title={t("nav.superAdminSaProducts")}
-                            description={t("superAdmin.settings.comingSoon")}
-                          />
-                        }
-                      />
+                      {/* 商材とプラン（ADR-1061 便2b） */}
+                      <Route path="sa-products" element={<SaProductsPage />} />
                       <Route path="masters/:key" element={<SettingsMasterPage />} />
                     </Route>
                     {/* ADR-1055: ログインの許可待ち (is_super_admin 限定、Page 内で 403 の表示) */}
