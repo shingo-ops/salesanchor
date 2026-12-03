@@ -60,6 +60,7 @@ Go 公式（https://go.dev/doc/gc-guide）は箱の上限の 5〜10% 下に置�
 - 外部の実測事例は使っていない。理由: 必要なのは自分の部品の本数と メモリの実測で、それは recon.md にある
 
 ## 維持の仕組み
+- 守り手: .github/workflows/monitoring-config-drift.yml（リポジトリと prod2 の設定の食い違いを毎日 09:23 に見つける）
 - 毎日の確認（ops-trial 05-daily-read.sh）が再起動回数を数え続ける
 - ずれの見張り（monitoring-config-drift.yml）がリポジトリと prod2 の食い違いを毎日見つける
 
