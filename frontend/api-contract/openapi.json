@@ -34218,6 +34218,381 @@
         "title": "RuleTextIn",
         "type": "object"
       },
+      "SaPlanCreateIn": {
+        "additionalProperties": false,
+        "properties": {
+          "billing_interval": {
+            "anyOf": [
+              {
+                "enum": [
+                  "month",
+                  "year"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Billing Interval"
+          },
+          "billing_type": {
+            "enum": [
+              "one_time",
+              "subscription"
+            ],
+            "title": "Billing Type",
+            "type": "string"
+          },
+          "code": {
+            "description": "英小文字・数字・ハイフン・下線の1〜50字",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,49}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "feature_keys": {
+            "items": {
+              "enum": [
+                "inventory_view",
+                "sheet_distribution"
+              ],
+              "type": "string"
+            },
+            "title": "Feature Keys",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "unit_price_jpy": {
+            "description": "税抜の円（整数）",
+            "maximum": 999999999999.0,
+            "minimum": 0.0,
+            "title": "Unit Price Jpy",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "billing_type",
+          "unit_price_jpy"
+        ],
+        "title": "SaPlanCreateIn",
+        "type": "object"
+      },
+      "SaPlanOut": {
+        "properties": {
+          "billing_interval": {
+            "anyOf": [
+              {
+                "enum": [
+                  "month",
+                  "year"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "one_time のときは null",
+            "title": "Billing Interval"
+          },
+          "billing_type": {
+            "enum": [
+              "one_time",
+              "subscription"
+            ],
+            "title": "Billing Type",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "feature_keys": {
+            "description": "含む機能。FeatureKey の並びの順",
+            "items": {
+              "enum": [
+                "inventory_view",
+                "sheet_distribution"
+              ],
+              "type": "string"
+            },
+            "title": "Feature Keys",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "unit_price_jpy": {
+            "description": "税抜の円",
+            "title": "Unit Price Jpy",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "billing_type",
+          "billing_interval",
+          "unit_price_jpy",
+          "is_active",
+          "feature_keys"
+        ],
+        "title": "SaPlanOut",
+        "type": "object"
+      },
+      "SaPlanUpdateIn": {
+        "additionalProperties": false,
+        "properties": {
+          "billing_interval": {
+            "title": "Billing Interval"
+          },
+          "billing_type": {
+            "title": "Billing Type"
+          },
+          "code": {
+            "title": "Code"
+          },
+          "feature_keys": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "inventory_view",
+                    "sheet_distribution"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feature Keys"
+          },
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "unit_price_jpy": {
+            "anyOf": [
+              {
+                "description": "税抜の円（整数）",
+                "maximum": 999999999999.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Price Jpy"
+          }
+        },
+        "title": "SaPlanUpdateIn",
+        "type": "object"
+      },
+      "SaProductCreateIn": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "英小文字・数字・ハイフン・下線の1〜50字",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,49}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "default_payment_days": {
+            "default": 3,
+            "description": "支払日数（1〜90）",
+            "maximum": 90.0,
+            "minimum": 1.0,
+            "title": "Default Payment Days",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "seller_tenant_id": {
+            "title": "Seller Tenant Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "seller_tenant_id"
+        ],
+        "title": "SaProductCreateIn",
+        "type": "object"
+      },
+      "SaProductListOut": {
+        "properties": {
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/SaProductOut"
+            },
+            "title": "Products",
+            "type": "array"
+          },
+          "sellers": {
+            "description": "発行元の選択肢（public.tenants）",
+            "items": {
+              "$ref": "#/components/schemas/SellerOut"
+            },
+            "title": "Sellers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "products",
+          "sellers"
+        ],
+        "title": "SaProductListOut",
+        "type": "object"
+      },
+      "SaProductOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "default_payment_days": {
+            "title": "Default Payment Days",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/SaPlanOut"
+            },
+            "title": "Plans",
+            "type": "array"
+          },
+          "seller_tenant_id": {
+            "title": "Seller Tenant Id",
+            "type": "integer"
+          },
+          "seller_tenant_name": {
+            "description": "発行元の会社の名前（public.tenants を読む）",
+            "title": "Seller Tenant Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "seller_tenant_id",
+          "seller_tenant_name",
+          "default_payment_days",
+          "is_active",
+          "plans"
+        ],
+        "title": "SaProductOut",
+        "type": "object"
+      },
+      "SaProductUpdateIn": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code"
+          },
+          "default_payment_days": {
+            "anyOf": [
+              {
+                "description": "支払日数（1〜90）",
+                "maximum": 90.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Payment Days"
+          },
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "seller_tenant_id": {
+            "title": "Seller Tenant Id"
+          }
+        },
+        "title": "SaProductUpdateIn",
+        "type": "object"
+      },
       "SalesFormOptionResponse": {
         "description": "GET /leads/sales-form-options レスポンス用: テナント別選択肢マスタ",
         "properties": {
@@ -34737,6 +35112,37 @@
           "expires_in"
         ],
         "title": "SelfTokenResponse",
+        "type": "object"
+      },
+      "SellerOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "列が NULL を許すので null もありうる",
+            "title": "Is Active"
+          },
+          "tenant_name": {
+            "title": "Tenant Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tenant_name",
+          "is_active"
+        ],
+        "title": "SellerOut",
         "type": "object"
       },
       "SettingUpdate": {
@@ -71468,6 +71874,252 @@
         "tags": [
           "rule-test",
           "rule-test"
+        ]
+      }
+    },
+    "/api/v1/super-admin/sa-plans/{plan_id}": {
+      "put": {
+        "operationId": "update_sa_plan_api_v1_super_admin_sa_plans__plan_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "title": "Plan Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaPlanUpdateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaPlanOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Sa Plan",
+        "tags": [
+          "super-admin",
+          "super-admin"
+        ]
+      }
+    },
+    "/api/v1/super-admin/sa-products": {
+      "get": {
+        "operationId": "list_sa_products_api_v1_super_admin_sa_products_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaProductListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Sa Products",
+        "tags": [
+          "super-admin",
+          "super-admin"
+        ]
+      },
+      "post": {
+        "operationId": "create_sa_product_api_v1_super_admin_sa_products_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaProductCreateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaProductOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Sa Product",
+        "tags": [
+          "super-admin",
+          "super-admin"
+        ]
+      }
+    },
+    "/api/v1/super-admin/sa-products/{product_id}": {
+      "put": {
+        "operationId": "update_sa_product_api_v1_super_admin_sa_products__product_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "title": "Product Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaProductUpdateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaProductOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Sa Product",
+        "tags": [
+          "super-admin",
+          "super-admin"
+        ]
+      }
+    },
+    "/api/v1/super-admin/sa-products/{product_id}/plans": {
+      "post": {
+        "operationId": "create_sa_plan_api_v1_super_admin_sa_products__product_id__plans_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "title": "Product Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaPlanCreateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaPlanOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Sa Plan",
+        "tags": [
+          "super-admin",
+          "super-admin"
         ]
       }
     },
