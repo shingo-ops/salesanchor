@@ -11,9 +11,9 @@ import LegalLayout from '../layouts/LegalLayout.astro';
   <p class="!my-6">
     <strong>Sales Anchor</strong> — Multi-Channel CRM SaaS for B2B Trading Card Exporters<br>
     Operated by: HIGH LIFE JPN (Representative: Shingo Tanizawa (谷澤 伸吾))<br>
-    Effective Date: December 1, 2026<br>
-    Last Updated: November 8, 2026<br>
-    Version: 1.8
+    Effective Date: December 17, 2026<br>
+    Last Updated: December 3, 2026<br>
+    Version: 1.9
   </p>
 
   <h2>Introduction</h2>
@@ -393,6 +393,7 @@ import LegalLayout from '../layouts/LegalLayout.astro';
       <tr><td>1.6</td><td>2026-05-21</td><td>§6.1 corrected: replaced inaccurate "no transfer outside Japan" with accurate description of US-provider data flows; §6.3 added PSID/IGSID retention period</td></tr>
       <tr><td>1.7</td><td>2026-06-03</td><td>§4.4 added: AI-assisted message translation via Google Gemini API disclosure (APPI Art.25 outsourcing, GDPR Art.6(1)(f)); §5.2 updated: added AI translation purpose; §7.2 updated: Google LLC entry expanded to include Gemini API; §9.2 updated: AI translation cache (message_translations) added to deletion scope</td></tr>
       <tr><td>1.8</td><td>2026-11-08</td><td>§5.1 added: preventing repeated free-trial registrations; §6.3 updated: Inventory Viewer Account retained for 3 years after access ends, Inventory Viewer Invoices retained for 7 years; §7.2 updated: Google Drive added for invoice storage; header version and dates corrected (effective December 1, 2026)</td></tr>
+      <tr><td>1.9</td><td>2026-12-03</td><td>§14 added: Google Calendar Integration (data accessed, use, storage, sharing, disconnecting, Limited Use statement); former §14 Contact Information renumbered to §15 (effective December 17, 2026)</td></tr>
     </tbody>
   </table>
 
@@ -407,9 +408,20 @@ import LegalLayout from '../layouts/LegalLayout.astro';
   </ul>
   <p>To exercise any GDPR rights, contact us at <a href="mailto:support@salesanchor.jp">support@salesanchor.jp</a> with the subject line "GDPR Request".</p>
 
-  <h2>14. Contact Information</h2>
+  <h2>14. Google Calendar Integration</h2>
+  <p>This section applies only when a client company connects a Google account to the Service's schedule feature.</p>
+  <ul>
+    <li><strong>What we access:</strong> When a client company administrator connects a Google account, the Service accesses the events on that account's own calendar (title, date and time, location, description, color, and Google Meet link) and the calendar's color label settings. We request only two permissions: <code>calendar.events.owned</code> and <code>calendar.calendars.readonly</code>.</li>
+    <li><strong>How we use it:</strong> We use this data only to show the events on the Service's schedule page and to keep events created or edited in the Service in sync with Google Calendar.</li>
+    <li><strong>Storage:</strong> Imported events are stored in the Service's database in Japan (SAKURA internet Inc.). Access tokens are stored encrypted.</li>
+    <li><strong>Sharing:</strong> Imported events are visible only to the person who connected the account, unless that person chooses to share a specific event with colleagues in the same client company. We do not sell this data, use it for advertising, use it to train AI models, or send it to any AI service (including Google Gemini).</li>
+    <li><strong>Disconnecting and deletion:</strong> An administrator can disconnect at any time from the schedule settings page. Disconnecting revokes the Service's access at Google. Events already imported remain in the Service. They can be deleted in the Service, or on request under Section 9.</li>
+    <li><strong>Limited Use:</strong> Sales Anchor's use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</li>
+  </ul>
 
-  <h3>14.1 Inquiries Regarding this Policy</h3>
+  <h2>15. Contact Information</h2>
+
+  <h3>15.1 Inquiries Regarding this Policy</h3>
   <p>For questions, comments, or requests regarding this Policy, please contact us at:</p>
   <p>
     <strong>HIGH LIFE JPN</strong><br>
@@ -421,7 +433,7 @@ import LegalLayout from '../layouts/LegalLayout.astro';
     (Excluding weekends, national holidays, year-end, and summer breaks)
   </p>
 
-  <h3>14.2 Supervisory Authority</h3>
+  <h3>15.2 Supervisory Authority</h3>
   <p>You have the right to lodge a complaint about our handling of personal information with the supervisory authority:</p>
   <ul>
     <li>Personal Information Protection Commission, Japan</li>

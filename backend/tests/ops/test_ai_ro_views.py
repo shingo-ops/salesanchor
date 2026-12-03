@@ -260,3 +260,43 @@ def test_bank_account_number_and_iban_are_hidden(pg):
             )
         ]
         assert got == want, view
+
+
+def test_calendar_event_content_is_hidden(pg):
+    """ADR-1024 改訂（2026-12-03）: calendar_events の予定の中身の5列は ai_ro に出ない。別の表の title は残る。"""
+    c = pg.cursor()
+    _make_table(
+        c,
+        "tenant_003.calendar_events",
+        [
+            ("id", "int"),
+            ("title", "text"),
+            ("description", "text"),
+            ("location", "text"),
+            ("meet_url", "text"),
+            ("recurrence_rule", "text"),
+            ("start_datetime", "timestamptz"),
+            ("source", "text"),
+            ("sync_status", "text"),
+            ("google_event_id", "text"),
+        ],
+    )
+    _make_table(
+        c,
+        "tenant_003.calendar_categories",
+        [("key", "text"), ("name", "text"), ("title", "text")],
+    )
+    _rebuild_views(pg)
+    for view, want in (
+        ("tenant_003__calendar_events", ["google_event_id", "id", "source", "start_datetime", "sync_status"]),
+        ("tenant_003__calendar_categories", ["key", "name", "title"]),
+    ):
+        got = [
+            r[0]
+            for r in _rows(
+                pg,
+                "SELECT column_name FROM information_schema.columns"
+                f" WHERE table_schema = 'ai_ro' AND table_name = '{view}' ORDER BY column_name",
+            )
+        ]
+        assert got == want, view
