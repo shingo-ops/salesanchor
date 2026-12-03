@@ -4,6 +4,7 @@ import {
   billingFromChoice,
   choiceFromBilling,
   errorMessageKey,
+  hasBlankNumber,
   planCreateBody,
   planFormFrom,
   planUpdateBody,
@@ -118,5 +119,17 @@ describe("errorMessageKey", () => {
     expect(errorMessageKey(422, "something.unknown")).toBe("superAdmin.saProducts.errorGeneric");
     expect(errorMessageKey(500, "sa_plan.unknown")).toBe("superAdmin.saProducts.errorGeneric");
     expect(errorMessageKey(undefined, undefined)).toBe("superAdmin.saProducts.errorGeneric");
+  });
+});
+
+describe("hasBlankNumber", () => {
+  it("treats empty and whitespace-only as blank", () => {
+    expect(hasBlankNumber("")).toBe(true);
+    expect(hasBlankNumber("  ")).toBe(true);
+    expect(hasBlankNumber("3", "")).toBe(true);
+  });
+  it("treats numeric strings including 0 as filled", () => {
+    expect(hasBlankNumber("0")).toBe(false);
+    expect(hasBlankNumber("3", "0")).toBe(false);
   });
 });

@@ -19,6 +19,7 @@ import {
   BILLING_LABEL_KEY,
   EMPTY_PLAN_FORM,
   errorMessageKey,
+  hasBlankNumber,
   planCreateBody,
   planFormFrom,
   planUpdateBody,
@@ -56,6 +57,10 @@ export function SaPlanModal({ productId, plan, onClose, onSaved }: SaPlanModalPr
 
   const save = async () => {
     setError("");
+    if (hasBlankNumber(values.unitPriceJpy)) {
+      setError(t("superAdmin.saProducts.errorRequired"));
+      return;
+    }
     setSaving(true);
     try {
       if (plan) {

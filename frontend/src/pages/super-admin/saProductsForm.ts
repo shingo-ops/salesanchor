@@ -158,3 +158,8 @@ export function errorMessageKey(status: number | undefined, detail: unknown): st
   if (status === 422 && typeof detail !== "string") return "superAdmin.saProducts.errorInput";
   return "superAdmin.saProducts.errorGeneric";
 }
+
+/** 数の欄が空（空白だけ含む）か。Number("") は 0 になり黙って送られるので、送る前に止めるために使う */
+export function hasBlankNumber(...fields: string[]): boolean {
+  return fields.some((f) => f.trim() === "");
+}

@@ -13,7 +13,7 @@ import { Select } from "../../components/Select";
 import { Stack } from "../../components/Stack";
 import { TextField } from "../../components/TextField";
 import { Toggle } from "../../components/Toggle";
-import { EMPTY_PRODUCT_FORM, errorMessageKey, productCreateBody, productFormFrom, productUpdateBody } from "./saProductsForm";
+import { EMPTY_PRODUCT_FORM, errorMessageKey, hasBlankNumber, productCreateBody, productFormFrom, productUpdateBody } from "./saProductsForm";
 import type { ProductFormValues, SaProduct, Seller } from "./saProductsForm";
 
 interface SaProductModalProps {
@@ -38,6 +38,10 @@ export function SaProductModal({ product, sellers, onClose, onSaved }: SaProduct
 
   const save = async () => {
     setError("");
+    if (hasBlankNumber(values.defaultPaymentDays, ...(product ? [] : [values.sellerTenantId]))) {
+      setError(t("superAdmin.saProducts.errorRequired"));
+      return;
+    }
     setSaving(true);
     try {
       if (product) {

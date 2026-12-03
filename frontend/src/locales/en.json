@@ -3286,6 +3286,7 @@
       "errorPlanNotFound": "This plan was not found. Reload the page and check again.",
       "errorFeaturesDuplicate": "The included features overlap. Choose each feature only once.",
       "errorInput": "The input is not valid. Use lowercase letters, digits, hyphen and underscore for the code, 1 to 100 characters for the name, 1 to 90 for payment days, and a whole number of 0 or more for the price.",
+      "errorRequired": "Some fields are empty. Fill in the seller, payment days and price, then save again.",
       "errorGeneric": "Failed to process products and plans. Please wait a moment and try again."
     },
     "inbound": {

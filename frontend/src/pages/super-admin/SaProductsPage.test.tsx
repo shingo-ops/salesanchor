@@ -177,3 +177,15 @@ it("has no delete button on the list or in the drawer", async () => {
   expect(screen.queryByRole("button", { name: /delete/i })).toBeNull();
   expect(screen.queryByText(i18n.t("common.delete"))).toBeNull();
 });
+
+it("does not post a new plan and shows the required message when the price is blank", async () => {
+  renderPage();
+  fireEvent.click(await screen.findByTestId("sa-product-row-1"));
+  fireEvent.click(await screen.findByTestId("sa-plan-add-btn"));
+  fireEvent.change(screen.getByLabelText(label("fieldCode"), { exact: false }), { target: { value: "plan-x" } });
+  fireEvent.change(screen.getByLabelText(label("fieldName"), { exact: false }), { target: { value: "Plan X" } });
+  fireEvent.click(screen.getByTestId("sa-plan-save-btn"));
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain(label("errorRequired"));
+  expect(api.post).not.toHaveBeenCalled();
+});
