@@ -1,4 +1,4 @@
-# 設計 — gha-exporter のメモリ上限を 64M → 128M（2026-12-03 Opus 草案・PO 未承認）
+# 設計 — gha-exporter のメモリ上限を 64M → 128M（2026-12-03 Opus 草案・GOMEMLIMIT は PO 決定済み・反映は PO 未承認）
 
 状態: 設計案作成済み・同一AIの自己審査済み・PO 承認待ち・実装未着手。根拠は recon.md。
 
@@ -10,14 +10,17 @@
 - G1: 反映後 14 日間の gha-exporter のメモリ上限停止が 2 回以下（反映前の直近 30 日は 9 回 = 14 日あたり約 4.2 回）
 
 ## 2. 対象と対象外
-- 対象: docker-compose.monitoring.yml 128 行の `memory: 64M` を `memory: 128M` にする 1 行。リポジトリと prod2 の写しの両方
-- 対象外: cpus、他の箱、部品の版、ラベル（ref）を減らす作り替え、GOMEMLIMIT（§8 で PO に聞く）
+- 対象: docker-compose.monitoring.yml の2行。128 行の `memory: 64M` を `memory: 128M` にする。environment に `GOMEMLIMIT=115MiB` を足す（PO 12/3「1」で同時に入れると決定）。リポジトリと prod2 の写しの両方
+- 対象外（別テーマ。recon.md 追加調査 F1〜F5）: 11/01 の落ちの連続（部品の不具合・作り手に直し無し）、再起動ごとの二重計上、prod1 に残る同じ部品（ADR-080 と食い違い）、prod2 の記録の大きさの上限、cpus、部品の版
 
 ## 3. 変更前後
 ```
+変更前  docker-compose.monitoring.yml:108-111  environment: GHA_APP_ID / GHA_APP_KEY_FILE / GHA_OWNER
+変更後  同上に1行追加                         - GOMEMLIMIT=115MiB
 変更前  docker-compose.monitoring.yml:128          memory: 64M
-変更後  docker-compose.monitoring.yml:128          memory: 128M
+変更後  docker-compose.monitoring.yml:129          memory: 128M（1行足すため行番号が1つ下がる）
 ```
+115MiB の根拠: 128MiB の約 10% 下（Go 公式 https://go.dev/doc/gc-guide「5〜10% の余裕」）。書き方 `115MiB` は Go の runtime 文書の形（MiB 単位可）。
 prod2 の空き: 12/1 時点 available 2337MB（daily-04.txt:7）。増える分は最大 64MiB で、下限 500MB に対して十分。
 
 ## 4. 反映の手順（順番どおり。1つでも想定と違えば止めて PO へ）
@@ -33,7 +36,7 @@ prod2 の空き: 12/1 時点 available 2337MB（daily-04.txt:7）。増える分
 ## 5. 受け入れ基準
 | 基準 | 検証方法 |
 |---|---|
-| K1 箱の上限が 134217728 | `docker inspect … --format '{{.HostConfig.Memory}}'` |
+| K1 箱の上限が 134217728、かつ環境に GOMEMLIMIT=115MiB がある | `docker inspect … --format '{{.HostConfig.Memory}}'` と `{{range .Config.Env}}` で GOMEMLIMIT の行だけ表示 |
 | K2 prod2 の compose が main と同じ | sha256 一致、翌 09:23 のずれ確認が 0 |
 | K3 作り直し後 5 分以内に healthy・Prometheus で up{job="gha-exporter"}=1・他 10 個の箱の再起動回数が反映前と同じ | docker inspect と Prometheus の照会 |
 | K4 = G1 反映後 14 日で上限停止 2 回以下 | カーネル日誌の CONSTRAINT_MEMCG かつ Killed process gha-exporter の行数 |
@@ -43,11 +46,13 @@ prod2 の空き: 12/1 時点 available 2337MB（daily-04.txt:7）。増える分
 
 ## 7. 弊害・トレードオフ
 - 本数は ref ごとに増え続けて消えないため、128MiB でも止まりは無くならない。間隔が延びるだけ（recon.md「なぜ増えるか」）
-- 止まっても 10 秒ほどで自動で戻る。数字は increase() で見ているため、戻ったときの数字の巻き戻りでグラフは崩れない（monitoring/grafana/provisioning/dashboards/json/github-actions-ci.json:95 ほか）
+- 止まっても 10 秒ほどで自動で戻る。ただし戻った直後に直近2時間の走り（11/29 は 150 件）を数え直すため、CI の件数グラフが再起動1回ごとに多く出る（recon.md F4。前の版のここの「崩れない」は誤りだったので直した）。止まる回数が減ればこの多く出る回数も減る
+- GOMEMLIMIT の弊害: 上限に近づくと GC が CPU を最大約 50% 使う（同ガイド）。cpus 0.25 の箱では1分ごとの集めが遅れる場合がある。見るもの: 「Finished collecting」と次の「Started」の間隔が60秒前後のままか
 - 反映のとき約 10 秒数字が取れない
 
-## 8. PO に聞くこと（1件）
-GOMEMLIMIT を同時に入れるか。Go 公式（https://go.dev/doc/gc-guide）は箱の上限の 5〜10% 下に置くことを勧める。入れると上限近くで GC が早めに動き、止まるまでの間隔がさらに延びる見込み。弊害は上限に近づくと GC が CPU を最大約 50% 使う（同ガイド）。cpus 0.25 の箱では数字の取り込みが遅れる場合がある。
+## 8. PO に聞くこと
+決定済み（PO 12/3「1」）: GOMEMLIMIT を同時に入れる。以下は決定前の説明の記録。
+Go 公式（https://go.dev/doc/gc-guide）は箱の上限の 5〜10% 下に置くことを勧める。入れると上限近くで GC が早めに動き、止まるまでの間隔がさらに延びる見込み。弊害は上限に近づくと GC が CPU を最大約 50% 使う（同ガイド）。cpus 0.25 の箱では数字の取り込みが遅れる場合がある。
 
 ## 外部・過去事例
 - 過去事例: loki が同じく自分の上限で止まる件は合否から外して運用（PO 12/3）
@@ -58,7 +63,8 @@ GOMEMLIMIT を同時に入れるか。Go 公式（https://go.dev/doc/gc-guide）
 - ずれの見張り（monitoring-config-drift.yml）がリポジトリと prod2 の食い違いを毎日見つける
 
 ## 自己審査（同一AIによる自己審査）
-判定: REVISE 相当の未解決1件（§8 GOMEMLIMIT の PO 判断）を除き APPROVE。
+判定: APPROVE（設計として）。PO の反映承認は別。12/3 追加調査で §7 の誤り1件を直した。
+- 本書で直るのは止まりの原因のうちメモリ上限の分だけ。11/01 の落ちの連続と回数制限切れは直らない（対象外に明記）
 - 既存の決定記録との矛盾なし（64M を決めた記録が無いことを recon で確認）
 - 反映命令は試しの形で触る範囲を確かめ済み
 - 受け入れ基準はすべて命令で数えられる
