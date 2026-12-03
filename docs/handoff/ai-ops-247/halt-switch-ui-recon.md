@@ -50,10 +50,10 @@
 | 事実 | 根拠 |
 |---|---|
 | 保守（ops）の画面は 1 つも無い（`/ops/` を呼ぶ frontend のファイル 0 件） | recon6.txt |
-| 最高管理者の「全体設定」は左の小さなメニュー＋右の中身の形。項目の正本は `settingsNav.ts` | `frontend/src/pages/super-admin/settings/SettingsHubPage.tsx:1-3・36-53`、`frontend/src/pages/super-admin/settings/settingsNav.ts:1-3` |
-| 全体設定は最高管理者でなければ「権限がありません」を出す | `SettingsHubPage.tsx:26-34` |
-| 道筋の登録は `App.tsx` の `/super-admin/settings` の子 | `frontend/src/App.tsx:327-343` |
-| 見出しの正本は `routeTitles.ts`（1 行足す） | `frontend/src/config/routeTitles.ts:1-23` |
+| 最高管理者の「全体設定」は左の小さなメニュー＋右の中身の形。項目の正本は `frontend/src/pages/super-admin/settings/settingsNav.ts` | `frontend/src/pages/super-admin/settings/SettingsHubPage.tsx:1-3・36-53`、`frontend/src/pages/super-admin/settings/settingsNav.ts:1-3` |
+| 全体設定は最高管理者でなければ「権限がありません」を出す | `frontend/src/pages/super-admin/settings/SettingsHubPage.tsx:26-34` |
+| 道筋の登録は `frontend/src/App.tsx` の `/super-admin/settings` の子 | `frontend/src/App.tsx:327-343` |
+| 見出しの正本は `frontend/src/config/routeTitles.ts`（1 行足す） | `frontend/src/config/routeTitles.ts:1-23` |
 | 手本の画面: 消費税率（表示・追加・削除の確認の小窓） | `frontend/src/pages/super-admin/TaxRatesPage.tsx:1-60` |
 | 使える金型: `Button`・`Badge`・`Callout`・`Card`・`SectionCard`・`Textarea`・`TextField`・`ConfirmModal`・`EmptyState`・`LoadingBlock`・`Stack`・`PageLayout` | `git ls-tree origin/main frontend/src/components/`（recon7.txt） |
 | `ConfirmModal` は `message` に部品を入れられ（ReactNode）、`danger`・`confirmDisabled`・`confirmLoading` を持つ | `frontend/src/components/ConfirmModal.tsx:6-19` |
@@ -63,5 +63,5 @@
 
 ## 6. 未確認
 
-- U1: 名前（例「谷澤」）を出すには `changed_by` の数字から `users` を引く必要がある。今の口は数字しか返さない（`ops.py:754-755`）。→ 解決: PO 2026-12-04「1」で名前は出さず、「AIの合言葉」「あなた」「ほかの最高管理者」の 3 通りで出す（design §4-2）。
+- U1: 名前（例「谷澤」）を出すには `changed_by` の数字から `users` を引く必要がある。今の口は数字しか返さない（`backend/app/routers/ops.py:754-755`）。→ 解決: PO 2026-12-04「1」で名前は出さず、「AIの合言葉」「あなた」「ほかの最高管理者」の 3 通りで出す（design §4-2）。
 - U2: 本番の `public.ops_control` の今の行（2026-12-03 の台本では `halt_all=false`。`script3-out.txt`）。設計には影響しない。
