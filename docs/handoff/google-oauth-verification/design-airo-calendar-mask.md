@@ -2,7 +2,7 @@
 
 - 親の設計: `docs/handoff/google-oauth-verification/design.md`（Google 審査の手順3。個人情報のページの §14）
 - 対象 ADR: ADR-1024（AI 用の読み取り専用 DB の道）。本設計は ADR-1024 に「改訂（予定の中身、2026-12-03）」を足す。ADR-1052（クラウド相談係の伏せたビュー）は変えない。
-- 状態: 設計案作成済み（Opus）・PO 承認済み（方向。下記 §1）・設計審査は未
+- 状態: 設計案作成済み（Opus）・PO 承認済み（方向。下記 §1）・設計審査済み（Opus の自己審査 APPROVE 2026-12-03。同じ AI の審査で独立した第二者審査ではない。実物の SQL・試験の補助・凍結の検査・正規表現の一致の試験と照合済み）
 
 ## 1. 目的と PO の言葉
 
@@ -67,7 +67,7 @@ google_event_id は Google が振る番号で中身を含まない。google_cale
       count(*) FILTER (WHERE lower(a.attname) ~ deny OR (t.rel || '.' || lower(a.attname)) = ANY (hide))
     INTO cols, n_kept, n_ex
 ```
-`deny` の文字（`test_deny_column_regex_sync.py` が3か所の一致を見ている）は変えない。表の名前は public・tenant_* のどちらでも同じ扱い（今は tenant_* にしかない）。
+`deny` の文字（`backend/tests/ops/test_deny_column_regex_sync.py` が3か所の一致を見ている）は変えない。表の名前は public・tenant_* のどちらでも同じ扱い（今は tenant_* にしかない）。
 
 ### 3-3 試験（`backend/tests/ops/test_ai_ro_views.py` の末尾に1つ足す）
 
@@ -110,9 +110,10 @@ ADR の題名・状態は変えない。`node scripts/generate-adr-index.js` を
 
 ## 7. 維持の仕組み
 
+- 守り手: Opus（設計担当）。`backend/tests/ops/test_ai_ro_views.py` の `test_calendar_event_content_is_hidden` が CI で毎回走る。
 - 試験 K1 が CI で毎回走る。誰かが `hide` を消すと試験が落ちる。
 - 外す列を足すときは、この一覧に足し、試験を足す（ADR-1024 改訂に書く）。
 
-## 8. 外部事例
+## 8. 外部・過去事例の参照と我々への応用
 
-- 外部の導入事例は使わない。理由: 判断の根拠は Google の決まりの原文（§1）と本番の実測（§2）で足り、他社の数値は今回の可否を左右しない。
+- 外部の導入事例は使わない。過去事例: 同じ考えで伏せた列を持つのが `migrations/20261024_100300_create_ai_cloud_views.sql:375-380`（クラウドの相談係の写し）で、今回はその扱いを ai_ro にそろえる。理由: 判断の根拠は Google の決まりの原文（§1）と本番の実測（§2）で足り、他社の数値は今回の可否を左右しない。
