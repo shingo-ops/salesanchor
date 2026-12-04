@@ -384,11 +384,11 @@ def _decide(hi, now, consent_home):
             return done(2, "chrome-op-guard: 同意の1行に改行・$・バッククォートが入るため止めました", 2, "block", "bad_line")
         try:
             cc = load_consent()
-            ok, _why = cc.check(hi, line, now, home=consent_home) if consent_home else cc.check(hi, line, now)
+            ok, _why = cc.check(hi, line, now, home=consent_home, kind="chrome") if consent_home else cc.check(hi, line, now, kind="chrome")
         except Exception:
             return done(2, "chrome-op-guard: 同意の判定部品（consent_check.py）が読めないため止めました", 2, "block", "consent_unavailable")
         if not ok:
-            return done(2, "同意票に次の1行を書いて PO の『1』をもらってください: %s" % line, 2, "block", "no_consent")
+            return done(2, "（理由: %s）同意票に次の1行を書いて PO の『1』をもらってください: %s" % (_why, line), 2, "block", "no_consent")
         decision = "consent_pass"
 
     # ref の覚えを捨てる（keep_tools 以外の全部の道具）。捨て損ねても道具は止めず、印を残す（読む道具を止めない決まり）

@@ -1260,5 +1260,105 @@ try:
 except Exception as e:
     rep("T-M14", "設計の一覧と tiers.json の button_names が一致", False, repr(e))
 
+# ══ 便N: 画面同意票（[画面同意票]・50行・60分・番号の順に前へだけ）T-N1〜T-N8 ═════════════════════
+def screen_ticket(op_lines):
+    """op_lines は「操作<番号>: <文>」の行そのもの（番号を試験が決める）。"""
+    lines = ["次の画面操作をまとめて実行してよいか確認します。", "", "```", "[画面同意票]"] + list(op_lines)
+    lines += ["```", "", "1. 上の画面同意票の操作をまとめて実行する【おすすめ】 選ぶと、上の操作が番号の順に実行されます", "2. 実行しない"]
+    return "\n".join(lines)
+
+
+def numbered(texts):
+    return ["操作%d: %s" % (i + 1, t) for i, t in enumerate(texts)]
+
+
+def screen_consented(h, op_lines, one_off=10, extra_after=()):
+    recs = [human("確認して", T0 - td(60)), atext(screen_ticket(op_lines), T0), human("1", T0 + td(one_off))]
+    recs += list(extra_after)
+    return write_tr(h, recs)
+
+
+def sclick(i):
+    return click(7, "画面操作%d" % i)
+
+
+def sline(i):
+    return cm.consent_line("computer", sclick(i))
+
+
+def run_screen(h, tp, idxs, off=70):
+    """idxs の操作を順に流し、操作ごとに tabs_context_mcp の返事を挟む（審査3回目 8-4）。[(終了コード, 文)...]"""
+    out = []
+    for i in idxs:
+        out.append(call(h, hook("computer", sclick(i), h, tp), off=off))
+        ctx_reply(h, [tab(7, "https://example.com/")])
+    return out
+
+
+# T-N1: 50行の票に「1」1回で1〜50番を順に通す・2番を飛ばして1→3番も通る
+h = newhome()
+tp = screen_consented(h, numbered([sline(i) for i in range(1, 51)]))
+rs = run_screen(h, tp, range(1, 51))
+n_pass = sum(1 for c, _ in rs if c == 0)
+decs = [x for x in lines_of(h) if x.get("decision") == "consent_pass"]
+rep("T-N1", "50行の画面同意票に「1」1回で1〜50番が全部通る（通った数=%d・consent_pass=%d）" % (n_pass, len(decs)), n_pass == 50 and len(decs) == 50,
+    "first_fail=%s" % (next(((i + 1, m) for i, (c, m) in enumerate(rs) if c != 0), None),))
+h = newhome()
+tp = screen_consented(h, numbered([sline(1), sline(2), sline(3)]))
+rs = run_screen(h, tp, [1, 3])
+rep("T-N1", "2番を飛ばして1→3番も通る", [c for c, _ in rs] == [0, 0], str(rs))
+
+# T-N2a〜d: 形が悪い票は1行目から止まる
+bad_forms = [
+    ("a", "51行", numbered([sline(i) for i in range(1, 52)])),
+    ("b", "番号51", ["操作1: " + sline(1), "操作51: " + sline(2)]),
+    ("c", "番号の重なり", ["操作1: " + sline(1), "操作1: " + sline(2)]),
+    ("d", "chrome で始まらない行", ["操作1: " + sline(1), "操作2: bash echo hi"]),
+]
+for tid, label, op_lines in bad_forms:
+    h = newhome()
+    tp = screen_consented(h, op_lines)
+    code, msg = call(h, hook("computer", sclick(1), h, tp))
+    rep("T-N2" + tid, "画面同意票の形が悪い（%s）と1行目から止まる" % label, code == 2 and blocked_consent(h) and "ticket_format" in msg,
+        "code=%s msg=%s" % (code, msg))
+
+# T-N3a: 「1」から59分は通り、61分は止まる
+h = newhome()
+tp = screen_consented(h, numbered([sline(1), sline(2)]))
+code59, m59 = call(h, hook("computer", sclick(1), h, tp), off=10 + 59 * 60)
+ctx_reply(h, [tab(7, "https://example.com/")])
+code61, m61 = call(h, hook("computer", sclick(2), h, tp), off=10 + 61 * 60)
+rep("T-N3a", "画面同意票は「1」から59分は通り、61分は止まる（expired）", code59 == 0 and code61 == 2 and "expired" in m61, "59=%s 61=%s %s" % (code59, code61, m61))
+
+# T-N6: 区分3の画面の操作を画面同意票に書いても止まる（照合の前）
+t3 = {"url": "https://dash.cloudflare.com/abc/billing", "tabId": 1}
+h = newhome()
+tp = screen_consented(h, numbered([cm.consent_line("navigate", t3)]))
+code, msg = call(h, hook("navigate", t3, h, tp))
+rep("T-N6", "区分3の操作は画面同意票に書いても止まる", code == 2 and "区分3" in msg and last_dec(h).get("decision") != "consent_pass", "code=%s msg=%s" % (code, msg))
+
+# T-N8a: 「1」の後に人の入力があれば、残りの行は止まる
+h = newhome()
+tp = screen_consented(h, numbered([sline(1), sline(2)]))
+rs1 = run_screen(h, tp, [1])
+tp = screen_consented(h, numbered([sline(1), sline(2)]), extra_after=[human("やっぱり別の話", T0 + td(20))])
+code, msg = call(h, hook("computer", sclick(2), h, tp))
+rep("T-N8a", "「1」の後に人の入力があると残りの行は止まる", rs1[0][0] == 0 and code == 2 and blocked_consent(h), "rs1=%s code=%s msg=%s" % (rs1, code, msg))
+
+# T-N8b: 「1」の後に compact（2つの形）があれば止まる（compact_after_consent）
+compacts = [("isCompactSummary", common("user", T0 + td(20), isCompactSummary=True, message={"role": "user", "content": "要約"})),
+            ("compact_boundary", common("system", T0 + td(20), subtype="compact_boundary"))]
+for label, rec in compacts:
+    h = newhome()
+    tp = screen_consented(h, numbered([sline(1), sline(2)]), extra_after=[rec])
+    code, msg = call(h, hook("computer", sclick(1), h, tp))
+    rep("T-N8b", "「1」の後の compact（%s）で止まる" % label, code == 2 and "compact_after_consent" in msg, "code=%s msg=%s" % (code, msg))
+
+# T-N4h: 3番の後に1番は止まり、止める文に out_of_order が出る
+h = newhome()
+tp = screen_consented(h, numbered([sline(1), sline(2), sline(3)]))
+rs = run_screen(h, tp, [3, 1])
+rep("T-N4h", "3番の後の1番は止まり、止める文に out_of_order が出る", rs[0][0] == 0 and rs[1][0] == 2 and "out_of_order" in rs[1][1], str(rs))
+
 print("DONE pass=%d fail=%d" % (PASS[0], FAIL[0]), flush=True)
 sys.exit(1 if FAIL[0] else 0)

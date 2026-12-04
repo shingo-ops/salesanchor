@@ -1,4 +1,4 @@
-import sys, os, json, importlib.util, datetime, threading, time
+import sys, os, json, importlib.util, datetime, threading, time, hashlib
 
 hookdir, tmp, wtroot = sys.argv[1:4]
 
@@ -323,8 +323,10 @@ hc2 = human("1", T0, "typed")
 write_tr(hc2h, [hc2])
 probes_c2 = [{"type": "consent_probe", "session": "s1", "h_uuid": hc2["uuid"], "now": (T0 + td(m * M)).isoformat()} for m in (29, 30, 31, 200)]
 r_c2 = audit.k0_delays(hc2h, probes_c2)
-same_window = cc.WINDOW.total_seconds() == audit.K0_WINDOW_SEC
-rep("T0-c", "K0: 30分を過ぎた「1」を外す（期待 呼び出し1 (4, 0, 0, 0, 2)・呼び出し2 (2, 0, 0, 0, 2)・WINDOW と K0_WINDOW_SEC が同じ、実際 %s %s %s）" % (r_c1, r_c2, same_window),
+_ws = getattr(cc, "WINDOW_SCREEN", None)  # 直す前のファイルでも FAIL の行で終わるよう getattr で読む
+same_window = (_ws is not None and getattr(audit, "_FALLBACK_WINDOW_SEC", None) == cc.WINDOW.total_seconds()
+               and getattr(audit, "_FALLBACK_WINDOW_SCREEN_SEC", None) == _ws.total_seconds())
+rep("T0-c", "K0: 30分を過ぎた「1」を外す（期待 呼び出し1 (4, 0, 0, 0, 2)・呼び出し2 (2, 0, 0, 0, 2)・控えの窓2つが WINDOW・WINDOW_SCREEN と同じ、実際 %s %s %s）" % (r_c1, r_c2, same_window),
     r_c1 == (4, 0, 0, 0, 2) and r_c2 == (2, 0, 0, 0, 2) and same_window)
 
 # T0-u: --audit --until の絞り（design §16-7 K76）
@@ -601,5 +603,176 @@ pr_read = last_probe(h)
 pr_agent = last_probe(h2)
 rep("K77-p", "probe: 読んだときは read_bytes あり（%s）・agent_id で止めたときは無し（%s）" % (pr_read.get("read_bytes"), "read_bytes" in pr_agent),
     ok and isinstance(pr_read.get("read_bytes"), int) and pr_read["read_bytes"] > 0 and "read_bytes" not in pr_agent)
+
+# ── 便N: 画面同意票（ADR-1085・設計 design-batch-ticket.md） ──────────────────────────────
+
+def screen_ticket(ops, rec="【おすすめ】"):
+    lines = ["次の画面操作をまとめて実行してよいか確認します。", "", "```", "[画面同意票]"]
+    lines += ["操作%d: %s" % (i + 1, o) for i, o in enumerate(ops)]
+    lines += ["```", "", "1. 上の画面同意票の操作をまとめて実行する" + rec + " 選ぶと、上の操作が番号の順に実行されます", "2. 実行しない"]
+    return "\n".join(lines)
+
+
+def scr(ops, h_off=10):
+    return [human("確認して", T0 - td(60)), atext(screen_ticket(ops), T0), human("1", T0 + td(h_off))]
+
+
+def chrome_calls(recs, cmds, now_off=70, home=None):
+    """同じ記録・同じホームに kind="chrome" で cmds を順に check する。[(通すか, 理由)...] と home。"""
+    h = home or newhome()
+    p = write_tr(h, recs)
+    out = []
+    for i, c in enumerate(cmds):
+        hi = {"session_id": "s1", "transcript_path": p, "tool_input": {"command": c}}
+        try:
+            out.append(cc.check(hi, c, T0 + td(now_off + i), home=h, kind="chrome"))
+        except TypeError as e:  # 直す前のファイルは kind を受けない。試験は FAIL の行で続ける
+            out.append((False, "TypeError:%s" % e))
+    return out, h
+
+
+A = ["chrome op-%d" % i for i in range(1, 6)]
+
+# T-N3b: 4MiB を超える記録の後、45分前の「1」の画面同意票 → kind=chrome は通る
+recs = [human("x", T0 - td(60)), atext(screen_ticket(A[:1]), T0)] + fill_exact(T0 + td(1), 5 * MiB) + [human("1", T0 + td(10))]
+r, h = chrome_calls(recs, [A[0]], now_off=10 + 45 * 60)
+rep("T-N3b", "画面同意票は4MiBの外でも、45分前の「1」で通る (%s)" % (r,), r[0] == (True, "ok"))
+# T-N3c: 同じ形の [同意票] で 31 分前 → expired
+recs = [human("x", T0 - td(60)), atext(ticket([A[0]]), T0)] + fill_exact(T0 + td(1), 5 * MiB) + [human("1", T0 + td(10))]
+r, h = chrome_calls(recs, [A[0]], now_off=10 + 31 * 60)
+rep("T-N3c", "[同意票] は kind=chrome でも31分前なら expired (%s)" % (r,), r[0] == (False, "expired"))
+
+# T-N4a: 1・3・5 番は通り、その後の 2・4 番は out_of_order
+r, h = chrome_calls(scr(A), [A[0], A[2], A[4], A[1], A[3]])
+rep("T-N4a", "1→3→5番は通り、その後の2・4番は out_of_order (%s)" % (r,),
+    r[:3] == [(True, "ok")] * 3 and r[3:] == [(False, "out_of_order")] * 2)
+
+# T-N4b: 3番の後に 1・2番は out_of_order、票に無い文は no_match
+r, h = chrome_calls(scr(A[:3]), [A[2], A[0], A[1], "chrome not-in-ticket"])
+rep("T-N4b", "3番の後の1・2番は out_of_order・票に無い文は no_match (%s)" % (r,),
+    r == [(True, "ok"), (False, "out_of_order"), (False, "out_of_order"), (False, "no_match")])
+
+# T-N4c: 票に1行だけの文を並行8本 → 通るのは1本
+recs = scr(A[:1])
+h = newhome()
+p = write_tr(h, recs)
+hi = {"session_id": "s1", "transcript_path": p, "tool_input": {"command": A[0]}}
+res = []
+def _chrome_one(res):
+    try:
+        res.append(cc.check(hi, A[0], T0 + td(70), home=h, kind="chrome")[0])
+    except TypeError:  # 直す前のファイルは kind を受けない
+        res.append(False)
+ths = [threading.Thread(target=_chrome_one, args=(res,)) for _ in range(8)]
+[x.start() for x in ths]
+[x.join() for x in ths]
+rep("T-N4c", "画面同意票でも並行8本で通るのは1本だけ（通った数=%d）" % sum(res), sum(res) == 1 and len(res) == 8)
+
+# T-N4d: 2番が除外 → excluded・台帳に番号2の鍵が無い・3番は通る
+ops_d = [A[0], "chrome git reset --hard HEAD", A[2]]
+r, h = chrome_calls(scr(ops_d), [ops_d[1], ops_d[2]])
+_ld = os.path.join(h, ".claude", "logs", "consent-used.jsonl")
+keys_d = [json.loads(x)["key"] for x in open(_ld, encoding="utf-8") if x.strip()] if os.path.exists(_ld) else []
+rep("T-N4d", "除外の2番は excluded:・3番は通る・台帳に番号2が無い (%s, %s)" % (r, keys_d),
+    r[0][0] is False and r[0][1].startswith("excluded:") and r[1] == (True, "ok") and [k[2] for k in keys_d] == [3])
+
+# T-N4e: 後ろに同じ文（2番と4番）→ 2→その文→3
+ops_e = [A[0], "chrome same-x", A[2], "chrome same-x"]
+r, h = chrome_calls(scr(ops_e), ["chrome same-x", "chrome same-x", A[2]])
+rep("T-N4e", "同じ文は2番→4番と進み、その後の3番は out_of_order (%s)" % (r,),
+    r == [(True, "ok"), (True, "ok"), (False, "out_of_order")])
+
+# T-N4f: 台帳に同じ sha・同じ時刻で key[2] が True の行 → ledger_corrupt
+recs = scr(A[:2])
+def psha(text):
+    """parse_ticket の戻り (種類, sha, ops) から sha を取る。読めなければ "none"（直す前のファイルでも FAIL の行で続ける）。"""
+    p_ = cc.parse_ticket(text)
+    return p_[1] if p_ and len(p_) == 3 else "none"
+
+
+sha_f = psha(recs[1]["message"]["content"][0]["text"])
+h = newhome()
+with open(os.path.join(h, ".claude", "logs", "consent-used.jsonl"), "w", encoding="utf-8") as f:
+    f.write(json.dumps({"key": [sha_f, recs[2]["timestamp"], True], "used_at": "x"}) + "\n")
+r, h = chrome_calls(recs, [A[0]], home=h)
+rep("T-N4f", "key[2] が True の壊れた行があれば ledger_corrupt (%s)" % (r,), r[0] == (False, "ledger_corrupt"))
+
+# T-N4g: 台帳の持ち主が違う → ledger_unavailable
+_real_getuid = cc.os.getuid
+cc.os.getuid = lambda: _real_getuid() + 1
+try:
+    r, h = chrome_calls(scr(A[:1]), [A[0]])
+finally:
+    cc.os.getuid = _real_getuid
+rep("T-N4g", "台帳の持ち主が違えば ledger_unavailable (%s)" % (r,), r[0] == (False, "ledger_unavailable"))
+
+# T-N5a: 画面同意票で kind なし → ticket_format
+(ok, why), h = run(scr(A[:1]), A[0])
+rep("T-N5a", "画面同意票を kind なし（Bash）で使うと ticket_format (%s)" % why, (not ok) and why == "ticket_format")
+
+# T-N5b: main()（Bash の見張り）は画面同意票を通さない
+import io
+_hn = newhome()
+_pn = write_tr(_hn, scr(A[:1]))
+_real_rh, _real_stdin = cc.real_home, sys.stdin
+cc.real_home = lambda: _hn
+sys.stdin = io.StringIO(json.dumps({"session_id": "s1", "transcript_path": _pn, "tool_input": {"command": A[0]}}))
+try:
+    rc_n5b = cc.main()
+finally:
+    cc.real_home, sys.stdin = _real_rh, _real_stdin
+pr_n5b = last_probe(_hn)
+rep("T-N5b", "main() は終了コード2・probe の reason は ticket_format（%s, %s）" % (rc_n5b, pr_n5b.get("reason")),
+    rc_n5b == 2 and pr_n5b.get("reason") == "ticket_format")
+
+# T-N9: consent-audit の数え方
+hn9 = newhome()
+hu9 = human("1", T0, "typed")
+write_tr(hn9, [hu9])
+probes_n9 = [{"type": "consent_probe", "session": "s1", "h_uuid": hu9["uuid"], "now": (T0 + td(45 * M)).isoformat(), "kind": "chrome"},
+             {"type": "consent_probe", "session": "s1", "h_uuid": hu9["uuid"], "now": (T0 + td(45 * M)).isoformat()}]
+r_n9a = audit.k0_delays(hn9, probes_n9)
+r_n9b = audit.k79_counts(hn9, [dict(p, read_bytes=4 * MiB, reason="no_human_input") for p in probes_n9])
+r, hl = chrome_calls(scr(A[:1]), [A[0]])
+keys_n9 = audit.match_ledger_keys(hl, T0 - td(86400))
+sha_n9 = psha(screen_ticket(["chrome item-hash-n9"]))
+hh = newhome()
+write_tr(hh, [atext(screen_ticket(["chrome item-hash-n9"]), T0)])
+hs = newhome()
+write_tr(hs, [atext(ticket(["item-hash-n9"]), T0)])
+sha_std = hashlib.sha256(ticket(["item-hash-n9"]).encode("utf-8")).hexdigest()
+has_screen = audit.consent_ticket_has_hash(hh, sha_n9, "item-hash-n9", T0)
+has_std = audit.consent_ticket_has_hash(hs, sha_std, "item-hash-n9", T0)
+rep("T-N9", "K0・K79は chrome を60分で数え kind なしは30分で外す・画面同意票の台帳も突き合う・権限の点検は画面同意票を認めない"
+    "（%s, %s, %s, %s, %s）" % (r_n9a, r_n9b, keys_n9, has_screen, has_std),
+    r_n9a == (1, 0, 0, 0, 1) and r_n9b == (1, 1) and keys_n9 == (1, 0) and has_screen is False and has_std is True)
+
+# T-N2e〜: parse_ticket が None を返す形
+txt_ok = screen_ticket(A[:2])
+bad = [
+    ("e", "[同意票] と [画面同意票] の両方", txt_ok.replace("```\n[画面同意票]", "```\n[同意票]\n[画面同意票]", 1)),
+    ("f", "[画面同意票] が2つ", txt_ok.replace("[画面同意票]", "[画面同意票]\n[画面同意票]", 1)),
+    ("g", "全角の数字の操作の行だけ", screen_ticket([]).replace("```\n\n1.", "操作１: chrome a\n```\n\n1.", 1)),
+    ("h", "選択肢の行が無い", "\n".join(ln for ln in txt_ok.split("\n") if not ln.startswith("1. "))),
+    ("i", "[同意票] の選択肢の行がある", txt_ok + "\n1. 上の同意票の操作を実行する"),
+    ("j", "操作の行が0", screen_ticket([])),
+]
+for tid, desc, t in bad:
+    rep("T-N2" + tid, "parse_ticket は None: %s" % desc, cc.parse_ticket(t) is None)
+rep("T-N2ok", "parse_ticket は正しい画面同意票を (screen, sha, ops) で返す", (cc.parse_ticket(txt_ok) or [None])[0] == "screen")
+
+# T-N2k: kind が bash・chrome 以外 → bad_kind・probe に kind が出る
+h = newhome()
+hi = {"session_id": "s1", "transcript_path": write_tr(h, scr(A[:1])), "tool_input": {"command": A[0]}}
+try:
+    res_k = cc.check(hi, A[0], T0 + td(70), home=h, kind="other")
+except TypeError as e:
+    res_k = (False, "TypeError:%s" % e)
+try:
+    pr_k = last_probe(h)
+except (IndexError, OSError):
+    pr_k = {}
+rep("T-N2k", "kind=other は bad_kind・probe に kind が出る (%s, %s)" % (res_k, pr_k.get("kind")),
+    res_k == (False, "bad_kind") and pr_k.get("kind") == "other" and pr_k.get("reason") == "bad_kind")
 
 print("DONE", flush=True)

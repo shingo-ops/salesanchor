@@ -57,3 +57,10 @@ python3 docs/handoff/browser-operation-delegation/chrome-consent-line.py '<tool_
 - `hooks/tiers.json` の `ref_allow.button_names` を63名前にした（判定のコードは変えていない）。試験は `scripts/dev/chrome-guard-tests.py` の T-M1〜T-M14。調べた記録は [impl-default-no-consent-audit.md](impl-default-no-consent-audit.md)。
 - `chrome-op-log-count.py` に表3（`ref_allow` で通した物）と合計の2行（自社アプリのボタンを「1」で通した数・一覧で通した数）を足した。
 - `python3 -I -B scripts/dev/chrome-allowlist-usage.py [--src <dir>] [--snapshot <path>] [--print-json]`（読むだけ）。一覧の名前の使い所を `frontend/src` で探し、[allowlist-usage-snapshot.json](allowlist-usage-snapshot.json) と比べる。増えた使い所があれば終わりの値 1。
+
+## 便N: 画面同意票（ADR-1085 What 5・設計 [design-batch-ticket.md](design-batch-ticket.md) §2・§4）
+
+- 見出し `[画面同意票]`・選択肢 `1. 上の画面同意票の操作をまとめて実行する`・操作の行は `操作1:`〜`操作50:`（全部 `chrome ` で始める）。「1」1回で1枚50行・60分まで、番号の昇順に前へだけ通る（戻る・同じ番号は `out_of_order`）。
+- 使えるのは Chrome の見張り（`check(..., kind="chrome")`）だけ。Bash の見張り（`main()`）では票が無いのと同じ（`ticket_format`）。`kind` が `bash`・`chrome` 以外は `bad_kind`。
+- 止める理由の名前: `ticket_format`・`out_of_order`・`no_match`・`expired`・`compact_after_consent`・`dollar_or_backtick`・`excluded:<名>`・`ledger_corrupt`・`ledger_unavailable`。止める文の頭に `（理由: …）` が付く。
+- 試験は `scripts/dev/consent-unit-tests.py` の T-N2〜T-N9 と `scripts/dev/chrome-guard-tests.py` の T-N1〜T-N8。調べた記録は [impl-batch-ticket-audit.md](impl-batch-ticket-audit.md)。
