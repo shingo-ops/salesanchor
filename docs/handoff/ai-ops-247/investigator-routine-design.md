@@ -160,7 +160,8 @@
 ## 10. 自己審査（Opus。同一 AI による審査で、独立した第二者レビューではない）
 
 - 既存の決まりとの整合: SSOT（指示書 1 か所・基本の文は節を指すだけ）・Haiku 不使用・鍵の値を AI が見ない（secrets は PO の `!`）・本番を変えない、を満たす。
-- 未確認: app.salesanchor.jp に secret を付けたとき、Grafana の道に届くか（手順 3 で確かめる。届かなければ止まって PO に聞く）。2 ページ目以降の routine の一覧（F9）。run の文の包み（F8・手順 8 の注）。道具を Bash・Read の 2 つだけにした組み合わせは、まだ実物で試していない（試し済みは 4 つの組み合わせ `docs/handoff/cloud-case-ai/design.md:195`。手順 5 の get と手順 8 で確かめる）。
+- 未確認: 2 ページ目以降の routine の一覧（F9）。run の文の包み（F8・手順 8 の注）。
+- 確かめ済み（2026-12-04・§12 手順 3）: app.salesanchor.jp に secret を付けると Grafana の道に届く（200・9）。道具を Bash・Read の 2 つだけにした組み合わせは、試しの routine の get で 2 か所とも 2 つだけ、実行で Bash を使えた。調べ係の routine そのものは手順 5 の get と手順 8 で確かめる。
 
 ## 11. 審査の記録
 
@@ -176,8 +177,8 @@
 
 | 順 | 日時（JST） | 結果 | 根拠 |
 |---|---|---|---|
-| 1 | 2026-12-04 | ○ グラフの係 `ai-cloud-investigator`（id 3）が役割 Viewer。鍵は期限 90 日で作り、値は PO の Mac のクリップボードにだけ入れた | prod2 の Grafana の API で係の役割を読んだ（鍵の値は画面に出していない） |
-| 2 | 2026-12-04 | ○ 前の環境（`env_01VNkNKD7nyQUT75tS4Cepvc`）が一覧から無くなっていたので、同じ名前・ネットワーク None で作り直した（`env_01URvjYV6PayNRhtttwCgsrd`）。ホストは case-api.salesanchor.jp（相談係の鍵）・app.salesanchor.jp（手順 1 の鍵）・raw.githubusercontent.com（ダミー）の 3 つ。codeload.github.com は画面が「GitHub にサインイン済みなので GitHub のホストには足せない」と断った。調べ係が読むのは raw だけ（指示書 §3-1）なので、付けない（PO 承認 2026-12-04「1」） | PO の Chrome の画面を Opus が読んだ。RemoteTrigger の環境の一覧 |
+| 1 | 2026-12-04 | ○ グラフの係 `ai-cloud-investigator`（id 3）が役割 Viewer。鍵は期限 90 日で作り、値は PO の Mac のクリップボードにだけ入れた | 手順 1 の表（画面で作る）と §4（API で確かめる案を選ばない）とは違う道で行った。PO が自分の Mac で `!` の台本を流した。台本は prod2 の Grafana のコンテナの中で、コンテナの設定にある管理者の資格情報を使って係を作り・役割を読み・鍵を作った。資格情報と鍵の値は台本の外に出さず、画面には役割の名と鍵の文字数だけを出した（Opus は値を見ていない）。画面の手順を減らしたいという PO の求めに合わせて変えた。表の印の「一覧画面を Opus が読む」は行っていない。この違いは手順 4 の PR で PO に示す |
+| 2 | 2026-12-04 | ○ 前の環境（`env_01VNkNKD7nyQUT75tS4Cepvc`）が一覧から無くなっていたので、同じ名前・ネットワーク None で作り直した（`env_01URvjYV6PayNRhtttwCgsrd`）。ホストは case-api.salesanchor.jp（相談係の鍵）・app.salesanchor.jp（手順 1 の鍵）・raw.githubusercontent.com（ダミー）の 3 つ。codeload.github.com は画面が「GitHub にサインイン済みなので GitHub のホストには足せない」と断った。調べ係が読むのは raw だけ（指示書 §3-1）なので、付けない。PO が 3 つで環境を保存した（2026-12-04 PO「済」）。codeload を外すことは、この手順 4 の PR で PO の承認を受ける | PO の Chrome の画面を Opus が読んだ。RemoteTrigger の環境の一覧 |
 | 3 | 2026-12-04 10:28 | ○ 試しの routine `trig_015UyAgP4jiHNopp9mwVbCpJ`（リポジトリなし・コネクタ `[]`・`builtin_tools` は 2 か所とも Bash・Read・無効のまま）を run で 1 回。`count(up)`（`time=1796310000`）が HTTP 200・9。手元の読み取りの鍵で同じ時刻を読んだ数も 9 | 実行記録 session `cse_01HHUUpS2M4ccmwxeAKKNTsw` |
 
-- 手順 3 で、§10 の未確認のうち「app.salesanchor.jp に secret を付けたとき Grafana の道に届くか」は届くと分かった。道具を Bash・Read の 2 つにした組み合わせは、get で 2 か所とも 2 つだけ・実行で Bash を使えたことまで確かめた。
+- 手順 3 で確かめたことは §10 に移した。
