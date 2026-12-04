@@ -172,6 +172,8 @@
 
 ## 12. 手順の進み（実物の記録）
 
+現在地の根拠（recon）はこの設計書 §2（`docs/handoff/ai-ops-247/investigator-routine-design.md`）。対象の ADR は ADR-1012。
+
 | 順 | 日時（JST） | 結果 | 根拠 |
 |---|---|---|---|
 | 1 | 2026-12-04 | ○ グラフの係 `ai-cloud-investigator`（id 3）が役割 Viewer。鍵は期限 90 日で作り、値は PO の Mac のクリップボードにだけ入れた | prod2 の Grafana の API で係の役割を読んだ（鍵の値は画面に出していない） |
