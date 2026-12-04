@@ -31,6 +31,9 @@ DAYS = 7
 K0_TARGET = 20
 K0_SKIP_REASONS = ("agent_id", "transcript_path", "transcript_unparsable")  # consent_check.py が H を読む前に返す理由（design §15-3）。見張りの理由名を変えるときはここも直す
 K0_WINDOW_SEC = 30 * 60  # consent_check.py の WINDOW（30 分）と同じ秒数（design §16-3(a)）。見張りの WINDOW を変えるときはここも直す
+_FALLBACK_WINDOW_SEC = 1800  # 見張りの WINDOW（Bash・[同意票] の30分）の書き写し。_consent_windows() が読めないときだけ使う
+_FALLBACK_WINDOW_SCREEN_SEC = 3600  # 見張りの WINDOW_SCREEN（画面同意票の60分）の書き写し。同上
+_WINDOWS_COPIED = False  # 直前の k0_delays・k79_counts が書き写しの値で数えたか（報告の文に出す）
 TZ_RE = re.compile(r"(?:Z|[+-]\d{2}:?\d{2})$")  # 時差の付いた時刻か（--prod-logins と --audit --until で共有。design §16-7 K76）
 
 
@@ -407,6 +410,26 @@ def _k0_age_sec(true_prev, p):
     return (now - true_prev[2]).total_seconds()
 
 
+def _consent_windows():
+    """(Bash の窓の秒, 画面の窓の秒, 書き写しか)。見張りの consent_check.py から読む。読めなければ控えの値と True。
+    呼ぶ時に読む（install-guard.sh が consent-audit.py を読み込むため、読み込みの時には読まない）。"""
+    try:
+        import importlib.util
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "handoff",
+                            "conversation-consent", "hooks", "consent_check.py")
+        spec = importlib.util.spec_from_file_location("consent_check_for_audit", path)
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        return m.WINDOW.total_seconds(), m.WINDOW_SCREEN.total_seconds(), False
+    except Exception:
+        return _FALLBACK_WINDOW_SEC, _FALLBACK_WINDOW_SCREEN_SEC, True
+
+
+def _window_for_probe(p, bash_sec, screen_sec):
+    """probe の kind が chrome なら画面の窓、それ以外（kind なしを含む）は Bash の窓。"""
+    return screen_sec if p.get("kind") == "chrome" else bash_sec
+
+
 def k0_delays(home, events):
     """K0（design §2・§16-3(a)）: 後から見て直前の人の入力が typed の「1」だった呼び出しの数と、そのうち遅れの数。
 
@@ -415,6 +438,8 @@ def k0_delays(home, events):
     「1」の timestamp から probe の now までが K0_WINDOW_SEC を超えるものは数えず expired に入れる（ちょうどは数える）。
     どちらかの時刻が読めないものは今どおり数える。
     """
+    global _WINDOWS_COPIED
+    bash_sec, screen_sec, _WINDOWS_COPIED = _consent_windows()
     total = delays = skipped = delays_no_h = expired = 0
     for p, true_prev in _k0_true_prevs(home, events):
         if p.get("reason") in K0_SKIP_REASONS:
@@ -422,7 +447,7 @@ def k0_delays(home, events):
             continue
         if true_prev and true_prev[1]:
             age = _k0_age_sec(true_prev, p)
-            if age is not None and age > K0_WINDOW_SEC:
+            if age is not None and age > _window_for_probe(p, bash_sec, screen_sec):
                 expired += 1
                 continue
             total += 1
@@ -440,6 +465,8 @@ def k79_counts(home, events):
     「1」の timestamp か probe の now が読めないものは target に入れない（30 分以内と言えないため）。
     missed は reason が no_human_input か no_assistant_text のもの。
     """
+    global _WINDOWS_COPIED
+    bash_sec, screen_sec, _WINDOWS_COPIED = _consent_windows()
     target = missed = 0
     for p, true_prev in _k0_true_prevs(home, events):
         if "read_bytes" not in p:
@@ -447,7 +474,7 @@ def k79_counts(home, events):
         if not (true_prev and true_prev[1]):
             continue
         age = _k0_age_sec(true_prev, p)
-        if age is None or age > K0_WINDOW_SEC:
+        if age is None or age > _window_for_probe(p, bash_sec, screen_sec):
             continue
         target += 1
         if p.get("reason") in ("no_human_input", "no_assistant_text"):
@@ -931,7 +958,8 @@ def consent_ticket_has_hash(home, sha, h, used):
                         for b in (r.get("message", {}).get("content") or []):
                             if isinstance(b, dict) and b.get("type") == "text":
                                 t = b.get("text", "")
-                                if hashlib.sha256(t.encode("utf-8")).hexdigest() == sha and h in t:
+                                if hashlib.sha256(t.encode("utf-8")).hexdigest() == sha and h in t \
+                                        and _parse_ticket_ops(t) is not None:  # [同意票] だけ（画面同意票は権限の根拠にしない）
                                     return True
                     except Exception:
                         pass
@@ -2087,14 +2115,15 @@ def run_audit(home, now, with_permissions, out, commit=False, gh_view=None, git_
             % (e.get("ts", "?"), e.get("hook", "?"), e.get("condition", "?"),
                e.get("cmd_sha", "不明"), e.get("cmd_len", "不明")))
     out("3. 許可券の消費: %s" % (", ".join("%s=%d" % kv for kv in sorted(permit.items())) or "0 件"))
-    out("K0: 直前の人の入力が typed の「1」だった呼び出し %d 件のうち、遅れ %d 件（うち見張りが入力を見つけられなかった %d 件）（目標: %d 件たまった時点で遅れ0）／H を読む前に止めた呼び出しで除外 %d 件／30分を過ぎて外した %d 件"
-        % (total, delays, k0_delays_no_h, K0_TARGET, k0_skipped, k0_expired))
+    out("K0: 直前の人の入力が typed の「1」だった呼び出し %d 件のうち、遅れ %d 件（うち見張りが入力を見つけられなかった %d 件）（目標: %d 件たまった時点で遅れ0）／H を読む前に止めた呼び出しで除外 %d 件／窓（Bash 30分・画面60分）を過ぎて外した %d 件%s"
+        % (total, delays, k0_delays_no_h, K0_TARGET, k0_skipped, k0_expired,
+           "（窓は書き写しの値）" if _WINDOWS_COPIED else ""))
     if total >= K0_TARGET:
         out("K0 判定: %s" % ("○" if delays == 0 else "×（案 F に切り替える設計に戻す）"))
     else:
         out("K0 判定: 対象が %d 件に届くまで保留" % K0_TARGET)
-    out("K79: 読む範囲を広げた後の呼び出しで、30分以内の『1』があったのに見張りが見つけられなかった %d 件（対象 %d 件）"
-        % (k79_missed, k79_target))
+    out("K79: 読む範囲を広げた後の呼び出しで、窓（Bash 30分・画面60分）以内の『1』があったのに見張りが見つけられなかった %d 件（対象 %d 件）%s"
+        % (k79_missed, k79_target, "（窓は書き写しの値）" if _WINDOWS_COPIED else ""))
     changes, n_reasons = 0, 0
     if with_permissions:
         changes, n_reasons = run_permissions(home, out, now, commit, gh_view, git_run)
