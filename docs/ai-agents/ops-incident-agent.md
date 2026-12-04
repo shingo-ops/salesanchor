@@ -120,10 +120,10 @@
   - 追加の 7 種（PO 承認済み 2026-11-21「1」）: §3-7 ViewerInventoryStale（5 件）・§3-8 RecoveryCheckFailed（5 件）・§3-9 CeleryHeartbeatStale（4 件）・§3-10 ContainerStateStale（4 件）・§3-11 BackendWorkerSaturated（4 件）・§3-12 CeleryQueueBacklog（3 件）・§3-13 BackupTimestampAbsent（1 件）。§3-7〜§3-13 で新しく使う数の名前と札の値は、2026-11-20T15:50Z ごろに本番の Prometheus（prod2 の中から読むだけ）で全部あった。`ALERTS` と、§3-6 と同じ式の数（`http_request_duration_seconds_bucket`）は、このときは数えていない（§3-2〜§3-6 で前から使っている名前）。
   - ログイン失敗の 2 種（BruteForceAttempt・SustainedAuthFailure）は、鳴る条件の見直し（順番 8）が本番に出た後に書く（要件 C4）。
 - 見張りの条件の正本は `monitoring/prometheus/alert_rules.yml`、人向けの手順は `docs/runbooks/alerts.md`。この節は条件を書き写さない。行番号だけを指す。
-- 使う前に揃える前提（まだ揃っていない。揃うまで、この節で AI を起こさない）:
-  - P-1 サーバーが AI を起こす仕組み（段階4 の実装）。
-  - P-2 調べ係の環境 ops-investigate-3 にグラフの鍵を足す。今の環境の鍵は、相談係の入口（case-api.salesanchor.jp）とダミー 2 つだけ（`docs/handoff/ai-ops-247/card-stage4-bin1.md:57-59`）。鍵はクラウド専用の読み取りの鍵（Viewer）を新しく作る（`docs/handoff/ai-ops-247/stage4-requirements.md` の U4 の行）。
-  - P-3 グラフの数を読む道を、クラウドの調べ係の環境から 1 回試す。道の形は Grafana の公式資料（`GET /api/datasources/proxy/uid/:uid/*`。Context7 で 2026-11-20 確認）による。手元の読み取りの鍵では、2026-11-19T16:40Z に下の §3-1 の道で `count(up)` が 200・9 を返した。§3-2〜§3-6 で使う数の名前も、同じ時刻に全部あった。データ元の識別名を `prometheus` にした道は 404（`docs/runbooks/claude-monitor-access.md:87` の例はこの形で、今は通らない）。
+- 使う前に揃える前提（2026-12-04 に 3 つとも揃った）:
+  - P-1 サーバーが AI を起こす仕組み（段階4 の実装）。main にある: 守衛の口と migration（PR #5868）・中継（PR #5897）・起こし役と守衛の unit（PR #5901）。
+  - P-2 調べ係の環境 ops-investigate-3 にグラフの鍵を足した（2026-12-04）。鍵はクラウド専用の読み取りの鍵（Viewer）を新しく作った（`docs/handoff/ai-ops-247/stage4-requirements.md` の U4 の行）。環境は同じ名前で作り直した。鍵の付くホストは、相談係の入口（case-api.salesanchor.jp）・グラフ（app.salesanchor.jp）・raw.githubusercontent.com（ダミー）の 3 つ。codeload.github.com は、画面が GitHub のホストを受け付けなかったので付けていない。調べ係がコードを読むのは raw.githubusercontent.com だけ（§3-1）。
+  - P-3 グラフの数を読む道を、クラウドの調べ係の環境から 1 回試した。2026-12-04 に §3-1 の道で `count(up)`（`time=1796310000` に固定）が 200・9 を返し、手元の読み取りの鍵で同じ時刻を読んだ数 9 と同じだった（記録は `docs/handoff/ai-ops-247/investigator-routine-design.md` §12）。道の形は Grafana の公式資料（`GET /api/datasources/proxy/uid/:uid/*`。Context7 で 2026-11-20 確認）による。§3-2〜§3-6 で使う数の名前は、2026-11-19T16:40Z に全部あった。データ元の識別名を `prometheus` にした道は 404（`docs/runbooks/claude-monitor-access.md:87` の例はこの形で、今は通らない）。
 - 種類を足すとき・直すときは、この正本を直す PR を出す。直した PR の審査と PO の承認が済むまで、新しい中身で AI を起こさない。
 
 ### 3-1. どの種類にも共通の決まり
