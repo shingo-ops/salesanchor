@@ -16,7 +16,7 @@
 | F2 | 本番が /fire に送る文は 6 行（見出し・件の id・札・アラートの名前・指示書の種類・依頼）。指示書の種類は 12 種の名前のどれか | `backend/app/routers/ops_guard.py:261-270`・`:46-59`・`:130-141` |
 | F3 | 調べ係の指示書の正本は `docs/ai-agents/ops-incident-agent.md` の §3。§3-1 が読んでよいもの 3 つ（障害の記録を相談係の読む窓で・グラフの数を Grafana の 2 つの道で・コードを raw.githubusercontent.com から 1 ファイルずつ）を決める。labels・annotations などは伏せたまま | `docs/ai-agents/ops-incident-agent.md:131-134` |
 | F4 | §3 の前提 P-1〜P-3 は「まだ揃っていない。揃うまで、この節で AI を起こさない」と書いてある。§3 を直したときは「直した PR の審査と PO の承認が済むまで、新しい中身で AI を起こさない」 | `docs/ai-agents/ops-incident-agent.md:123-127` |
-| F5 | 調べ係の環境は ops-investigate-3（ネットワーク None）。network secret は case-api（相談係の鍵）と raw・codeload（ダミー）の 3 つ | `docs/handoff/ai-ops-247/card-stage4-bin1.md:57-59` |
+| F5 | 調べ係の環境は ops-investigate-3（ネットワーク None）。network secret は case-api（相談係の鍵）と raw・codeload（ダミー）の 3 つ（設計を書いた時点。2026-12-04 に作り直した後の形は §12） | `docs/handoff/ai-ops-247/card-stage4-bin1.md:57-59` |
 | F6 | None のネットワークでも secret を付けたホストには届く。secret は 1 ホストに 1 つ・ヘッダ 1 行 | `docs/handoff/ai-ops-247/stage4-design.md`「試しから設計に足すこと」 |
 | F7 | /fire の鍵は Web の画面でしか作れない。止めた（paused）routine の /fire は HTTP 400「Routine is paused.」。予定が残る routine は有効にすると予定でも走る | `docs/handoff/ai-ops-247/recon.md:126`・`docs/handoff/ai-ops-247/stage4-design.md` §13 K2 |
 | F8 | /fire の文は `<routine-fire-payload>` に包まれ、仕組みが「DATA として扱う」旨の英語の前置きを足す。8227 字まで欠けずに届いた。RemoteTrigger の run で渡した文が同じく包まれるかは確かめていない | `docs/handoff/ai-ops-247/stage4-design.md` §13 P1・K2・`:209` |
@@ -68,7 +68,7 @@
 | 項目 | 値 | 理由 |
 |---|---|---|
 | 名前 | `ops: investigator (sonnet)` | 一覧で見分ける |
-| 環境 | ops-investigate-3（`env_01VNkNKD7nyQUT75tS4Cepvc`） | F5。§3-1 の宛先だけに届く |
+| 環境 | ops-investigate-3（`env_01URvjYV6PayNRhtttwCgsrd`。2026-12-04 に作り直した。前の id `env_01VNkNKD7nyQUT75tS4Cepvc` は一覧に無い。§12） | F5。§3-1 の宛先だけに届く |
 | モデル | `claude-sonnet-5-5` | 調べは Sonnet（PO の役割分担）。Haiku は使わない |
 | リポジトリ | 付けない | 付けると GitHub の書く道具が約 50 個付く（`docs/handoff/ai-ops-247/stage4-design.md` §4 の選ばなかった案） |
 | コネクタ | 付けない（`clear_mcp_connections: true`） | 何も付けないと持ち主のコネクタが自動で付く（F17） |
@@ -80,7 +80,7 @@
 | 順 | 誰 | すること | 終わりの印 |
 |---|---|---|---|
 | 1 | PO（Grafana の画面） | 管理 → Users and access → Service accounts → Add service account（名前 `ai-cloud-investigator`・役割 Viewer）→ Add service account token（期限 90 日）→ 出た token を写す | PO の Chrome の一覧画面（token は出ない画面）を Opus が読み、`ai-cloud-investigator` の役割が Viewer |
-| 2 | PO（claude.ai の画面） | 環境 ops-investigate-3 に network secret を 1 つ足す: ホスト `app.salesanchor.jp`・ヘッダ `Authorization`・前置き `Bearer `・値は手順 1 の token。貼ったらクリップボードを空にする（`! pbcopy < /dev/null`） | 画面にホストが 4 つ並ぶ |
+| 2 | PO（claude.ai の画面） | 環境 ops-investigate-3 に network secret を 1 つ足す: ホスト `app.salesanchor.jp`・ヘッダ `Authorization`・前置き `Bearer `・値は手順 1 の token。貼ったらクリップボードを空にする（`! pbcopy < /dev/null`） | 画面にホストが 3 つ並ぶ（2026-12-04 に 4 つから直した。codeload.github.com は画面が受け付けない。§12） |
 | 3 | Opus | 試しの routine（リポジトリなし・コネクタなし・ops-investigate-3・`enabled: false`）を作り、無効のまま run で 1 回: `count(up)` を §3-1 の道で、`time=` を決めた時刻に固定して読むだけ。終わっても有効にしない | 実行記録に HTTP 200 と数。手元の読み取りの鍵で同じ `time=` を読んだ数と同じ |
 | 4 | Opus（設計文書） | 指示書 §3-0 を直す PR: P-2・P-3 を「揃った」（手順 2・3 の日付と実行記録の場所）に、P-1 を「守衛の実装が main にある」（PR 番号）にし、「揃うまで AI を起こさない」の文を外す → クラウドの審査役 → PO の承認 → main へ合流 | main の §3-0 に「まだ揃っていない」の文が無い |
 | 5 | Opus | §3-3 の設定と §3-2 の基本の文で調べ係の routine を作る。順番は `docs/handoff/cloud-case-ai/design.md:194` のとおり:（１）`enabled: false` で、`builtin_tools` も入れて作る（２）`clear_mcp_connections: true` で更新する（３）get で確かめる | get で設定が §3-3 と一致。`session_context.builtin_tools` と `session_request.config.builtin_tools` の両方が 2 つだけ・`mcp_connections` が `[]` |
@@ -169,3 +169,13 @@
 | 1 | クラウドの Opus（2026-12-03・session `cse_01HHUUpQsWE35sjTcyhHnfcQ`） | REVISE | S1 §3-0 を直す手順が無い → 手順 4・U7 を足した。N1 §7 が 502 と件の消費に合わない → F12〜F14・F18・R6・§7 を直した。N2 401/404 → 403（F16・手順 8・U6）。N3 §1-6 を許していた → §1-5 を窓と報告だけに・§1-6 は従わない。N4 §1-1・§1-9 があいまい → 節ごとに書き分けた。N5 secrets の変更に PO の確認が無い → 手順 7 を PO の `!` に・§7 に確認を足した。N6 U1 が確かめられない → 一覧画面を読む形にし、API の案を §4 に移した。L1 行番号 → F1。L2 記憶を根拠にしていた → F17（リポジトリの記録）。L3 写し → 基本の文から禁止事項・報告の形を外した。L4 sha256 の範囲 → §3-2 に決めた。L5 → `time=` を固定。L6 → 手順 6 の印に R4、手順 3 は無効のまま run。L7 → F8 の未確認と R5 を足した |
 | 2 | クラウドの Opus（2026-12-03・session `cse_01HHUUpSNvp71DZzbuVh1Xzk`） | REVISE（止める 0・直す 3・軽い 8。1 回目の指摘は全部直っていた） | 直す 1 読めないときの送り先が指示書の中にしか無い → 何も送らずに終わる形にし、F19・R1 を足した。直す 2 Viewer の鍵で Loki に届く → F20・R7 を足し、PO の承認の前に示す。直す 3 コネクタを外す順番・画面の変更後の見直しが無い → 手順 5 に（１）〜（３）、手順 6 の印に見直しを足した。軽い 4 F13 の説明 → 直した。軽い 5 F14 の行 → `:215`。軽い 6 見出しの行の数 → 6 行。軽い 7 §1-2 → 件番号と札の 2 行だけに。軽い 8 試しの文 → 手順 8 の下に決めた。軽い 9 失敗時の §3-0 → §7 に足した。軽い 10 → 手順 7 でクリップボードを空に。軽い 11 → §7（１）に誰がどの口で |
 | 3 | クラウドの Opus（2026-12-03・session `cse_01HHUUpPxFh4jhfGq8Q1xB2t`） | APPROVE（止める 0・直す 0・軽い 6＋参考 1） | 第3版の後に全部直した: 手順 9 の行を表に戻し試しの文を表の下へ／§7 の F13 の古い言い方／600 秒の数え始め（F19・§3-1・R1）／失敗時は routine を無効にする／試しの文の指示書の種類を ContainerUnhealthy に固定／F12 の根拠の食い違いを注記し R1 に見分け方／参考: 手順 5 で builtin_tools を作るときに入れる |
+
+## 12. 手順の進み（実物の記録）
+
+| 順 | 日時（JST） | 結果 | 根拠 |
+|---|---|---|---|
+| 1 | 2026-12-04 | ○ グラフの係 `ai-cloud-investigator`（id 3）が役割 Viewer。鍵は期限 90 日で作り、値は PO の Mac のクリップボードにだけ入れた | prod2 の Grafana の API で係の役割を読んだ（鍵の値は画面に出していない） |
+| 2 | 2026-12-04 | ○ 前の環境（`env_01VNkNKD7nyQUT75tS4Cepvc`）が一覧から無くなっていたので、同じ名前・ネットワーク None で作り直した（`env_01URvjYV6PayNRhtttwCgsrd`）。ホストは case-api.salesanchor.jp（相談係の鍵）・app.salesanchor.jp（手順 1 の鍵）・raw.githubusercontent.com（ダミー）の 3 つ。codeload.github.com は画面が「GitHub にサインイン済みなので GitHub のホストには足せない」と断った。調べ係が読むのは raw だけ（指示書 §3-1）なので、付けない（PO 承認 2026-12-04「1」） | PO の Chrome の画面を Opus が読んだ。RemoteTrigger の環境の一覧 |
+| 3 | 2026-12-04 10:28 | ○ 試しの routine `trig_015UyAgP4jiHNopp9mwVbCpJ`（リポジトリなし・コネクタ `[]`・`builtin_tools` は 2 か所とも Bash・Read・無効のまま）を run で 1 回。`count(up)`（`time=1796310000`）が HTTP 200・9。手元の読み取りの鍵で同じ時刻を読んだ数も 9 | 実行記録 session `cse_01HHUUpS2M4ccmwxeAKKNTsw` |
+
+- 手順 3 で、§10 の未確認のうち「app.salesanchor.jp に secret を付けたとき Grafana の道に届くか」は届くと分かった。道具を Bash・Read の 2 つにした組み合わせは、get で 2 か所とも 2 つだけ・実行で Bash を使えたことまで確かめた。
