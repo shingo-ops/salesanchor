@@ -5,6 +5,8 @@
 
 親: [../../specs/meta-integration/README.md](../../specs/meta-integration/README.md)
 現在地の記録: [recon.md](./recon.md)
+recon: docs/handoff/meta-integration-whatsapp-groups/recon.md
+対象ADR: ADR-095, ADR-098, ADR-119
 状態: **REVISE — 外部前提と業務ルールが未確定のため実装を開始しない**
 
 ## 1. 採用する形
@@ -62,6 +64,13 @@
 - 受入: G4/G5と、管理者・担当者・非担当者の実画面検証が○。
 
 ## 5. 受入条件と検証
+
+| 基準 | 検証方法 |
+|---|---|
+| KGI G1〜G6を実装へ進める条件が揃う | §3のP1〜P7を証跡またはPO決定で全て確定し、§4便1の実機検証を通す |
+| 会話本文のSSOTが増えない | migrationとコードレビューで、本文を`meta_messages`だけに書くことを確認する |
+| IDの役割が混ざらない | webhook fixtureで`group_id`、参加者BSUID、`lead_channels.external_id`を別の値として検査する |
+| テナント境界を越えない | RLS・API権限テストと、別テナント実機アカウントの閲覧不可確認を行う |
 
 | 条件 | 自動検証 | 人の実機検証 |
 |---|---|---|
