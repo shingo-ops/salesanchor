@@ -5,11 +5,11 @@
 
 - あるべき姿（PO の言葉のみ・正本）: [ideal-state.md](./ideal-state.md)
 - KGI（合格の見方）: [kgi.md](./kgi.md)
-- ステータス: 段1（WhatsApp の送受信＋広告フォームのリード）の KGI を PO 承認（2026-11-30）。送り事項5件の答えを記録（2026-12-02、kgi.md）。次は便1-A（WhatsApp）の recon（まだ無し）。実装は Messenger/Instagram の審査（2026-11-23 申請・審査中）が通ってから始める。
+- ステータス: 段1（WhatsApp の送受信＋広告フォームのリード）の KGI を PO 承認（2026-11-30）。WhatsApp は、顧客・管理者・担当者が参加する専用グループを中心にする方針を PO が合意（2026-12-16）。Groups API の必須条件と現行実装を照合した recon を開始した。実装開始は、Meta 側の利用資格・招待テンプレート・実機Webhookを確認してからとする。
 
 ## 子文書（この仕様書にぶら下がる文書）
 - この仕様書を作ったときの記録: [recon](../../handoff/meta-integration-spec-bin1-kgi/recon.md)・[design](../../handoff/meta-integration-spec-bin1-kgi/design.md)
-- 段1の recon.md・design.md は `docs/handoff/meta-integration-bin1/` に作る予定（まだ無し）。
+- WhatsApp グループの recon・design: [recon](../../handoff/meta-integration-whatsapp-groups/recon.md)・[design](../../handoff/meta-integration-whatsapp-groups/design.md)
 - 過去の調べ（WhatsApp・2026-10）: [../../handoff/whatsapp-intake/README.md](../../handoff/whatsapp-intake/README.md)
 
 ## 関連 ADR
