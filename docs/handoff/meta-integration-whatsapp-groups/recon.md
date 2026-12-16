@@ -52,6 +52,12 @@
 
 ローカルで `bash scripts/smoke/external-meta.sh --dry-run` を実行した結果、`META_APP_ID`・`META_APP_SECRET`・`META_PAGE_ID` は未設定だった。このスクリプトはPage/Instagram向けで、WABA、OBA、WhatsApp電話番号、Groups API利用資格、テンプレート承認、Groups用Webhook購読を検査しない。
 
+2026-12-16 に本番環境を**読取りだけ**で確認した。秘密値は表示・保存していない。
+
+- 環境にあるMeta関連設定は、App、OAuth、Page、Webhook確認用だけだった。`WHATSAPP_`で始まる設定は0件だった。
+- Meta Graph APIのApp購読は`page`と`instagram`だけだった。`whatsapp_business_account`の購読は0件だった。
+- したがって、現在の本番環境にはWhatsApp電話番号、WABA接続、WhatsApp用Webhookのいずれも配線されていない。この確認はGroups APIの利用資格を否定するものではないが、Sales AnchorからGroups APIを呼べる状態ではないことを証明する。
+
 したがって、次は**未確認**であり、Meta認証が済んだ事実から推測してはならない。
 
 1. tenant006の会社番号がOBAかつCloud API番号か。
