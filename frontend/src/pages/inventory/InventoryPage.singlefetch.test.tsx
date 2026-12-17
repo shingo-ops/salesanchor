@@ -41,21 +41,15 @@ const renderPage = () =>
   render(<I18nextProvider i18n={instance}><MemoryRouter><InventoryPage /></MemoryRouter></I18nextProvider>);
 
 describe('InventoryPage single fetch on open', () => {
-  it('does not call /inventory until saved filters resolve, then calls once with the saved filters', async () => {
-    const filters = defer<unknown>();
+  it('calls /inventory without reading the removed personal settings endpoint', async () => {
     mock.get.mockImplementation((url: string) => {
       if (url === '/me/permissions') return Promise.resolve({ permissions: [] });
       if (url === '/products/tcg-types') return Promise.resolve([]);
-      if (url === '/me/inventory-filters') return filters.promise;
+      if (url === '/inventory/shared-settings') return Promise.resolve({ hidden_columns: [], custom_conditions: [] });
       if (url.startsWith('/inventory?')) return Promise.resolve(listOf('r1'));
       return Promise.reject(new Error(`Unexpected GET ${url}`));
     });
     renderPage();
-    await waitFor(() => expect(mock.get.mock.calls.some(([u]) => u === '/me/inventory-filters')).toBe(true));
-    await new Promise((r) => setTimeout(r, 30));
-    expect(inventoryCalls()).toHaveLength(0);
-
-    filters.resolve({ enabled: true, merge_same_post: false, hidden_supplier_ids: [1], hidden_categories: [], hidden_columns: [] });
     await screen.findByTestId('inventory-row-r1');
     await new Promise((r) => setTimeout(r, 30));
     const calls = inventoryCalls();
@@ -63,13 +57,14 @@ describe('InventoryPage single fetch on open', () => {
     expect(calls[0]).toContain('merge_same_post=false');
     expect(calls[0]).not.toContain('hide_supplier_ids');
     expect(calls[0]).not.toContain('supplier_ids');
+    expect(mock.get.mock.calls.some(([u]) => u === '/me/inventory-filters')).toBe(false);
   });
 
-  it('still calls /inventory once with defaults when saved filters fail', async () => {
+  it('still calls /inventory once with defaults when shared settings fail', async () => {
     mock.get.mockImplementation((url: string) => {
       if (url === '/me/permissions') return Promise.resolve({ permissions: [] });
       if (url === '/products/tcg-types') return Promise.resolve([]);
-      if (url === '/me/inventory-filters') return Promise.reject(new Error('boom'));
+      if (url === '/inventory/shared-settings') return Promise.reject(new Error('boom'));
       if (url.startsWith('/inventory?')) return Promise.resolve(listOf('r1'));
       return Promise.reject(new Error(`Unexpected GET ${url}`));
     });
@@ -88,14 +83,15 @@ describe('InventoryPage single fetch on open', () => {
     mock.get.mockImplementation((url: string) => {
       if (url === '/me/permissions') return Promise.resolve({ permissions: [] });
       if (url === '/products/tcg-types') return Promise.resolve([]);
-      if (url === '/me/inventory-filters') return Promise.resolve({ enabled: false, merge_same_post: true });
+      if (url === '/inventory/shared-settings') return Promise.resolve({ hidden_columns: [], custom_conditions: [] });
       if (url.startsWith('/inventory?')) { n += 1; return n === 1 ? first.promise : second.promise; }
       return Promise.reject(new Error(`Unexpected GET ${url}`));
     });
     renderPage();
     await waitFor(() => expect(inventoryCalls()).toHaveLength(1));
-    fireEvent.click(screen.getByTestId('inventory-settings-open'));
-    fireEvent.click(await screen.findByTestId('inventory-merge-toggle'));
+    // 最初の応答が未着なので fresh toggle はまだ無効。検索は応答待ちに依存せず、
+    // 2本目の要求を作れるため、古い応答を捨てる契約をそのまま検証する。
+    fireEvent.change(screen.getByTestId('inventory-search'), { target: { value: 'new' } });
     await waitFor(() => expect(inventoryCalls()).toHaveLength(2));
 
     second.resolve(listOf('new'));
@@ -110,7 +106,7 @@ describe('InventoryPage single fetch on open', () => {
     mock.get.mockImplementation((url: string) => {
       if (url === '/me/permissions') return Promise.resolve({ permissions: [] });
       if (url === '/products/tcg-types') return Promise.resolve([]);
-      if (url === '/me/inventory-filters') return Promise.resolve({ enabled: false, merge_same_post: false, hidden_supplier_ids: [], hidden_categories: [], hidden_columns: [] });
+      if (url === '/inventory/shared-settings') return Promise.resolve({ hidden_columns: [], custom_conditions: [] });
       if (url.startsWith('/inventory?')) {
         return Promise.resolve({ ...listOf('r1'), suppliers: [{ id: 3, name: 'S' }, { id: 4, name: 'T' }] });
       }

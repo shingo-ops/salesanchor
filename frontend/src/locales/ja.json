@@ -1660,10 +1660,18 @@
     "settings": {
       "open": "在庫表の設定を開く",
       "title": "在庫表の設定",
+      "sharedDescription": "この設定は会社の在庫表を使う全員に反映されます。",
+      "columns": "表示する列",
       "mergeSamePost": "同じ投稿の行をまとめる",
       "mergeSamePostNote": "同じ投稿・同じ商品・同じ状態の行を1行にまとめて表示します。",
       "on": "ON",
       "off": "OFF"
+    },
+    "customConditions": {
+      "select": "カスタム条件",
+      "manage": "カスタム条件",
+      "name": "条件名",
+      "add": "条件を保存"
     },
     "mergedCount": "{{count}}行分",
     "windowUnlimited": "掲載期間の制限なしで表示しています。",
