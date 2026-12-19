@@ -75,7 +75,7 @@ DB全体の件数やIDを固定値として仮定しない。SQLが実行開始�
 |---|---|
 | PR前 | backend schema/router、frontend Drawer/部分適用/権限、旧API呼出し0件、migrationの構造専用検査、RLS回帰、モバイル回帰が緑 |
 | main deploy | 構造migrationだけがrunnerで実行され、backup・deploy・health checkが緑。ここではpermission追加・個人行削除は起きない |
-| data-change 1 | `00_precheck_read.sql` → `01_dryrun.sql` → `01_apply.sql` → `02_verify_read.sql` を記録。途中不一致ならapplyしない |
+| data-change 1 | `docs/handoff/inventory-custom-conditions/data-change-1-permission/00_precheck_read.sql` → `docs/handoff/inventory-custom-conditions/data-change-1-permission/01_dryrun.sql` → `docs/handoff/inventory-custom-conditions/data-change-1-permission/01_apply.sql` → `docs/handoff/inventory-custom-conditions/data-change-1-permission/02_verify_read.sql` を記録。途中不一致ならapplyしない |
 | data-change 2 | 旧配線不在とbackupを確認後、同じ順で全行削除を記録。途中不一致ならapplyしない |
 | 人の確認 | tenant_001で、管理者の保存/編集/削除、権限なしの選択だけ、PC配置、モバイル回帰、個人設定未復活を確認してevidence registryへ記録 |
 

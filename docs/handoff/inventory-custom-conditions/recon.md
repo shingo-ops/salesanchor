@@ -18,7 +18,7 @@
 
 | 観点 | [実績] |
 |---|---|
-| 個人設定の場所 | `/Users/tanizawashingo/worktrees/salesanchor/release-inventory-custom-conditions/migrations/20260602_190000_create_user_inventory_filters.sql:17-22` は `public.user_inventory_filters` を作成する。`/Users/tanizawashingo/worktrees/salesanchor/release-inventory-custom-conditions/backend/app/routers/me_inventory_filters.py:113-153` は同表へ upsert する。 |
+| 個人設定の場所 | `migrations/20260602_190000_create_user_inventory_filters.sql:17-22` は `public.user_inventory_filters` を作成する。今回削除する旧routerは同表へupsertしていた。 |
 | 個人設定の画面配線 | `/Users/tanizawashingo/worktrees/salesanchor/release-inventory-custom-conditions/frontend/src/pages/inventory/InventoryPage.tsx:301-383` は旧GET/PATCHを呼ぶ。行削除だけでは画面操作で復活するため、APIと呼出しの両方を外す必要がある。 |
 | 会社設定の場所 | 現在のコミット `806765620` の `/Users/tanizawashingo/worktrees/salesanchor/release-inventory-custom-conditions/migrations/20261216_100000_add_inventory_shared_settings.sql:1-8` は列追加に加えて `public.permissions` INSERT と個人設定全DELETEを含む。これはADR-1007の構造専用原則に反するため、後2者をmigrationから外す必要がある。 |
 | RLS | `/Users/tanizawashingo/worktrees/salesanchor/release-inventory-custom-conditions/migrations/20261107_160000_add_tenant_budget_settings_rls.sql:23-40` は `tenant_settings` を ENABLE/FORCE RLSにし、更新を自テナントまたは運営者文脈に限定する。今回変更・弱体化しない。 |
