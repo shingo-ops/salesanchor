@@ -19,7 +19,7 @@ recon: `docs/handoff/fix-payment-method-form-import/recon.md`
 | 入力欄は画面部品を読む | `frontend/src/pages/admin/PaymentMethodList.tsx` が `frontend/src/pages/admin/PaymentMethodForm.tsx` をimportすることを確認する。 |
 | 型・変換は従来どおり | `npx vitest run src/pages/admin/paymentMethodForm.test.ts` が通る。 |
 | アプリ起動時のexportエラーがない | Viteで画面を起動し、`/management-center/staff` を開く。 |
-| メニュー機能を妨げない | ブロックされていた `frontend/tests-e2e/management-center-menu.spec.ts` を、メニューPRで再実行して通す。 |
+| メニュー機能を妨げない | ブロックされていた管理センターのメニューE2Eを、メニューPRで再実行して通す。 |
 | 配布用ビルドで検出可能 | `npm run build` が通る。 |
 
 ## 変更しないこと
@@ -32,4 +32,4 @@ recon: `docs/handoff/fix-payment-method-form-import/recon.md`
 
 ## 維持の仕組み
 
-守り手: `npm run build` がTypeScriptとViteのモジュール解決を毎回検証する。`frontend/src/pages/admin/paymentMethodForm.test.ts` は型・変換の責務が変わらないことを検証する。管理センターのPRでは `frontend/tests-e2e/management-center-menu.spec.ts` を再実行し、アプリの起動経路まで検証する。
+守り手: `npm run build` がTypeScriptとViteのモジュール解決を毎回検証する。`frontend/src/pages/admin/paymentMethodForm.test.ts` は型・変換の責務が変わらないことを検証する。管理センターのPRでは管理センターのメニューE2Eを再実行し、アプリの起動経路まで検証する。
