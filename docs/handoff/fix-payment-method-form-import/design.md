@@ -2,6 +2,8 @@
 
 recon: `docs/handoff/fix-payment-method-form-import/recon.md`
 
+対象ADR: ADR-1061（会社情報画面の振込先）・ADR-1079（振込先データの正本と版管理）。本便は両ADRが定めるDB/API/保存値を変えず、画面モジュールの解決だけを正す。
+
 ## 決定
 
 `frontend/src/pages/admin/PaymentMethodList.tsx` の画面部品のimportを `frontend/src/pages/admin/PaymentMethodForm.tsx` まで明示する。
@@ -14,7 +16,7 @@ recon: `docs/handoff/fix-payment-method-form-import/recon.md`
 
 ## 受入基準
 
-| 成功条件 | 確認方法 |
+| 基準 | 検証方法 |
 | --- | --- |
 | 入力欄は画面部品を読む | `frontend/src/pages/admin/PaymentMethodList.tsx` が `frontend/src/pages/admin/PaymentMethodForm.tsx` をimportすることを確認する。 |
 | 型・変換は従来どおり | `npx vitest run src/pages/admin/paymentMethodForm.test.ts` が通る。 |
