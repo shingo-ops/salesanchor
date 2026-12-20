@@ -14,7 +14,7 @@
 
 ## 発生条件と根因
 
-`frontend/src/pages/admin/PaymentMethodList.tsx:20` が拡張子なしで `./PaymentMethodForm` を読み込む。macOSの大文字・小文字を区別しないファイルシステムでは、`frontend/src/pages/admin/PaymentMethodForm.tsx` と `frontend/src/pages/admin/paymentMethodForm.ts` が曖昧になる。Viteは `.ts` を先に解決し、型・変換用の後者から `PaymentMethodForm` という画面部品のexportを探すため、起動時に失敗する。
+`frontend/src/pages/admin/PaymentMethodList.tsx:20` が拡張子なしで `./PaymentMethodForm` を読み込む。macOSの大文字・小文字を区別しないファイルシステムでは、`frontend/src/pages/admin/PaymentMethodForm.tsx` と `frontend/src/pages/admin/paymentMethodForm.ts` が曖昧になる。ViteはTypeScriptファイルを先に解決し、型・変換用の後者から `PaymentMethodForm` という画面部品のexportを探すため、起動時に失敗する。
 
 再現した失敗:
 
@@ -22,7 +22,7 @@
 SyntaxError: The requested module '/src/pages/admin/PaymentMethodForm.ts' does not provide an export named 'PaymentMethodForm'
 ```
 
-`origin/main` に追跡されるのは `frontend/src/pages/admin/PaymentMethodForm.tsx` と `frontend/src/pages/admin/paymentMethodForm.ts` であり、画面部品と同じ大文字表記の `.ts` ファイルはない。macOS上で同名のように見えたのはファイルシステムの大文字・小文字を区別しない挙動であり、ファイルやデータが二重に存在する証拠ではない。
+`origin/main` に追跡されるのは `frontend/src/pages/admin/PaymentMethodForm.tsx` と `frontend/src/pages/admin/paymentMethodForm.ts` であり、画面部品と同じ大文字表記のTypeScriptファイルはない。macOS上で同名のように見えたのはファイルシステムの大文字・小文字を区別しない挙動であり、ファイルやデータが二重に存在する証拠ではない。
 
 ## 影響
 
