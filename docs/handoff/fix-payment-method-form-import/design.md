@@ -25,3 +25,11 @@ recon: `docs/handoff/fix-payment-method-form-import/recon.md`
 ## 変更しないこと
 
 保存先を増やさず、DB/APIへの変更、ハードコード、UI部品やデザイントークンへの変更を行わない。よってSSOTと既存デザインシステムへの影響はない。
+
+## 外部・過去事例の参照と我々への応用
+
+外部の事例は採用しない。根因と解決可能な設定は、このリポジトリの `frontend/tsconfig.json:9-10`、元の実装指示 `docs/handoff/viewer-contract-stage/card-2-2c3.md:31`、および実際のViteエラーで確認できるためである。本便では、責務を再設計・改名せず、許可済みの明示importでOS依存の候補選択だけを排除する。
+
+## 維持の仕組み
+
+守り手: `npm run build` がTypeScriptとViteのモジュール解決を毎回検証する。`frontend/src/pages/admin/paymentMethodForm.test.ts` は型・変換の責務が変わらないことを検証する。管理センターのPRでは `frontend/tests-e2e/management-center-menu.spec.ts` を再実行し、アプリの起動経路まで検証する。

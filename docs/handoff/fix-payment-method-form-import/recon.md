@@ -7,14 +7,14 @@
 | 事実 | 根拠 |
 | --- | --- |
 | 3ファイルは同時に新規作成された | commit `66f773570d83b7ca99f5506c1c8642e5f79b51f1`、2026-11-30 16:08:31 JST。PR #5879。 |
-| `PaymentMethodForm.tsx` は画面の入力欄 | `export function PaymentMethodForm` と、`card-2-2c3.md` D14「Modal の中の欄」。 |
-| `paymentMethodForm.ts` は型・変換 | 同D14「型・空の形・行⇔入力の変換・送る形」。`paymentMethodForm.test.ts` がこの変換を検証する。 |
-| `PaymentMethodList.tsx` は両者を組み合わせる | 同D14「SectionCard・Tabs・行の一覧・Modal・ConfirmModal」。同ファイル20行目で画面部品を、33行目で型・変換を読む。 |
-| データの保存先は重複していない | ADR-1079。振込先は `tenant_invoice_payment_methods` と銀行・Wiseの詳細表が正本で、B2B請求書は `payment_method_id` のみを持つ。 |
+| `PaymentMethodForm.tsx` は画面の入力欄 | `frontend/src/pages/admin/PaymentMethodForm.tsx:13-31` の入力用propsとexport。`docs/handoff/viewer-contract-stage/card-2-2c3.md:31` も「Modal の中の欄」と定める。 |
+| `paymentMethodForm.ts` は型・変換 | `frontend/src/pages/admin/paymentMethodForm.ts:1-12`。同D14は「型・空の形・行⇔入力の変換・送る形」と定め、`frontend/src/pages/admin/paymentMethodForm.test.ts:1-9` がこの変換を検証する。 |
+| `PaymentMethodList.tsx` は両者を組み合わせる | `docs/handoff/viewer-contract-stage/card-2-2c3.md:31` は「SectionCard・Tabs・行の一覧・Modal・ConfirmModal」と定める。同ファイル `frontend/src/pages/admin/PaymentMethodList.tsx:20-35` は画面部品と型・変換を読む。 |
+| データの保存先は重複していない | `docs/adr/ADR-1079-payment-method-versions.md:16-21`。振込先は `tenant_invoice_payment_methods` と銀行・Wiseの詳細表が正本で、B2B請求書は `payment_method_id` のみを持つ。 |
 
 ## 発生条件と根因
 
-`PaymentMethodList.tsx` が拡張子なしで `./PaymentMethodForm` を読み込む。macOSの大文字・小文字を区別しないファイルシステムでは、`PaymentMethodForm.tsx` と `paymentMethodForm.ts` が曖昧になる。Viteは `.ts` を先に解決し、型・変換用の後者から `PaymentMethodForm` という画面部品のexportを探すため、起動時に失敗する。
+`frontend/src/pages/admin/PaymentMethodList.tsx:20` が拡張子なしで `./PaymentMethodForm` を読み込む。macOSの大文字・小文字を区別しないファイルシステムでは、`PaymentMethodForm.tsx` と `paymentMethodForm.ts` が曖昧になる。Viteは `.ts` を先に解決し、型・変換用の後者から `PaymentMethodForm` という画面部品のexportを探すため、起動時に失敗する。
 
 再現した失敗:
 
@@ -26,7 +26,7 @@ SyntaxError: The requested module '/src/pages/admin/PaymentMethodForm.ts' does n
 
 ## 影響
 
-`TenantProfilePage` が `PaymentMethodList` を読み、アプリのルートが `TenantProfilePage` を静的に読む。このため振込先画面に限らず、Viteがアプリ全体を起動できず、管理センターのE2Eも止まる。
+`frontend/src/pages/admin/TenantProfilePage.tsx:28` が `PaymentMethodList` を読み、アプリのルートが `TenantProfilePage` を静的に読む。このため振込先画面に限らず、Viteがアプリ全体を起動できず、管理センターのE2Eも止まる。
 
 ## 対象外
 
