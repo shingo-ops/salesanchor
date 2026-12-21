@@ -1,0 +1,135 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/scripts/worktree-only-guard.sh"
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/scripts/agent-danger-hook.sh"
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/scripts/worktree-access-guard.sh"
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/scripts/gh-scope-guard.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/scripts/worktree-access-guard.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/scripts/worktree-only-guard.sh"
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/scripts/worktree-access-guard.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/scripts/worktree-only-guard.sh"
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/scripts/worktree-access-guard.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/scripts/worktree-access-guard.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Grep",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/scripts/worktree-access-guard.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 __HOME__/.codex/salesanchor/adapter.py --worktree-only-guard __HOME__/.claude/scripts/worktree-only-guard.sh --worktree-access-guard __HOME__/.claude/scripts/worktree-access-guard.sh --cw-guard __HOME__/salesanchor/.codex/hooks/pre_tool_use_guard.py --events-log __HOME__/.claude/logs/agent-events.jsonl --state-dir __HOME__/.codex/salesanchor/session-locks --claude-home __HOME__/.claude --notify-script __HOME__/.claude/scripts/notify.sh",
+            "timeout": 10,
+            "statusMessage": "Checking Sales Anchor Codex command context"
+          }
+        ]
+      },
+      {
+        "matcher": "apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 __HOME__/.codex/salesanchor/adapter.py --worktree-only-guard __HOME__/.claude/scripts/worktree-only-guard.sh --worktree-access-guard __HOME__/.claude/scripts/worktree-access-guard.sh --cw-guard __HOME__/salesanchor/.codex/hooks/pre_tool_use_guard.py --events-log __HOME__/.claude/logs/agent-events.jsonl --state-dir __HOME__/.codex/salesanchor/session-locks --claude-home __HOME__/.claude --notify-script __HOME__/.claude/scripts/notify.sh",
+            "timeout": 10,
+            "statusMessage": "Checking every Sales Anchor patch target"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/scripts/agent-stop-hook.sh"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "__HOME__/.claude/scripts/card-lint-hook.sh"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 __HOME__/.codex/salesanchor/adapter.py --worktree-only-guard __HOME__/.claude/scripts/worktree-only-guard.sh --worktree-access-guard __HOME__/.claude/scripts/worktree-access-guard.sh --cw-guard __HOME__/salesanchor/.codex/hooks/pre_tool_use_guard.py --events-log __HOME__/.claude/logs/agent-events.jsonl --state-dir __HOME__/.codex/salesanchor/session-locks --claude-home __HOME__/.claude --notify-script __HOME__/.claude/scripts/notify.sh",
+            "timeout": 10,
+            "statusMessage": "Checking Sales Anchor plan notification target"
+          }
+        ]
+      }
+    ]
+  }
+}
