@@ -25,9 +25,14 @@ SQLはDB全体の件数・IDを決め打ちしない。開始時の件数との�
 
 1. `09_rollback_dryrun.sql` を実行し、出力の `LINKED_ROWS`（一緒に消える行の合計。表ごとの `LINKED` も出る）を実行記録へ書く。
 2. POはその `LINKED_ROWS` を見て、`09_rollback_apply.sql` の実行を別承認する。
-3. apply は `-v expected_linked=<dry-runのLINKED_ROWS>` を付けて実行する（例: `psql -v expected_linked=12 -f 09_rollback_apply.sql`）。apply の `LINKED_ROWS` が違えば同じtransaction内で失敗し、何も保存されない。値を付け忘れるとpsqlがエラーで止まる。
-4. SQLは削除後に紐付き行が0であることも確認し、0でなければ失敗する。外部キーが1列でない場合も失敗して止まる。
-5. 両SQLは `SET LOCAL row_security = off` を使う。行の見え方の決まり（RLS）で数が黙って少なくなる代わりに、実行役が RLS を外せない役割だとエラーで止まる。その時は実行せず、止めて報告する。
+3. DBのバックアップを取り、識別子・時刻・サイズを記録する（戻すと各会社の役割の紐付きが消え、件数しか残らないため）。中身や設定値は転記しない。
+4. apply は書込み手順と同じく、sshで入り `docker exec -i` で標準入力から流す。`-v expected_linked=<dry-runのLINKED_ROWS>` は遠くの側（引用符の中）の psql の引数に入れる:
+   ```
+   ssh -o BatchMode=yes prod1 'docker exec -i astro-webapp-postgres-1 psql -X -U jarvis -d jarvis_db -v ON_ERROR_STOP=1 -v expected_linked=<dry-runのLINKED_ROWS>' < docs/handoff/inventory-custom-conditions/data-change-1-permission/09_rollback_apply.sql
+   ```
+   apply の `LINKED_ROWS` が違えば同じtransaction内で失敗し、何も保存されない。値を付け忘れるとpsqlがエラーで止まる。
+5. SQLは削除後に紐付き行が0であることも確認し、0でなければ失敗する。外部キーが1列でない場合も失敗して止まる。
+6. 両SQLは `SET LOCAL row_security = off` を使う。行の見え方の決まり（RLS）で数が黙って少なくなる代わりに、実行役が RLS を外せない役割だとエラーで止まる。その時は実行せず、止めて報告する。
 
 ## 実行記録
 
@@ -39,4 +44,5 @@ SQLはDB全体の件数・IDを決め打ちしない。開始時の件数との�
 | apply | 未実行 |
 | verify | 未実行 |
 | rollback-dryrun | 未実行 |
+| rollback-backup | 未実行 |
 | rollback-apply | 未実行 |
