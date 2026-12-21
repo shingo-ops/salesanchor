@@ -67,6 +67,7 @@ from app.routers import (
     inventory_aggregated,  # 在庫集計エンドポイント (series x condition ピボット)
     inventory_offers,  # Sprint 11 / F11 AC11.5: 仕入元現在オファー admin CRUD
     inventory_search,
+    inventory_settings,
     invoice_payment_methods,  # ADR-1061 便2-2c3: 請求書に載せる振込先
     invoices,
     issuer_profiles,  # ADR-1061 便2-2c2b: 書類に載せる会社情報
@@ -74,7 +75,6 @@ from app.routers import (
     leads,
     line_import_devices,
     login_approvals,  # ADR-1055: いつもの機械の小窓の一覧
-    me_inventory_filters,  # ADR-093 Phase 4: 在庫表ユーザー別フィルタ設定
     meta,
     meta_inbox,  # Phase 1-D Sprint 2: OAuth 接続バックエンド
     note_master,  # 備考マスタ テナント用
@@ -720,11 +720,8 @@ app.include_router(
     inventory_offers.router, prefix="/api/v1",
     tags=["super-admin"],
 )
-
-# ADR-093 Phase 4: 在庫表のユーザー別フィルタ設定（GET/PATCH /me/inventory-filters）
 app.include_router(
-    me_inventory_filters.router, prefix="/api/v1",
-    tags=["inventory"],
+    inventory_settings.router, prefix="/api/v1", tags=["inventory"],
 )
 
 # spec.md v1.2 F9 (Sprint 9): スプレッドシート並走 Phase 切替 admin API

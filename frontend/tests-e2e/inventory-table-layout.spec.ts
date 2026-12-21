@@ -61,12 +61,7 @@ async function setup(page: Page, width: number, height: number, items = 25) {
       window_hours: 0,
       fresh_window_hours: 24,
     },
-    "GET /me/inventory-filters": {
-      enabled: false,
-      hidden_supplier_ids: [],
-      hidden_categories: [],
-      hidden_columns: [],
-    },
+    "GET /inventory/shared-settings": { hidden_columns: [], custom_conditions: [] },
     "GET /products/tcg-types": [{ code: "pokemon_booster_box", name_ja: "ポケモン" }],
   });
 }

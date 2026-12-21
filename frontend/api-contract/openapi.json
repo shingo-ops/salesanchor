@@ -13694,44 +13694,31 @@
         "title": "InventoryCheckResponse",
         "type": "object"
       },
-      "InventoryFilterPayload": {
-        "description": "在庫表フィルタ設定（ユーザー別）。",
+      "InventoryCustomCondition": {
         "properties": {
-          "enabled": {
-            "default": false,
-            "description": "フィルタ ON/OFF トグル",
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "hidden_categories": {
-            "description": "非表示にするカテゴリー（複数選択）",
+          "conditions": {
+            "description": "状態",
             "items": {
+              "maxLength": 40,
               "type": "string"
             },
-            "title": "Hidden Categories",
+            "maxItems": 50,
+            "title": "Conditions",
             "type": "array"
           },
-          "hidden_columns": {
-            "description": "非表示にする列キー（category/mark/condition/unit/offer_type/quantity/unit_price/supplier）",
-            "items": {
-              "type": "string"
-            },
-            "title": "Hidden Columns",
-            "type": "array"
+          "id": {
+            "description": "条件ID",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
           },
-          "hidden_supplier_ids": {
-            "description": "非表示にする仕入元ID（複数選択）",
-            "items": {
-              "type": "integer"
-            },
-            "title": "Hidden Supplier Ids",
-            "type": "array"
-          },
-          "merge_same_post": {
-            "default": false,
-            "description": "同じ投稿のランク違いを1行にまとめる",
-            "title": "Merge Same Post",
-            "type": "boolean"
+          "name": {
+            "description": "条件名",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
           },
           "price_max": {
             "anyOf": [
@@ -13743,7 +13730,7 @@
                 "type": "null"
               }
             ],
-            "description": "単価の上限（以下）",
+            "description": "単価上限",
             "title": "Price Max"
           },
           "price_min": {
@@ -13756,7 +13743,7 @@
                 "type": "null"
               }
             ],
-            "description": "単価の下限（以上）",
+            "description": "単価下限",
             "title": "Price Min"
           },
           "qty_max": {
@@ -13769,7 +13756,7 @@
                 "type": "null"
               }
             ],
-            "description": "数量の上限（以下）",
+            "description": "数量上限",
             "title": "Qty Max"
           },
           "qty_min": {
@@ -13782,35 +13769,50 @@
                 "type": "null"
               }
             ],
-            "description": "数量の下限（以上）",
+            "description": "数量下限",
             "title": "Qty Min"
           },
-          "show_conditions": {
-            "description": "表示する状態(condition)",
-            "items": {
-              "type": "string"
-            },
-            "title": "Show Conditions",
-            "type": "array"
+          "sort_dir": {
+            "anyOf": [
+              {
+                "pattern": "^(asc|desc)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "並び順",
+            "title": "Sort Dir"
           },
-          "show_offer_types": {
-            "description": "表示する区分(offer_type)",
-            "items": {
-              "type": "string"
-            },
-            "title": "Show Offer Types",
-            "type": "array"
+          "sort_field": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "並び替え列",
+            "title": "Sort Field"
           },
-          "show_units": {
-            "description": "表示する形態(unit)",
+          "supplier_ids": {
+            "description": "提供者",
             "items": {
-              "type": "string"
+              "type": "integer"
             },
-            "title": "Show Units",
+            "maxItems": 200,
+            "title": "Supplier Ids",
             "type": "array"
           }
         },
-        "title": "InventoryFilterPayload",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "InventoryCustomCondition",
         "type": "object"
       },
       "InventoryListResponse": {
@@ -15038,6 +15040,30 @@
           "candidates"
         ],
         "title": "InventorySearchResponse",
+        "type": "object"
+      },
+      "InventorySharedSettings": {
+        "properties": {
+          "custom_conditions": {
+            "description": "保存条件",
+            "items": {
+              "$ref": "#/components/schemas/InventoryCustomCondition"
+            },
+            "maxItems": 6,
+            "title": "Custom Conditions",
+            "type": "array"
+          },
+          "hidden_columns": {
+            "description": "非表示列",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 7,
+            "title": "Hidden Columns",
+            "type": "array"
+          }
+        },
+        "title": "InventorySharedSettings",
         "type": "object"
       },
       "InventorySupplierFacet": {
@@ -54189,6 +54215,76 @@
         ]
       }
     },
+    "/api/v1/inventory/shared-settings": {
+      "get": {
+        "operationId": "get_settings_api_v1_inventory_shared_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventorySharedSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Settings",
+        "tags": [
+          "inventory"
+        ]
+      },
+      "put": {
+        "operationId": "put_settings_api_v1_inventory_shared_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InventorySharedSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventorySharedSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Settings",
+        "tags": [
+          "inventory"
+        ]
+      }
+    },
     "/api/v1/invoices": {
       "get": {
         "operationId": "list_invoices_api_v1_invoices_get",
@@ -56684,78 +56780,6 @@
         "summary": "Login Approvals Pending",
         "tags": [
           "auth"
-        ]
-      }
-    },
-    "/api/v1/me/inventory-filters": {
-      "get": {
-        "description": "現在ユーザーの在庫表フィルタ設定を返す（未設定はデフォルト）。",
-        "operationId": "get_my_inventory_filters_api_v1_me_inventory_filters_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InventoryFilterPayload"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Get My Inventory Filters",
-        "tags": [
-          "inventory"
-        ]
-      },
-      "patch": {
-        "description": "在庫表フィルタ設定を upsert（再ログイン後も保持）。",
-        "operationId": "update_my_inventory_filters_api_v1_me_inventory_filters_patch",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/InventoryFilterPayload"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InventoryFilterPayload"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Update My Inventory Filters",
-        "tags": [
-          "inventory"
         ]
       }
     },
