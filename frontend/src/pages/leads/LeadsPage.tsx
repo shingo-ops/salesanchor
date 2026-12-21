@@ -19,23 +19,21 @@ import ConfirmModal from "../../components/ConfirmModal";
 import CompanyContactSelector from "../../components/CompanyContactSelector";
 import MergeLeadModal from "../../components/MergeLeadModal";
 import PriorityScoreBadge, { type CustomerScoreData } from "../../components/PriorityScoreBadge";
-import { ChannelTypeCombobox } from "../../components/ChannelTypeCombobox";
 import { Select } from "../../components/Select";
 import { ContentToolbar } from "../../components/ContentToolbar";
 import { usePermissions } from "../../hooks/usePermissions";
 import { useSSE } from "../../hooks/useSSE";
 import { Button } from "../../components/Button";
 import { PageLayout } from "../../components/PageLayout";
-import { CountryCombobox } from "../../components/CountryCombobox";
 import { getStatusPresentation } from "../../utils/statusPresentation";
-import { LEAD_STATUS_CODES, MANUAL_LEAD_STATUS_CODES, type LeadStatusCode } from "../../constants/leadStatus";
+import { LEAD_STATUS_CODES, type LeadStatusCode } from "../../constants/leadStatus";
 import { DataTable } from "../../components/DataTable";
 import type { DataTableColumn } from "../../components/DataTable";
 import { useRecordDrawer } from "../../hooks/useRecordDrawer";
 import { LeadFormFields, buildLostReasonUpdatePayload, type LeadFormState } from "./LeadFormFields";
 import { closeReasonsPath, type CloseReasonResponse } from "../../api/closeReasons";
-import { TextareaControl } from "../../components/Textarea";
 import { TextFieldControl } from "../../components/TextField";
+import { LeadCreateModal } from "./LeadCreateModal";
 import { LoadingBlock, Spinner } from "../../components/loading";
 import { useApiQuery, useInvalidateApi } from "../../lib/query/apiQuery";
 
@@ -71,31 +69,6 @@ interface Lead {
   priority_score?: CustomerScoreData | null;
 }
 
-type CreateFormState = {
-  customer_name: string;
-  company_name: string;
-  email: string;
-  phone: string;
-  channel_type: string;
-  initiative: string;
-  type: string;
-  status: string;
-  temperature: string;
-  estimated_scale: string;
-  customer_type: string;
-  response_speed: string;
-  monthly_forecast: string;
-  notes: string;
-  country: string;
-};
-
-const emptyCreateForm: CreateFormState = {
-  customer_name: "", company_name: "", email: "", phone: "",
-  channel_type: "", initiative: "", type: "", status: "lead", temperature: "",
-  estimated_scale: "", customer_type: "", response_speed: "",
-  monthly_forecast: "", notes: "", country: "",
-};
-
 const emptyEditForm: LeadFormState = {
   customer_name: "", email: "", phone: "",
   status: "lead", type: "", notes: "", country: "",
@@ -126,7 +99,6 @@ export default function LeadsPage() {
   const [statusFilter, setStatusFilter] = useState("");
   // 新規作成 Modal
   const [showCreate, setShowCreate] = useState(false);
-  const [createForm, setCreateForm] = useState<CreateFormState>(emptyCreateForm);
   // 編集 Drawer
   const { drawerOpen, editId, editForm, baseForm, setEditForm, handleRowClick, closeDrawer } =
     useRecordDrawer<Lead, LeadFormState>({ toForm, emptyForm: emptyEditForm });
@@ -159,37 +131,6 @@ export default function LeadsPage() {
     endpoint: "/api/v1/leads/stream",
     onUpdate: useCallback(() => { loadLeads(); }, [loadLeads]),
   });
-
-  /* ── 新規作成（Modal） ── */
-  const handleCreateSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setError("");
-    const toNull = (v: string) => (v ? v : null);
-    try {
-      await api.post("/leads", {
-        customer_name: createForm.customer_name,
-        company_name: toNull(createForm.company_name),
-        email: toNull(createForm.email),
-        phone: toNull(createForm.phone),
-        channel_type: toNull(createForm.channel_type),
-        initiative: toNull(createForm.initiative),
-        type: toNull(createForm.type),
-        status: createForm.status,
-        temperature: toNull(createForm.temperature),
-        estimated_scale: toNull(createForm.estimated_scale),
-        customer_type: toNull(createForm.customer_type),
-        response_speed: toNull(createForm.response_speed),
-        monthly_forecast: createForm.monthly_forecast ? Number(createForm.monthly_forecast) : null,
-        notes: toNull(createForm.notes),
-        country: toNull(createForm.country),
-      });
-      setShowCreate(false);
-      setCreateForm(emptyCreateForm);
-      loadLeads();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t("common.saveError"));
-    }
-  };
 
   /* ── Drawer 編集（7項目） ── */
   const handleEditSubmit = async (e: FormEvent) => {
@@ -289,137 +230,13 @@ export default function LeadsPage() {
           />
         }
         right={hasPermission("leads.create") ? (
-          <Button variant="primary" size="sm" layoutClassName="field-h-md" onClick={() => { setShowCreate(true); setCreateForm(emptyCreateForm); }}>{t("leads.newLead")}</Button>
+          <Button variant="primary" size="sm" layoutClassName="field-h-md" onClick={() => setShowCreate(true)}>{t("leads.newLead")}</Button>
         ) : undefined}
       />
 
       {shownError && <div className="error-message">{shownError}</div>}
 
-      {/* 新規作成 Modal（全項目）*/}
-      <Modal
-        open={showCreate}
-        onClose={() => setShowCreate(false)}
-        title={t("leads.newLeadTitle")}
-        size="md"
-      >
-        <form onSubmit={handleCreateSubmit}>
-          <div className="form-group"><label>{t("leads.customerName")} *</label>
-            <TextFieldControl required value={createForm.customer_name} onChange={(e) => setCreateForm({ ...createForm, customer_name: e.target.value })} />
-          </div>
-          <div className="form-group"><label>{t("leads.companyName")}</label>
-            <TextFieldControl value={createForm.company_name} onChange={(e) => setCreateForm({ ...createForm, company_name: e.target.value })} />
-          </div>
-          <div className="form-group"><label>{t("leads.email")}</label>
-            <TextFieldControl type="email" value={createForm.email} onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })} />
-          </div>
-          <div className="form-group"><label>{t("leads.phone")}</label>
-            <TextFieldControl value={createForm.phone} onChange={(e) => setCreateForm({ ...createForm, phone: e.target.value })} />
-          </div>
-          <div className="form-group"><label>{t("leads.channelType")}</label>
-            <ChannelTypeCombobox
-              id="lead-channel-type-create"
-              value={createForm.channel_type}
-              onChange={(value) => setCreateForm({ ...createForm, channel_type: value })}
-              placeholder={t("leads.channelTypePlaceholder")}
-            />
-          </div>
-          <Select
-            label={t("leads.initiative")}
-            value={createForm.initiative}
-            onChange={(e) => setCreateForm({ ...createForm, initiative: e.target.value })}
-            placeholder={t("common.notSet")}
-            options={[
-              { value: "inbound", label: t("leads.initiative_inbound") },
-              { value: "outbound", label: t("leads.initiative_outbound") },
-            ]}
-          />
-          <Select
-            label={t("leads.type")}
-            value={createForm.type}
-            onChange={(e) => setCreateForm({ ...createForm, type: e.target.value })}
-            placeholder={t("common.notSet")}
-            options={[
-              { value: "Inbound", label: t("leads.type_inbound") },
-              { value: "Outbound", label: t("leads.type_outbound") },
-            ]}
-          />
-          <Select
-            label={t("leads.status")}
-            value={createForm.status}
-            onChange={(e) => setCreateForm({ ...createForm, status: e.target.value })}
-            options={MANUAL_LEAD_STATUS_CODES.map((s) => ({
-              value: s,
-              label: translateLeadStatus(s),
-            }))}
-          />
-          <Select
-            label={t("leads.temperature")}
-            value={createForm.temperature}
-            onChange={(e) => setCreateForm({ ...createForm, temperature: e.target.value })}
-            placeholder={t("common.notSet")}
-            options={[
-              { value: "Hot", label: t("leads.temperature_hot") },
-              { value: "Warm", label: t("leads.temperature_warm") },
-              { value: "Cold", label: t("leads.temperature_cold") },
-            ]}
-          />
-          <Select
-            label={t("leads.estimatedScale")}
-            value={createForm.estimated_scale}
-            onChange={(e) => setCreateForm({ ...createForm, estimated_scale: e.target.value })}
-            placeholder={t("common.notSet")}
-            options={[
-              { value: "Small", label: t("leads.estimatedScale_small") },
-              { value: "Medium", label: t("leads.estimatedScale_medium") },
-              { value: "Large", label: t("leads.estimatedScale_large") },
-            ]}
-          />
-          <Select
-            label={t("leads.customerType")}
-            value={createForm.customer_type}
-            onChange={(e) => setCreateForm({ ...createForm, customer_type: e.target.value })}
-            placeholder={t("common.notSet")}
-            options={[
-              // eslint-disable-next-line local/no-japanese-literal -- DB value
-              { value: "信頼重視", label: t("leads.customerType_trust") },
-              // eslint-disable-next-line local/no-japanese-literal -- DB value
-              { value: "価格重視", label: t("leads.customerType_price") },
-            ]}
-          />
-          <Select
-            label={t("leads.responseSpeed")}
-            value={createForm.response_speed}
-            onChange={(e) => setCreateForm({ ...createForm, response_speed: e.target.value })}
-            placeholder={t("common.notSet")}
-            options={[
-              // eslint-disable-next-line local/no-japanese-literal -- DB value
-              { value: "24h以内", label: t("leads.responseSpeed_24h") },
-              // eslint-disable-next-line local/no-japanese-literal -- DB value
-              { value: "3日以内", label: t("leads.responseSpeed_3days") },
-              // eslint-disable-next-line local/no-japanese-literal -- DB value
-              { value: "3日超", label: t("leads.responseSpeed_over3days") },
-            ]}
-          />
-          <div className="form-group"><label>{t("leads.monthlyForecast")}</label>
-            <TextFieldControl type="number" min="0" step="1" value={createForm.monthly_forecast} onChange={(e) => setCreateForm({ ...createForm, monthly_forecast: e.target.value })} />
-          </div>
-          <div className="form-group"><label>{t("leads.notes")}</label>
-            <TextareaControl value={createForm.notes} onChange={(e) => setCreateForm({ ...createForm, notes: e.target.value })} />
-          </div>
-          <div className="form-group"><label>{t("leads.country")}</label>
-            <CountryCombobox
-              id="lead-create-country"
-              value={createForm.country}
-              onChange={(value) => setCreateForm({ ...createForm, country: value })}
-              placeholder={t("common.search")}
-            />
-          </div>
-          <div className="form-actions">
-            <Button type="button" variant="secondary" size="md" onClick={() => setShowCreate(false)}>{t("common.cancel")}</Button>
-            <Button type="submit" variant="primary" size="md">{t("common.register")}</Button>
-          </div>
-        </form>
-      </Modal>
+      <LeadCreateModal open={showCreate} onClose={() => setShowCreate(false)} />
 
       <Modal
         open={!!convertTarget}
