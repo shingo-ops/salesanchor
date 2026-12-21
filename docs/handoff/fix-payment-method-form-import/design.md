@@ -12,7 +12,7 @@ recon: `docs/handoff/fix-payment-method-form-import/recon.md`
 
 ## 区分と期待値・実際の挙動（ADR-1015 A）
 
-区分: A（PO の判断を待つ）。触るのは `frontend/src/` の1ファイルと本便の `docs/handoff/` だけだが、ファイル名 `PaymentMethodList.tsx` に payment の語を含むため、ADR-1015:18 により B-1 より先に A に当たる（同 ADR:14「上から順に判定」）。下の期待値と実際の挙動は B-1 の書式で書いたが、区分は A として KGI と設計の PO 承認を取る。
+区分: A（PO の判断を待つ）。触るのは `frontend/src/` の1ファイルと本便の `docs/handoff/` だけだが、ファイル名 `frontend/src/pages/admin/PaymentMethodList.tsx` に payment の語を含むため、ADR-1015:18 により B-1 より先に A に当たる（同 ADR:14「上から順に判定」）。下の期待値と実際の挙動は B-1 の書式で書いたが、区分は A として KGI と設計の PO 承認を取る。
 
 期待値（正本）:
 - ADR-1061 `docs/adr/ADR-1061-viewer-contract-stage-and-invoicing.md:21`（What 6）引用:「振込先は同じスキーマに、一覧の表 tenant_invoice_payment_methods と、種類ごとの詳細の表（銀行 tenant_invoice_payment_bank・Wise tenant_invoice_payment_wise）を1対1で置く」。
