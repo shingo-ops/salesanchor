@@ -34,6 +34,8 @@ import { InboxKartePanel } from "./InboxKartePanel";
 import { InboxSettingsModal } from "./InboxSettingsModal";
 import { InboxProfileModal } from "./InboxProfileModal";
 import { Button } from "../../components/Button";
+import { usePermissions } from "../../hooks/usePermissions";
+import { LeadCreateModal } from "../leads/LeadCreateModal";
 
 export default function InboxPage() {
   const state = useInboxState();
@@ -54,6 +56,8 @@ export default function InboxPage() {
   } = state;
 
   const navigate = useNavigate();
+  const { hasPermission } = usePermissions();
+  const [showLeadCreate, setShowLeadCreate] = useState(false);
 
   /**
    * スマホ幅での絞り込みの開閉。
@@ -85,6 +89,16 @@ export default function InboxPage() {
 
   const headerActionsContent = (
     <div className="page-header-actions">
+      {hasPermission("leads.create") && (
+        <Button variant="primary" size="md"
+          type="button"
+          onClick={() => setShowLeadCreate(true)}
+          aria-label={t("inbox.newLead")}
+          data-tooltip={t("inbox.newLead")}
+        >
+          {t("inbox.newLead")}
+        </Button>
+      )}
       <Button variant="ghost" size="md"
         type="button"
 
@@ -274,6 +288,8 @@ export default function InboxPage() {
           />
         </div>
       </PageLayout>
+
+      <LeadCreateModal open={showLeadCreate} onClose={() => setShowLeadCreate(false)} />
 
       {/* 既存顧客を対象外にする前の確認（ADR-1091 What 10）。一覧・会話メニューの両方が共通で使う */}
       <ConfirmModal

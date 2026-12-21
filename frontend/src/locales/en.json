@@ -1295,6 +1295,7 @@
   },
   "inbox": {
     "title": "Inbox",
+    "newLead": "New Lead",
     "newAssignmentBadge": "New",
     "all": "All",
     "messenger": "Messenger",
