@@ -2,12 +2,13 @@
 
 > この文書は何か: 受信箱の上部から、リード画面と同じ「新規リード登録」の画面を開けるようにする設計書。WhatsApp 専用グループ連携の前段。
 
-親（設計仕様書）: [docs/specs/inbox/README.md](../../specs/inbox/README.md) ／ 調査: [recon.md](./recon.md) ／ 実装カード: [impl-card.md](./impl-card.md)
+親（設計仕様書）: [docs/specs/inbox/README.md](../../specs/inbox/README.md) ／ 調査: [docs/handoff/inbox-new-lead-entry/recon.md](./recon.md) ／ 実装カード: [impl-card.md](./impl-card.md)
 関連: [docs/handoff/meta-integration-whatsapp-groups/design.md](../meta-integration-whatsapp-groups/design.md) §8（12/20 の PO の言葉）
 
 - 起案: 2026-12-22 Claude Opus（設計担当）
 - 区分: 既存テーマ（受信箱）の延長（STANDARD-WORKFLOW §1.8）。
 - 新しい ADR は作らない: リードを手で作る道（ADR-015）と作成は Modal（ADR-122）は既にある。本件は同じ画面への入口を1つ足すだけで、方針は変わらない。
+- 守る ADR: 画面の文字はすべて `t()` を通し ja/en に同じキーを置く（ADR-027）／部品は既存の金型（Button・Modal・TextFieldControl 等）だけを使う（ADR-144）／保存後は写しを無効化する（ADR-1054）。
 - 状態: 設計案作成済み・Opus 自己審査 APPROVE（§9）。PO 実装承認: 2026-12-22「PRマージ、デプロイまで完走させてくれ」。
 
 ## 1. 目的と PO の言葉
