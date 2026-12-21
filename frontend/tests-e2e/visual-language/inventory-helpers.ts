@@ -84,12 +84,7 @@ export async function installInventoryMocks(
       window_hours: 0,
       fresh_window_hours: 24,
     },
-    "GET /me/inventory-filters": {
-      enabled: false,
-      hidden_supplier_ids: [],
-      hidden_categories: [],
-      hidden_columns: [],
-    },
+    "GET /inventory/shared-settings": { hidden_columns: [], custom_conditions: [] },
     // design.md 4-3・審査 M8: 種別パネルの行が意味を持つよう3件以上にする（MAIN_TCG_CODES 全件）。
     "GET /products/tcg-types": [
       { code: "pokemon_booster_box", name_ja: "ポケモン" },

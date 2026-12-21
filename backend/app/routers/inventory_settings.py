@@ -18,7 +18,7 @@ _SELECT = "SELECT inventory_hidden_columns, inventory_custom_conditions FROM pub
 
 def _read(row: object) -> InventorySharedSettings:
     if row is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="tenant_settings が初期化されていません")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="tenant_settings_not_initialized")
     values = dict(row)
     for key in ("inventory_hidden_columns", "inventory_custom_conditions"):
         if isinstance(values.get(key), str):
