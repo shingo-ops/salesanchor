@@ -6,7 +6,7 @@
 **recon**: docs/handoff/codex-cli-parity/recon.md
 **日付**: 2026-12-22
 **担当**: Planner（Claude Opus）
-**状態**: 設計案作成済み・設計審査待ち・PO の実装承認待ち
+**状態**: 設計案 第2版（12/22 クラウド審査 REVISE・指摘14件を受けて改訂）・再審査待ち。PO は 12/22「最後まで完走」で実装・マージ・反映を委任済み
 
 ---
 
@@ -23,6 +23,7 @@
 ## 2. 対象と対象外
 
 - 対象: Codex の設定一式（recon §2-1 の8ファイル）をリポジトリの tools/codex-cli/ に入れ、そこから Mac へ入れ直す仕組み／札の引き継ぎ／止まったときの案内文／`cxsa` の確認。
+- Codex に任せてよい仕事の範囲（docs/ai-agents/codex-operations.md の許可・禁止の一覧）は変えない。本設計は「許された仕事の途中で道具が止まらない」ようにするだけ。
 - 対象外（触らない）:
   - Claude Code 側の見張り（~/.claude/scripts/ 配下の worktree-access-guard.sh・agent-start-hook.sh・worktree-only-guard.sh 等）。
   - 本番・DB・CI 設定・secrets・`scripts/new-worktree.sh`・`.codex/config.toml`。
@@ -43,24 +44,47 @@
 
 ## 4. 作り方（Generator が迷わない粒度）
 
-### 4-1. 置き場所（新規・すべて tools/codex-cli/ 配下）
+### 4-0. 段0：今の中身をそのまま写す（Opus が実施・中身は1文字も変えない）
 
-- adapter.py・permit_bridge.py・pre_tool_use_guard.py・cxsa.zsh・cxastrago.zsh・salesanchor-sol.md: recon §2-1 の今の中身をそのまま写し、§4-3・§4-4 の差分だけを足す。
-- hooks.global.json・hooks.repo.json: 今の ~/.codex/hooks.json と本店 .codex/hooks.json の写し。ホームの絶対パスは `__HOME__` に置き換え、install.sh が入れるときに戻す。
-- claim_handover.py（新規）・install.sh（新規）・tests/（新規・pytest）。
-- README.md: 入れ方・戻し方・試し方を書く。
+クラウドは Mac の ~/.codex を読めない。そのため Opus が先に、下表の8ファイルを変えずに tools/codex-cli/ へ写して commit する（コミット文「chore: Codex 設定一式の今の中身をそのまま写す」）。段1以降の差分は、この commit との差で確かめる。
+
+### 4-1. 置き場所と入れ先の対応表（install.sh はこの表だけを使う）
+
+| リポジトリの写し（tools/codex-cli/ 配下） | Mac の入れ先 | 写すときの変換 |
+|------|------|------|
+| adapter.py | ~/.codex/salesanchor/adapter.py | なし（実行権 755） |
+| permit_bridge.py | ~/.codex/salesanchor/permit_bridge.py と ~/salesanchor/.codex/hooks/permit_bridge.py の2か所 | なし（今の2つは同じ中身） |
+| pre_tool_use_guard.py | ~/salesanchor/.codex/hooks/pre_tool_use_guard.py | なし |
+| hooks.global.json | ~/.codex/hooks.json | `__HOME__` → $HOME |
+| hooks.repo.json | ~/salesanchor/.codex/hooks.json | `__HOME__` → $HOME |
+| cxsa.zsh | ~/.codex/shell/cxsa.zsh | なし |
+| cxastrago.zsh | ~/.codex/shell/cxastrago.zsh | なし |
+| salesanchor-sol.md | ~/.codex/prompts/salesanchor-sol.md | なし |
+| claim_handover.py（新規） | ~/.codex/salesanchor/claim_handover.py | なし（実行権 755） |
+
+- hooks の2ファイルは、段1で `/Users/tanizawashingo` を `__HOME__` に置き換える（他の文字は変えない）。
+- ~/salesanchor は本店の写しで、.codex/hooks.json と .codex/hooks/ は git 管理外（recon §2-1）。install.sh は本店のこの3ファイル以外に触らない。
+- tests/（新規・pytest）と README.md（入れ方・戻し方・試し方）を足す。
 
 ### 4-2. claim_handover.py
 
 - 呼び方: `python3 claim_handover.py --worktree <絶対パス> --owner <TERM_SESSION_ID>`／`--prune`。
-- 鍵: adapter.py と同じ鍵ファイル（claims.json と同じフォルダの .claims.json.codex.lock、fcntl.flock 排他）を取ってから読む。
+- 札の場所: claims.json は `<本店>/.claude-pipeline/claims.json`。鍵は adapter.py `claim_worktree`（332–375行）と同じ `.claims.json.codex.lock`（fcntl.flock 排他）。札はブランチ名が鍵（`claims[<branch>] = {session, worktree_path, claimed_at}`）。書き込みは adapter.py の `atomic_write_json`（314行）を使う（同じフォルダに置き、自分のフォルダを `sys.path` に足して `import adapter`。adapter.py は 789行で `__name__` を見ているので import では動かない）。
+- --owner が空（TERM_SESSION_ID の無い端末）→ 終了コード 2「このターミナルではタブを見分けられないため引き継げません」。理由: adapter は TERM_SESSION_ID が無いと `codex:<会話id>` を持ち主にする（adapter.py 102–107行）ため、起動前に持ち主を決められない。
+- 最後の動き（どれも読むだけ）＝次の最大値:
+  - (a) 札の claimed_at。
+  - (b) 作業場所の index の更新時刻（`git -C <wt> rev-parse --git-path index` の場所）。
+  - (c) ~/.codex/sessions/ の今日と前日のフォルダの rollout-*.jsonl のうち、1行目 `session_meta.payload.cwd` が作業場所と同じものの更新時刻（12/21 の記録で cwd が入っていることを確かめた）。
+  - (d) ~/.claude/projects/<作業場所の絶対パスの / と . を - にした名前>/ 配下の *.jsonl の更新時刻（Claude Code がその場所で動けば更新される）。フォルダが無ければ飛ばす。
 - 判定（上から最初に当てはまったもの）:
-  1. 作業場所が登録済みでない・.worktree-id が無い／不一致・ブランチが main/develop/master → 終了コード 2「この場所は開けません」。
+  1. 作業場所が ~/worktrees/salesanchor 配下でない・.worktree-id が無い・ブランチが main/develop/master → 終了コード 2「この場所は開けません」。
   2. 札が無い、または持ち主が今のタブ → 終了コード 0（何もしない。札付けは今まで通り adapter が行う）。
-  3. 最後の動き＝次の最大値: その作業場所の git の index ファイルの更新時刻／~/.codex/salesanchor/session-locks 配下でその札の持ち主名を含むファイルの更新時刻／札の claimed_at。これが今から30分以内 → 終了コード 3「別の会話が HH:MM に使っています。そのタブで続けるか、30分たってから開き直してください」。
-  4. 30分より前 → /dev/tty に「前の持ち主: <先頭8字>／最後の動き: <月/日 時:分>。このタブに引き継ぎますか [y/N]」を出し、/dev/tty から1行読む。y／Y 以外、または /dev/tty が無い → 終了コード 4（札は変えない）。
-  5. y → 札を {session: 今のタブ, worktree_path: 同じ, claimed_at: 今, handover_from: 前の持ち主} に書き換え、読み直して確かめる。~/.codex/salesanchor/guard-events.jsonl に `{"code":"CW06","event":"handover",...}` を1行足す。終了コード 0。
-- --prune: worktree_path のフォルダが無い札だけを外す。外した件数とブランチ名を表示し、guard-events.jsonl に CW07 を1行。フォルダがある札は1件も触らない。
+  3. 最後の動きが今から30分以内 → 終了コード 3「別の会話が <月/日 時:分> に使っています。そのタブで続けるか、30分たってから開き直してください」。
+  4. 30分より前 → 鍵を放してから /dev/tty に「前の持ち主: <先頭8字>／最後の動き: <月/日 時:分>。このタブに引き継ぎますか [y/N]」を出し、/dev/tty から1行読む。待つ間は鍵を持たない（他の会話を止めないため）。y／Y 以外・/dev/tty が開けない・60秒答えが無い → 終了コード 4（札は変えない）。
+  5. y → もう一度鍵を取り、claims.json を読み直す。次の3つがすべて聞く前と同じときだけ書き換える: 札の持ち主・札の claimed_at・最後の動きが30分より前。1つでも違えば書き換えず、終了コード 3「答えを待つ間に別の会話が動きました。開き直してください」。同じなら札を {session: 今のタブ, worktree_path: 同じ, claimed_at: 今(UTC ISO), handover_from: 前の持ち主} にする。鍵を持ったまま読み直し、持ち主が今のタブであることを確かめる（違えば終了コード 3）。~/.codex/salesanchor/guard-events.jsonl に `{"ts":…,"code":"CW06","event":"handover","branch":…,"from":<先頭8字>,"to":<先頭8字>}` を1行足す。終了コード 0。
+- 2つのタブが同時に y と答えた場合: 5 の読み直しで、後から鍵を取った方は「札の持ち主・claimed_at が聞く前と違う」になり、書き換えない。同じ作業場所に2つの持ち主ができる道は無い。
+- Claude 側は札を鍵なしで書く（recon §2-3）。ただし他人の札は上書きしない（agent-start-hook.sh 70–94行）。移した札を Claude 側が奪うことは無い。
+- --prune: 鍵を取り、worktree_path のフォルダが無い札だけを外す（main/develop の札は触らない）。外した件数とブランチ名を表示し、guard-events.jsonl に CW07 を1行。フォルダがある札は1件も触らない。
 
 ### 4-3. adapter.py の差分（拒否の条件は変えず、文だけ）
 
@@ -76,9 +100,15 @@
 
 ### 4-5. install.sh
 
-- `--check`: 入れ先との差分だけを表示し、何も書かない。
-- 引数なし: 入れ先の今のファイルを ~/.codex/backups/<YYYYMMDD-HHMMSS>/ へ写してから、tools/codex-cli/ の中身を入れる（`__HOME__` を戻す）。最後に claim_handover.py --prune と `--check`（差分0件）を流す。
-- `--restore <日時>`: その退避からそのまま戻す。
+- 入れ先は §4-1 の表だけ。表に無い場所には書かない。
+- `--check`: 表の各行について、変換後の中身と入れ先を比べる。違う行の名前と差分の行数だけを出し、何も書かない。違いが0件なら終了コード 0、1件以上なら 1。
+- 引数なし:
+  1. `python3 -m pytest -q tools/codex-cli/tests` を流す。1件でも落ちれば何も入れずに止まる（CI に乗らない代わりの関所）。
+  2. 表の入れ先の今のファイルを ~/.codex/backups/codex-cli-<YYYYMMDD-HHMMSS>/ に、入れ先の絶対パスを保ったまま写す。入れ先が無いもの（claim_handover.py）は absent.txt に書く。
+  3. 表のとおり入れる。各ファイルは一時ファイルに書いてから mv で置き換える。
+  4. `claim_handover.py --prune` と `--check` を流し、差分0件を表示する。
+- `--restore <フォルダ名>`: その退避の中身を元の場所へ戻し、absent.txt にあるものは消す。戻した件数を表示する。
+- 退避フォルダは消さない。
 - ~/.zshrc は触らない（今の読み込み行 147–148行がそのまま使える）。
 - PO が `!` で1回だけ流す（台本の実行は PO・中身は AI が用意）。
 
@@ -98,7 +128,9 @@
 | K5 N と答える・端末が無いときは札が1文字も変わらない | pytest（前後の claims.json のバイト一致） |
 | K6 --prune はフォルダの無い札だけを外し、フォルダのある札は変えない | pytest |
 | K7 install.sh を流した後、`install.sh --check` の差分が0件で、退避フォルダができている | PO の `!` 実行の出力 |
-| K8 入れてから7日（12/23〜12/29、入れた日で後ろへずらす）の Codex 会話で、変更前の英語の拒否文2種が0件 | 7日後に Opus が ~/.codex/sessions の該当日を数える |
+| K8 入れた翌日から7日の Codex 会話のうち、持ち主違い・起動場所違いで止まった会話（新しい日本語の文が出た会話）が9件以下（変更前は7日で18件、その半分）。あわせて古い英語の文が0件（入れ直しが効いている確かめ） | 7日後に Opus が ~/.codex/sessions の該当日の記録で2種類の文を数える |
+
+- 試験の流し場所: CI には乗せない（CI 設定は対象外）。代わりに (1) 実装したクラウドの Sonnet が流して全文を PR に貼る (2) Opus がマージ前に Mac の作業場所で流す (3) install.sh が入れる前に必ず流し、落ちたら入れない。
 
 ## 7. 技術 How・KPI
 
@@ -117,13 +149,14 @@
 
 | ステップ | 内容 | 担当 |
 |---------|------|------|
-| 1 | 本設計の審査（クラウド・architect） | Opus がクラウドへ依頼 |
-| 2 | PO の実装承認 | PO |
+| 1 | 本設計の審査（クラウド・architect）。第1版 REVISE→第2版で再審査 | Opus がクラウドへ依頼 |
+| 2 | PO の実装承認 | PO（12/22「最後まで完走」で委任済み） |
+| 2.5 | 段0：8ファイルをそのまま写して commit（§4-0） | Opus |
 | 3 | 実装カード発行（ADR-113 のカードチェック） | Opus |
 | 4 | tools/codex-cli/ 一式と試験を作り PR（draft） | クラウドの Sonnet |
 | 5 | 審査役（reviewer・opus）と CI 緑の確認・マージ | Opus（GO 委任） |
-| 6 | install.sh を `!` で流す（K7） | PO（台本は Opus が用意） |
-| 7 | K1・K2 を実機で1回ずつ | PO（手順は Opus が用意） |
+| 6 | install.sh を流す（K7） | Opus（PO 12/22 の委任。退避があるので戻せる） |
+| 7 | K1・K2 を実機で1回ずつ | 機械で確かめられる部分は Opus が Mac で流す。タブを開いて y を打つ部分は PO（手順は Opus が用意） |
 | 8 | 7日後に K8 を数えて報告 | Opus |
 
 ## 10. 継続
