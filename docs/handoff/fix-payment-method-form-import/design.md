@@ -10,9 +10,9 @@ recon: `docs/handoff/fix-payment-method-form-import/recon.md`
 
 このリポジトリの `frontend/tsconfig.json` は `allowImportingTsExtensions: true` であり、明示importを許可している。入力欄の実装は `frontend/src/pages/admin/PaymentMethodForm.tsx` のまま、型・変換は `frontend/src/pages/admin/paymentMethodForm.ts` のままにする。D14で決められた責務分離を変えない。
 
-## 区分と期待値・実際の挙動（ADR-1015 B-1）
+## 区分と期待値・実際の挙動（ADR-1015 A）
 
-区分: B-1（不具合修正）。触るのは `frontend/src/` の1ファイルと本便の `docs/handoff/` だけ。
+区分: A（PO の判断を待つ）。触るのは `frontend/src/` の1ファイルと本便の `docs/handoff/` だけだが、ファイル名 `PaymentMethodList.tsx` に payment の語を含むため、ADR-1015:18 により B-1 より先に A に当たる（同 ADR:14「上から順に判定」）。下の期待値と実際の挙動は B-1 の書式で書いたが、区分は A として KGI と設計の PO 承認を取る。
 
 期待値（正本）:
 - ADR-1061 `docs/adr/ADR-1061-viewer-contract-stage-and-invoicing.md:21`（What 6）引用:「振込先は同じスキーマに、一覧の表 tenant_invoice_payment_methods と、種類ごとの詳細の表（銀行 tenant_invoice_payment_bank・Wise tenant_invoice_payment_wise）を1対1で置く」。
