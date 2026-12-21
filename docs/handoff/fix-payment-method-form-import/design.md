@@ -18,7 +18,7 @@ recon: `docs/handoff/fix-payment-method-form-import/recon.md`
 - ADR-1061 `docs/adr/ADR-1061-viewer-contract-stage-and-invoicing.md:21`（What 6）引用:「振込先は同じスキーマに、一覧の表 tenant_invoice_payment_methods と、種類ごとの詳細の表（銀行 tenant_invoice_payment_bank・Wise tenant_invoice_payment_wise）を1対1で置く」。
 - 画面の責務は実装指示 `docs/handoff/viewer-contract-stage/card-2-2c3.md:31`（D14）引用:「paymentMethodForm.ts（型・空の形・行⇔入力の変換・送る形・422 の欄の理由→文言キー）、PaymentMethodForm.tsx（Modal の中の欄）」。
 
-実際の挙動: macOS で Vite 開発サーバーを起動すると、`frontend/src/pages/admin/PaymentMethodList.tsx:20`（origin/main）の `./PaymentMethodForm` が `paymentMethodForm.ts` に解決され、`SyntaxError: ... does not provide an export named 'PaymentMethodForm'` でアプリ全体の起動が止まる（recon.md「発生条件と根因」）。
+実際の挙動: macOS で Vite 開発サーバーを起動すると、`frontend/src/pages/admin/PaymentMethodList.tsx:20`（origin/main）の `./PaymentMethodForm` が `frontend/src/pages/admin/paymentMethodForm.ts` に解決され、`SyntaxError: ... does not provide an export named 'PaymentMethodForm'` でアプリ全体の起動が止まる（recon.md「発生条件と根因」）。
 
 ## なぜこの変更だけか
 
