@@ -5,7 +5,7 @@
 
 - あるべき姿（PO の言葉のみ・正本）: [ideal-state.md](./ideal-state.md)
 - KGI（合格の見方）: [kgi.md](./kgi.md)
-- ステータス: 段1（WhatsApp の送受信＋広告フォームのリード）の KGI を PO 承認（2026-11-30）。WhatsApp は、顧客・管理者・担当者が参加する専用グループを中心にする方針を PO が合意（2026-12-16）。Groups API の必須条件と現行実装を照合した recon を開始した。実装開始は、Meta 側の利用資格・招待テンプレート・実機Webhookを確認してからとする。グループの主な業務ルール（参加前の表示・即参加・退会・担当変更は手動）を PO が決定（2026-12-22、design §9）。
+- ステータス: 段1（WhatsApp の送受信＋広告フォームのリード）の KGI を PO 承認（2026-11-30）。WhatsApp は、顧客・管理者・担当者が参加する専用グループを中心にする方針を PO が合意（2026-12-16）。Groups API の必須条件と現行実装を照合した recon を開始した。実装開始は、Meta 側の利用資格・招待テンプレート・実機Webhookを確認してからとする。グループの業務ルールのうち、参加前の表示・即参加・退会・担当変更時の手動管理を PO が決定（2026-12-22、design §9）。残りの確認事項は design §10 冒頭。
 
 ## 子文書（この仕様書にぶら下がる文書）
 - この仕様書を作ったときの記録: [recon](../../handoff/meta-integration-spec-bin1-kgi/recon.md)・[design](../../handoff/meta-integration-spec-bin1-kgi/design.md)

@@ -91,6 +91,7 @@
 |---|---|
 | 招待リンクは作り直すと前のリンクが全部無効になる。作り直さない限り同じリンクを取得できる | Groups API *Group management*「Get and reset group invite link」 |
 | 会社が外した人は、招待リンクではそのグループに入れない | 同「Remove group participants」 |
+| 参加者は1グループ最大8人 | *Groups API*「Quick facts」（Max group participants: 8） |
 | 承認の設定を省くと `auto_approve`（承認なしで参加） | 同「Create group」 |
 | 招待の定型文にはグループの ID を渡す。リンクへは Meta が置き換える | 同「Send group invite link template message」 |
 | 参加・退会・外した時の知らせはある。招待を断った時の知らせは載っていない | *Webhooks for Groups API*（全文を確認） |
@@ -106,4 +107,6 @@
 - 会話一覧は `meta_messages` をリードごとにまとめて作る（`backend/app/routers/meta_inbox.py:930-985`）。
 - `meta_messages` にグループを表す列は無い（`backend/app/services/tenant.py:1040-1071`）。
 - `lead_channels` は `UNIQUE (platform, external_id)`（`backend/app/services/tenant.py:1076-1085`）。グループの ID をここに入れない（§3 と同じ）。
+- 会話一覧は `messaging.view` の権限だけで開き、担当では絞らない（`backend/app/routers/meta_inbox.py:873`）。`assigned_to` は「新規」の印の判定に使う（同 `:1032`）。
+- 会話一覧の `platform` は `all|messenger|instagram|discord` だけを受け付ける（同 `:876`）。
 - リードには `phone` がある（`backend/app/routers/leads.py:87`）。スタッフにも `phone` がある（`backend/app/schemas/staff.py:132`）。
