@@ -39,11 +39,20 @@
 | F16 | 英訳の処理は相手の番号（lead_id）をすでに受け取るが、記録にしか使っていない。画面も受け口も渡している | `backend/app/services/message_translator.py:598`・`backend/app/routers/translation.py:56`・`frontend/src/lib/messages.ts:317`・`frontend/src/pages/inbox/InboxMessageThread.tsx:697` |
 | F17 | 相手の文は会話の表 meta_messages から、相手の番号・受信だけ・消した文を除く形で読んでいる前例がある。手の記録を除く形の前例もある | `backend/app/services/lang_judge.py:55`・`backend/app/routers/leads.py:2508` |
 | F18 | 今の Gemini 用の英訳の指示文は「仕事らしい口調を保つ」と決めている。PO は 2026-12-22 にこれを NG とし、相手に合わせる形を選んだ | `backend/app/services/message_translator.py:313` |
+| F19 | 裏の作業の `celery-worker` は `backnet` だけ、ChatGPT の容器は `frontnet` だけにつながる。今のままでは届かない。backend は両方 | `docker-compose.yml:336`・`docker-compose.yml:200`・`docker-compose.secretary-codex.yml` |
+| F20 | 画面の待ち時間は普通の頼みで25秒。秘書だけ100秒。nginx は120秒 | `frontend/src/lib/api.ts:41`・`frontend/src/lib/api.ts:296`・`frontend/src/features/secretary/secretaryApi.ts:10` |
+| F21 | 訳す先は4つの組がある。受信はかなの有無と判定で日本語・英語の片方か両方、送信は送信先の言語の設定で英語か日本語 | `backend/app/services/message_translator.py`（ensure_inbound_translations）・`frontend/src/pages/inbox/InboxMessageThread.tsx:702` |
+| F22 | 英訳の下書きの処理は、最後の commit のあとに会社の文脈を張り直していない | `backend/app/services/message_translator.py`（generate_outbound_draft） |
+| F23 | public の表で行の守りが無いものは、理由つきの一覧に無いと点検で落ちる | `backend/app/ops/tenant_rls_allowlist.py`・`.github/workflows/migration-test.yml` |
+| F24 | 会社を完全に消す時は `public.tenants` の行を消す。変えた記録の表は UPDATE・DELETE を見張りが止める | `backend/app/routers/super_admin_tenants.py:160`・`migrations/20261103_120000_create_ai_job_assignments.sql` |
+| F25 | 会話の表は受信と送信を direction で分けて書いている | `backend/app/discord_gateway/dm_writer.py`・`backend/app/discord_gateway/ticket_channel_writer.py` |
+| F26 | 秘書の ChatGPT の実測は5〜8秒（切り替え前の試し）。本番の秒数は記録の表に無い | `docs/handoff/secretary-chatgpt/recon.md:68`・`docs/handoff/secretary-chatgpt/recon.md:69` |
+| F27 | 配備は worker を最大60秒待ってから止め、毎回作り直す。網の変更は次の配備で入る | `.github/workflows/deploy.yml:561`・`.github/workflows/deploy.yml:567` |
 
 ## 未確認（どこで確かめるか）
 | 項目 | 確かめる時 |
 |---|---|
-| 相手の文を3通渡した時の訳（1通では確かめ済み） | 便1（同じ43件） |
+| 本番と同じ容器の中での訳（Mac では1通・3通とも確かめ済み） | 便1（同じ43件と17件） |
 | 本番の容器の今の稼働とログイン | 便1の前（管理画面の秘書の行） |
 | 本番の `TRANSLATION_MODEL_*` の値（F12 の3件は固定値と同じモデル） | 便2の前 |
 | お客さんの文を ChatGPT に渡すことが個人情報の説明に入っているか・ChatGPT 側で文が学習に使われない設定か | 便3（入れる操作）の前に PO が確かめる |
