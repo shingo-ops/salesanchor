@@ -58,6 +58,8 @@
 - Meta Graph APIのApp購読は`page`と`instagram`だけだった。`whatsapp_business_account`の購読は0件だった。
 - したがって、現在の本番環境にはWhatsApp電話番号、WABA接続、WhatsApp用Webhookのいずれも配線されていない。この確認はGroups APIの利用資格を否定するものではないが、Sales AnchorからGroups APIを呼べる状態ではないことを証明する。
 
+（この節は 2026-12-16 時点の記録。2026-12-22 の状態は §7 が正）
+
 したがって、次は**未確認**であり、Meta認証が済んだ事実から推測してはならない。
 
 1. tenant006の会社番号がOBAかつCloud API番号か。
@@ -69,3 +71,42 @@
 ## 6. 実装開始を止める理由
 
 外部状態が未確認のままDB・API・画面を作ると、グループID、参加者ID、招待失敗、受信Webhookの実データ形式を推測で決めることになる。これは親仕様書の「推測禁止」と、標準ワークフローの不明点プロトコルに反する。Meta側の読取り確認と、下記設計の未決業務ルールを確定するまで実装しない。
+
+## 7. 2026-12-22 の追加確認
+
+### Meta 側の状態（管理用の道具で読み取り）
+
+| 項目 | 結果 |
+|---|---|
+| 会社の専用番号 | PO の承認で1つ登録した。Cloud API への登録まで成功。番号の値はここに書かない |
+| 番号とアカウントのつながり | 一覧では「登録済み」。番号を指定した照会では「送信用のアカウントにつながっていない」と出る。食い違いの原因は未確認。試し送信の前に確かめる |
+| OBA | 未申請。公式の条件に「登録から30日以上」があるため、申請は 2027-01-21 以降 |
+| Webhook | WhatsApp の受け取り先は未設定、購読0件 |
+| アプリ | 開発モード。`whatsapp_business_messaging`・`whatsapp_business_management` は審査未申請 |
+| 支払い方法・システムユーザー | どちらも未設定 |
+
+### 公式資料で確かめたこと
+
+| 事実 | 根拠 |
+|---|---|
+| 招待リンクは作り直すと前のリンクが全部無効になる。作り直さない限り同じリンクを取得できる | Groups API *Group management*「Get and reset group invite link」 |
+| 会社が外した人は、招待リンクではそのグループに入れない | 同「Remove group participants」 |
+| 参加者は1グループ最大8人 | *Groups API*「Quick facts」（Max group participants: 8） |
+| 承認の設定を省くと `auto_approve`（承認なしで参加） | 同「Create group」 |
+| 招待の定型文にはグループの ID を渡す。リンクへは Meta が置き換える | 同「Send group invite link template message」 |
+| 参加・退会・外した時の知らせはある。招待を断った時の知らせは載っていない | *Webhooks for Groups API*（全文を確認） |
+| Meta がグループを止めること・止めを解くことがあり、知らせが来る | 同「group_status_update webhooks」 |
+| グループの文には `group_id` が付く。人は `from_user_id`（BSUID）で見分ける。電話番号は省かれることがある | *Group messaging*「Receive group messages」 |
+
+公式文書: https://developers.facebook.com/documentation/business-messaging/whatsapp/groups/reference ／ https://developers.facebook.com/documentation/business-messaging/whatsapp/groups/webhooks
+
+自分から退会した人が同じリンクで戻れるかは、読んだ範囲に記載が無く未確認。便1の実機で確かめる。
+
+### 今のコード（origin/main `d7171174f`）
+
+- 会話一覧は `meta_messages` をリードごとにまとめて作る（`backend/app/routers/meta_inbox.py:930-985`）。
+- `meta_messages` にグループを表す列は無い（`backend/app/services/tenant.py:1040-1071`）。
+- `lead_channels` は `UNIQUE (platform, external_id)`（`backend/app/services/tenant.py:1076-1085`）。グループの ID をここに入れない（§3 と同じ）。
+- 会話一覧は `messaging.view` の権限だけで開き、担当では絞らない（`backend/app/routers/meta_inbox.py:873`）。`assigned_to` は「新規」の印の判定に使う（同 `:1032`）。
+- 会話一覧の `platform` は `all|messenger|instagram|discord` だけを受け付ける（同 `:876`）。
+- リードには `phone` がある（`backend/app/routers/leads.py:87`）。スタッフにも `phone` がある（`backend/app/schemas/staff.py:132`）。
