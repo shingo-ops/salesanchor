@@ -16,3 +16,10 @@
 | 5 | 軽微 | `FormActionButtonMigration.test.tsx:17,79` の権限の形・`batch3dPages.test.tsx:44` のコメント | §4 の試験に書き方を足した |
 | 6 | 軽微 | 回る印の試験の置き場所が無い | 試験 (d) を足した |
 | 7 | 軽微 | K2 の「js に URL が0件」は前から0件で検証にならない | K2 を API の試験・本番の約束書き・`See how` の0件に替えた |
+
+## 2回目（2026-12-22 05:49〜05:51 JST・クラウド・claude-opus-5-5）
+
+- 対象: 85c6c4bfe の design.md 第2版
+- 結果: VERDICT: APPROVE on 85c6c4bfe3210dae40711808a8a52047ce5d1323。1回目の7件は全部直った。新しい誤りは無し。
+- 軽微1件: 逆向きの広がり（`notifications.view` と `tenant.profile.view` はあるが `notifications.manage` が無い役職に、移した後は送り先の URL が見える）の件数が無い。
+- 設計者の対応（第2.1版）: 本番の数え（`/tmp/CC報告ファイル/role-perm-gap.txt`）でテナント001「点検用（見るだけ）」の1件が当たる。URL は Discord へ書き込める鍵と同じなので、部品を出す条件を前のメニューと同じ `notifications.manage` に狭めた。見える人は前と同じになる。条件を狭める直しのため3回目の設計審査は行わず、マージ前のコード審査で実装と照らす。

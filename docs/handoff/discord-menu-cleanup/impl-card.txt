@@ -29,7 +29,7 @@ CARD-DISCORD-MENU-CLEANUP-IMPL-01
   docs: design for Discord menu cleanup の commit を含むこと。含まなければ停止する。
 
 手順3（直す）
-  design.md 第2版の「実装」§1〜§4 と「守ること」のとおりに直す。部品は書き直さず移す。
+  design.md 第2.1版の「実装」§1〜§4 と「守ること」のとおりに直す。部品は書き直さず移す。
   ロール画面の注記は ja.json・en.json の roles.noteEditOnly の文だけを直す（menuPermissions.ts は触らない）。
 
 手順4（約束書き）

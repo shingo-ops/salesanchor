@@ -7,7 +7,7 @@
 - 現状確認: [recon.md](./recon.md)（`docs/handoff/discord-menu-cleanup/recon.md`）
 - 対象ADR: ADR-027, ADR-067, ADR-144, ADR-1015（根拠は recon.md「既存ADR・仕様の確認」）
 - 区分（ADR-1015）: B（画面と API の返事の欄1つ。DB・migration・本番の scripts・deploy.yml に触れない）
-- 版: 第2版（2026-12-22 設計審査 REVISE の必須3件・軽微4件を反映。記録は review-opus.md）
+- 版: 第2.1版（2回目の審査の軽微1件を反映）。第2版（2026-12-22 設計審査 REVISE の必須3件・軽微4件を反映。記録は review-opus.md）
 - PO 承認: 2026-12-22 の依頼文（recon.md「PO の依頼」）と、消す表示の問いへの答え「2」（「手順を見る」だけ消す）
 
 ## 目的（PO の言葉）
@@ -72,7 +72,7 @@
   - 外側は `Card`（`frontend/src/components/Card`）1枚にする。見出しは `discord-config.css` の `.dc-card-head` と `.dc-card-title` を使う。見出しの文は新しいキー `discordOwnServer.webhookTitle`（ja「知らせの送り先」・en「Notification destinations」）。
   - 見出しの右に、読み直し中だけ `<Spinner size="sm" />`（前は画面の見出しにあった）。
   - 追加ボタンは `ContentToolbar` を使わず、見出しの中に置く（`notifications.manage` のときだけ）。
-  - 権限: 外側の部品 `DiscordWebhookChannelsSection` は `hasPermission("notifications.view")` だけを見て、偽なら `null` を返す。真のときだけ中身の部品（同じファイルの `WebhookChannelsBody`）を描く。読み込み（`useApiQuery` 2つ）は中身の部品の中に置くので、権限の無い人は `/notification-channels` を読みに行かない（フックの決まりで `return null` を読み込みの後に置けないため）。読む API が `notifications.view` を求める（recon §3・`backend/app/routers/notifications.py:77,84`）。編集・削除・追加は前と同じく `notifications.manage`。
+  - 権限: 外側の部品 `DiscordWebhookChannelsSection` は `hasPermission("notifications.manage")` と `hasPermission("notifications.view")` の両方が真のときだけ中身を描き、どちらかが偽なら `null` を返す（manage は前の通知設定のメニューと同じ条件 `frontend/src/constants/menuPermissions.ts:89`、view は一覧を読む API の条件。送り先の URL を見られる人を前と同じにするため。下の危ないところの表）。真のときだけ中身の部品（同じファイルの `WebhookChannelsBody`）を描く。読み込み（`useApiQuery` 2つ）は中身の部品の中に置くので、権限の無い人は `/notification-channels` を読みに行かない（フックの決まりで `return null` を読み込みの後に置けないため）。読む API が `notifications.view` を求める（recon §3・`backend/app/routers/notifications.py:77,84`）。編集・削除・追加は前と同じく `notifications.manage`。
   - 先頭のコメントに権限の対応を書く（`DiscordOwnServerPanel.tsx:1-14` と同じ形）。
 - `frontend/src/pages/admin/DiscordConfigPage.tsx:357` の自社用タブを `<DiscordOwnServerPanel />` と `<DiscordWebhookChannelsSection />` の2つにする（`<>…</>` で包む）。間は `dc-page` の既存の並びに任せる。足りなければ `discord-config.css` に `var(--space-*)` だけで間を足す。
 - `frontend/src/pages/notifications/NotificationsPage.tsx` は移した分を消す。
@@ -86,9 +86,9 @@
   - `frontend/src/lib/query/batch3dPages.test.tsx:17,86` の notifications の行を、新しい部品に替える（`route`・`at` は `/management-center/discord-config`、`spinner: false`）。
     - `:44` のコメントの `NotificationsPage.tsx:18-19` を新しい部品の型の行（`DiscordWebhookChannelsSection.tsx` の型の行番号）に直す。
   - 新しい試験 `frontend/src/pages/admin/DiscordWebhookChannelsSection.test.tsx`:
-    - (a) `notifications.view` が無いと何も出ず、`api.get` が `/notification-channels` で1回も呼ばれない。
-    - (b) `notifications.view` だけだと一覧は出るが追加ボタンは出ない。
-    - (c) 両方あると追加ボタンが出る。
+    - (a) 権限が何も無いと何も出ず、`api.get` が `/notification-channels` で1回も呼ばれない。
+    - (b) `notifications.view` だけでも何も出ず、`/notification-channels` を読まない（前の通知設定のメニューと同じ）。
+    - (c) `notifications.view` と `notifications.manage` の両方があると、一覧と追加ボタンが出る。
     - (d) 読み直し中だけ `.dc-card-head` の中に `.sa-spinner` が出て、読み終わると消える（前は画面の見出しの `.page-layout-title-row .sa-spinner` で守っていた動き）。
   - `NotificationsPage` を描くと `/notification-channels` を読まない、という試験を1つ足す。
 
@@ -111,7 +111,8 @@
 
 | 危ないところ | 対処 |
 |---|---|
-| Discord 画面は見えるが `notifications.view` が無い人に、読めない一覧が出て失敗の文が出る | 部品は `notifications.view` が無ければ描かず、読みにも行かない。試験 (a) |
+| Discord 画面は見えるが `notifications.view` が無い人に、読めない一覧が出て失敗の文が出る | 部品は `notifications.manage` と `notifications.view` の両方がそろわなければ描かず、読みにも行かない。試験 (a) |
+| `notifications.view` と `tenant.profile.view` はあるが `notifications.manage` が無い役職に、送り先の URL（Discord へ書き込める鍵と同じ）が新しく見えてしまう | 本番で当たる役職は1件（テナント001「点検用（見るだけ）」、同じ生出力）。部品を出す条件に前のメニューと同じ `notifications.manage` を足して、見える人を前と同じにする。試験 (b)。2回目の審査の軽微1件への対応 |
 | 逆向き: `notifications.manage` はあるが `tenant.profile.*` が無い役職は、Discord 画面を開けず送り先を管理できなくなる | 本番の全テナント（001・003・004・005・006）の役職を 2026-12-22 05:50 JST に読み取り専用の道で数えた。`notifications.manage` を持つ役職はオーナーとシステム管理者だけで、どれも `tenant.profile.edit` と `tenant.profile.view` を持つ。今日この欠けに当たる役職は0件（生出力 `/tmp/CC報告ファイル/role-perm-gap.txt`）。マネージャーは `notifications.view` だけで、前も通知設定のメニュー（`notifications.manage` が要る）を開けなかった。将来の自作の役職のために、ロール画面の通知の行に注記を足す（上の「守ること」）。権限の配り方は変えない |
 | 返事の欄を消したことで古い画面が壊れる | 画面はその欄を読まなくなる。配備は画面と API が同時に替わる。古い画面が欄が無い返事を受けても、リンクを描かないだけで壊れない |
 | 約束書きの作り直しで関係ない差が出る | 差は `role_order_guide_url` の消えた分だけであることを PR で確かめる |
