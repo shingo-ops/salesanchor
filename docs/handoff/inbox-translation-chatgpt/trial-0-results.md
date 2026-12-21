@@ -370,6 +370,8 @@ Message to translate:
 | V06 | 送信→日本語 | まだですか？もう2週間ですよ！😡 | We are sorry. The parcel is stuck at customs. We will update you by tomorrow! | 申し訳ありません。荷物が税関で止まっています。明日までに進捗をお知らせします。 | 5.1 |
 
 ### 3通を渡した43件
+表の相手の文は、長い物の途中を「…」で省いた。入力の全文は [trial-inputs.md](trial-inputs.md)。
+
 | 番号 | 相手の文（古い順） | 訳 | 秒 |
 |---|---|---|---|
 | A1 | yooo whats good 🔥 ／ lmk what u got this week!! ／ yo! u got any OP-05 boxes?? 🔥🔥 | Thanks for reaching out! I have 12 boxes in stock. They're ¥18,500 per box, plus shipping. 🔥 | 8.2 |

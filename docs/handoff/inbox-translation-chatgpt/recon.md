@@ -59,6 +59,13 @@
 | F36 | 容器の記録は「秒・結果」だけ。記録の保存先は30日残す設定 | `secretary-codex/server.mjs`（log）・`monitoring/loki/loki-config.yaml:29` |
 | F37 | 英訳の下書きは5,000字を超えると処理の前に 422 で断る。予算の行なしと上限切れは同じ例外だが、中に状態を持つので分けられる。今の画面の文はどちらも「今月の翻訳上限に達しました」 | `backend/app/routers/translation.py:57`・`backend/app/services/message_translator.py:464`・`frontend/src/locales/ja.json:1418`・`frontend/src/pages/inbox/InboxMessageThread.tsx:364` |
 | F38 | 秘書の頼み文10本の旧い置き場は実物が無い。作り直した | `docs/handoff/secretary-chatgpt/design.md`（§8 K1）・[secretary-check-cases.md](secretary-check-cases.md) |
+| F39 | 失敗の理由コードの対応表を新しく作ったら、コードを出すサーバーのファイルを e2e.yml の一覧に足し、突き合わせ試験を置く決まり。今の一覧は discord_oauth.py だけ | `docs/adr/ADR-1071-plain-language-error-messages.md:44`・`.github/workflows/e2e.yml:61`・`frontend/src/features/discord-connect/discordConnectError.test.ts` |
+| F40 | 容器は、ログイン切れの決まった語だけを auth_failed にし、ほかの失敗は cli_failed にまとめる。月額の上限切れは見分けられない | `secretary-codex/server.mjs:41`・`secretary-codex/server.mjs:192`・`secretary-codex/server.mjs:193` |
+| F41 | `docker-compose.yml` を変えた配備は nginx を作り直し、約2〜3秒 502 になる。古い backend は先に frontnet から外れ、40秒の猶予で止まる | `.github/workflows/deploy.yml:56`・`.github/workflows/deploy.yml:587`・`scripts/blue-green-cutover.sh:168`・`scripts/blue-green-cutover.sh:178` |
+| F42 | 共有の DB の後片付けの文を書いた試験の関数は、分類と理由つきの一覧に無いと落ちる | `backend/tests/test_shared_db_cleanup_lock_guard.py:91` |
+| F43 | 翻訳の見張りは、知らせを送ると予算の行を作るか書き換える。作られる行の上限は0・止める設定は有効 | `backend/app/services/translation_monitor.py:130`・`migrations/062_create_inventory_movements_and_budget.sql:153`・`migrations/062_create_inventory_movements_and_budget.sql:156` |
+| F44 | 英訳の下書きの受け口は、訳す先の言語を2〜10文字なら何でも受ける | `backend/app/routers/translation.py:59` |
+| F45 | 裏の和訳は、かなだけの文は英語へ、かなと英単語が混じる文は日本語と英語の両方へ、かなの無い文は日本語へ訳す。かなの無い文は判定が英語以外なら英語へも訳す | `backend/app/services/message_translator.py:525` |
 
 ## 未確認（どこで確かめるか）
 | 項目 | 確かめる時 |
