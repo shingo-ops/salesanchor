@@ -24,7 +24,7 @@ beforeEach(async () => {
   mock.get.mockImplementation(async (url: string) => {
     if (url === '/me/permissions') return { permissions: [] };
     if (url === '/products/tcg-types') return [];
-    if (url === '/me/inventory-filters') return { enabled: false };
+    if (url === '/inventory/shared-settings') return { hidden_columns: [], custom_conditions: [] };
     if (url.startsWith('/inventory?')) return { items: [row], total: 1, page: 1, per_page: 50, window_hours: 18, fresh_window_hours: 24 };
     throw new Error(`Unexpected GET ${url}`);
   });

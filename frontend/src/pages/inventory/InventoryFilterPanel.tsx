@@ -27,9 +27,6 @@ interface Props {
   supplierOptions: MultiSelectOption[];
   selectedSupplierIds: string[];
   onSupplierChange: (next: string[]) => void;
-  hideableColumns: string[];
-  hiddenColumns: Set<string>;
-  toggleHiddenColumn: (c: string) => void;
   conditionFacet: string[];
   showConditions: Set<string>;
   onConditionChange: (next: string[]) => void;
@@ -68,9 +65,6 @@ export default function InventoryFilterPanel({
   supplierOptions,
   selectedSupplierIds,
   onSupplierChange,
-  hideableColumns,
-  hiddenColumns,
-  toggleHiddenColumn,
   conditionFacet,
   showConditions,
   onConditionChange,
@@ -221,33 +215,6 @@ export default function InventoryFilterPanel({
               />
             ))
           )}
-        </div>
-      </div>
-
-      {/* 3) 表示する列（データの絞り込みではなく列の取捨。上と毛色が違うため枠で区別） */}
-      <div
-        style={{
-          background: "var(--bg-subtle)",
-          border: "1px dashed var(--border-strong)",
-          borderRadius: "var(--radius-sm)",
-          padding: "var(--space-3)",
-        }}
-      >
-        <div style={{ fontSize: "var(--font-sm)", fontWeight: "var(--font-weight-semi)", color: "var(--text-secondary)", marginBottom: "var(--space-1)" }}>
-          {t("inventory.filterPanel.columns")}
-        </div>
-        <div style={{ fontSize: "var(--font-xs)", color: "var(--text-muted)", marginBottom: "var(--space-2)" }}>
-          {t("inventory.filterPanel.columnsNote")}
-        </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)" }}>
-          {hideableColumns.map((c) => (
-            <Checkbox key={c}
-              label={t(`inventory.col.${c}`)}
-              data-testid={`inventory-filter-col-${c}`}
-              checked={!hiddenColumns.has(c)}
-              onChange={() => toggleHiddenColumn(c)}
-            />
-          ))}
         </div>
       </div>
 

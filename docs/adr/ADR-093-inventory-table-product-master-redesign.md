@@ -78,3 +78,7 @@ Accepted
   `frontend/src/pages/super-admin/InventoryOffersPage.tsx`
 - ADR-090（products を public 中央へ一本化）, ADR-089（companies SSOT）
 - メモ: GAS Exclude Keywords 54 件の未移植ギャップ（`exclude_keywords` 列が移植先）
+
+## 改訂 2026-12-22（ユーザー別フィルタを会社共有の設定へ置き換え）
+
+PO 決定（2026-12-22）。Scope の Phase 4 の「ユーザー別フィルタ（保存・列の表示切替）」は、会社で共有する在庫表の設定（保存条件と非表示列）へ置き換えた。詳細は ADR-1014 の改訂 2026-12-22。Phase 4 の本文は書き換えない。

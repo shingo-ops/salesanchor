@@ -43,16 +43,10 @@ const MAX_TOOLBAR_HEIGHT = 180;
 const SEARCH_WIDTH_RATIO = 0.95;
 
 /**
- * D12: PC が1px も変わっていないことの測り方。
- *
- * この端末では Playwright のブラウザが動かないため「直す前の実測値」を手元で取れない
- * （design.md ⑤ D13）。そこで**絶対値を決め打ちしない**。代わりに、
- *   (a) 幅はページが持っているトークン `--field-w-md` の値をその場で読んで突き合わせる
- *   (b) 高さ・字の大きさは、**本便で1文字も変えていない同じ形のボタン**
- *       （`inventory-reset-sort`＝`size="sm"` ＋ `layoutClassName="field-h-md"`。
- *        `inventory-filter-toggle` の PC 分岐と variant 以外まったく同じ）と**一致すること**を見る
- *   (c) スマホ用の修飾クラス（`comp-btn--tap` / `comp-btn--ghost`）が**付いていない**ことを見る
- * の3点で固定する。決め打ちの数字が無いので、トークンを変えた将来の便でも誤検知しない。
+ * D12: PC の測り方。絶対値は決め打ちしない。
+ *   (a) 検索欄の幅はトークン `--field-w-md` の値をその場で読んで突き合わせる
+ *   (b) 詳細フィルタのボタン（`inventory-filter-toggle`）はスマホだけに出る＝PC では0個
+ *   並びは独自条件（`inventory-custom-condition`）が提供者の後に来ることまで見る
  */
 
 /** 文字列中の「(n)」から n を取り出す。無ければ0（design.md 4-5・K4） */
@@ -205,7 +199,7 @@ for (const width of MOBILE_WIDTHS) {
 }
 
 test.describe("visual-language: 在庫表 PC は上部操作台が今までどおり", () => {
-  test(`D12: PC（幅${PC_WIDTH}px）は検索欄の幅・詳細フィルタの min-height / font-size・並びが変わっていない`, async ({ page }) => {
+  test(`D12: PC（幅${PC_WIDTH}px）は検索欄の幅・並びが変わらず、詳細フィルタのボタンは出ない`, async ({ page }) => {
     await gotoInventory(page, { width: PC_WIDTH, height: 800 });
 
     // PC は今までどおり共通の操作台（2段）。スマホ専用の1枚は描かれない
@@ -221,24 +215,10 @@ test.describe("visual-language: 在庫表 PC は上部操作台が今までど�
     expect(searchBox).not.toBeNull();
     expect(Math.round(searchBox!.width)).toBe(Math.round(tokenWidth));
 
-    // (b) 詳細フィルタの高さ・字の大きさは、本便で1文字も変えていない「リセット」と一致する
-    const filterToggle = page.getByTestId("inventory-filter-toggle");
-    await expect(filterToggle).toBeVisible();
-    const readBox = (loc: Locator) =>
-      loc.evaluate((el) => {
-        const cs = getComputedStyle(el);
-        return { minHeight: cs.minHeight, fontSize: cs.fontSize };
-      });
-    const filterComputed = await readBox(filterToggle);
-    const resetComputed = await readBox(page.getByTestId("inventory-reset-sort"));
-    expect(filterComputed.minHeight).toBe(resetComputed.minHeight);
-    expect(filterComputed.fontSize).toBe(resetComputed.fontSize);
+    // (b) 詳細フィルタのボタンはスマホだけに出る。PC には描かれない
+    await expect(page.getByTestId("inventory-filter-toggle")).toHaveCount(0);
 
-    // (c) スマホ用の修飾クラスが PC に漏れていない
-    await expect(filterToggle).not.toHaveClass(/comp-btn--tap/);
-    await expect(filterToggle).not.toHaveClass(/comp-btn--ghost/);
-
-    // 子要素の並び（1段目: 検索 → 価格 → 数量 / 2段目左: 並び替え → コンディション → 提供者 → 詳細フィルタ
+    // 子要素の並び（1段目: 検索 → 価格 → 数量 / 2段目左: 並び替え → コンディション → 提供者 → 独自条件
     // / 2段目右: 24時間以内 → リセット）。PC 分岐の JSX 変数を1文字も変えていないことの裏取り
     const order = await page.evaluate(() => {
       const before = (a: Element, b: Element) =>
@@ -251,7 +231,7 @@ test.describe("visual-language: 在庫表 PC は上部操作台が今までど�
         "inventory-sort-menu",
         "inventory-condition-filter-button",
         "inventory-supplier-filter-button",
-        "inventory-filter-toggle",
+        "inventory-custom-condition",
         "inventory-fresh-toggle",
         "inventory-reset-sort",
       ];
