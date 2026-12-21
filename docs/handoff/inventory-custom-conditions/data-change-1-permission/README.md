@@ -6,7 +6,8 @@
 
 1. 共有設定の構造migrationと新APIを含むPRがmainにGO付きでマージされ、deployが成功している。
 2. `00_precheck_read.sql` の `KEY_ROWS` が0である。不一致なら停止する。
-3. POがdry-run用とapply用にそれぞれ書込みを許可し、実行するSQLのsha256を記録する。
+3. 実行直前のDBバックアップが成功し、バックアップ識別子・時刻・サイズをこのREADMEの記録欄へ書く。中身や設定値は転記しない。
+4. POがdry-run用とapply用にそれぞれ書込みを許可し、実行するSQLのsha256を記録する。
 
 ## 順番
 
@@ -20,13 +21,21 @@ SQLはDB全体の件数・IDを決め打ちしない。開始時の件数との�
 
 ## 戻し方
 
-`09_rollback_dryrun.sql` が成功した後、POの別承認で `09_rollback_apply.sql` を実行する。権限キーを消すと、管理者の共有設定更新は403になる。ロールに紐付けた行は外部キーのCASCADEで消えるため、先に影響を確認する。
+権限キーを消すと、管理者の共有設定更新は403になる。また外部キーにより、各テナントの `role_permissions` など、権限キーに紐付いた行が一緒に消える。
+
+1. `09_rollback_dryrun.sql` を実行し、出力の `LINKED_ROWS`（一緒に消える行の合計。表ごとの `LINKED` も出る）を実行記録へ書く。
+2. POはその `LINKED_ROWS` を見て、`09_rollback_apply.sql` の実行を別承認する。
+3. apply の `LINKED_ROWS` が dry-run と違えば、COMMITせず止めて報告する。
+4. SQLは削除後に紐付き行が0であることも確認し、0でなければ失敗する。外部キーが1列でない場合も失敗して止まる。
 
 ## 実行記録
 
 | 段 | 日時・実行者・SQL sha256・出力 |
 |---|---|
+| backup | 未実行 |
 | precheck | 未実行 |
 | dry-run | 未実行 |
 | apply | 未実行 |
 | verify | 未実行 |
+| rollback-dryrun | 未実行 |
+| rollback-apply | 未実行 |
