@@ -427,13 +427,15 @@ export default function InventoryPage() {
     });
     setPage(1);
   };
-  const saveSharedSettings = async (next: InventorySharedSettings) => {
+  const saveSharedSettings = async (next: InventorySharedSettings): Promise<boolean> => {
     setSettingsError("");
     try {
       const saved = await api.put<InventorySharedSettings>("/inventory/shared-settings", next);
       setSharedSettings(saved);
-    } catch (e) {
-      setSettingsError(e instanceof Error ? e.message : t("common.saveError"));
+      return true;
+    } catch {
+      setSettingsError(t("common.saveError"));
+      return false;
     }
   };
   const toggleSharedColumn = (column: string) => {
@@ -442,17 +444,19 @@ export default function InventoryPage() {
       : [...sharedSettings.hidden_columns, column];
     void saveSharedSettings({ ...sharedSettings, hidden_columns: hidden });
   };
-  const saveCondition = () => {
+  const saveCondition = async () => {
     const name = conditionDraft.name.trim();
     if (!name) return;
     const condition: InventoryCustomCondition = {
-      id: crypto.randomUUID(), name,
-      ...conditionDraft, name,
+      id: crypto.randomUUID(),
+      ...conditionDraft,
+      name,
     };
     const customConditions = editingConditionId
       ? sharedSettings.custom_conditions.map((value) => value.id === editingConditionId ? { ...condition, id: value.id } : value)
       : [...sharedSettings.custom_conditions, condition];
-    void saveSharedSettings({ ...sharedSettings, custom_conditions: customConditions });
+    const ok = await saveSharedSettings({ ...sharedSettings, custom_conditions: customConditions });
+    if (!ok) return;
     setEditingConditionId(null);
     setConditionDraft(emptyConditionDraft());
   };
@@ -505,7 +509,7 @@ export default function InventoryPage() {
             <MultiSelect testId="inventory-condition-conditions" label={t("inventory.conditionFilter.label")} options={conditionFacet.map((value) => ({ value, label: value }))} selected={conditionDraft.conditions} onChange={(conditions) => setConditionDraft((draft) => ({ ...draft, conditions }))} clearLabel={t("inventory.conditionFilter.clear")} allLabel={t("inventory.conditionFilter.all")} countLabel={(count) => t("inventory.conditionFilter.count", { count })} />
             <MultiSelect testId="inventory-condition-suppliers" label={t("inventory.supplierFilter.label")} options={supplierOptions} selected={conditionDraft.supplier_ids.map(String)} onChange={(supplierIds) => setConditionDraft((draft) => ({ ...draft, supplier_ids: supplierIds.map(Number) }))} clearLabel={t("inventory.supplierFilter.clear")} allLabel={t("inventory.supplierFilter.all")} countLabel={(count) => t("inventory.supplierFilter.count", { count })} />
             <SelectControl size="sm" value={conditionDraft.sort_field && conditionDraft.sort_dir ? `${conditionDraft.sort_field}:${conditionDraft.sort_dir}` : ""} onChange={(event) => { const [sort_field, sort_dir] = event.target.value.split(":"); setConditionDraft((draft) => ({ ...draft, sort_field: sort_field || null, sort_dir: sort_field ? (sort_dir === "asc" ? "asc" : "desc") : null })); }} options={buildSortOptions(t)} placeholder={t("inventory.sortMenu.placeholder")} />
-            <Button type="button" variant="secondary" size="sm" disabled={!conditionDraft.name.trim() || !draftHasFilter || (!editingConditionId && sharedSettings.custom_conditions.length >= 6)} onClick={saveCondition}>{editingConditionId ? t("common.save") : t("inventory.customConditions.add")}</Button>
+            <Button type="button" variant="secondary" size="sm" disabled={!conditionDraft.name.trim() || !draftHasFilter || (!editingConditionId && sharedSettings.custom_conditions.length >= 6)} onClick={() => void saveCondition()}>{editingConditionId ? t("common.save") : t("inventory.customConditions.add")}</Button>
             {sharedSettings.custom_conditions.map((condition) => (
               <div key={condition.id}>
                 <span>{condition.name}</span>

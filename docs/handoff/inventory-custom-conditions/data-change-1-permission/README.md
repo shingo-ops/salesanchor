@@ -14,6 +14,7 @@
 2. 書込み権限で `01_dryrun.sql` を実行し、`DRYRUN_OK` を確認する。ROLLBACK後にprecheckを再実行し、0行のままであることを確認する。
 3. 別の書込み許可で `01_apply.sql` を実行し、`APPLY_OK` を確認する。
 4. reader鍵で `02_verify_read.sql` を実行し、`KEY_ROWS=1` と正確な5属性を確認する。
+5. 管理者で在庫表の設定を1回保存し、`PUT /api/v1/inventory/shared-settings` が 403 でなく 200 を返すことを確かめる。
 
 SQLはDB全体の件数・IDを決め打ちしない。開始時の件数との差が1だけであることを同一transactionでguardする。
 

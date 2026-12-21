@@ -189,3 +189,94 @@ async def test_tenant_a_shared_settings_put_leaves_tenant_b_row_unchanged():
             ).all()
 
     assert rows == [(_TENANT_A, json.dumps(["mark"])), (_TENANT_B, "[]")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(
+    not _ADMIN_PG_URL or not _APP_PG_URL,
+    reason="実 PostgreSQL 環境が必要 (RLS_ADMIN_DATABASE_URL / RLS_TEST_DATABASE_URL)。",
+)
+async def test_unfiltered_update_as_tenant_a_only_touches_tenant_a_row():
+    """WHEREなしのUPDATEでもFORCE RLSがB行を守ることを示す。"""
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.auth.dependencies import set_tenant_context
+    from tests.rls_bootstrap import _apply_migration
+    from tests.test_tenant_budget_settings_rls import _fresh
+
+    async with _fresh() as (admin_engine, app_engine):
+        await _apply_migration(admin_engine, "20261216_100000_add_inventory_shared_settings.sql")
+        session = async_sessionmaker(app_engine, expire_on_commit=False)()
+        try:
+            await set_tenant_context(session, _TENANT_A)
+            result = await session.execute(
+                text("UPDATE public.tenant_settings SET inventory_hidden_columns = '[\"note\"]'::jsonb")
+            )
+            await session.commit()
+            affected = result.rowcount
+        finally:
+            await session.close()
+
+        async with admin_engine.connect() as conn:
+            row_b = (
+                await conn.execute(
+                    text(
+                        "SELECT inventory_hidden_columns::text "
+                        "FROM public.tenant_settings WHERE tenant_id = :b"
+                    ),
+                    {"b": _TENANT_B},
+                )
+            ).scalar_one()
+
+    assert affected == 1
+    assert row_b == "[]"
+
+
+class _CommitTrackingDb(_SettingsDb):
+    def __init__(self) -> None:
+        super().__init__()
+        self.commits = 0
+
+    async def commit(self) -> None:
+        self.commits += 1
+
+
+@pytest.mark.asyncio
+async def test_put_shared_settings_saves_audits_and_commits():
+    db = _CommitTrackingDb()
+    payload = {
+        "hidden_columns": ["mark"],
+        "custom_conditions": [
+            {"id": "condition-1", "name": "Current offers", "price_min": 100},
+        ],
+    }
+    audit = AsyncMock()
+    reset = AsyncMock()
+    async with _client(permissions=frozenset({"inventory.settings.manage"}), db=db) as (client, _db):
+        with (
+            patch("app.routers.inventory_settings.record_audit_log", audit),
+            patch("app.routers.inventory_settings.reset_tenant_context", reset),
+        ):
+            response = await client.put("/api/v1/inventory/shared-settings", json=payload)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["hidden_columns"] == ["mark"]
+    assert [c["id"] for c in body["custom_conditions"]] == ["condition-1"]
+    assert audit.await_count == 1
+    assert db.commits == 1
+    assert reset.await_count == 1
+
+
+def test_rejects_oversized_condition_and_hidden_column_lists():
+    with pytest.raises(ValidationError):
+        condition(conditions=["x" * 41])
+    with pytest.raises(ValidationError):
+        condition(conditions=["ok"] * 51)
+    with pytest.raises(ValidationError):
+        condition(supplier_ids=list(range(201)))
+    with pytest.raises(ValidationError):
+        InventorySharedSettings(hidden_columns=["mark"] * 8)
+    # 上限ちょうどは通る
+    assert condition(conditions=["x" * 40] * 50, supplier_ids=list(range(200)))

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createInstance } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router-dom';
@@ -71,6 +71,42 @@ describe('InventoryPage shared settings', () => {
     fireEvent.change(screen.getByTestId('inventory-condition-price-min'), { target: { value: '10' } });
     fireEvent.click(screen.getByText('Save condition'));
     await waitFor(() => expect(mock.put).toHaveBeenCalledWith('/inventory/shared-settings', expect.objectContaining({ custom_conditions: [expect.objectContaining({ name: 'Low price', price_min: 10 })] })));
+  });
+
+  it('deleting a condition saves the remaining conditions', async () => {
+    const mk = (id: string, name: string) => ({ id, name, price_min: 10, price_max: null, qty_min: null, qty_max: null, sort_field: null, sort_dir: null, conditions: [], supplier_ids: [] });
+    const [a, b] = [mk('a', 'Alpha'), mk('b', 'Beta')];
+    mock.get.mockImplementation(async (url: string) => {
+      if (url === '/me/permissions') return { permissions: ['inventory.settings.manage'] };
+      if (url === '/products/tcg-types') return [];
+      if (url === '/inventory/shared-settings') return { hidden_columns: [], custom_conditions: [a, b] };
+      if (url.startsWith('/inventory?')) return { items: [row], total: 1, page: 1, per_page: 50, window_hours: 18, fresh_window_hours: 24 };
+      throw new Error(`Unexpected GET ${url}`);
+    });
+    renderPage();
+    await screen.findByTestId('inventory-row-r1');
+    fireEvent.click(screen.getByTestId('inventory-settings-open'));
+    const alphaLabel = (await screen.findAllByText('Alpha')).find((node) => node.tagName === 'SPAN') as HTMLElement;
+    const alphaRow = alphaLabel.parentElement as HTMLElement;
+    fireEvent.click(within(alphaRow).getByText('Delete'));
+    await waitFor(() => expect(mock.put).toHaveBeenCalledWith('/inventory/shared-settings', { hidden_columns: [], custom_conditions: [b] }));
+  });
+
+  it('hides the Model column header when hidden_columns contains mark', async () => {
+    renderPage();
+    await screen.findByTestId('inventory-row-r1');
+    expect(screen.queryAllByText('Model').length).toBeGreaterThan(0);
+    cleanup();
+    mock.get.mockImplementation(async (url: string) => {
+      if (url === '/me/permissions') return { permissions: [] };
+      if (url === '/products/tcg-types') return [];
+      if (url === '/inventory/shared-settings') return { hidden_columns: ['mark'], custom_conditions: [] };
+      if (url.startsWith('/inventory?')) return { items: [row], total: 1, page: 1, per_page: 50, window_hours: 18, fresh_window_hours: 24 };
+      throw new Error(`Unexpected GET ${url}`);
+    });
+    renderPage();
+    await screen.findByTestId('inventory-row-r1');
+    expect(screen.queryAllByText('Model')).toHaveLength(0);
   });
 
   it('custom condition overlays only its saved fields', async () => {

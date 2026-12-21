@@ -1661,11 +1661,7 @@
       "open": "在庫表の設定を開く",
       "title": "在庫表の設定",
       "sharedDescription": "この設定は会社の在庫表を使う全員に反映されます。",
-      "columns": "表示する列",
-      "mergeSamePost": "同じ投稿の行をまとめる",
-      "mergeSamePostNote": "同じ投稿・同じ商品・同じ状態の行を1行にまとめて表示します。",
-      "on": "ON",
-      "off": "OFF"
+      "columns": "表示する列"
     },
     "customConditions": {
       "select": "カスタム条件",
@@ -1704,8 +1700,6 @@
       "buttonWithCount": "詳細フィルタ ({{count}})",
       "enable": "フィルタを有効化（自分用の表示設定を適用）",
       "categories": "TCGシリーズの表示／非表示",
-      "columns": "表示する列",
-      "columnsNote": "在庫表に表示する列の取捨です（データの絞り込みではありません）",
       "displayConditions": "表示条件",
       "displayConditionsNote": "選択した条件に一致する行だけを表示します（各項目で未選択なら全件）。"
     },

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field, model_validator
 
 HIDEABLE_INVENTORY_COLUMNS = frozenset({"mark", "condition", "quantity", "unitPrice", "supplier", "note", "ship"})
@@ -15,8 +17,8 @@ class InventoryCustomCondition(BaseModel):
     qty_max: int | None = Field(default=None, ge=0, description="数量上限")
     sort_field: str | None = Field(default=None, max_length=40, description="並び替え列")
     sort_dir: str | None = Field(default=None, pattern="^(asc|desc)$", description="並び順")
-    conditions: list[str] = Field(default_factory=list, description="状態")
-    supplier_ids: list[int] = Field(default_factory=list, description="提供者")
+    conditions: list[Annotated[str, Field(max_length=40)]] = Field(default_factory=list, max_length=50, description="状態")
+    supplier_ids: list[int] = Field(default_factory=list, max_length=200, description="提供者")
     @model_validator(mode="after")
     def valid(self):
         self.name = self.name.strip()
@@ -35,7 +37,7 @@ class InventoryCustomCondition(BaseModel):
         return self
 
 class InventorySharedSettings(BaseModel):
-    hidden_columns: list[str] = Field(default_factory=list, description="非表示列")
+    hidden_columns: list[str] = Field(default_factory=list, max_length=7, description="非表示列")
     custom_conditions: list[InventoryCustomCondition] = Field(default_factory=list, max_length=6, description="保存条件")
     @model_validator(mode="after")
     def unique(self):

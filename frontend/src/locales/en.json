@@ -1661,11 +1661,7 @@
       "open": "Open inventory settings",
       "title": "Inventory settings",
       "sharedDescription": "These settings apply to everyone using this company's inventory list.",
-      "columns": "Visible columns",
-      "mergeSamePost": "Merge rows from the same post",
-      "mergeSamePostNote": "Rows from the same post, product and condition are shown as one row.",
-      "on": "ON",
-      "off": "OFF"
+      "columns": "Visible columns"
     },
     "customConditions": {
       "select": "Custom conditions",
@@ -1704,8 +1700,6 @@
       "buttonWithCount": "Advanced filters ({{count}})",
       "enable": "Enable filter (apply my saved view)",
       "categories": "Show / hide TCG series",
-      "columns": "Visible columns",
-      "columnsNote": "Choose which columns appear in the table (not a data filter).",
       "displayConditions": "Display conditions",
       "displayConditionsNote": "Show only rows matching the selected conditions (no selection in a group = all)."
     },

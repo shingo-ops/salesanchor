@@ -4,7 +4,7 @@
 
 - 親仕様書: [在庫管理](../../specs/inventory-management/README.md)
 - 現在地: [recon.md](./recon.md)
-- 既存決定: [ADR-099](../../adr/ADR-099-sa-inventory-model.md)、[ADR-093](../../adr/ADR-093-inventory-table-product-master-redesign.md)、[ADR-1007](../../adr/ADR-1007-migration-structure-only-run-once.md)、[ADR-144](../../adr/ADR-144-ui-component-governance.md)
+- 既存決定: [ADR-099](../../adr/ADR-099-sa-inventory-model.md)、[ADR-093](../../adr/ADR-093-inventory-table-product-master-redesign.md)（在庫表再設計）、[ADR-1014](../../adr/ADR-1014-inventory-view-shows-distribution-rows.md)、[ADR-1007](../../adr/ADR-1007-migration-structure-only-run-once.md)、[ADR-144](../../adr/ADR-144-ui-component-governance.md)
 
 ## 1. 完了条件
 
@@ -68,6 +68,8 @@ DB全体の件数やIDを固定値として仮定しない。SQLが実行開始�
 - frontend: 既存Drawer/SelectControl/MultiSelect/TextFieldControl/Checkbox/Buttonだけを使う。PCだけ提供者の右にカスタム条件を置く。権限なしに編集部品を描かない。モバイルのJSX/CSS配置を変えず、個人保存effectだけを除去する。
 - legacy: 旧router登録・フロントGET/PATCH・個人のmerge settingを除去し、一覧は既定 `merge_same_post=false` とする。
 - prohibited: 新しい設定表、在庫結果の保存、RLS変更、migrationでの値操作、生input/select、直値の色・寸法、UI文言のハードコード。
+
+スマホの絞り込みパネル（`InventoryFilterPanel.tsx`）の列の切り替え欄も外した。個人用の保存APIを消したため。列の表示は会社共有の設定だけで変える（置き場を1つにするため）。
 
 ## 5. テストとリリース順
 
