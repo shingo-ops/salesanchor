@@ -10,6 +10,16 @@ recon: `docs/handoff/fix-payment-method-form-import/recon.md`
 
 このリポジトリの `frontend/tsconfig.json` は `allowImportingTsExtensions: true` であり、明示importを許可している。入力欄の実装は `frontend/src/pages/admin/PaymentMethodForm.tsx` のまま、型・変換は `frontend/src/pages/admin/paymentMethodForm.ts` のままにする。D14で決められた責務分離を変えない。
 
+## 区分と期待値・実際の挙動（ADR-1015 B-1）
+
+区分: B-1（不具合修正）。触るのは `frontend/src/` の1ファイルと本便の `docs/handoff/` だけ。
+
+期待値（正本）:
+- ADR-1061 `docs/adr/ADR-1061-viewer-contract-stage-and-invoicing.md:21`（What 6）引用:「振込先は同じスキーマに、一覧の表 tenant_invoice_payment_methods と、種類ごとの詳細の表（銀行 tenant_invoice_payment_bank・Wise tenant_invoice_payment_wise）を1対1で置く」。
+- 画面の責務は実装指示 `docs/handoff/viewer-contract-stage/card-2-2c3.md:31`（D14）引用:「paymentMethodForm.ts（型・空の形・行⇔入力の変換・送る形・422 の欄の理由→文言キー）、PaymentMethodForm.tsx（Modal の中の欄）」。
+
+実際の挙動: macOS で Vite 開発サーバーを起動すると、`frontend/src/pages/admin/PaymentMethodList.tsx:20`（origin/main）の `./PaymentMethodForm` が `paymentMethodForm.ts` に解決され、`SyntaxError: ... does not provide an export named 'PaymentMethodForm'` でアプリ全体の起動が止まる（recon.md「発生条件と根因」）。
+
 ## なぜこの変更だけか
 
 ファイル名の変更は、型・変換を読む既存3箇所（入力欄、一覧、単体試験）に影響する。一方、読み込み先を明示すれば、衝突する解決候補をなくし、画面部品の責務・型・変換・DBの正本を変えずに根因を除ける。
