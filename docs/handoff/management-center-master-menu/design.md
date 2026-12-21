@@ -4,7 +4,7 @@
 > 大きすぎる管理センターのメニューを、データと設定値に分けて探しやすくするための変更手順。
 
 - 親（あるべき姿＋KGI）: [管理センター](../../specs/management-center/README.md)
-- 現状確認: [recon.md](./recon.md)
+- 現状確認: [recon.md](./recon.md)（`docs/handoff/management-center-master-menu/recon.md`）
 - 対象ADR: ADR-027, ADR-087, ADR-149, ADR-1015（前の3件の根拠は recon.md「既存ADR・仕様の確認」。ADR-1015 は区分）
 
 ## 目的と範囲
@@ -34,7 +34,7 @@
 
 ## 受入条件と検証
 
-| 受入条件 | 検証 |
+| 基準 | 検証方法 |
 |---|---|
 | 5項目がデータ管理に表示されない | `frontend/src/pages/management-center/ManagementCenterPage.test.tsx` とPlaywright E2E。 |
 | 5項目がマスタ管理に各1件表示される | `frontend/src/pages/management-center/ManagementCenterPage.test.tsx` とPlaywright E2E。 |
