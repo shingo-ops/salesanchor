@@ -41,8 +41,8 @@ beforeEach(async () => {
   mock.get.mockImplementation((url: string) => {
     if (url === '/me/permissions') return Promise.resolve({ permissions: [] });
     if (url === '/products/tcg-types') return Promise.resolve([]);
-    if (url === '/me/inventory-filters') {
-      return Promise.resolve({ enabled: true, merge_same_post: true, hidden_supplier_ids: [], hidden_categories: [], hidden_columns: [] });
+    if (url === '/inventory/shared-settings') {
+      return Promise.resolve({ hidden_columns: [], custom_conditions: [] });
     }
     if (url.startsWith('/inventory?')) return Promise.resolve({ items: [row], total: 1, page: 1, per_page: 50, window_hours: 18 });
     return Promise.reject(new Error(`Unexpected GET ${url}`));

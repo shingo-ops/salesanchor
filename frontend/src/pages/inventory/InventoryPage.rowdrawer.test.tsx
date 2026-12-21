@@ -48,7 +48,7 @@ const setup = async (isSuperAdmin: boolean) => {
   mock.get.mockImplementation(async (url: string) => {
     if (url === '/me/permissions') return { permissions: [], is_super_admin: isSuperAdmin };
     if (url === '/products/tcg-types') return [];
-    if (url === '/me/inventory-filters') return { enabled: false };
+    if (url === '/inventory/shared-settings') return { hidden_columns: [], custom_conditions: [] };
     if (url.startsWith('/inventory?')) return { items: [row], total: 1, page: 1, per_page: 50, window_hours: 18, fresh_window_hours: 24 };
     if (url.startsWith('/tcg/analysis-results')) return analysis;
     throw new Error(`Unexpected GET ${url}`);
@@ -81,7 +81,7 @@ describe('InventoryPage row drawer', () => {
     mock.get.mockImplementation(async (url: string) => {
       if (url === '/me/permissions') return { permissions: [], is_super_admin: false };
       if (url === '/products/tcg-types') return [];
-      if (url === '/me/inventory-filters') return { enabled: false };
+      if (url === '/inventory/shared-settings') return { hidden_columns: [], custom_conditions: [] };
       if (url.startsWith('/inventory?')) return { items: [row], total: 1, page: 1, per_page: 50, window_hours: 18, fresh_window_hours: 24 };
       if (url.startsWith('/inventory/raw-texts')) return { items: [{ extraction_item_id: 'item-1', raw_text: 'staff raw text', line_start: 1, line_end: 1 }] };
       throw new Error(`Unexpected GET ${url}`);
@@ -133,7 +133,7 @@ describe('InventoryPage row drawer', () => {
       mock.get.mockImplementation(async (url: string) => {
         if (url === '/me/permissions') return { permissions: [], is_super_admin: false };
         if (url === '/products/tcg-types') return [];
-        if (url === '/me/inventory-filters') return { enabled: false };
+        if (url === '/inventory/shared-settings') return { hidden_columns: [], custom_conditions: [] };
         if (url.startsWith('/inventory?')) return { items: [row], total: 1, page: 1, per_page: 50, window_hours: 18, fresh_window_hours: 24 };
         if (url.startsWith('/inventory/raw-texts')) return { items: [{ extraction_item_id: 'item-1', raw_text: 'mobile raw text', line_start: 1, line_end: 1 }] };
         throw new Error(`Unexpected GET ${url}`);
