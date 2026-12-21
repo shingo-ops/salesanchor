@@ -57,19 +57,20 @@ describe("DiscordWebhookChannelsSection", () => {
     expect(screen.getByRole("button", { name: "Add channel" })).toBeTruthy();
   });
 
-  it("(d) shows the spinner in the card head only while refetching", async () => {
+  it("(d) shows the copy at once and the spinner in the card head while refetching", async () => {
     perms = ["notifications.view", "notifications.manage"];
-    const { container } = view(<DiscordWebhookChannelsSection />);
+    const first = view(<DiscordWebhookChannelsSection />);
     await screen.findByText("Fixture Channel");
-    await waitFor(() => expect(container.querySelector(".dc-card-head .sa-spinner")).toBeNull());
-    let release!: (v: unknown) => void;
+    first.unmount();
+
     mock.get.mockImplementation(async (url: string) => {
-      if (url === "/notification-channels") return new Promise((res) => { release = res; });
+      if (url === "/notification-channels") return new Promise<never>(() => {});
       if (url === "/me/permissions") return { permissions: perms };
       return [];
     });
-    await queryClient.invalidateQueries({ queryKey: ["notification-channels"], refetchType: "all" }).catch(() => undefined);
-    void release;
+    const { container } = view(<DiscordWebhookChannelsSection />);
+    expect(await screen.findByText("Fixture Channel")).toBeTruthy();
+    await waitFor(() => expect(container.querySelector(".dc-card-head .sa-spinner")).not.toBeNull());
   });
 });
 
