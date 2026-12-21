@@ -1,0 +1,80 @@
+CARD-CODEX-CLI-PARITY-IMPL-01
+読んだ節: docs/handoff/design-partner-card-ops/guards/00-common.md の 0.共通（cd始まり・1手順1コマンド・上限付き出力・commit後の git log 確認・プレースホルダなし）を照合済み
+
+受領確認
+  最初の応答で「受領。」と1行返してから開始する。
+
+停止時の報告
+  失敗した手順の番号と、画面に出たエラー出力の全文を Bash の printf で出してから停止する。
+  見張りに止められたら言い換えず、BLOCKED: で始まる1行を printf で出して停止する。
+  設計に書いていないことを決める必要が出たら、NEEDS_DECISION: で始まる1行を printf で出して停止する。
+
+前提
+  承認: PO 2026-12-22「マージ、デプロイまで完走」で実装を委任済み。設計は第3回審査で APPROVE。
+  正本: origin/release/codex-cli-parity の docs/handoff/codex-cli-parity/design.md（§4-1〜§4-6・§6）。
+  作業ブランチ: release/codex-cli-parity-impl（設計の枝を取り込んで使う）。
+  触ってよい場所: tools/codex-cli/ の下だけ。それ以外のファイルは1文字も変えない。
+  使ってよい語: Python 3 の標準ライブラリと pytest だけ。新しい依存は足さない。
+  本番・DB・secrets・~/.codex・~/.claude には触らない。通知は送らない。PR は作らない（Opus が作る）。
+
+手順0
+  cd /home/user/salesanchor && bash scripts/new-worktree.sh release/codex-cli-parity-impl
+
+手順1
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-impl && git fetch origin release/codex-cli-parity
+
+手順2
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-impl && git merge --no-edit origin/release/codex-cli-parity
+
+手順3
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-impl && git log --oneline -6
+
+期待する出力の説明
+  手順3に 4dac83e9f が含まれること。含まれなければ停止する。
+  worktree の場所が違って手順1で cd に失敗したら、手順0の出力にある場所を printf で出して停止する。
+
+作る物（design.md の該当節をそのまま実装する。節に無いことは作らない）
+  A. tools/codex-cli/hooks.global.json と hooks.repo.json の /Users/tanizawashingo を __HOME__ に置き換える（§4-1）。他の文字は変えない。
+  B. tools/codex-cli/claim_handover.py を新しく作る（§4-2 と §4-6 の1・9・11）。adapter を import して repo_context・validate_context_for_mutation・atomic_write_json を使う。
+  C. tools/codex-cli/adapter.py は §4-3 の4か所の文だけを変える（§4-6 の3・11 を含む）。条件式・順番・他の文は変えない。
+  D. tools/codex-cli/cxsa.zsh を §4-4 と §4-6 の4・5 のとおりに変える。5–7行の直書きの場所は変えない。
+  E. tools/codex-cli/salesanchor-sol.md に、止まったときは新しいタブで cxsa を打つ、という案内を3行以内で足す。
+  F. tools/codex-cli/install.sh を §4-5 と §4-6 の6・7 のとおりに作る。実行権を付ける。
+  G. tools/codex-cli/tests/ に pytest の試験を作る。§6 の K1・K3・K4（2通り＋外の場所）・K5・K6 と、§4-6 の8・9 の試験を入れる。作り方は §4-6 の12 に従う。
+  H. tools/codex-cli/README.md を作る。正本がここであること、install.sh・--check・--restore の使い方、戻し方を書く。
+
+手順4
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-impl && python3 -m pytest -q tools/codex-cli/tests 2>&1 | tail -40
+
+期待する出力の説明
+  落ちた件数が0件であること。1件でも落ちたら直して流し直す。3回直しても落ちるなら出力の全文を出して停止する。
+
+手順5
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-impl && bash -n tools/codex-cli/install.sh && zsh -n tools/codex-cli/cxsa.zsh && echo syntax-ok
+
+手順6
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-impl && git status --porcelain | head -40
+
+期待する出力の説明
+  変わったファイルが tools/codex-cli/ の下だけであること。他があれば停止する。
+
+手順7
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-impl && git add tools/codex-cli
+
+手順8
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-impl && git commit -m "feat: Codex CLI の札の引き継ぎ・案内・入れ直しの台本と試験を足す"
+
+手順9
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-impl && git log --oneline -3
+
+手順10
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-impl && git push -u origin release/codex-cli-parity-impl
+
+手順11
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-impl && git ls-remote origin release/codex-cli-parity-impl
+
+報告の形
+  手順4の結果（通った件数・落ちた件数）、手順9の先頭の commit、手順11の値を、Bash の printf で1件ずつ出す。
+  最後の行は DONE: か BLOCKED: か NEEDS_DECISION: で始める。
+
+END OF CARD
