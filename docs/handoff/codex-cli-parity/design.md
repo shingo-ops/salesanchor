@@ -70,7 +70,7 @@
 
 - 呼び方: `python3 claim_handover.py --worktree <絶対パス> --owner <TERM_SESSION_ID>`／`--prune`。
 - 作業場所の求め方: `context = adapter.repo_context(Path(--worktree).resolve())` を使う（adapter.py 142–164行）。None なら判定1。続けて `adapter.validate_context_for_mutation(context)`（304–311行）を呼び、`adapter.Denied` が出たら判定1。札の場所は `context.claims_file`、札の worktree_path に書く値は `str(context.root)`（adapter.py 343・370行と同じ形。違うと 362行で拒否される）。
-- 札の場所: claims.json は `<本店>/.claude-pipeline/claims.json`。鍵は adapter.py `claim_worktree`（332–375行）と同じ `.claims.json.codex.lock`（fcntl.flock 排他）。札はブランチ名が鍵（`claims[<branch>] = {session, worktree_path, claimed_at}`）。書き込みは adapter.py の `atomic_write_json`（314行）を使う（同じフォルダに置き、自分のフォルダを `sys.path` に足して `import adapter`。adapter.py は 789行で `__name__` を見ているので import では動かない）。
+- 札の場所: claims.json は 本店の .claude-pipeline/claims.json（リポジトリ外の実行時ファイル）。鍵は adapter.py `claim_worktree`（332–375行）と同じ `.claims.json.codex.lock`（fcntl.flock 排他）。札はブランチ名が鍵（`claims[<branch>] = {session, worktree_path, claimed_at}`）。書き込みは adapter.py の `atomic_write_json`（314行）を使う（同じフォルダに置き、自分のフォルダを `sys.path` に足して `import adapter`。adapter.py は 789行で `__name__` を見ているので import では動かない）。
 - --owner が空（TERM_SESSION_ID の無い端末）→ 終了コード 2「このターミナルではタブを見分けられないため引き継げません」。理由: adapter は TERM_SESSION_ID が無いと `codex:<会話id>` を持ち主にする（adapter.py 102–107行）ため、起動前に持ち主を決められない。
 - 最後の動き（どれも読むだけ）＝次の最大値:
   - (a) 札の claimed_at。
@@ -190,8 +190,9 @@
 | 7 | K1・K2 を実機で1回ずつ | 機械で確かめられる部分は Opus が Mac で流す。タブを開いて y を打つ部分は PO（手順は Opus が用意） |
 | 8 | 7日後に K8 を数えて報告 | Opus |
 
-## 10. 継続
+## 10. 継続（維持の仕組み）
 
+- 守り手: tools/codex-cli/install.sh（--check で正本と Mac の入れ先の違いを数える。違いが1件以上なら終了コード 1）
 - 維持する仕組み: tools/codex-cli/ が正本。Mac の ~/.codex を直すときはここを直して install.sh で入れる（README に明記）。
 - 完了後の監視: K8 の数え（7日後）。止まりが出たら会話記録の文を見て、新しい種類なら見張りを足す。
 - 次フェーズへの引き継ぎ: Codex 会話の途中で起動場所を変える公式の方法が出たら、§3 の 5・7 を見直す。
