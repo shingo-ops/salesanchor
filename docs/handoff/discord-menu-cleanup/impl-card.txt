@@ -1,0 +1,59 @@
+CARD-DISCORD-MENU-CLEANUP-IMPL-01
+読んだ節: docs/handoff/design-partner-card-ops/guards/00-common.md の 0.共通（cd始まり・1手順1コマンド・上限付き出力・commit後の git log 確認・プレースホルダなし）を照合済み
+
+受領確認
+  最初の応答で「受領。」と1行返してから開始する。
+
+停止時の報告
+  失敗した手順の番号と、画面に出たエラー出力の全文を Bash の printf で出してから停止する。
+  見張りに止められたら言い換えず、BLOCKED: で始まる1行を printf で出して停止する。
+  設計に書いていないことを決める必要が出たら、NEEDS_DECISION: で始まる1行を printf で出して停止する。
+
+前提
+  承認: PO 2026-12-22 の依頼と答え「2」。設計の審査は済み（review-opus.md）。
+  正本: origin/release/discord-menu-cleanup の docs/handoff/discord-menu-cleanup/design.md。§1〜§4 を全部やる。
+  作業ブランチ: release/discord-menu-cleanup-impl（設計の枝を取り込んで使う）。この名前のまま push する。別の名前の枝を作らない。
+  触ってよい場所: design.md「実装」に書いたファイルと、新しく作る3つの試験・1つの部品。
+  Bash に psql の語を書かない。commit 文は Write でファイルに書いて git commit -F で流す。git は1命令ずつ流す。
+
+手順0
+  cd /home/user/salesanchor && git fetch origin && bash scripts/new-worktree.sh release/discord-menu-cleanup-impl
+
+手順1
+  cd /root/worktrees/salesanchor/release-discord-menu-cleanup-impl && git merge --no-edit origin/release/discord-menu-cleanup
+
+手順2
+  cd /root/worktrees/salesanchor/release-discord-menu-cleanup-impl && git log --oneline -3
+
+期待する出力の説明
+  docs: design for Discord menu cleanup の commit を含むこと。含まなければ停止する。
+
+手順3（直す）
+  design.md 第2版の「実装」§1〜§4 と「守ること」のとおりに直す。部品は書き直さず移す。
+  ロール画面の注記は ja.json・en.json の roles.noteEditOnly の文だけを直す（menuPermissions.ts は触らない）。
+
+手順4（約束書き）
+  cd /root/worktrees/salesanchor/release-discord-menu-cleanup-impl/backend && pip install -q -r requirements.txt && ENVIRONMENT=test python -m tools.export_openapi ../frontend/api-contract/openapi.json
+  cd /root/worktrees/salesanchor/release-discord-menu-cleanup-impl/frontend && npm ci && npm run generate:api-types
+  git diff --stat で openapi.json の差が role_order_guide_url の分だけであることを確かめる。ほかの差が出たら NEEDS_DECISION: で止まる。
+
+手順5（試験）
+  cd /root/worktrees/salesanchor/release-discord-menu-cleanup-impl/frontend && npx tsc --noEmit -p . 2>&1 | tail -20
+  cd /root/worktrees/salesanchor/release-discord-menu-cleanup-impl/frontend && npx vitest run src/pages/admin src/pages/notifications src/pages/management-center src/components/FormActionButtonMigration.test.tsx src/lib/query/batch3dPages.test.tsx src/noRepoLinks.test.ts 2>&1 | tail -30
+  cd /root/worktrees/salesanchor/release-discord-menu-cleanup-impl/frontend && npm run lint 2>&1 | tail -20
+  cd /root/worktrees/salesanchor/release-discord-menu-cleanup-impl/backend && python -m pytest -q tests/test_discord_auto_setup.py tests/test_no_repo_links.py 2>&1 | tail -20
+  cd /root/worktrees/salesanchor/release-discord-menu-cleanup-impl && grep -rn "github.com/shingo-ops" frontend/src backend/app | head
+
+期待する出力の説明
+  tsc の誤り0件。vitest と pytest の落ちた件数0件。lint の誤り0件。最後の grep は0件。
+
+手順6（記録）
+  git add で触ったファイルだけを足す（new-worktree.sh が作る active-work.d の未追跡1件は add しない）。
+  commit 文: 「feat: Discord menu cleanup (rename, remove repo link, move webhook channels to own tab)」と、空行のあとに「Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>」。
+  cd /root/worktrees/salesanchor/release-discord-menu-cleanup-impl && git log --oneline -3
+  cd /root/worktrees/salesanchor/release-discord-menu-cleanup-impl && git push -u origin release/discord-menu-cleanup-impl
+  cd /root/worktrees/salesanchor/release-discord-menu-cleanup-impl && git ls-remote origin release/discord-menu-cleanup-impl
+
+報告
+  Bash の printf で1件ずつ出す（1回250字以内）。出すもの: 変えたファイルの一覧、tsc・vitest・lint・pytest の件数、openapi.json の差の行数、先頭の commit、git ls-remote の値。
+  最後の printf の行は DONE: か BLOCKED: か NEEDS_DECISION: で始める。
