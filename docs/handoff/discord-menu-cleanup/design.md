@@ -44,7 +44,7 @@
   - `:61` の型の欄 `role_order_guide_url` を消す。
   - `:306-308` の `ButtonLink`（「手順を見る」）を消す。`.dc-next` の Badge と文は残す。
   - `ButtonLink` の import は他（`:373`・`:383`）で使うので残す。
-- `frontend/src/locales/ja.json`・`en.json` から `discordAutoSetup.guideLink` を両方消す（使う場所が無くなる）。
+- `frontend/src/locales/ja.json`・`frontend/src/locales/en.json` から `discordAutoSetup.guideLink` を両方消す（使う場所が無くなる）。
 - `backend/app/routers/discord_auto_setup.py`
   - `:64-67` の定数 `_ROLE_ORDER_GUIDE_URL` とその上のコメントを消す。
   - `:80` の返事の欄 `role_order_guide_url` を消す。
@@ -73,7 +73,7 @@
   - 見出しの右に、読み直し中だけ `<Spinner size="sm" />`（前は画面の見出しにあった）。
   - 追加ボタンは `ContentToolbar` を使わず、見出しの中に置く（`notifications.manage` のときだけ）。
   - 権限: 外側の部品 `DiscordWebhookChannelsSection` は `hasPermission("notifications.manage")` と `hasPermission("notifications.view")` の両方が真のときだけ中身を描き、どちらかが偽なら `null` を返す（manage は前の通知設定のメニューと同じ条件 `frontend/src/constants/menuPermissions.ts:89`、view は一覧を読む API の条件。送り先の URL を見られる人を前と同じにするため。下の危ないところの表）。真のときだけ中身の部品（同じファイルの `WebhookChannelsBody`）を描く。読み込み（`useApiQuery` 2つ）は中身の部品の中に置くので、権限の無い人は `/notification-channels` を読みに行かない（フックの決まりで `return null` を読み込みの後に置けないため）。読む API が `notifications.view` を求める（recon §3・`backend/app/routers/notifications.py:77,84`）。編集・削除・追加は前と同じく `notifications.manage`。
-  - 先頭のコメントに権限の対応を書く（`DiscordOwnServerPanel.tsx:1-14` と同じ形）。
+  - 先頭のコメントに権限の対応を書く（`frontend/src/pages/admin/DiscordOwnServerPanel.tsx:1-14` と同じ形）。
 - `frontend/src/pages/admin/DiscordConfigPage.tsx:357` の自社用タブを `<DiscordOwnServerPanel />` と `<DiscordWebhookChannelsSection />` の2つにする（`<>…</>` で包む）。間は `dc-page` の既存の並びに任せる。足りなければ `discord-config.css` に `var(--space-*)` だけで間を足す。
 - `frontend/src/pages/notifications/NotificationsPage.tsx` は移した分を消す。
   - 残すのは `PageLayout` と `NoticeFallbackSection`（`notifications.manage` のとき）。
@@ -84,7 +84,7 @@
     - `configs` の `permission` を文字列から配列（`permissions: string[]`）に変え、notifications は `['notifications.view', 'notifications.manage']`、ほかは今の1つを配列にする。
     - `:79` の `/me/permissions` の返事は `kinds.flatMap(k => configs[k].permissions)` にする。
   - `frontend/src/lib/query/batch3dPages.test.tsx:17,86` の notifications の行を、新しい部品に替える（`route`・`at` は `/management-center/discord-config`、`spinner: false`）。
-    - `:44` のコメントの `NotificationsPage.tsx:18-19` を新しい部品の型の行（`DiscordWebhookChannelsSection.tsx` の型の行番号）に直す。
+    - `:44` のコメントの `frontend/src/pages/notifications/NotificationsPage.tsx:18-19` を新しい部品の型の行（`frontend/src/pages/admin/DiscordWebhookChannelsSection.tsx` の型の行番号）に直す。
   - 新しい試験 `frontend/src/pages/admin/DiscordWebhookChannelsSection.test.tsx`:
     - (a) 権限が何も無いと何も出ず、`api.get` が `/notification-channels` で1回も呼ばれない。
     - (b) `notifications.view` だけでも何も出ず、`/notification-channels` を読まない（前の通知設定のメニューと同じ）。
@@ -121,21 +121,21 @@
 
 | 基準 | 検証方法 |
 |---|---|
-| K1 メニューと見出しの名前が「Discord」 | `ManagementCenterPage.test.tsx`（en「Discord」）。本番で管理センターのメニューと画面の見出しを目で見る |
-| K2 自動セットアップの結果に「手順を見る」が無く、「次に」の文は残る | `DiscordConfigPage.test.tsx` と `test_discord_auto_setup.py`（返事に `role_order_guide_url` が無い）が緑。本番で API の約束書き（`/openapi.json`）に `role_order_guide_url` が0件。本番の配った js に「手順を見る」の英語 `See how` が0件（直す前は en.json に在るので1件以上） |
-| K3 出荷するコードに `github.com/shingo-ops` が0件 | `noRepoLinks.test.ts` と `test_no_repo_links.py` が緑。`grep -rn "github.com/shingo-ops" frontend/src backend/app` が0件 |
-| K4 自社用タブに送り先の一覧・追加・編集・削除がある | `DiscordWebhookChannelsSection.test.tsx`・`FormActionButtonMigration.test.tsx`。本番で自社用タブを開き、送り先の見出しと一覧が出ることを目で見る |
+| K1 メニューと見出しの名前が「Discord」 | `frontend/src/pages/management-center/ManagementCenterPage.test.tsx`（en「Discord」）。本番で管理センターのメニューと画面の見出しを目で見る |
+| K2 自動セットアップの結果に「手順を見る」が無く、「次に」の文は残る | `frontend/src/pages/admin/DiscordConfigPage.test.tsx` と `backend/tests/test_discord_auto_setup.py`（返事に `role_order_guide_url` が無い）が緑。本番で API の約束書き（本番の /openapi.json）に `role_order_guide_url` が0件。本番の配った js に「手順を見る」の英語 `See how` が0件（直す前は en.json に在るので1件以上） |
+| K3 出荷するコードに `github.com/shingo-ops` が0件 | `frontend/src/noRepoLinks.test.ts` と `backend/tests/test_no_repo_links.py` が緑。`grep -rn "github.com/shingo-ops" frontend/src backend/app` が0件 |
+| K4 自社用タブに送り先の一覧・追加・編集・削除がある | `frontend/src/pages/admin/DiscordWebhookChannelsSection.test.tsx`・`frontend/src/components/FormActionButtonMigration.test.tsx`。本番で自社用タブを開き、送り先の見出しと一覧が出ることを目で見る |
 | K5 通知設定に送り先が無く、「担当者がいないときに受け取る人」は残る | 新しい `NotificationsPage` の試験。本番で通知設定を開いて目で見る |
-| K6 API・DB・権限は変わらない | PR の差分に migrations・`backend/app/routers/notifications.py`・`menuPermissions.ts` が無い。ロール画面の注記は ja.json・en.json の文だけ |
+| K6 API・DB・権限は変わらない | PR の差分に migrations・`backend/app/routers/notifications.py`・`frontend/src/constants/menuPermissions.ts` が無い。ロール画面の注記は ja.json・en.json の文だけ |
 | K7 CI 全部緑 | `gh pr checks` |
 
-## 外部事例
+## 外部・過去事例の参照と我々への応用
 
 該当なし。社内の画面の置き場所と文言の直しで、外の事例が判断を変えないため。
 
 ## 維持の仕組み
 
-- 守り手: `noRepoLinks.test.ts`（frontend の変更で走る）と `test_no_repo_links.py`（backend の変更で走る）。開発リポジトリへのリンクが戻ると CI が赤になる。
+- 守り手: `frontend/src/noRepoLinks.test.ts`（frontend の変更で走る）と `backend/tests/test_no_repo_links.py`（backend の変更で走る）。開発リポジトリへのリンクが戻ると CI が赤になる。
 - 名前の置き場所は `nav.discordConfig` の1キーのまま。
 
 ## 戻し方

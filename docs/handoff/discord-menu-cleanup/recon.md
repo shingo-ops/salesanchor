@@ -24,8 +24,8 @@
 
 ## 1. 名前（Discord連携設定）
 
-- `/Users/tanizawashingo/worktrees/salesanchor/release-discord-menu-cleanup/frontend/src/locales/ja.json:285` `"discordConfig": "Discord 連携設定"`（nav の下）
-- `/Users/tanizawashingo/worktrees/salesanchor/release-discord-menu-cleanup/frontend/src/locales/en.json:285` `"discordConfig": "Discord Integration"`
+- `frontend/src/locales/ja.json:285` `"discordConfig": "Discord 連携設定"`（nav の下）
+- `frontend/src/locales/en.json:285` `"discordConfig": "Discord Integration"`
 - このキーを読む場所（値を変えれば全部そろう。名前の置き場所は1か所）:
   - `frontend/src/config/routeTitles.ts:49`
   - `frontend/src/constants/menuPermissions.ts:71`（ロール画面の表示名）
@@ -37,23 +37,23 @@
 ## 2. GitHub へのリンク
 
 - 出荷するコードで github.com/shingo-ops を含むのは1ファイルだけ（`grep -rln "github\.com/shingo-ops" frontend/src backend/app lp` の結果）:
-  - `/Users/tanizawashingo/worktrees/salesanchor/release-discord-menu-cleanup/backend/app/routers/discord_auto_setup.py:64-67` `_ROLE_ORDER_GUIDE_URL = ("https://github.com/shingo-ops/salesanchor/blob/main/docs/runbooks/discord-role-order-guide.md")`
+  - `backend/app/routers/discord_auto_setup.py:64-67` `_ROLE_ORDER_GUIDE_URL = ("https://github.com/shingo-ops/salesanchor/blob/main/docs/runbooks/discord-role-order-guide.md")`
   - 同 `:80` `role_order_guide_url: str = _ROLE_ORDER_GUIDE_URL`（自動セットアップの返事の欄）
   - 同 `:461` 返事を作るところ
-- 画面: `/Users/tanizawashingo/worktrees/salesanchor/release-discord-menu-cleanup/frontend/src/pages/admin/DiscordConfigPage.tsx:302-310`
+- 画面: `frontend/src/pages/admin/DiscordConfigPage.tsx:302-310`
   - `.dc-next` の中に Badge「次に」、文「Botの役職を…」、`ButtonLink href={result.role_order_guide_url}`「手順を見る」。
   - `:61` に型の欄 `role_order_guide_url`。
 - 欄を読む他の場所:
   - `backend/tests/test_discord_auto_setup.py:194` `assert "role_order_guide_url" in body`
   - `frontend/api-contract/openapi.json:1561`（API の約束書き。`.github/workflows/api-contract-check.yml:38` で `python -m tools.export_openapi` から作り直して差を見る）
   - `frontend/src/pages/admin/DiscordConfigPage.test.tsx:71,99`
-- 文言: `discordAutoSetup.guideLink`（ja「手順を見る」・en「See how」）。使う場所は `DiscordConfigPage.tsx:307` だけ。
+- 文言: `discordAutoSetup.guideLink`（ja「手順を見る」・en「See how」）。使う場所は `frontend/src/pages/admin/DiscordConfigPage.tsx:307` だけ。
 - 見張りの手本: `frontend/src/components/srOnlySsot.test.ts`（frontend/src を走査する vitest）、`backend/tests/test_channel_master_literals.py`（backend/app を走査する pytest）。
 - 試験が流れる条件: `.github/workflows/frontend-check.yml:5-6` は frontend/** の変更で走る。`.github/workflows/test.yml:8-12` の pytest は backend の変更が無いと即時成功で終わる。
 
 ## 3. 知らせの送り先（Discord の webhook）の置き場所
 
-- 今の画面: `/Users/tanizawashingo/worktrees/salesanchor/release-discord-menu-cleanup/frontend/src/pages/notifications/NotificationsPage.tsx`（234行）
+- 今の画面: `frontend/src/pages/notifications/NotificationsPage.tsx`（234行）
   - `:42-103` 送り先の読み込み・追加・編集・削除（API `/notification-channels` と `/notification-event-types`）
   - `:112-116` 追加ボタン（`notifications.manage` のときだけ）
   - `:117-171` 追加と編集の Modal
