@@ -141,18 +141,13 @@ if [[ -n "$(git status --porcelain -- tools/codex-cli/)" ]] || ! git diff --quie
   echo "install.sh: 手元の写しが origin/main と違うため、何も入れずに止まります。" >&2
   exit 1
 fi
-# 手順1: 試験
-if ! python3 -c "import pytest" 2>/dev/null; then
-  echo "install.sh: pytest が入っていません。何も入れずに止まります。" >&2
-  exit 1
-fi
-python3 -m pytest -q tools/codex-cli/tests || { echo "install.sh: 試験が落ちたため、何も入れずに止まります。" >&2; exit 1; }
-# 手順2: 退避
+# 注記: 試験はここでは流さない。クラウドで入れる commit と同じ中身に流し、通った記録を PR に残す（設計 4-7）。
+# 手順1: 退避
 BACKUP_DIR="$HOME/.codex/backups/codex-cli-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$BACKUP_DIR"
 run_py backup "$BACKUP_DIR" "$(git rev-parse origin/main)"
-# 手順3: 入れる
+# 手順2: 入れる
 run_py install
-# 手順4: 古い札を外して、差分0件を確かめる
+# 手順3: 古い札を外して、差分0件を確かめる
 python3 "$HOME/.codex/salesanchor/claim_handover.py" --prune
 run_py check

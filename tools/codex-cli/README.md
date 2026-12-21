@@ -6,7 +6,7 @@ Mac の `~/.codex` などに入れる Codex 設定の**正本はここ**です�
 入れ先の表は `install.sh` の中にあり、この表の場所にしか書きません。`hooks.*.json` の `__HOME__` は入れるときに `$HOME` へ置き換わります。
 
 ## 使い方
-- `bash tools/codex-cli/install.sh` — origin/main と同じ中身のときだけ、試験を流し、今の入れ先を `~/.codex/backups/codex-cli-<日時>/` に退避してから入れる。最後に古い札の掃除と `--check` を流す。
+- `bash tools/codex-cli/install.sh` — origin/main と同じ中身のときだけ、今の入れ先を `~/.codex/backups/codex-cli-<日時>/` に退避してから入れる。最後に古い札の掃除と `--check` を流す。
 - `bash tools/codex-cli/install.sh --check` — 何も書かず、入れ先との違いのファイル名と行数だけを出す（違い0件で終了コード 0）。
 - `bash tools/codex-cli/install.sh --restore <退避フォルダ名>` — 退避した中身を元の場所へ戻す（退避の前に無かったファイルは消す）。
 
@@ -18,3 +18,4 @@ Mac の `~/.codex` などに入れる Codex 設定の**正本はここ**です�
 
 ## 試験
 `python3 -m pytest -q tools/codex-cli/tests`（標準ライブラリと pytest だけ。本物の HOME・claims.json・ネットには触らない）。
+Mac では流さずクラウドで流す（PO 決定 2026-11-02）。
