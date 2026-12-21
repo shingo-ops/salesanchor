@@ -80,7 +80,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 /Users/tanizawashingo/.codex/salesanchor/adapter.py --worktree-only-guard /Users/tanizawashingo/.claude/scripts/worktree-only-guard.sh --worktree-access-guard /Users/tanizawashingo/.claude/scripts/worktree-access-guard.sh --cw-guard /Users/tanizawashingo/salesanchor/.codex/hooks/pre_tool_use_guard.py --events-log /Users/tanizawashingo/.claude/logs/agent-events.jsonl --state-dir /Users/tanizawashingo/.codex/salesanchor/session-locks --claude-home /Users/tanizawashingo/.claude --notify-script /Users/tanizawashingo/.claude/scripts/notify.sh",
+            "command": "python3 __HOME__/.codex/salesanchor/adapter.py --worktree-only-guard __HOME__/.claude/scripts/worktree-only-guard.sh --worktree-access-guard __HOME__/.claude/scripts/worktree-access-guard.sh --cw-guard __HOME__/salesanchor/.codex/hooks/pre_tool_use_guard.py --events-log __HOME__/.claude/logs/agent-events.jsonl --state-dir __HOME__/.codex/salesanchor/session-locks --claude-home __HOME__/.claude --notify-script __HOME__/.claude/scripts/notify.sh",
             "timeout": 10,
             "statusMessage": "Checking Sales Anchor Codex command context"
           }
@@ -91,7 +91,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 /Users/tanizawashingo/.codex/salesanchor/adapter.py --worktree-only-guard /Users/tanizawashingo/.claude/scripts/worktree-only-guard.sh --worktree-access-guard /Users/tanizawashingo/.claude/scripts/worktree-access-guard.sh --cw-guard /Users/tanizawashingo/salesanchor/.codex/hooks/pre_tool_use_guard.py --events-log /Users/tanizawashingo/.claude/logs/agent-events.jsonl --state-dir /Users/tanizawashingo/.codex/salesanchor/session-locks --claude-home /Users/tanizawashingo/.claude --notify-script /Users/tanizawashingo/.claude/scripts/notify.sh",
+            "command": "python3 __HOME__/.codex/salesanchor/adapter.py --worktree-only-guard __HOME__/.claude/scripts/worktree-only-guard.sh --worktree-access-guard __HOME__/.claude/scripts/worktree-access-guard.sh --cw-guard __HOME__/salesanchor/.codex/hooks/pre_tool_use_guard.py --events-log __HOME__/.claude/logs/agent-events.jsonl --state-dir __HOME__/.codex/salesanchor/session-locks --claude-home __HOME__/.claude --notify-script __HOME__/.claude/scripts/notify.sh",
             "timeout": 10,
             "statusMessage": "Checking every Sales Anchor patch target"
           }
@@ -113,7 +113,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/tanizawashingo/.claude/scripts/card-lint-hook.sh"
+            "command": "__HOME__/.claude/scripts/card-lint-hook.sh"
           }
         ]
       }
@@ -124,7 +124,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 /Users/tanizawashingo/.codex/salesanchor/adapter.py --worktree-only-guard /Users/tanizawashingo/.claude/scripts/worktree-only-guard.sh --worktree-access-guard /Users/tanizawashingo/.claude/scripts/worktree-access-guard.sh --cw-guard /Users/tanizawashingo/salesanchor/.codex/hooks/pre_tool_use_guard.py --events-log /Users/tanizawashingo/.claude/logs/agent-events.jsonl --state-dir /Users/tanizawashingo/.codex/salesanchor/session-locks --claude-home /Users/tanizawashingo/.claude --notify-script /Users/tanizawashingo/.claude/scripts/notify.sh",
+            "command": "python3 __HOME__/.codex/salesanchor/adapter.py --worktree-only-guard __HOME__/.claude/scripts/worktree-only-guard.sh --worktree-access-guard __HOME__/.claude/scripts/worktree-access-guard.sh --cw-guard __HOME__/salesanchor/.codex/hooks/pre_tool_use_guard.py --events-log __HOME__/.claude/logs/agent-events.jsonl --state-dir __HOME__/.codex/salesanchor/session-locks --claude-home __HOME__/.claude --notify-script __HOME__/.claude/scripts/notify.sh",
             "timeout": 10,
             "statusMessage": "Checking Sales Anchor plan notification target"
           }

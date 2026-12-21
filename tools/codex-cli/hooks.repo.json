@@ -31,7 +31,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"/Users/tanizawashingo/salesanchor/.codex/hooks/pre_tool_use_guard.py\"",
+            "command": "python3 \"__HOME__/salesanchor/.codex/hooks/pre_tool_use_guard.py\"",
             "timeout": 5,
             "statusMessage": "Checking Sales Anchor command policy"
           }
@@ -42,7 +42,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"/Users/tanizawashingo/salesanchor/.codex/hooks/pre_tool_use_guard.py\"",
+            "command": "python3 \"__HOME__/salesanchor/.codex/hooks/pre_tool_use_guard.py\"",
             "timeout": 5,
             "statusMessage": "Checking Sales Anchor patch policy"
           }

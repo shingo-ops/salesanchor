@@ -357,7 +357,8 @@ def claim_worktree(context: RepoContext, owner: str, timestamp: str) -> None:
                 if claims_file.read_bytes() != before:
                     raise Denied("Claims changed while checking a conflicting owner.")
                 raise Denied(
-                    f"Worktree {context.branch} is owned by another session: {existing_owner or 'unknown'}"
+                    f"この作業場所（{context.branch}）は別のタブの会話が持っています。"
+                    f"続けるには、新しいタブで `cxsa --worktree {context.root}` を打って引き継いでください。"
                 )
             if Path(existing_path).resolve(strict=False) != context.root:
                 raise Denied(f"Existing claim path does not match {context.branch}.")
@@ -505,12 +506,29 @@ def run_patch_shared_guards(
     )
 
 
+def cxsa_hint(destination: RepoContext) -> str:
+    if destination.branch.startswith("release/"):
+        slug = destination.branch.removeprefix("release/")
+        return f"新しいタブで `cxsa {slug}`（作成済みなら `cxsa --worktree {destination.root}`）を打ってください。"
+    return f"新しいタブで `cxsa --worktree {destination.root}` を打ってください。"
+
+
+def outside_worktree_message(context: RepoContext, target: PatchTarget) -> str:
+    destination = target_salesanchor_context(target)
+    if destination is None:
+        return f"この会話の作業場所の外（{target.raw_path}）は書き換えられません。"
+    return (
+        f"この会話は {context.root} の作業場所で動いているため、{target.raw_path} は書き換えられません。"
+        f"別の作業場所なら{cxsa_hint(destination)}"
+    )
+
+
 def validate_patch_boundaries(context: RepoContext, targets: Sequence[PatchTarget]) -> None:
     for target in targets:
         if not is_within(target.lexical_path, context.root):
-            raise Denied(f"Patch path escapes the active worktree: {target.raw_path}")
+            raise Denied(outside_worktree_message(context, target))
         if not is_within(target.canonical_path, context.root):
-            raise Denied(f"Patch path resolves outside the active worktree: {target.raw_path}")
+            raise Denied(outside_worktree_message(context, target))
 
 
 def nearest_existing_directory(path: Path) -> Path | None:
@@ -719,8 +737,10 @@ def process_event(
             run_patch_shared_guards(config, event, owner, targets)
             foreign_contexts = [target_salesanchor_context(target) for target in targets]
             if any(item is not None for item in foreign_contexts):
+                destination = next(item for item in foreign_contexts if item is not None)
                 raise Denied(
-                    "Patch targets Sales Anchor from another cwd; launch Codex in the registered worktree."
+                    f"この会話は {cwd} で始まっているため、{destination.root} は書き換えられません。"
+                    f"{cxsa_hint(destination)}"
                 )
             return None
         ensure_started_and_claimed(config, context, owner, mutation=True)
