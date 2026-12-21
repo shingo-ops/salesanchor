@@ -91,7 +91,13 @@ def install():
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
                 stream.write(text)
-            os.chmod(tmp, mode if mode is not None else (SRC / name).stat().st_mode & 0o777)
+            if mode is not None:
+                perm = mode
+            elif dest.exists():
+                perm = dest.stat().st_mode & 0o777
+            else:
+                perm = (SRC / name).stat().st_mode & 0o777
+            os.chmod(tmp, perm)
             os.replace(tmp, dest)
         finally:
             if os.path.exists(tmp):
