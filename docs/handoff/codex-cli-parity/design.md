@@ -6,7 +6,7 @@
 **recon**: docs/handoff/codex-cli-parity/recon.md
 **日付**: 2026-12-22
 **担当**: Planner（Claude Opus）
-**状態**: 設計案 第3版・設計審査済み（12/22 第3回の審査で APPROVE。付いた12件の手当ては §4-6 で実装カードの必須事項とした）。PO は 12/22「最後まで完走」で実装・マージ・反映を委任済み
+**状態**: 設計案 第4版・設計審査済み（12/22 第3回の審査で APPROVE。付いた12件の手当ては §4-6 で実装カードの必須事項とした。第4版は §4-7 の1点だけを変えた）。PO は 12/22「最後まで完走」で実装・マージ・反映を委任済み
 
 ---
 
@@ -108,7 +108,7 @@
 - `--check`: 表の各行について、変換後の中身と入れ先を比べる。違う行の名前と差分の行数だけを出し、何も書かない。あわせて、入れ先に `__HOME__` の文字が残っていれば違いとして数える。違いが0件なら終了コード 0、1件以上なら 1。
 - 引数なし:
   0. 流す前の確かめ: `git fetch origin main` の後、`git diff --quiet origin/main -- tools/codex-cli/` が成功しなければ（＝手元の写しが本番の元と違えば）何も入れずに止まる。審査前の中身を入れないため。
-  1. `python3 -m pytest -q tools/codex-cli/tests` を流す。1件でも落ちれば何も入れずに止まる（CI に乗らない代わりの関所）。
+  1. （第4版で変更・§4-7）install.sh は試験を流さない。試験はクラウドで、入れる commit と同じ中身に対して流し、通った記録を PR に残す。手順0の「origin/main と同じ」の確かめで、試験に通った中身だけが入る。
   2. 表の入れ先の今のファイルを ~/.codex/backups/codex-cli-<YYYYMMDD-HHMMSS>/ に、入れ先の絶対パスを保ったまま、権限と時刻を保って写す（Python の shutil.copy2）。入れ先が無いもの（claim_handover.py）は absent.txt に書く。流した元の commit（`git rev-parse origin/main`）を source-commit.txt に書く。
   3. 表のとおり入れる。変換は Python の文字列置き換え（`str.replace("__HOME__", str(Path.home()))`）で行い、sed は使わない。各ファイルは入れ先と同じフォルダに一時ファイルを作って書き、権限（755 か元の権限）を付けてから os.replace で置き換える。
   4. `claim_handover.py --prune` と `--check` を流し、差分0件を表示する。
@@ -128,12 +128,20 @@
 4. 作業名の道: `~/worktrees/salesanchor/release-<作業名>/.worktree-id` があれば new-worktree.sh を呼ばず、既存の作業場所を開く道（claim_handover を呼ぶ）へ進む。無ければ今まで通り new-worktree.sh。
 5. cxsa.zsh の last-worktree の書き込みは、claim_handover が終了コード 0 を返した後にだけ行う（今は 96–101行で先に書いている）。
 6. install.sh 手順0 は2条件にする: `git status --porcelain -- tools/codex-cli/` が空、かつ `git diff --quiet origin/main -- tools/codex-cli/` が成功。
-7. install.sh 手順1 の python は `python3` のままでよい。【事実】Mac の python3（3.14）に pytest 8.3.5 が入っている。pytest が import できないときは「pytest が入っていません」と別の文で止める。
+7. （第4版で取り消し・§4-7）install.sh は pytest を呼ばないため、この項は不要になった。
 8. 試験を1件足す: cxastrago.zsh を zsh で読み込んだ後の cxastrago の定義が、76行以降の管理ブロック側（`-C` 付き）であることを `functions cxastrago` の出力で確かめる。cxastrago.zsh の中身は変えない。
 9. §4-2 判定2 を分ける: 札の持ち主が今のタブで worktree_path が `str(context.root)` と同じ → 終了コード 0。持ち主が今のタブで worktree_path が違う → 終了コード 2「札に書かれた場所が違います: <札の場所>」。試験を1件足す。
 10. §3 の表3 と K3 の「30分以内なら止める」は、「札の持ち主が別のタブで、最後の動きが30分以内なら止める」の意味で読む（§4-2 の判定順が正）。
 11. 表示の「先頭8字」は、値に「:」があれば「:」の後ろの先頭8字、無ければ先頭8字。723行の文の <作業名> は、対象の作業場所のブランチが release/ で始まれば release/ を外した値。それ以外のブランチなら `cxsa --worktree <path>` だけを案内する。
 12. 試験の作り: 一時フォルダに git init、origin の URL を https://github.com/shingo-ops/salesanchor.git に設定、`git worktree add` で release/ の作業場所を作り、.worktree-id を置く。HOME も一時フォルダにする。ネットと本物の HOME・本物の claims.json には触らない。
+
+### 4-7. 第4版の変更（12/22）：install.sh から試験を外す
+
+- 【事実】12/22、Opus が Mac で `python3 -m pytest -q tools/codex-cli/tests` を流すと、見張り mac-test-guard に止められた（決まり: docs/handoff/mac-test-guard/design.md §3 の表で `python3 -m pytest` は止める形。PO 決定 2026-11-02「Mac で試験を回さない」）。
+- 第3版の install.sh 手順1は、Mac で同じ命令を流す作りだった。台本の中で流すと見張りの目を通らないが、止められた命令を別の形で流すことになるため、採らない。
+- 変更: install.sh は試験を流さない（§4-5 手順1）。代わりに、試験はクラウドの担当が、PR の先頭の commit と同じ中身で流す。通った件数と commit を PR 本文に書く。手順0（origin/main と同じ中身でなければ止まる）があるので、Mac に入るのは試験に通った中身だけになる。
+- 受け入れ基準の K1・K3〜K6 の「pytest」は、クラウドで流した結果で判定する。
+- 審査: この変更は §4-5 手順1の関所を「Mac で流す」から「クラウドで流し記録を PR に残す」へ置き換えるだけで、守る中身（試験に通らない中身を入れない）は変えない。
 
 ## 5. 外部・過去事例の参照と我々への応用
 
