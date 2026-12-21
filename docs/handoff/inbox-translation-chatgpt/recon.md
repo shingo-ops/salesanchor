@@ -71,12 +71,15 @@
 | F48 | 変えた記録の一覧は仕事名・前後の AI・変えた人・時刻だけで、会社の欄は無い | `backend/app/services/ai_assignment.py:86`・`frontend/src/pages/super-admin/components/AiJobsSection.tsx:222` |
 | F49 | 容器の試験(12)は同時2本目に 429 を、(14)は記録の欄が code と seconds だけであることを求める。順番待ちと記録の欄を足すと、この2つは落ちる | `secretary-codex/server.test.mjs:344`・`secretary-codex/server.test.mjs:384` |
 | F50 | 本番の容器は外への口が無く、ログインは PO が流す台本で入れる。Mac のログインとは別に持つ | `docker-compose.secretary-codex.yml`・`scripts/ops/secretary-codex-login.sh`・`docs/handoff/secretary-chatgpt/design.md:119` |
+| F51 | Docker が要る試験は Mac でなく試験場（sandbox-test）で行う決まり。試験場は秘密の鍵と本番への接続が禁止で、記録は公開。秘書の容器の台本は、組み立ての入力と `/app` がそれぞれ5ファイルであることを見る | `docs/ops/runner-commands.md:356`・`docs/ops/runner-commands.md:363`・`tests/sandbox/secretary-codex.sh:39`・`tests/sandbox/secretary-codex.sh:49` |
+| F52 | 秘書の容器の組み立てや入れ替えに失敗しても、警告だけで配備は成功になる。その時は古い容器が動き続けることがある | `.github/workflows/deploy.yml:1066`・`.github/workflows/build-images.yml:429` |
+| F53 | 管理画面で容器のログインを見るのは秘書の行だけ。ほかの行は空を返す | `backend/app/routers/super_admin_ai_jobs.py:171` |
+| F54 | `server.mjs` は Docker なしの Mac で起きる。`/app` と同じ5ファイルを1つのフォルダに並べ、`/health` が ready を返し、口は 127.0.0.1 だけだった（2026-12-22 実測。AI は呼んでいない）。元の作りは 0.0.0.0 で待つ | `secretary-codex/server.mjs:13`・`secretary-codex/server.mjs:266` |
 
 ## 未確認（どこで確かめるか）
 | 項目 | 確かめる時 |
 |---|---|
-| 同じ Dockerfile の容器の中での訳（容器なしの Mac では1通・3通とも確かめ済み） | 便1（同じ43件と17件） |
-| 試し専用のログインを足しても、本番の秘書のログインが切れないか | 便1の試しのログインの直後 |
+| 本番の容器の中での訳（容器なしの Mac では1通・3通とも確かめ済み。便1の受け口も Mac で確かめる） | 便3（001の試し10件） |
 | 配備で切れた裏の和訳が、何分後に再び届くか（設定の明記なし） | 便2b の試験 |
 | 本番の容器の今の稼働とログイン | 便1の前（管理画面の秘書の行） |
 | 本番の `TRANSLATION_MODEL_*` の値（F12 の3件は固定値と同じモデル） | 便2b の前 |
