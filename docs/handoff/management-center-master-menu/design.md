@@ -79,6 +79,7 @@ DB の区分名「状態マスタ」（`frontend/src/pages/roles/rolePermissionR
 
 ## 維持の仕組み
 
-- 守り手: `frontend/src/pages/management-center/ManagementCenterPage.test.tsx`、`frontend/tests-e2e/management-center-menu.spec.ts`
+- 守り手: `frontend/src/pages/management-center/ManagementCenterPage.test.tsx`（CI で毎回動く）。`frontend/tests-e2e/management-center-menu.spec.ts` は書いてあるが、いまは CI で動かない（下の注記）。
 - 対象: 5つの設定値メニューがデータ管理へ戻ること、表示名に「マスタ」が戻ること、URL・権限が変わること。
-- 関所: `frontend/AGENTS.md` のi18n・E2E更新規則、およびCIのfrontend test・E2E・UIガバナンス検査。
+- 関所: `frontend/AGENTS.md` のi18n・E2E更新規則、およびCIのfrontend test・UIガバナンス検査。
+- 注記（2026-12-22 Opus 追記、PO「1」）: 全部の Playwright E2E を流す仕事は `.github/workflows/e2e.yml:294` の `if: false # 一時停止 2026-06-01` で止めてあり、上の E2E は CI で動かない（PR #5942 の `gh pr checks` で skipping）。E2E を検証方法に挙げた受入表の行は、いまは単体テストと、本番の管理センター・5画面・役割設定画面を Chrome で開く目視で確かめる。2026-12-22 02:10 JST の本番反映のあとに目視で合格を確かめた。E2E の仕事を動かし直したときは、この注記を外す。
