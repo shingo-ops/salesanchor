@@ -63,3 +63,24 @@ it("hides the admin page entries without permission", () => {
     expect(screen.queryByRole("link", { name: label })).toBeNull();
   }
 });
+
+it("separates master menus from data management and omits 'Master' from their labels", () => {
+  mockPermissions(true);
+  view("staff");
+
+  const dataSection = screen.getByText("Data Management", { selector: ".comp-subnav__group-title" }).parentElement;
+  const masterSection = screen.getByText("Master Management", { selector: ".comp-subnav__group-title" }).parentElement;
+
+  expect(dataSection).not.toBeNull();
+  expect(masterSection).not.toBeNull();
+  expect(dataSection?.textContent).not.toContain("Status");
+  expect(dataSection?.textContent).not.toContain("Condition");
+  expect(masterSection?.textContent).toContain("Status");
+  expect(masterSection?.textContent).toContain("Condition");
+  expect(masterSection?.textContent).toContain("Category");
+  expect(masterSection?.textContent).toContain("Unit");
+  expect(masterSection?.textContent).toContain("Note");
+  expect(screen.queryByRole("link", { name: "Status Master" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Condition Master" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Note Master" })).toBeNull();
+});

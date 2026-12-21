@@ -310,15 +310,15 @@
     "openDrawer": "Open navigation",
     "closeDrawer": "Close navigation",
     "masterManagement": "Master Management",
-    "statusMaster": "Status Master",
-    "conditionsMaster": "Condition Master",
-    "productCategories": "Product Categories",
+    "statusMaster": "Status",
+    "conditionsMaster": "Condition",
+    "productCategories": "Category",
     "superAdminSupplierExtractionRules": "Extraction Rules",
     "tenantLoginRequests": "Login Approvals",
     "superAdminLoginRequests": "Login Approvals",
     "superAdminMetaReview": "Meta Review",
-    "units": "Units",
-    "noteMaster": "Note Master",
+    "units": "Unit",
+    "noteMaster": "Note",
     "buybackPrices": "Buyback Prices"
   },
   "buybackPrices": {
@@ -443,6 +443,7 @@
     "sectionSecurity": "Permissions & Security",
     "sectionBusiness": "Business Settings",
     "sectionData": "Data Management",
+    "sectionMasters": "Master Management",
     "sectionApiIntegration": "API Integration",
     "sectionSuperAdmin": "Super Admin",
     "subtitle": "Manage organization, data, and business settings in one place."

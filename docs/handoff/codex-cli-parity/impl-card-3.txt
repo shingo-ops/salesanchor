@@ -1,0 +1,80 @@
+CARD-CODEX-CLI-PARITY-IMPL-03
+読んだ節: docs/handoff/design-partner-card-ops/guards/00-common.md の 0.共通（cd始まり・1手順1コマンド・上限付き出力・commit後の git log 確認・プレースホルダなし）を照合済み
+
+受領確認
+  最初の応答で「受領。」と1行返してから開始する。
+
+停止時の報告
+  失敗した手順の番号と、画面に出たエラー出力の全文を Bash の printf で出してから停止する。
+  見張りに止められたら言い換えず、BLOCKED: で始まる1行を printf で出して停止する。
+  設計に書いていないことを決める必要が出たら、NEEDS_DECISION: で始まる1行を printf で出して停止する。
+
+前提
+  承認: PO 2026-12-22 の委任。設計 第4版 §4-5 手順3 と §4-7 の2（12/22 マージ前審査の指摘）。
+  正本: origin/release/codex-cli-parity の docs/handoff/codex-cli-parity/design.md。
+  作業ブランチ: release/codex-cli-parity-perm（設計の枝を取り込んで使う）。
+  触ってよい場所: tools/codex-cli/install.sh と tools/codex-cli/tests/test_install_check.py だけ。
+
+手順0
+  cd /home/user/salesanchor && bash scripts/new-worktree.sh release/codex-cli-parity-perm
+
+手順1
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-perm && git fetch origin release/codex-cli-parity
+
+手順2
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-perm && git merge --no-edit origin/release/codex-cli-parity
+
+手順3
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-perm && git log --oneline -3
+
+期待する出力の説明
+  手順3の先頭が設計の直し（docs: で始まる commit）を含むこと。含まなければ停止する。
+
+直す物
+  A. install.sh の install() の os.chmod の行だけを直す。
+     表で権限を決めた物（mode が None でない）は今のまま mode を付ける。
+     mode が None の物は、入れ先 dest が既にあれば dest.stat().st_mode & 0o777 を付ける。
+     入れ先が無ければ、今のままリポジトリ側の権限を付ける。
+     ほかの行・関数（check・backup・restore）は変えない。
+  B. test_install_check.py に試験を1つ足す。
+     一時 HOME に .codex/salesanchor/permit_bridge.py を作り、権限を 0o600 にする。
+     install.sh の中の python のかたまり（python3 - <<'PY' の次の行から PY の行の前まで）を文字列として読み、
+     環境変数 HOME=一時HOME・SRC_DIR=tools/codex-cli・MODE=install・RESTORE_NAME=空・BACKUP_DIR=空・SOURCE_COMMIT=空 で python3 に標準入力で渡して流す。
+     終わった後、permit_bridge.py の権限が 0o600 のままで、adapter.py が 0o755 であることを確かめる。
+     本物の HOME には触らない。
+
+手順4
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-perm && bash -n tools/codex-cli/install.sh && echo syntax-ok
+
+手順5
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-perm && python3 -m pytest -q tools/codex-cli/tests 2>&1 | tail -20
+
+期待する出力の説明
+  落ちた件数が0件で、通った件数が19件であること。zsh が無ければ apt-get で入れてから流す。
+
+手順6
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-perm && git status --porcelain | head -20
+
+期待する出力の説明
+  変わったファイルが install.sh と test_install_check.py の2件だけであること（new-worktree.sh が作る active-work.d の未追跡1件は除く。add しない）。
+
+手順7
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-perm && git add tools/codex-cli/install.sh tools/codex-cli/tests/test_install_check.py
+
+手順8
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-perm && git commit -m "fix: Codex CLI の入れ直しで入れ先の今の権限を保つ（設計 4-7 の2）"
+
+手順9
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-perm && git log --oneline -3
+
+手順10
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-perm && git push -u origin release/codex-cli-parity-perm
+
+手順11
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-perm && git ls-remote origin release/codex-cli-parity-perm
+
+報告の形
+  手順5の通った件数と落ちた件数、手順9の先頭の commit、手順11の値、install.sh の os.chmod まわりの差分の全文を、Bash の printf で1件ずつ出す。
+  最後の行は DONE: か BLOCKED: か NEEDS_DECISION: で始める。
+
+END OF CARD

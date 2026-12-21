@@ -17,7 +17,9 @@ import { SectionCard } from "../../components/SectionCard";
 import { Stack } from "../../components/Stack";
 import { Tabs } from "../../components/Tabs";
 import { LoadingBlock } from "../../components/loading";
-import { PaymentMethodForm } from "./PaymentMethodForm";
+// `.tsx` を明記する。Mac の大文字・小文字を区別しないファイルシステムでは、
+// `paymentMethodForm.ts`（型・変換）を誤って解決しないための境界。
+import { PaymentMethodForm } from "./PaymentMethodForm.tsx";
 import {
   PAYMENT_METHODS_HEAD,
   PAYMENT_METHODS_PATH,

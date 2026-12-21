@@ -1,0 +1,80 @@
+CARD-CODEX-CLI-PARITY-IMPL-02
+読んだ節: docs/handoff/design-partner-card-ops/guards/00-common.md の 0.共通（cd始まり・1手順1コマンド・上限付き出力・commit後の git log 確認・プレースホルダなし）を照合済み
+
+受領確認
+  最初の応答で「受領。」と1行返してから開始する。
+
+停止時の報告
+  失敗した手順の番号と、画面に出たエラー出力の全文を Bash の printf で出してから停止する。
+  見張りに止められたら言い換えず、BLOCKED: で始まる1行を printf で出して停止する。
+  設計に書いていないことを決める必要が出たら、NEEDS_DECISION: で始まる1行を printf で出して停止する。
+
+前提
+  承認: PO 2026-12-22 の委任。設計 第4版 §4-7（install.sh から試験を外す）。
+  正本: origin/release/codex-cli-parity の docs/handoff/codex-cli-parity/design.md の §4-5 と §4-7。
+  作業ブランチ: release/codex-cli-parity-fix（設計の枝を取り込んで使う）。
+  触ってよい場所: tools/codex-cli/install.sh と tools/codex-cli/README.md だけ。
+
+手順0
+  cd /home/user/salesanchor && bash scripts/new-worktree.sh release/codex-cli-parity-fix
+
+手順1
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-fix && git fetch origin release/codex-cli-parity
+
+手順2
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-fix && git merge --no-edit origin/release/codex-cli-parity
+
+手順3
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-fix && git log --oneline -4
+
+期待する出力の説明
+  手順3に 1f59b59cd が含まれること。含まれなければ停止する。
+
+直す物
+  A. install.sh の「手順1: 試験」のかたまり（pytest の import 確かめと python3 -m pytest の行）を消す。
+     その場所に、試験はクラウドで流し PR に記録する、という1行の注記だけを残す。
+     他の行・順番は変えない。後ろの手順の番号の注記は 手順1〜3 に詰めてよい。
+  B. README.md の使い方の1つ目の説明から「試験を流し、」を消す。
+     試験の節に、Mac では流さずクラウドで流す（PO 決定 2026-11-02）と1文足す。
+
+手順4
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-fix && grep -n "pytest" tools/codex-cli/install.sh | head -5
+
+期待する出力の説明
+  install.sh に pytest を実行する行が0件であること（注記の文に語が入るのはよい）。
+
+手順5
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-fix && bash -n tools/codex-cli/install.sh && echo syntax-ok
+
+手順6
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-fix && python3 -m pytest -q tools/codex-cli/tests 2>&1 | tail -20
+
+期待する出力の説明
+  落ちた件数が0件であること。zsh が無ければ apt-get で入れてから流す（前回と同じ）。
+
+手順7
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-fix && git status --porcelain | head -20
+
+期待する出力の説明
+  変わったファイルが install.sh と README.md の2件だけであること。他があれば停止する。
+
+手順8
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-fix && git add tools/codex-cli/install.sh tools/codex-cli/README.md
+
+手順9
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-fix && git commit -m "fix: Codex CLI の入れ直しの台本から Mac での試験を外す（設計 4-7）"
+
+手順10
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-fix && git log --oneline -3
+
+手順11
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-fix && git push -u origin release/codex-cli-parity-fix
+
+手順12
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-fix && git ls-remote origin release/codex-cli-parity-fix
+
+報告の形
+  手順6の通った件数と落ちた件数、手順10の先頭の commit、手順12の値を、Bash の printf で1件ずつ出す。
+  最後の行は DONE: か BLOCKED: か NEEDS_DECISION: で始める。
+
+END OF CARD

@@ -310,15 +310,15 @@
     "openDrawer": "ナビゲーションを開く",
     "closeDrawer": "ナビゲーションを閉じる",
     "masterManagement": "マスタ管理",
-    "statusMaster": "ステータスマスタ",
-    "conditionsMaster": "状態マスタ",
-    "productCategories": "商品カテゴリ",
+    "statusMaster": "ステータス",
+    "conditionsMaster": "状態",
+    "productCategories": "カテゴリ",
     "superAdminSupplierExtractionRules": "抽出ルール設定",
     "tenantLoginRequests": "ログインの許可待ち",
     "superAdminLoginRequests": "ログインの許可待ち",
     "superAdminMetaReview": "Meta審査用",
-    "units": "単位マスタ",
-    "noteMaster": "備考マスタ",
+    "units": "単位",
+    "noteMaster": "備考",
     "buybackPrices": "買取相場"
   },
   "buybackPrices": {
@@ -443,6 +443,7 @@
     "sectionSecurity": "権限・セキュリティ",
     "sectionBusiness": "ビジネス設定",
     "sectionData": "データ管理",
+    "sectionMasters": "マスタ管理",
     "sectionApiIntegration": "API連携",
     "sectionSuperAdmin": "スーパー管理者",
     "subtitle": "組織・データ・業務設定を一か所で管理します。"
