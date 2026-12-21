@@ -2416,6 +2416,8 @@
     "noChannels": "通知チャンネルが設定されていません"
   },
   "notifications": {
+    "channelNamePlaceholder": "例: #crm-activity",
+    "webhookUrlPlaceholder": "https://discord.com/api/webhooks/...",
     "pageSubtitle": "担当者がいないときに知らせを受け取る人を決めます。Discord への知らせの送り先は「Discord」の自社用タブで設定します。",
     "webhookUrlLabel": "Webhook URL",
     "eventTypesLabel": "この送信先に送る通知",

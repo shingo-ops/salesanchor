@@ -2416,6 +2416,8 @@
     "noChannels": "No notification channels configured"
   },
   "notifications": {
+    "channelNamePlaceholder": "e.g. #crm-activity",
+    "webhookUrlPlaceholder": "https://discord.com/api/webhooks/...",
     "pageSubtitle": "Choose who receives notices when no one is in charge. Set Discord notification destinations in the Own server tab of Discord.",
     "webhookUrlLabel": "Webhook URL",
     "eventTypesLabel": "Notifications sent to this destination",
