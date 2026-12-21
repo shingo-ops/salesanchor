@@ -32,14 +32,14 @@
 
 ### 3-1. 方針: 作成画面を1つの部品にして、2つの入口から使う（SSOT）
 
-今の作成画面は `LeadsPage.tsx` の中に直接書いてある（recon §3-1、`frontend/src/pages/leads/LeadsPage.tsx:74-97,164-192,298-422`）。受信箱に同じものを書き写すと、項目が2か所に分かれる。そこで、作成画面を `LeadCreateModal` という部品に切り出し、リード画面と受信箱の両方から使う。
+今の作成画面は `frontend/src/pages/leads/LeadsPage.tsx` の中に直接書いてある（recon §3-1、`frontend/src/pages/leads/LeadsPage.tsx:74-97,164-192,298-422`）。受信箱に同じものを書き写すと、項目が2か所に分かれる。そこで、作成画面を `LeadCreateModal` という部品に切り出し、リード画面と受信箱の両方から使う。
 
 ### 3-2. 変更するファイル
 
 1. 新規 `frontend/src/pages/leads/LeadCreateModal.tsx`
-   - `LeadsPage.tsx:74-97`（`CreateFormState`・`emptyCreateForm`）、`:164-192`（保存処理）、`:298-422`（画面）をそのまま移す。項目・順番・選択肢・送る値は1文字も変えない。
+   - `frontend/src/pages/leads/LeadsPage.tsx:74-97`（`CreateFormState`・`emptyCreateForm`）、`:164-192`（保存処理）、`:298-422`（画面）をそのまま移す。項目・順番・選択肢・送る値は1文字も変えない。
    - 受け取る値: `{ open: boolean; onClose: () => void }`。
-   - 開くたびに入力を空に戻す（今の `LeadsPage.tsx:292` の `setCreateForm(emptyCreateForm)` と同じ動き。`open` が false→true になったときに戻す）。
+   - 開くたびに入力を空に戻す（今の `frontend/src/pages/leads/LeadsPage.tsx:292` の `setCreateForm(emptyCreateForm)` と同じ動き。`open` が false→true になったときに戻す）。
    - 保存に成功したら `invalidate(["leads"])`（`useInvalidateApi`、ADR-1054）→ `onClose()`。
    - 失敗の文は画面の中（フォームの上）に `<div className="error-message">` で出す。理由: 今はページ上部に出すが、画面が上に重なっていて見えにくい。受信箱にはページ上部の失敗欄が無い。
 2. 変更 `frontend/src/pages/leads/LeadsPage.tsx`
@@ -51,7 +51,7 @@
      `<Button variant="primary" size="md" type="button" onClick={() => setShowLeadCreate(true)} aria-label={t("inbox.newLead")} data-tooltip={t("inbox.newLead")}>{t("inbox.newLead")}</Button>`
    - `const [showLeadCreate, setShowLeadCreate] = useState(false);` を足し、`<LeadCreateModal open={showLeadCreate} onClose={() => setShowLeadCreate(false)} />` を返す要素の中に置く。
    - スマホでは `showHeaderActions`（`:84`）が false なので出ない。新しい分岐は書かない。
-4. 変更 `frontend/src/locales/ja.json`・`en.json`: `inbox.newLead` を足す（ja「新規リード」／en「New Lead」）。`leads.newLead`（ja「新規登録」）は受信箱では何を作るか分からないため使わない。
+4. 変更 `frontend/src/locales/ja.json`・`frontend/src/locales/en.json`: `inbox.newLead` を足す（ja「新規リード」／en「New Lead」）。`leads.newLead`（ja「新規登録」）は受信箱では何を作るか分からないため使わない。
 5. 試験（新規）
    - `frontend/src/pages/leads/LeadCreateModal.test.tsx`: 名前を入れて登録 → `POST /leads` に今と同じ15項目が送られ、`onClose` が呼ばれる。失敗時は画面の中に失敗の文が出る。
    - `frontend/src/pages/inbox/InboxPage.newLead.test.tsx`: PC・権限あり → ボタンがあり、押すと「新規リード登録」の画面が開く／権限なし → 無い／スマホ幅 → 無い。
@@ -84,12 +84,12 @@
 
 | 基準 | 検証方法 |
 |---|---|
-| K1 ボタンがある | `InboxPage.newLead.test.tsx`（CI）。本番反映後に Opus が https://app.salesanchor.jp/lead-chat を PC 幅で開き、画面写真を記録する（ログインできない場合は「まだ確かめていません」と報告し PO の目視に回す） |
-| K2 同じ画面が開き、登録できる | `LeadCreateModal.test.tsx` と `InboxPage.newLead.test.tsx`（CI）。本番では開いて閉じるだけ確かめる（本番にテストのリードを作らない） |
-| K3 スマホ幅で出ない | `InboxPage.newLead.test.tsx`（CI） |
-| K4 権限なしで出ない | `InboxPage.newLead.test.tsx`（CI） |
-| K5 リード画面の入口が残る | 既存 `LeadsPage.statusSave.test.tsx` が変えずに通る（CI） |
-| K6 はみ出し 0px | CI の画面検査（`inbox-page-no-vertical-overflow.spec.ts`、768・1280） |
+| K1 ボタンがある | `frontend/src/pages/inbox/InboxPage.newLead.test.tsx`（CI）。本番反映後に Opus が https://app.salesanchor.jp/lead-chat を PC 幅で開き、画面写真を記録する（ログインできない場合は「まだ確かめていません」と報告し PO の目視に回す） |
+| K2 同じ画面が開き、登録できる | `frontend/src/pages/leads/LeadCreateModal.test.tsx` と `frontend/src/pages/inbox/InboxPage.newLead.test.tsx`（CI）。本番では開いて閉じるだけ確かめる（本番にテストのリードを作らない） |
+| K3 スマホ幅で出ない | `frontend/src/pages/inbox/InboxPage.newLead.test.tsx`（CI） |
+| K4 権限なしで出ない | `frontend/src/pages/inbox/InboxPage.newLead.test.tsx`（CI） |
+| K5 リード画面の入口が残る | 既存 `frontend/src/pages/leads/LeadsPage.statusSave.test.tsx` が変えずに通る（CI） |
+| K6 はみ出し 0px | CI の画面検査（`frontend/tests-e2e/visual-language/inbox-page-no-vertical-overflow.spec.ts`、768・1280） |
 | K7 直書き無し・文言一致 | CI の lint・`check:all`・i18n 検査が緑。差分が §3-2 のファイル（と書類）だけであることを審査役が確かめる |
 
 ## 7. 外部・過去事例の参照と我々への応用
