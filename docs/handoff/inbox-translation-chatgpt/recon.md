@@ -34,7 +34,7 @@
 | F11 | 秘書は、取引を閉じる→容器を待つ→別の取引で記録、の順。翻訳の手本になる | `backend/app/routers/assistant.py:314`・`backend/app/routers/assistant.py:176` |
 | F12 | 翻訳の使用記録はテナント4が1件・テナント6が2件。すべて受信の和訳で gemini-3.5-flash-lite | 本番の読み取り（2026-12-22 06:05 JST） |
 | F13 | 1分に届いた受信の最大は、テナント4が3通・テナント1が2通 | 本番の読み取り |
-| F14 | 全 migration は配備のたびに先頭から流れる。消した行は `ON CONFLICT DO NOTHING` の登録文で戻ってしまう | `migrations/20261103_120000_create_ai_job_assignments.sql` の冒頭の説明 |
+| F14 | ふだんの配備では、流し終えた migration は記録を見て飛ばす。人が PO の GO の後に全件を流し直す時だけ、消した行が `ON CONFLICT DO NOTHING` の登録文で戻る恐れがある（第2版までの「配備のたびに全部流れる」は誤り） | `scripts/run_all_migrations.sh:49`・`scripts/run_all_migrations.sh:50` |
 | F15 | PO の Mac の Codex は ChatGPT でログイン済み。版は 0.178.0 で、容器の 0.162.1 と違う | `codex --version`・`codex login status`、`secretary-codex/Dockerfile` |
 | F16 | 英訳の処理は相手の番号（lead_id）をすでに受け取るが、記録にしか使っていない。画面も受け口も渡している | `backend/app/services/message_translator.py:598`・`backend/app/routers/translation.py:56`・`frontend/src/lib/messages.ts:317`・`frontend/src/pages/inbox/InboxMessageThread.tsx:697` |
 | F17 | 相手の文は会話の表 meta_messages から、相手の番号・受信だけ・消した文を除く形で読んでいる前例がある。手の記録を除く形の前例もある | `backend/app/services/lang_judge.py:55`・`backend/app/routers/leads.py:2508` |
@@ -44,15 +44,22 @@
 | F21 | 訳す先は4つの組がある。受信はかなの有無と判定で日本語・英語の片方か両方、送信は送信先の言語の設定で英語か日本語 | `backend/app/services/message_translator.py`（ensure_inbound_translations）・`frontend/src/pages/inbox/InboxMessageThread.tsx:702` |
 | F22 | 英訳の下書きの処理は、最後の commit のあとに会社の文脈を張り直していない | `backend/app/services/message_translator.py`（generate_outbound_draft） |
 | F23 | public の表で行の守りが無いものは、理由つきの一覧に無いと点検で落ちる | `backend/app/ops/tenant_rls_allowlist.py`・`.github/workflows/migration-test.yml` |
-| F24 | 会社を完全に消す時は `public.tenants` の行を消す。変えた記録の表は UPDATE・DELETE を見張りが止める | `backend/app/routers/super_admin_tenants.py:160`・`migrations/20261103_120000_create_ai_job_assignments.sql` |
+| F24 | 会社を完全に消す時は `public.tenants` の行を消す。変えた記録の表は UPDATE・DELETE を見張りが止める | `backend/app/routers/super_admin_tenants.py:178`・`migrations/20261103_120000_create_ai_job_assignments.sql` |
 | F25 | 会話の表は受信と送信を direction で分けて書いている | `backend/app/discord_gateway/dm_writer.py`・`backend/app/discord_gateway/ticket_channel_writer.py` |
 | F26 | 秘書の ChatGPT の実測は5〜8秒（切り替え前の試し）。本番の秒数は記録の表に無い | `docs/handoff/secretary-chatgpt/recon.md:68`・`docs/handoff/secretary-chatgpt/recon.md:69` |
 | F27 | 配備は worker を最大60秒待ってから止め、毎回作り直す。網の変更は次の配備で入る | `.github/workflows/deploy.yml:561`・`.github/workflows/deploy.yml:567` |
+| F28 | public に作る新しい表には、アプリの役 `salesanchor_app` へ読む・足す・変える・消すの4つの権限が自動で付く | `migrations/20260605_030000_create_salesanchor_app_role.sql:21` |
+| F29 | 和訳ボタンは、番号と本文のある全部の文（送れなかった文を除く）に出る。受信も送信も同じ。訳す先は画面の言語。受け口は向きを見ず、受信用の処理を通す | `frontend/src/pages/inbox/InboxMessageThread.tsx:346`・`frontend/src/pages/inbox/InboxMessageThread.tsx:601`・`backend/app/routers/leads.py`（translate） |
+| F30 | 使用の記録に訳す先の列は無い。和訳の `source_ref` は文の番号だけ。翻訳の行のこの列を読むコードは見つからない。失敗の理由は決まった9つだけ許される（auth_failed・timeout・rate_limited・http_error・unreadable・tool_used・not_ready・busy・other） | `backend/app/services/message_translator.py:472`・`migrations/20261103_120000_create_ai_job_assignments.sql:133` |
+| F31 | 裏の和訳は、かなと英単語の両方がある文と、かなが無く英語以外と判定した文で、続けて2回訳す。訳すのは同じ仕事の中。worker は2席・列は1つで、終わってから済みにする設定。配備の停止は60秒待ち | `backend/app/services/message_translator.py:525`・`docker-compose.yml:237`・`backend/app/celery_app.py:64`・`backend/app/celery_app.py:66`・`.github/workflows/deploy.yml:561` |
+| F32 | 「翻訳に失敗しました」「英訳の生成に失敗しました」は、次にすることが無い文の一覧に載っている | `frontend/scripts/error-text-next-action-baseline.json:113`・`frontend/scripts/error-text-next-action-baseline.json:205` |
+| F33 | public に表や列を足すと、AI 相談係の分類表・その指紋・名前の一覧の試験・点検の写しも直す必要がある。選択肢の数を見る試験もある | `migrations/20261024_100300_create_ai_cloud_views.sql:22`・`scripts/migration-guard/reference-allowlist.tsv:7`・`backend/tests/ops/test_ai_cloud_views.py:691`・`.github/workflows/migration-guard.yml:228`・`.github/workflows/migration-test.yml:1060`・`backend/tests/ops/test_ai_job_assignments_db.py:191` |
 
 ## 未確認（どこで確かめるか）
 | 項目 | 確かめる時 |
 |---|---|
 | 本番と同じ容器の中での訳（Mac では1通・3通とも確かめ済み） | 便1（同じ43件と17件） |
+| 配備で切れた裏の和訳が、何分後に再び届くか（設定の明記なし） | 便2の試験 |
 | 本番の容器の今の稼働とログイン | 便1の前（管理画面の秘書の行） |
 | 本番の `TRANSLATION_MODEL_*` の値（F12 の3件は固定値と同じモデル） | 便2の前 |
 | お客さんの文を ChatGPT に渡すことが個人情報の説明に入っているか・ChatGPT 側で文が学習に使われない設定か | 便3（入れる操作）の前に PO が確かめる |
