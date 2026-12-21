@@ -5,6 +5,7 @@
 
 - 親（あるべき姿＋KGI）: [管理センター](../../specs/management-center/README.md)
 - 現状確認: [recon.md](./recon.md)
+- 対象ADR: ADR-027, ADR-087, ADR-149, ADR-1015（前の3件の根拠は recon.md「既存ADR・仕様の確認」。ADR-1015 は区分）
 
 ## 目的と範囲
 
