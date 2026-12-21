@@ -32,7 +32,7 @@ PO: しんご
 | [PC受信箱の3列の幅](../../handoff/inbox-pc-column-width/design.md)（ADR-1086） | 本番反映済み（2026-11-23・PCの5つの幅を実測で確認）。K7（タブレット・スマホ幅）は測らずに閉じる（2026-11-24 PO「タブレットは持っていないので見ることが出来ないがスマホに関しては3カラム式ではなくLINEやWhatsappの方式を採用して整備を進めている」） |
 | [受信箱のページが縦にはみ出す件](../../handoff/inbox-header-tooltip-overflow/design.md) | 本番反映済み・本番実測 K1〜K3 合格（2026-11-24・#5703） |
 | [顧客カルテの段階ごとの見せ方](../../handoff/inbox-karte-stage-tabs/design.md)（ADR-1089） | 設計済み（2026-11-24 PO が項目の置き場所の表を承認） |
-| [受信箱ヘッダーの新規リード入口](../../handoff/inbox-new-lead-entry/design.md) | 設計済み・実装中（2026-12-22 PO「1」・WhatsApp 専用グループの前段） |
+| [受信箱ヘッダーの新規リード入口](../../handoff/inbox-new-lead-entry/design.md) | 本番反映済み（2026-12-22 00:55 JST・PC幅のみ・WhatsApp 専用グループの前段） |
 | Bot・定型文 | 未作成 |
 | 帳票・フォーム送付（見積/請求/登録） | 未作成 |
 
