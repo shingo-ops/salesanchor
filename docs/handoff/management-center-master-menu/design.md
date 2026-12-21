@@ -40,6 +40,32 @@
 | 各リンクのURLと権限が変わらない | E2Eのhref確認と `menuPermissions.ts` の差分なし確認。 |
 | 日本語・英語の表示が揃う | locale JSONのキー一致検査、単体テスト。 |
 | DB・API・デザイン部品を変えない | `git diff --name-only` とUIガバナンス検査。 |
+| 5画面の見出しと役割設定画面の名前からも「マスタ」が消える | 本番で管理センターの5画面と役割設定画面を開いて目視（Chrome）。 |
+
+## 同じ名前を使う場所（2026-12-22 Opus 追記）
+
+5つの名前の文言キーは、メニューのほかに次の場所でも使われている。キーを共通のまま短くするので、ここも同じ名前に変わる。
+
+| 場所 | 根拠 | 変更前 → 変更後（日本語） |
+|---|---|---|
+| 5画面の見出し | `frontend/src/pages/status-master/StatusMasterPage.tsx:311`、`frontend/src/pages/conditions/ConditionsPage.tsx:366`、`frontend/src/pages/product-categories/ProductCategoriesPage.tsx:235`、`frontend/src/pages/units/UnitsPage.tsx:200`、`frontend/src/pages/note-master/NoteMasterPage.tsx:355`（`navKey`） | ステータスマスタ→ステータス、状態マスタ→状態、商品カテゴリ→カテゴリ、単位マスタ→単位、備考マスタ→備考 |
+| ブラウザのタブ名 | `frontend/src/config/routeTitles.ts:51-52` | 状態マスタ→状態、商品カテゴリ→カテゴリ |
+| 役割（権限）設定画面の行の名前 | `frontend/src/constants/menuPermissions.ts:74-78`（labelKey）→ `frontend/src/constants/menuPermissions.ts:113-114`（rowMenuLabelKey）→ `frontend/src/pages/roles/RolesPage.tsx:224` | 仕入先・ステータスマスタ・単位マスタ・備考マスタ → 仕入先・ステータス・単位・備考 など |
+
+選んだ形: キーは共通のまま、全部の場所で「マスタ」を外す。同じ項目の名前を1か所（`ja.json`／`en.json` の `nav.*`）で持ち、名前の置き場所を増やさないためである。メニュー用に別のキーを足す案は、同じ項目に名前が2つでき、置き場所も増えるので採らない。
+
+役割設定画面の区分（データ管理）は `frontend/src/constants/menuPermissions.ts` の `section: "data"` のままで、本便では変えない（権限の配線を変えない範囲のため）。
+
+DB の区分名「状態マスタ」（`frontend/src/pages/roles/rolePermissionRows.test.ts:39-42`）は DB の値の写しで、画面の文言キーとは別物である。本便では変わらない。
+
+## 区分と PO 承認（ADR-1015 A）
+
+区分: A。新しい機能（メニューに新しいグループを足す）に当たるため（`docs/adr/ADR-1015-autonomy-b-class-no-po-approval.md:21`）。
+
+- 日時: 2026-12-22 00:25 JST ごろ（チャット）
+- 問い: 振込先フォームの修正 PR と管理センターのメニュー PR を承認するか、メニューの名前をどこまで短くするか
+- PO の返答（原文）: 「1. 両方を承認し、メニューの名前は全部の場所で「マスタ」を外す【おすすめ】：同じ項目の名前がどこでも同じになります。名前の置き場所も1か所のままです。承認後、私が 修正 PR のマージ、本番反映、メニュー PR の作成、本番の画面確認まで進めます。」
+- 意味: 本書の受入条件と設計、および上の「同じ名前を使う場所」の変更を PO が承認した。GO は ADR-1003 の委任により Claude Opus が出す。
 
 ## 外部・過去事例の参照と我々への応用
 

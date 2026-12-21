@@ -25,6 +25,7 @@
 | 既存URL | `frontend/src/App.tsx:438-443` に `status-master`、`conditions`、`product-categories`、`units`、`note-master` の5子ルートがある。 |
 | 権限SSOT | `frontend/src/constants/menuPermissions.ts:73-79` が5メニューの表示条件を定義する。 |
 | データ・API | 今回の差分に `backend/`、`migrations/`、API契約、DBスキーマは含まれない。 |
+| 文言キーの共用（2026-12-22 Opus 追記） | `nav.statusMaster` などの5キーは、メニュー（`frontend/src/pages/management-center/ManagementCenterPage.tsx:61-65`）のほか、5画面の見出し（`navKey`）、`frontend/src/config/routeTitles.ts:51-52`、`frontend/src/constants/menuPermissions.ts:74-78` 経由の役割設定画面（`frontend/src/pages/roles/RolesPage.tsx:224`）でも使われる。詳しくは design.md「同じ名前を使う場所」。 |
 | UI部品 | `ManagementCenterPage` は既存 `PageLayout` と `SubMenu` を使用する。新規CSS・色・寸法・UI部品は不要。 |
 
 ## 未確認の解消
