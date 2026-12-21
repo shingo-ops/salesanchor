@@ -282,7 +282,7 @@
     "inventoryVisibility": "Inventory Visibility",
     "tenantProfile": "Company information",
     "tenantPolicy": "Tenant Policy",
-    "discordConfig": "Discord Integration",
+    "discordConfig": "Discord",
     "discordAnnounce": "Discord Announce",
     "superAdminFxRate": "FX Rate Management",
     "superAdminViewers": "User Management",
@@ -2337,7 +2337,7 @@
     "noteChatPrefs": "This menu is not hidden by permissions; only each person's display setting hides it",
     "noteReports": "The menu is always shown. This changes which numbers are visible",
     "noteChannelMasters": "The channel list menu is shown only with Can edit",
-    "noteEditOnly": "The menu is shown only with Can edit",
+    "noteEditOnly": "The menu is shown only with Can edit. Discord destinations also need the row that includes Discord",
     "categoryPagePerm": "{{category}} Page Permissions",
     "selectAll": "Select All",
     "showMenu": "Show in Menu",
@@ -2413,10 +2413,10 @@
     "addChannel": "Add channel",
     "addDiscordWebhook": "Add Discord Webhook channel",
     "channelName": "Channel name",
-    "noChannels": "No notification channels configured",
-    "subtitle": "Configure and manage Webhook notification channels."
+    "noChannels": "No notification channels configured"
   },
   "notifications": {
+    "pageSubtitle": "Choose who receives notices when no one is in charge. Set Discord notification destinations in the Own server tab of Discord.",
     "webhookUrlLabel": "Webhook URL",
     "eventTypesLabel": "Notifications sent to this destination",
     "eventTypesEmpty": "(none selected)",
@@ -3924,6 +3924,7 @@
     }
   },
   "discordOwnServer": {
+    "webhookTitle": "Notification destinations",
     "title": "Own server",
     "description": "The Discord server your team uses internally. Inviting the bot registers it.",
     "connected": "Connected",
@@ -4038,7 +4039,6 @@
     "retryHint": "You can run it again",
     "nextStep": "Move the Bot role above Partner / Member",
     "nextStepBadge": "Next",
-    "guideLink": "See how",
     "requestFailed": "Could not run",
     "groups": {
       "roles": "Roles",
