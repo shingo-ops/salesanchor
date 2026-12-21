@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { createInstance } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import NotificationsPage from '../pages/notifications/NotificationsPage';
+import { DiscordWebhookChannelsSection } from '../pages/admin/DiscordWebhookChannelsSection';
 import BadgesPage from '../pages/badges/BadgesPage';
 import ShiftsPage from '../pages/shifts/ShiftsPage';
 import BuddyPage from '../pages/buddy/BuddyPage';
@@ -14,10 +14,10 @@ vi.mock('../lib/api', () => ({ api: mock }));
 
 type Kind = 'notifications' | 'badges' | 'shifts' | 'buddy';
 const configs = {
-  notifications: { Page: NotificationsPage, permission: 'notifications.manage', opener: 'settings.addChannel', title: 'settings.addDiscordWebhook', reads: ['/notification-channels', '/notification-event-types'], post: '/notification-channels' },
-  badges: { Page: BadgesPage, permission: 'badges.manage', opener: 'badges.newBadge', title: 'badges.newBadge', reads: ['/badges', '/badges/leaderboard'], post: '/badges' },
-  shifts: { Page: ShiftsPage, permission: 'shifts.manage', opener: 'shifts.newShift', title: 'shifts.newShift', reads: ['/shifts'], post: '/shifts' },
-  buddy: { Page: BuddyPage, permission: 'buddy.manage', opener: 'buddy.newPair', title: 'buddy.newPair', reads: ['/buddy/pairs', '/buddy/feedbacks'], post: '/buddy/pairs' },
+  notifications: { Page: DiscordWebhookChannelsSection, permissions: ['notifications.view', 'notifications.manage'], opener: 'settings.addChannel', title: 'settings.addDiscordWebhook', reads: ['/notification-channels', '/notification-event-types'], post: '/notification-channels' },
+  badges: { Page: BadgesPage, permissions: ['badges.manage'], opener: 'badges.newBadge', title: 'badges.newBadge', reads: ['/badges', '/badges/leaderboard'], post: '/badges' },
+  shifts: { Page: ShiftsPage, permissions: ['shifts.manage'], opener: 'shifts.newShift', title: 'shifts.newShift', reads: ['/shifts'], post: '/shifts' },
+  buddy: { Page: BuddyPage, permissions: ['buddy.manage'], opener: 'buddy.newPair', title: 'buddy.newPair', reads: ['/buddy/pairs', '/buddy/feedbacks'], post: '/buddy/pairs' },
 } as const;
 const kinds = Object.keys(configs) as Kind[];
 const badgeIcon = String.fromCodePoint(0x1f3c6);
@@ -76,7 +76,7 @@ beforeEach(async () => {
   await instance.init({ lng: 'en', resources: { en: { translation: en } }, interpolation: { escapeValue: false } });
   vi.stubGlobal('fetch', vi.fn(() => { throw new Error('Unexpected network'); }));
   mock.get.mockImplementation(async (url: string) => {
-    if (url === '/me/permissions') return { permissions: granted ? kinds.map(k => configs[k].permission) : [] };
+    if (url === '/me/permissions') return { permissions: granted ? kinds.flatMap(k => configs[k].permissions) : [] };
     if (kinds.some(k => configs[k].reads.includes(url as never))) return [];
     throw new Error('Unexpected GET ' + url);
   });

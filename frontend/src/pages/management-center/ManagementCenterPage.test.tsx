@@ -19,7 +19,7 @@ beforeEach(async () => {
 afterEach(() => cleanup());
 
 const PAGES = {
-  "discord-config": "Discord Integration",
+  "discord-config": "Discord",
   "discord-announce": "Discord Announce",
   "tenant-policy": "Tenant Policy",
   "channel-masters": "Channel Management",

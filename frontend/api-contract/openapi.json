@@ -1558,11 +1558,6 @@
             ],
             "title": "Error Hint"
           },
-          "role_order_guide_url": {
-            "default": "https://github.com/shingo-ops/salesanchor/blob/main/docs/runbooks/discord-role-order-guide.md",
-            "title": "Role Order Guide Url",
-            "type": "string"
-          },
           "status": {
             "title": "Status",
             "type": "string"

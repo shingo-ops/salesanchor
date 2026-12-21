@@ -61,11 +61,6 @@ _SEND_MESSAGES = 2048
 _READ_MESSAGE_HISTORY = 65536
 _MANAGE_CHANNELS = 16
 
-# Botロール順ガイド URL
-_ROLE_ORDER_GUIDE_URL = (
-    "https://github.com/shingo-ops/salesanchor/blob/main/docs/runbooks/discord-role-order-guide.md"
-)
-
 
 class AutoSetupStep(BaseModel):
     step: str
@@ -77,7 +72,6 @@ class AutoSetupStep(BaseModel):
 class AutoSetupResponse(BaseModel):
     status: str  # "completed" | "partial" | "failed"
     steps: list[AutoSetupStep]
-    role_order_guide_url: str = _ROLE_ORDER_GUIDE_URL
     error_hint: str | None = None
 
 
@@ -458,7 +452,6 @@ async def run_auto_setup(
     return AutoSetupResponse(
         status=overall,
         steps=steps,
-        role_order_guide_url=_ROLE_ORDER_GUIDE_URL,
         error_hint=error_hint,
     )
 

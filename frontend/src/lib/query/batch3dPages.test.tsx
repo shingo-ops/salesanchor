@@ -14,7 +14,7 @@ import ArchivesPage from "../../pages/archives/ArchivesPage";
 import CommissionSettingsPage from "../../pages/commission-settings/CommissionSettingsPage";
 import CommissionsPage from "../../pages/commissions/CommissionsPage";
 import ERPPage from "../../pages/erp/ERPPage";
-import NotificationsPage from "../../pages/notifications/NotificationsPage";
+import { DiscordWebhookChannelsSection } from "../../pages/admin/DiscordWebhookChannelsSection";
 import SalesPage from "../../pages/sales/SalesPage";
 import ShiftsPage from "../../pages/shifts/ShiftsPage";
 import StaffReportsPage from "../../pages/staff-reports/StaffReportsPage";
@@ -41,7 +41,7 @@ vi.mock("react-i18next", () => ({
 }));
 
 // 中身は画面の型（ArchivesPage.tsx:11・ERPPage.tsx:14・ShiftsPage.tsx:15・StaffReportsPage.tsx:14-18・
-// NotificationsPage.tsx:18-19・SalesPage.tsx:24-45・CommissionsPage.tsx:44-61・CommissionSettingsPage.tsx:29-35）の欄
+// DiscordWebhookChannelsSection.tsx:27・SalesPage.tsx:24-45・CommissionsPage.tsx:44-61・CommissionSettingsPage.tsx:29-35）の欄
 const archive = { id: 1, source_table: "Fixture Table", source_id: 9, archived_by: null, archived_at: "2026-11-01T00:00:00Z", restored_at: null };
 const syncLog = { id: 1, sync_type: "Fixture Sync", direction: "export", record_count: 1, status: "success", error_message: null, started_at: "2026-11-01T00:00:00Z", completed_at: null };
 const shift = { id: 1, user_id: 5, shift_date: "2026-11-01", start_time: "09:00", end_time: "18:00", shift_type: "Fixture Shift", notes: null, created_at: "" };
@@ -83,7 +83,7 @@ const cases: Case[] = [
   { name: "erp", Page: ERPPage, route: "/data", at: "/data", path: "/erp/sync-logs", text: "Fixture Sync", value: false, spinner: true },
   { name: "shifts", Page: ShiftsPage, route: "/shifts", at: "/shifts", path: "/shifts", text: "Fixture Shift", value: false, spinner: true },
   { name: "staff reports", Page: StaffReportsPage, route: "/reports", at: "/reports", path: "/staff-reports", text: "SR-FIX", value: false, spinner: true },
-  { name: "notifications", Page: NotificationsPage, route: "/management-center/notifications", at: "/management-center/notifications", path: "/notification-channels", text: "Fixture Channel", value: false, spinner: true },
+  { name: "notifications", Page: DiscordWebhookChannelsSection, route: "/management-center/discord-config", at: "/management-center/discord-config", path: "/notification-channels", text: "Fixture Channel", value: false, spinner: false },
   { name: "sales", Page: SalesPage, route: "/sales", at: "/sales", path: "/financials/orders", text: "ORD-FIX", value: false, spinner: true },
   { name: "commissions", Page: CommissionsPage, route: "/commissions", at: "/commissions", path: /^\/commissions\/monthly\?year=\d{4}&month=\d{1,2}$/, text: "Fixture Staff", value: false, spinner: true },
   { name: "commission settings", Page: CommissionSettingsPage, route: "/commission-settings", at: "/commission-settings", path: "/tenant-commission-settings", text: "0.37", value: true, spinner: false },
