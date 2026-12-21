@@ -66,11 +66,17 @@
 | F43 | 翻訳の見張りは、知らせを送ると予算の行を作るか書き換える。作られる行の上限は0・止める設定は有効 | `backend/app/services/translation_monitor.py:130`・`migrations/062_create_inventory_movements_and_budget.sql:153`・`migrations/062_create_inventory_movements_and_budget.sql:156` |
 | F44 | 英訳の下書きの受け口は、訳す先の言語を2〜10文字なら何でも受ける | `backend/app/routers/translation.py:59` |
 | F45 | 裏の和訳は、かなだけの文は英語へ、かなと英単語が混じる文は日本語と英語の両方へ、かなの無い文は日本語へ訳す。かなの無い文は判定が英語以外なら英語へも訳す | `backend/app/services/message_translator.py:525` |
+| F46 | 新しい migration には値の操作を書かない決まり。一方、担当の表の最初の行は、この決まりのあとの migration で入れている | `docs/adr/ADR-1007-*.md:31`・`migrations/20261103_120000_create_ai_job_assignments.sql:108` |
+| F47 | 秘書は、担当・会社の決まり・Meet の可否を全部読んでから commit し、そのあとで容器を呼ぶ | `backend/app/routers/assistant.py:280`・`backend/app/routers/assistant.py:314` |
+| F48 | 変えた記録の一覧は仕事名・前後の AI・変えた人・時刻だけで、会社の欄は無い | `backend/app/services/ai_assignment.py:86`・`frontend/src/pages/super-admin/components/AiJobsSection.tsx:222` |
+| F49 | 容器の試験(12)は同時2本目に 429 を、(14)は記録の欄が code と seconds だけであることを求める。順番待ちと記録の欄を足すと、この2つは落ちる | `secretary-codex/server.test.mjs:344`・`secretary-codex/server.test.mjs:384` |
+| F50 | 本番の容器は外への口が無く、ログインは PO が流す台本で入れる。Mac のログインとは別に持つ | `docker-compose.secretary-codex.yml`・`scripts/ops/secretary-codex-login.sh`・`docs/handoff/secretary-chatgpt/design.md:119` |
 
 ## 未確認（どこで確かめるか）
 | 項目 | 確かめる時 |
 |---|---|
-| 本番と同じ容器の中での訳（Mac では1通・3通とも確かめ済み） | 便1（同じ43件と17件） |
+| 同じ Dockerfile の容器の中での訳（容器なしの Mac では1通・3通とも確かめ済み） | 便1（同じ43件と17件） |
+| 試し専用のログインを足しても、本番の秘書のログインが切れないか | 便1の試しのログインの直後 |
 | 配備で切れた裏の和訳が、何分後に再び届くか（設定の明記なし） | 便2b の試験 |
 | 本番の容器の今の稼働とログイン | 便1の前（管理画面の秘書の行） |
 | 本番の `TRANSLATION_MODEL_*` の値（F12 の3件は固定値と同じモデル） | 便2b の前 |
