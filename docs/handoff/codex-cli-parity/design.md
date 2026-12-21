@@ -6,7 +6,7 @@
 **recon**: docs/handoff/codex-cli-parity/recon.md
 **日付**: 2026-12-22
 **担当**: Planner（Claude Opus）
-**状態**: 設計案 第3版（第1版 REVISE 14件→第2版 REVISE 12件を受けて改訂。第2版の指摘のうち 11・12 は審査記録が途中で切れて本文を読めなかったため、再審査で改めて確かめる）・再審査待ち。PO は 12/22「最後まで完走」で実装・マージ・反映を委任済み
+**状態**: 設計案 第3版・設計審査済み（12/22 第3回の審査で APPROVE。付いた12件の手当ては §4-6 で実装カードの必須事項とした）。PO は 12/22「最後まで完走」で実装・マージ・反映を委任済み
 
 ---
 
@@ -117,6 +117,23 @@
 - ~/.zshrc は触らない（今の読み込み行 147–148行がそのまま使える）。
 - 流す人: マージの後に Opus が1回流す（PO 12/22「最後まで完走」の委任。退避があるので --restore で戻せる）。流す場所は本設計の作業場所で、手順0の確かめが通ったときだけ入る。
 - zsh の2ファイル（cxsa.zsh 5–7行・cxastrago.zsh の /Users/tanizawashingo 直書き）は `__HOME__` にしない。理由: 入れ先は PO の Mac 1台だけで、今の行がそのまま動いている。変える行を増やさないため。
+
+### 4-6. 第3版の審査（12/22・APPROVE）で付いた12件の手当て（実装カードの必須事項）
+
+審査の記録: クラウドのセッション cse_01HHUUpRt4V6bP7CLkTchymD（指摘12件＝直したほうがよい3・小さい9、判定 APPROVE）。Opus が Mac で確かめた事実は【事実】と書く。
+
+1. claim_handover.py に試験用の入口を設ける: `--tty-path <path>`（既定 /dev/tty）と `--answer-timeout <秒>`（既定60）。K1・K5 の試験はこれで y／N／端末なしを再現する。
+2. `--owner` の値と、フック実行時に adapter が見る TERM_SESSION_ID が同じかは【未確認】。K1 の実機確認で、引き継ぎ後に Codex が1回書き換えたあと claims.json の札の session が `--owner` と同じかを Opus が読む。違えば止めて報告する（推測で直さない）。【事実】今の Mac のターミナルの TERM_SESSION_ID は UUID の形（8-4-4-4-12）。
+3. §4-3 の 511・513行の文は、`target_salesanchor_context(target)` が None（書き先が Sales Anchor の外）のときは「この会話の作業場所の外（<raw_path>）は書き換えられません。」だけにし、`cxsa` を案内しない。K4 に外の場所の試験を1件足す。条件式は変えない。
+4. 作業名の道: `~/worktrees/salesanchor/release-<作業名>/.worktree-id` があれば new-worktree.sh を呼ばず、既存の作業場所を開く道（claim_handover を呼ぶ）へ進む。無ければ今まで通り new-worktree.sh。
+5. cxsa.zsh の last-worktree の書き込みは、claim_handover が終了コード 0 を返した後にだけ行う（今は 96–101行で先に書いている）。
+6. install.sh 手順0 は2条件にする: `git status --porcelain -- tools/codex-cli/` が空、かつ `git diff --quiet origin/main -- tools/codex-cli/` が成功。
+7. install.sh 手順1 の python は `python3` のままでよい。【事実】Mac の python3（3.14）に pytest 8.3.5 が入っている。pytest が import できないときは「pytest が入っていません」と別の文で止める。
+8. 試験を1件足す: cxastrago.zsh を zsh で読み込んだ後の cxastrago の定義が、76行以降の管理ブロック側（`-C` 付き）であることを `functions cxastrago` の出力で確かめる。cxastrago.zsh の中身は変えない。
+9. §4-2 判定2 を分ける: 札の持ち主が今のタブで worktree_path が `str(context.root)` と同じ → 終了コード 0。持ち主が今のタブで worktree_path が違う → 終了コード 2「札に書かれた場所が違います: <札の場所>」。試験を1件足す。
+10. §3 の表3 と K3 の「30分以内なら止める」は、「札の持ち主が別のタブで、最後の動きが30分以内なら止める」の意味で読む（§4-2 の判定順が正）。
+11. 表示の「先頭8字」は、値に「:」があれば「:」の後ろの先頭8字、無ければ先頭8字。723行の文の <作業名> は、対象の作業場所のブランチが release/ で始まれば release/ を外した値。それ以外のブランチなら `cxsa --worktree <path>` だけを案内する。
+12. 試験の作り: 一時フォルダに git init、origin の URL を https://github.com/shingo-ops/salesanchor.git に設定、`git worktree add` で release/ の作業場所を作り、.worktree-id を置く。HOME も一時フォルダにする。ネットと本物の HOME・本物の claims.json には触らない。
 
 ## 5. 外部・過去事例の参照と我々への応用
 
