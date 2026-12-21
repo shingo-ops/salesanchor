@@ -11,7 +11,7 @@
 | 文書 | 守ること |
 |---|---|
 | `docs/adr/ADR-1058-ai-job-assignments.md` | AI の担当の正本は DB の担当の表。読む所は1か所 |
-| `docs/adr/ADR-110-sa-translation-subsystem.md`・`docs/adr/ADR-110-karte-reference-alignment.md` | 自動送信しない・人が確かめて送る・原文は変えない・用語集を守る |
+| `docs/adr/ADR-110-sa-translation-subsystem.md` | 自動送信しない・人が確かめて送る・原文は変えない・用語集を守る |
 | `docs/adr/ADR-141-inbound-translation-entry.md` | 受信の翻訳は標準の入口から |
 | `docs/adr/ADR-072-tenant-schema-prefix-enforcement.md` | commit の直後に会社の文脈を張り直す |
 | `docs/adr/ADR-027-ui-internationalization.md`・`docs/adr/ADR-067-design-token-enforcement.md`・`docs/adr/ADR-144-ui-component-governance.md` | 文字は翻訳キー・見た目はトークン・部品は金型 |
@@ -53,13 +53,18 @@
 | F30 | 使用の記録に訳す先の列は無い。和訳の `source_ref` は文の番号だけ。翻訳の行のこの列を読むコードは見つからない。失敗の理由は決まった9つだけ許される（auth_failed・timeout・rate_limited・http_error・unreadable・tool_used・not_ready・busy・other） | `backend/app/services/message_translator.py:472`・`migrations/20261103_120000_create_ai_job_assignments.sql:133` |
 | F31 | 裏の和訳は、かなと英単語の両方がある文と、かなが無く英語以外と判定した文で、続けて2回訳す。訳すのは同じ仕事の中。worker は2席・列は1つで、終わってから済みにする設定。配備の停止は60秒待ち | `backend/app/services/message_translator.py:525`・`docker-compose.yml:237`・`backend/app/celery_app.py:64`・`backend/app/celery_app.py:66`・`.github/workflows/deploy.yml:561` |
 | F32 | 「翻訳に失敗しました」「英訳の生成に失敗しました」は、次にすることが無い文の一覧に載っている | `frontend/scripts/error-text-next-action-baseline.json:113`・`frontend/scripts/error-text-next-action-baseline.json:205` |
-| F33 | public に表や列を足すと、AI 相談係の分類表・その指紋・名前の一覧の試験・点検の写しも直す必要がある。選択肢の数を見る試験もある | `migrations/20261024_100300_create_ai_cloud_views.sql:22`・`scripts/migration-guard/reference-allowlist.tsv:7`・`backend/tests/ops/test_ai_cloud_views.py:691`・`.github/workflows/migration-guard.yml:228`・`.github/workflows/migration-test.yml:1060`・`backend/tests/ops/test_ai_job_assignments_db.py:191` |
+| F33 | public に表や列を足すと、AI 相談係の分類表・その指紋・名前の一覧の試験・点検の写しも直す必要がある。選択肢の数を見る試験もある | `migrations/20261024_100300_create_ai_cloud_views.sql:22`・`scripts/migration-guard/reference-allowlist.tsv:7`・`backend/tests/ops/test_ai_cloud_views.py:691`・`.github/workflows/migration-guard.yml:228`・`.github/workflows/migration-test.yml:1060`（前提の表の定義）・`backend/tests/ops/test_ai_job_assignments_db.py:191` |
+| F34 | 配備は、新しいコードの入れ替えと worker の作り直しを先に行い、DB の手順はその後に流す | `.github/workflows/deploy.yml:284`・`.github/workflows/deploy.yml:567`・`.github/workflows/deploy.yml:1168` |
+| F35 | 点検用の DB は変えた手順だけを2回流す。`ai_job_assignment_history` と役 `salesanchor_app` は無い。選択肢の試験は、最初の手順で17件・秘書の選択肢まで流して20件。手順は流す一覧への登録も要る | `.github/workflows/migration-test.yml:1475`・`.github/workflows/migration-test.yml:1060`・`backend/tests/ops/test_ai_job_assignments_db.py:36`・`backend/tests/ops/test_ai_job_assignments_db.py:430`・`scripts/run_all_migrations.sh:1517`・`.github/workflows/migration-guard.yml:123` |
+| F36 | 容器の記録は「秒・結果」だけ。記録の保存先は30日残す設定 | `secretary-codex/server.mjs`（log）・`monitoring/loki/loki-config.yaml:29` |
+| F37 | 英訳の下書きは5,000字を超えると処理の前に 422 で断る。予算の行なしと上限切れは同じ例外だが、中に状態を持つので分けられる。今の画面の文はどちらも「今月の翻訳上限に達しました」 | `backend/app/routers/translation.py:57`・`backend/app/services/message_translator.py:464`・`frontend/src/locales/ja.json:1418`・`frontend/src/pages/inbox/InboxMessageThread.tsx:364` |
+| F38 | 秘書の頼み文10本の旧い置き場は実物が無い。作り直した | `docs/handoff/secretary-chatgpt/design.md`（§8 K1）・[secretary-check-cases.md](secretary-check-cases.md) |
 
 ## 未確認（どこで確かめるか）
 | 項目 | 確かめる時 |
 |---|---|
 | 本番と同じ容器の中での訳（Mac では1通・3通とも確かめ済み） | 便1（同じ43件と17件） |
-| 配備で切れた裏の和訳が、何分後に再び届くか（設定の明記なし） | 便2の試験 |
+| 配備で切れた裏の和訳が、何分後に再び届くか（設定の明記なし） | 便2b の試験 |
 | 本番の容器の今の稼働とログイン | 便1の前（管理画面の秘書の行） |
-| 本番の `TRANSLATION_MODEL_*` の値（F12 の3件は固定値と同じモデル） | 便2の前 |
+| 本番の `TRANSLATION_MODEL_*` の値（F12 の3件は固定値と同じモデル） | 便2b の前 |
 | お客さんの文を ChatGPT に渡すことが個人情報の説明に入っているか・ChatGPT 側で文が学習に使われない設定か | 便3（入れる操作）の前に PO が確かめる |
