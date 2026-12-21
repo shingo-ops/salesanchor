@@ -1,6 +1,7 @@
 \set ON_ERROR_STOP on
 BEGIN;
 SET LOCAL app.is_operator = 'true';
+SET LOCAL row_security = off;
 LOCK TABLE public.permissions IN SHARE ROW EXCLUSIVE MODE;
 
 DO $guard$

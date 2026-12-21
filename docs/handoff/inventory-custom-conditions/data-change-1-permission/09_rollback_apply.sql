@@ -1,7 +1,9 @@
 \set ON_ERROR_STOP on
 BEGIN;
 SET LOCAL app.is_operator = 'true';
+SET LOCAL row_security = off;
 LOCK TABLE public.permissions IN SHARE ROW EXCLUSIVE MODE;
+SELECT set_config('dc1.expected_linked', :'expected_linked', true);
 
 DO $guard$
 DECLARE before_total integer; after_total integer; deleted_rows integer; key_rows integer;
@@ -30,6 +32,9 @@ BEGIN
     linked_before := linked_before + cnt;
   END LOOP;
   RAISE NOTICE 'LINKED_ROWS %', linked_before;
+  IF linked_before <> current_setting('dc1.expected_linked')::bigint THEN
+    RAISE EXCEPTION 'LINKED_ROWS % differs from dry-run %', linked_before, current_setting('dc1.expected_linked');
+  END IF;
 
   DELETE FROM public.permissions
    WHERE key = 'inventory.settings.manage' AND resource = 'inventory' AND action = 'settings_manage'
