@@ -68,7 +68,6 @@ it("shows unconnected state with a link to the Channels page and disables auto s
 it("groups auto setup results by kind with a badge per step and a next-step notice", async () => {
   vi.mocked(api.post).mockResolvedValue({
     status: "completed",
-    role_order_guide_url: "https://example.com/guide",
     steps: [
       { step: "role_staff", status: "created" },
       { step: "role_partner", status: "skipped" },
@@ -91,12 +90,13 @@ it("groups auto setup results by kind with a badge per step and a next-step noti
   expect(within(row("Ticket start button")).getByText("Posted")).toBeTruthy();
   expect(screen.getByText("Missing Access")).toBeTruthy();
   expect(screen.getByText(/Move the Bot role above Partner/)).toBeTruthy();
-  expect(screen.getByRole("link", { name: "See how" }).getAttribute("href")).toBe("https://example.com/guide");
+  expect(screen.queryByRole("link", { name: "See how" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "discordAutoSetup.guideLink" })).toBeNull();
 });
 
 it("re-fetches both configs after auto setup instead of mirroring created steps", async () => {
   vi.mocked(api.post).mockResolvedValue({
-    status: "partial", role_order_guide_url: "https://example.com/guide",
+    status: "partial",
     steps: [{ step: "category", status: "skipped" }],
   });
   view();

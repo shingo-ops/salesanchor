@@ -191,7 +191,7 @@ async def test_happy_path_all_created() -> None:
     body = resp.json()
     assert body["status"] == "completed"
     assert body["error_hint"] is None
-    assert "role_order_guide_url" in body
+    assert "role_order_guide_url" not in body
 
     steps = {s["step"]: s for s in body["steps"]}
     assert steps["role_staff"] == {"step": "role_staff", "status": "created", "discord_id": "ROLE-STAFF", "error": None}

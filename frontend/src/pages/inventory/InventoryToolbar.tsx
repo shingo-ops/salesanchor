@@ -3,7 +3,7 @@
  *
  * InventoryPage から切り出した表示専用コンポーネント（ページ行数上限対策）。状態は親が持ち props で受け取る。
  * - PC（!isMobile）: `ContentToolbar` を使う。1段目 検索・価格・数量 / 2段目 並び替え・コンディション・
- *   提供者・詳細フィルタ / 右 24時間以内・リセット（本便では1文字も変えない）
+ *   提供者・カスタム条件 / 右 24時間以内・リセット。
  * - スマホ: 閲覧ページ（`frontend/src/pages/viewer/InventoryView.tsx`）と同じ作りで `ContentToolbar` を
  *   使わず `.inventory-toolbar` を直接描く（検索・並び替え・詳細フィルタ。リセット・24時間以内はパネルの中）
  */
@@ -102,6 +102,8 @@ interface Props {
   supplierOptions: MultiSelectOption[];
   selectedSupplierIds: string[];
   onSupplierChange: (next: string[]) => void;
+  customConditions?: { id: string; name: string }[];
+  onCustomConditionChange?: (id: string) => void;
   conditionFacet: string[];
   showConditions: Set<string>;
   onConditionChange: (next: string[]) => void;
@@ -165,20 +167,20 @@ export default function InventoryToolbar(p: Props) {
       options={buildSortOptions(t)}
     />
   );
-  const filterButton = (
-    <Button variant={p.filterEnabled ? "primary" : "secondary"} size="sm" layoutClassName="field-h-md"
-      type="button"
-      data-testid="inventory-filter-toggle"
-      aria-expanded={p.showFilterPanel}
-      aria-pressed={p.filterEnabled}
-      onClick={p.onFilterPanelToggle}
-    >
-      {t("inventory.filterPanel.button")}
-    </Button>
+  const customConditions = (
+    <SelectControl
+      size="sm"
+      className="field-h-md"
+      data-testid="inventory-custom-condition"
+      aria-label={t("inventory.customConditions.select")}
+      value=""
+      onChange={(e) => p.onCustomConditionChange?.(e.target.value)}
+      options={(p.customConditions ?? []).map((condition) => ({ value: condition.id, label: condition.name }))}
+      placeholder={t("inventory.customConditions.select")}
+    />
   );
 
-  // スマホ専用（design.md 4-1）: PC 分岐が使う search / resetButton / freshButton / sortMenu /
-  // filterButton は1文字も触らない。ここから下はスマホだけが使う別の変数。
+  // スマホ専用（design.md 4-1）。ここから下はスマホだけが使う別の変数。
   const searchMobile = (
     <TextFieldControl
       type="search"
@@ -302,7 +304,7 @@ export default function InventoryToolbar(p: Props) {
             allLabel={t("inventory.supplierFilter.all")}
             countLabel={(n) => t("inventory.supplierFilter.count", { count: n })}
           />
-          {filterButton}
+          {customConditions}
         </>
       }
       bottomRight={

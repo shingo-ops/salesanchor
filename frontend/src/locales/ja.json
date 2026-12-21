@@ -282,7 +282,7 @@
     "inventoryVisibility": "在庫表示権限",
     "tenantProfile": "会社情報",
     "tenantPolicy": "テナントポリシー",
-    "discordConfig": "Discord 連携設定",
+    "discordConfig": "Discord",
     "discordAnnounce": "Discordアナウンス",
     "superAdminFxRate": "為替レート管理",
     "superAdminViewers": "利用者管理",
@@ -1662,10 +1662,14 @@
     "settings": {
       "open": "在庫表の設定を開く",
       "title": "在庫表の設定",
-      "mergeSamePost": "同じ投稿の行をまとめる",
-      "mergeSamePostNote": "同じ投稿・同じ商品・同じ状態の行を1行にまとめて表示します。",
-      "on": "ON",
-      "off": "OFF"
+      "sharedDescription": "この設定は会社の在庫表を使う全員に反映されます。",
+      "columns": "表示する列"
+    },
+    "customConditions": {
+      "select": "カスタム条件",
+      "manage": "カスタム条件",
+      "name": "条件名",
+      "add": "条件を保存"
     },
     "mergedCount": "{{count}}行分",
     "windowUnlimited": "掲載期間の制限なしで表示しています。",
@@ -1698,8 +1702,6 @@
       "buttonWithCount": "詳細フィルタ ({{count}})",
       "enable": "フィルタを有効化（自分用の表示設定を適用）",
       "categories": "TCGシリーズの表示／非表示",
-      "columns": "表示する列",
-      "columnsNote": "在庫表に表示する列の取捨です（データの絞り込みではありません）",
       "displayConditions": "表示条件",
       "displayConditionsNote": "選択した条件に一致する行だけを表示します（各項目で未選択なら全件）。"
     },
@@ -2337,7 +2339,7 @@
     "noteChatPrefs": "メニューは許可では消えず、各自の表示設定だけで切り替わります",
     "noteReports": "メニューはいつも出ます。中の数字の見え方が変わります",
     "noteChannelMasters": "連絡手段の名簿は編集可のときだけ出ます",
-    "noteEditOnly": "メニューは編集可のときだけ出ます",
+    "noteEditOnly": "メニューは編集可のときだけ出ます。Discord への送り先は「Discord」を含む行の権限も要ります",
     "categoryPagePerm": "{{category}}ページ権限",
     "selectAll": "全選択",
     "showMenu": "メニュー表示",
@@ -2413,10 +2415,12 @@
     "addChannel": "チャンネル追加",
     "addDiscordWebhook": "Discord Webhookチャンネル追加",
     "channelName": "チャンネル名",
-    "noChannels": "通知チャンネルが設定されていません",
-    "subtitle": "Webhook通知チャネルを設定・管理します。"
+    "noChannels": "通知チャンネルが設定されていません"
   },
   "notifications": {
+    "channelNamePlaceholder": "例: #crm-activity",
+    "webhookUrlPlaceholder": "https://discord.com/api/webhooks/...",
+    "pageSubtitle": "担当者がいないときに知らせを受け取る人を決めます。Discord への知らせの送り先は「Discord」の自社用タブで設定します。",
     "webhookUrlLabel": "Webhook URL",
     "eventTypesLabel": "この送信先に送る通知",
     "eventTypesEmpty": "（未選択）",
@@ -3924,6 +3928,7 @@
     }
   },
   "discordOwnServer": {
+    "webhookTitle": "知らせの送り先",
     "title": "自社用サーバー",
     "description": "社内の連絡に使う Discord サーバーです。Bot を招待すると登録されます。",
     "connected": "接続済み",
@@ -4038,7 +4043,6 @@
     "retryHint": "もう一度実行できます",
     "nextStep": "Botの役職をPartner / Memberより上へ移動",
     "nextStepBadge": "次に",
-    "guideLink": "手順を見る",
     "requestFailed": "実行できませんでした",
     "groups": {
       "roles": "ロール",
