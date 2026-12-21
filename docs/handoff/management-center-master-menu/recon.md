@@ -34,4 +34,4 @@
 |---|---|
 | メニューのグループとURL | Playwright E2Eで5リンクの表示位置とhrefを確認する。 |
 | 権限が無い場合の表示 | Playwright E2Eで5項目の表示権限を外し、マスタ管理グループが消えることを確認する。 |
-| 文言の対 | `ja.json` と `en.json` の同じキーを更新し、単体テストで英語表示を確認する。 |
+| 文言の対 | `frontend/src/locales/ja.json` と `frontend/src/locales/en.json` の同じキーを更新し、単体テストで英語表示を確認する。 |

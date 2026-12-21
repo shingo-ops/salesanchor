@@ -27,8 +27,8 @@
 
 ## 実装
 
-1. `ManagementCenterPage.tsx` の既存 `SubMenu` グループ定義だけを変更する。
-2. `ja.json` と `en.json` に同じ `managementCenter.sectionMasters` キーを追加し、既存5ラベルを短縮する。
+1. `frontend/src/pages/management-center/ManagementCenterPage.tsx` の既存 `SubMenu` グループ定義だけを変更する。
+2. `frontend/src/locales/ja.json` と `frontend/src/locales/en.json` に同じ `managementCenter.sectionMasters` キーを追加し、既存5ラベルを短縮する。
 3. 単体テストで英語のグループ分離と短縮後ラベルを確認する。
 4. Playwright E2Eで日本語のグループ、5リンク、href、権限なし時の非表示を確認する。
 
@@ -36,9 +36,9 @@
 
 | 受入条件 | 検証 |
 |---|---|
-| 5項目がデータ管理に表示されない | `ManagementCenterPage.test.tsx` とPlaywright E2E。 |
-| 5項目がマスタ管理に各1件表示される | `ManagementCenterPage.test.tsx` とPlaywright E2E。 |
-| 各リンクのURLと権限が変わらない | E2Eのhref確認と `menuPermissions.ts` の差分なし確認。 |
+| 5項目がデータ管理に表示されない | `frontend/src/pages/management-center/ManagementCenterPage.test.tsx` とPlaywright E2E。 |
+| 5項目がマスタ管理に各1件表示される | `frontend/src/pages/management-center/ManagementCenterPage.test.tsx` とPlaywright E2E。 |
+| 各リンクのURLと権限が変わらない | E2Eのhref確認と `frontend/src/constants/menuPermissions.ts` の差分なし確認。 |
 | 日本語・英語の表示が揃う | locale JSONのキー一致検査、単体テスト。 |
 | DB・API・デザイン部品を変えない | `git diff --name-only` とUIガバナンス検査。 |
 | 5画面の見出しと役割設定画面の名前からも「マスタ」が消える | 本番で管理センターの5画面と役割設定画面を開いて目視（Chrome）。 |
@@ -53,7 +53,7 @@
 | ブラウザのタブ名 | `frontend/src/config/routeTitles.ts:51-52` | 状態マスタ→状態、商品カテゴリ→カテゴリ |
 | 役割（権限）設定画面の行の名前 | `frontend/src/constants/menuPermissions.ts:74-78`（labelKey）→ `frontend/src/constants/menuPermissions.ts:113-114`（rowMenuLabelKey）→ `frontend/src/pages/roles/RolesPage.tsx:224` | 仕入先・ステータスマスタ・単位マスタ・備考マスタ → 仕入先・ステータス・単位・備考 など |
 
-選んだ形: キーは共通のまま、全部の場所で「マスタ」を外す。同じ項目の名前を1か所（`ja.json`／`en.json` の `nav.*`）で持ち、名前の置き場所を増やさないためである。メニュー用に別のキーを足す案は、同じ項目に名前が2つでき、置き場所も増えるので採らない。
+選んだ形: キーは共通のまま、全部の場所で「マスタ」を外す。同じ項目の名前を1か所（`frontend/src/locales/ja.json`／`frontend/src/locales/en.json` の `nav.*`）で持ち、名前の置き場所を増やさないためである。メニュー用に別のキーを足す案は、同じ項目に名前が2つでき、置き場所も増えるので採らない。
 
 役割設定画面の区分（データ管理）は `frontend/src/constants/menuPermissions.ts` の `section: "data"` のままで、本便では変えない（権限の配線を変えない範囲のため）。
 
