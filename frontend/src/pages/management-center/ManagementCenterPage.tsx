@@ -51,12 +51,18 @@ export default function ManagementCenterPage() {
       titleKey: "managementCenter.sectionData",
       items: [
         { to: "suppliers",      labelKey: "nav.suppliers",      visible: can("suppliers") },
+        { to: "data",           labelKey: "nav.dataManagement", visible: can("dataManagement") },
+      ],
+    },
+    {
+      key: "masters",
+      titleKey: "managementCenter.sectionMasters",
+      items: [
         { to: "status-master",  labelKey: "nav.statusMaster",   visible: can("statusMaster") },
         { to: "conditions",         labelKey: "nav.conditionsMaster",   visible: can("conditionsMaster") },
         { to: "product-categories", labelKey: "nav.productCategories",  visible: can("productCategories") },
         { to: "units",              labelKey: "nav.units",               visible: can("units") },
         { to: "note-master",    labelKey: "nav.noteMaster",     visible: can("noteMaster") },
-        { to: "data",           labelKey: "nav.dataManagement", visible: can("dataManagement") },
       ],
     },
     {
