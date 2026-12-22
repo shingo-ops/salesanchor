@@ -6765,7 +6765,17 @@
     "invalidTeamIds": "The selected teams cannot be used. Please choose again.",
     "invalidTeam": "The selected team cannot be used. Please choose again.",
     "existingCustomerIsAutomatic": "You can't set Existing customer by hand. It switches automatically once the registration form, company and payment are all in place.",
-    "alreadyExistingCustomer": "This person is already an existing customer. Please reload the page."
+    "alreadyExistingCustomer": "This person is already an existing customer. Please reload the page.",
+    "duplicateOwnInventory": "Stock for this product and condition already exists. Open it in the list and change the quantity.",
+    "ownInventoryReserved": "This item has reserved stock, so it cannot be deleted. Release the reservation first, then delete it again.",
+    "ownInventoryQtyBelowReserved": "The quantity would be less than the reserved quantity, so it was not saved. Enter at least the reserved quantity, or release the reservation first.",
+    "ownInventoryConditionUnknown": "This condition cannot be selected. Reload the page and choose a condition from the list.",
+    "ownInventoryCsvNotCsv": "The file could not be read as CSV. Choose a file saved in CSV format.",
+    "ownInventoryCsvEmpty": "The file is empty. Choose a CSV file that has content.",
+    "ownInventoryCsvTooLarge": "The file is too large. Split it into files of 2MB or less and import again.",
+    "ownInventoryCsvNotUtf8": "The file is not UTF-8, so it could not be read. Save it again as a UTF-8 CSV and import it.",
+    "ownInventoryCsvChanged": "The file changed after the preview. Preview it again, then import.",
+    "ownInventoryCsvHasErrors": "The file has errors, so nothing was imported. Preview it again and fix the rows shown."
   },
   "paymentMethods": {
     "sectionTitle": "Payment accounts",
