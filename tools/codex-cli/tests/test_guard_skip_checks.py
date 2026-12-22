@@ -25,6 +25,18 @@ K13 = [
     "git --config-env=core.hooksPath=HP commit -m x",
     "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x",
     "(nohup git fetch -f origin main)",
+    "git commit -m x \\\n  --no-verify",
+    "git commit \\\n -n -m x",
+    "if ! git commit -m x; then git commit --no-verify -m x; fi",
+    "{ git commit -n -m x; }",
+    "! git commit -n -m x",
+    "export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null; git commit -m x",
+    "timeout 60 git commit -n -m x",
+    "sudo -u me git commit -n -m x",
+    "nice -n 5 git commit -n -m x",
+    "`git commit -n -m x`",
+    "for i in 1; do git push --no-verify; done",
+    "while true; do git commit -n -m x; done",
 ]
 
 K14 = [
@@ -41,6 +53,14 @@ K14 = [
     "git config --get-urlmatch core.hooksPath x",
     'git commit -m "a; git commit -n -m b"',
     'git commit -m "fix #123"',
+    "python3 -m pytest -q x 2>&1 | tail -8",
+    "git push origin HEAD:release/x",
+    "git pull --ff-only",
+    "git push --force-with-lease origin release/x",
+    "nice -n 5 git commit -m x",
+    "timeout 60 git push origin HEAD",
+    "if git diff --quiet; then echo ok; fi",
+    "echo `date`; git commit -m x",
 ]
 
 

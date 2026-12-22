@@ -77,7 +77,11 @@ def is_psql_write(command: str) -> bool:
 
 
 GLOBAL_OPTIONS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
-PREFIX_COMMANDS = {"env", "sudo", "command", "builtin", "exec", "time", "nohup", "nice", "xargs"}
+PREFIX_COMMANDS = {
+    "env", "sudo", "command", "builtin", "exec", "time", "nohup", "nice", "xargs",
+    "timeout", "if", "then", "elif", "else", "while", "until", "do", "{", "!",
+}
+PREFIX_VALUE_OPTIONS = {"-u", "-g", "-n", "-s", "-k"}
 SEPARATOR_CHARS = set(";&|()\n")
 COMMIT_VALUE_OPTIONS = {
     "-m", "-F", "-C", "-c", "-t", "--message", "--file", "--template", "--author",
@@ -164,6 +168,11 @@ def segment_skips_checks(words: list[str]) -> bool:
         elif word in PREFIX_COMMANDS:
             index += 1
             while index < len(words) and words[index].startswith("-"):
+                option = words[index]
+                index += 1
+                if option in PREFIX_VALUE_OPTIONS:
+                    index += 1
+            if word == "timeout" and index < len(words):
                 index += 1
         else:
             break
@@ -207,17 +216,35 @@ def is_separator(word: str) -> bool:
     return bool(word) and all(char in SEPARATOR_CHARS for char in word)
 
 
+def has_hookspath_assignment(words: list[str]) -> bool:
+    for word in words:
+        assignment = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", word, re.DOTALL)
+        if (
+            assignment
+            and assignment.group(1).startswith("GIT_CONFIG")
+            and "core.hookspath" in assignment.group(2).lower()
+        ):
+            return True
+    return False
+
+
 def skips_checks(command: str) -> bool:
+    command = command.replace("\\\n", " ")
+    command = command.replace("`", "\n")
     try:
         lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
         lexer.whitespace = " \t\r"
         lexer.commenters = ""
         words = list(lexer)
     except ValueError:
+        if has_hookspath_assignment(command.split()):
+            return True
         for segment in re.split(r"&&|\|\||;|\||\n", command):
             if segment_skips_checks(split_words(segment)):
                 return True
         return False
+    if has_hookspath_assignment(words):
+        return True
     segment: list[str] = []
     for word in words:
         if is_separator(word):
