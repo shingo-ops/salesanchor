@@ -40,6 +40,11 @@ K13 = [
     "git commit -F - <<'EOF' --no-verify\nmsg\nEOF",
     "git commit -F - <<'EOF'\nmsg\nEOF\ngit push --no-verify",
     'git commit -m "a << b" --no-verify',
+    "git commit -F - <<'EOF' \\\n  --no-verify\nmsg\nEOF",
+    "git commit -F - <<EOF \\\n-n\nmsg\nEOF",
+    "git commit -F - <<EOF \\\n&& git -c core.hooksPath=/dev/null push\nmsg\nEOF",
+    "cat <<EOF.X\nbody\nEOF.X\ngit commit --no-verify -m x\nEOF",
+    "cat <<'EOF'X\nbody\nEOFX\ngit push --no-verify\nEOF",
 ]
 
 K14 = [
@@ -69,6 +74,8 @@ K14 = [
     "cat > /tmp/msg.txt <<'EOF'\n`git commit --no-verify`\nEOF\ngit commit -F /tmp/msg.txt",
     "git commit -F - <<EOF\ngit push --no-verify を止める\nEOF",
     "git commit -F - <<-EOF\n\tgit push --no-verify\n\tEOF",
+    "git commit -F - <<'EOF' \\\n  -m extra\nfix: `git push --no-verify` を止める\nEOF",
+    "git commit -F - <<EOF\nline \\\ngit push --no-verify\nEOF",
 ]
 
 

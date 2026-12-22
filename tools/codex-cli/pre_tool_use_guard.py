@@ -228,7 +228,24 @@ def has_hookspath_assignment(words: list[str]) -> bool:
     return False
 
 
-HEREDOC_START = re.compile(r"(?<!<)<<(-?)[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
+HEREDOC_START = re.compile(
+    r"(?<!<)<<(-?)[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2(?=[ \t\n;&|<>)]|$)"
+)
+
+
+def heredoc_body_eol(command: str, start: int) -> int:
+    """start 以降で、直前の "\\" の数が偶数の最初の改行の位置。無ければ -1。"""
+    index = command.find("\n", start)
+    while index != -1:
+        backslashes = 0
+        cursor = index - 1
+        while cursor >= start and command[cursor] == "\\":
+            backslashes += 1
+            cursor -= 1
+        if backslashes % 2 == 0:
+            return index
+        index = command.find("\n", index + 1)
+    return -1
 
 
 def strip_heredocs(command: str) -> str:
@@ -237,7 +254,7 @@ def strip_heredocs(command: str) -> str:
         match = HEREDOC_START.search(command, position)
         if not match:
             return command
-        eol = command.find("\n", match.end())
+        eol = heredoc_body_eol(command, match.end())
         if eol == -1:
             return command
         delimiter = match.group(3)
