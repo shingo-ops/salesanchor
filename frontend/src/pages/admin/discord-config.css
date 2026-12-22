@@ -174,12 +174,6 @@
   gap: var(--space-3);
 }
 
-.dc-dest-card {
-  padding: var(--space-3);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
-}
-
 .dc-dest-head {
   display: flex;
   align-items: flex-end;

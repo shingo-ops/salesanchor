@@ -226,7 +226,7 @@ function DestinationCard({ channel, status, eventTypes, eventTypeLabel, canManag
   };
 
   return (
-    <div className="dc-dest-card" data-testid={`dest-card-${channel.id}`}>
+    <Card density="compact" data-testid={`dest-card-${channel.id}`}>
       <div className="dc-dest-head">
         <div className="form-group dc-dest-name">
           <label>{t("settings.channelName")}</label>
@@ -270,6 +270,6 @@ function DestinationCard({ channel, status, eventTypes, eventTypeLabel, canManag
           <Button variant="primary" size="md" disabled={!dirty} loading={saving} onClick={() => void handleSave()}>{t("common.save")}</Button>
         </div>
       )}
-    </div>
+    </Card>
   );
 }
