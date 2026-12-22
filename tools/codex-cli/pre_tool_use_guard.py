@@ -228,7 +228,43 @@ def has_hookspath_assignment(words: list[str]) -> bool:
     return False
 
 
+HEREDOC_START = re.compile(r"(?<!<)<<(-?)[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
+
+
+def strip_heredocs(command: str) -> str:
+    position = 0
+    while True:
+        match = HEREDOC_START.search(command, position)
+        if not match:
+            return command
+        eol = command.find("\n", match.end())
+        if eol == -1:
+            return command
+        delimiter = match.group(3)
+        strip_tabs = match.group(1) == "-"
+        line_start = eol + 1
+        closing_end = -1
+        while line_start <= len(command):
+            line_end = command.find("\n", line_start)
+            if line_end == -1:
+                line_end = len(command)
+            line = command[line_start:line_end]
+            if strip_tabs:
+                line = line.lstrip("\t")
+            if line == delimiter:
+                closing_end = line_end
+                break
+            if line_end >= len(command):
+                break
+            line_start = line_end + 1
+        if closing_end == -1:
+            return command
+        command = command[:eol] + command[closing_end:]
+        position = eol
+
+
 def skips_checks(command: str) -> bool:
+    command = strip_heredocs(command)
     command = command.replace("\\\n", " ")
     command = command.replace("`", "\n")
     try:

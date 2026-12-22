@@ -37,6 +37,9 @@ K13 = [
     "`git commit -n -m x`",
     "for i in 1; do git push --no-verify; done",
     "while true; do git commit -n -m x; done",
+    "git commit -F - <<'EOF' --no-verify\nmsg\nEOF",
+    "git commit -F - <<'EOF'\nmsg\nEOF\ngit push --no-verify",
+    'git commit -m "a << b" --no-verify',
 ]
 
 K14 = [
@@ -61,6 +64,11 @@ K14 = [
     "timeout 60 git push origin HEAD",
     "if git diff --quiet; then echo ok; fi",
     "echo `date`; git commit -m x",
+    "git commit -F - <<'EOF'\nfix: guard\n\n- `git commit --no-verify` を止める\nEOF",
+    "git commit -F - <<'EOF'\nfix: don't\nEOF",
+    "cat > /tmp/msg.txt <<'EOF'\n`git commit --no-verify`\nEOF\ngit commit -F /tmp/msg.txt",
+    "git commit -F - <<EOF\ngit push --no-verify を止める\nEOF",
+    "git commit -F - <<-EOF\n\tgit push --no-verify\n\tEOF",
 ]
 
 
