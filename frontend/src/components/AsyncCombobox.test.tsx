@@ -193,4 +193,22 @@ describe("AsyncCombobox", () => {
     fireEvent.change(input, { target: { value: "box" } });
     expect(screen.queryByRole("listbox")).toBeNull();
   });
+
+  it("reports typed text through onQueryChange, but not on choosing an option or Escape", async () => {
+    const onQueryChange = vi.fn();
+    const { input } = setup({ onQueryChange });
+    fireEvent.focus(input);
+    expect(onQueryChange).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "box" } });
+    expect(onQueryChange).toHaveBeenCalledWith("box");
+    fireEvent.click(await screen.findByRole("option", { name: "Beta Box" }));
+    expect(onQueryChange).toHaveBeenCalledTimes(1);
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "al" } });
+    await screen.findByRole("listbox");
+    fireEvent.keyDown(input, { key: "Escape" });
+    fireEvent.blur(input);
+    expect(onQueryChange).toHaveBeenCalledTimes(2);
+    expect(onQueryChange).toHaveBeenLastCalledWith("al");
+  });
 });

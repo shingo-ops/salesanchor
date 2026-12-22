@@ -198,6 +198,11 @@ export default function OwnInventoryPage() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
 
+  /* 引当・解除・発送は成功すると引き出しを閉じるので、保存前の編集があるうちは押させない */
+  const hasUnsavedEdit = (Object.keys(baseForm) as (keyof OwnInventoryFormState)[]).some(
+    (field) => editForm[field] !== baseForm[field],
+  );
+
   const openRow = (row: OwnInventoryRow) => {
     setSelected(row);
     setEditErrors({});
@@ -404,6 +409,7 @@ export default function OwnInventoryPage() {
               placeholder={t("ownInventory.productPlaceholder")}
               loadOptions={loadProducts}
               onSelect={(option) => { setProduct(option); setProductError(""); }}
+              onQueryChange={(text) => { if (text.trim() !== "") setProduct(null); }}
               noResultsText={t("ownInventory.productNoResults")}
               loadingText={t("common.loading")}
               errorText={t("ownInventory.productLoadError")}
@@ -457,9 +463,19 @@ export default function OwnInventoryPage() {
                 <Button variant="primary" size="md" type="submit" loading={busy}>{t("common.update")}</Button>
               )}
             </div>
+            {canUpdate && hasUnsavedEdit && (
+              <p className="comp-field__hint">{t("ownInventory.saveBeforeAction")}</p>
+            )}
             <div className="form-actions">
               {canUpdate && ACTIONS.map((kind) => (
-                <Button key={kind} variant="secondary" size="sm" type="button" onClick={() => openAction(kind)}>
+                <Button
+                  key={kind}
+                  variant="secondary"
+                  size="sm"
+                  type="button"
+                  disabled={hasUnsavedEdit}
+                  onClick={() => openAction(kind)}
+                >
                   {t(`ownInventory.${kind}`)}
                 </Button>
               ))}

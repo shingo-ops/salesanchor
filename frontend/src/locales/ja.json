@@ -4291,7 +4291,8 @@
   },
   "ownInventory": {
     "title": "自社在庫",
-    "subtitle": "自社A在庫の物理在庫・引当・発送確定を管理します。",
+    "subtitle": "自社在庫の数・単価・状態と、引当・発送を管理します。",
+    "saveBeforeAction": "変更した内容を先に保存すると、引当・引当解除・発送確定を行えます。",
     "physicalQty": "在庫数",
     "reservedQty": "引当済み",
     "availableQty": "売れる数",

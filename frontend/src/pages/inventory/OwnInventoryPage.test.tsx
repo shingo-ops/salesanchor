@@ -105,6 +105,10 @@ const searchProduct = async () => {
   return input;
 };
 
+/** 一覧（`/own-inventory?` で始まる GET）を取った回数 */
+const listGets = (get: ReturnType<typeof getSpy>) =>
+  get.mock.calls.filter(([path]) => String(path).startsWith("/own-inventory?")).length;
+
 const createDialog = () => screen.getByRole("dialog", { name: "New stock item" });
 
 const openCreate = async () => {
@@ -167,9 +171,11 @@ describe("OwnInventoryPage", () => {
     fill("Unit Price", "99.5");
     fill("Note (English)", "memo");
     const register = within(createDialog()).getByRole("button", { name: "Register" });
+    const before = listGets(get);
     fireEvent.click(register);
     fireEvent.click(register);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "New stock item" })).toBeNull());
+    await waitFor(() => expect(listGets(get)).toBeGreaterThan(before));
     expect(post).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledWith("/own-inventory", {
       product_id: 90, physical_qty: 4, unit_price: "99.5", condition: "Cond B", status: "active",
@@ -188,15 +194,63 @@ describe("OwnInventoryPage", () => {
     expect(post).not.toHaveBeenCalled();
   });
 
-  it("(5) patches only the changed field and sends an empty price as null", async () => {
+  it("(4) drops the selected product once another name is typed", async () => {
     getSpy();
+    const post = vi.spyOn(api, "post").mockResolvedValue({} as never);
+    view();
+    await openCreate();
+    const input = await searchProduct();
+    fireEvent.click(screen.getByRole("option", { name: "Green Box (P-090)" }));
+    fill("Condition", "Cond A");
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "another" } });
+    fireEvent.click(within(createDialog()).getByRole("button", { name: "Register" }));
+    expect(post).toHaveBeenCalledTimes(0);
+    expect(screen.getByText("Select a product")).toBeTruthy();
+  });
+
+  it("(5) patches only the changed field and sends an empty price as null", async () => {
+    const get = getSpy();
     const patch = vi.spyOn(api, "patch").mockResolvedValue({} as never);
     view();
     const drawer = await openRow();
     fill("Unit Price", "", drawer);
+    const before = listGets(get);
     fireEvent.click(within(drawer).getByRole("button", { name: "Update" }));
     await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
     expect(patch).toHaveBeenCalledWith("/own-inventory/5", { unit_price: null });
+    await waitFor(() => expect(listGets(get)).toBeGreaterThan(before));
+  });
+
+  it("(5) patches only the stock qty and the sales status, with the qty as a number", async () => {
+    getSpy();
+    const patch = vi.spyOn(api, "patch").mockResolvedValue({} as never);
+    view();
+    const drawer = await openRow();
+    fill("Physical Qty", "12", drawer);
+    fill("Sales Status", "inactive", drawer);
+    fireEvent.click(within(drawer).getByRole("button", { name: "Update" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    expect(patch).toHaveBeenCalledWith("/own-inventory/5", { physical_qty: 12, status: "inactive" });
+  });
+
+  it("(6) disables reserve, release and ship while the edit is not saved", async () => {
+    getSpy();
+    view();
+    const drawer = await openRow();
+    const actions = () =>
+      ["Reserve", "Release", "Ship"].map(
+        (name) => (within(drawer).getByRole("button", { name }) as HTMLButtonElement).disabled,
+      );
+    const hint = "Save your changes first to reserve, release, or ship.";
+    expect(actions()).toEqual([false, false, false]);
+    expect(within(drawer).queryByText(hint)).toBeNull();
+    fill("Unit Price", "1300", drawer);
+    expect(actions()).toEqual([true, true, true]);
+    expect(within(drawer).getByText(hint)).toBeTruthy();
+    fill("Unit Price", "1200", drawer);
+    expect(actions()).toEqual([false, false, false]);
+    expect(within(drawer).queryByText(hint)).toBeNull();
   });
 
   it("(5) sends nothing when nothing changed, and keeps a saved condition that left the list", async () => {
@@ -211,7 +265,7 @@ describe("OwnInventoryPage", () => {
   });
 
   it.each(["Reserve", "Release", "Ship"])("(6) %s calls its endpoint once and closes the drawer", async (label) => {
-    getSpy();
+    const get = getSpy();
     const post = vi.spyOn(api, "post").mockResolvedValue(undefined as never);
     view();
     const drawer = await openRow();
@@ -219,23 +273,27 @@ describe("OwnInventoryPage", () => {
     const dialog = screen.getByRole("dialog", { name: label });
     fireEvent.change(within(dialog).getByLabelText("Qty"), { target: { value: "2" } });
     const confirm = within(dialog).getByRole("button", { name: label });
+    const before = listGets(get);
     fireEvent.click(confirm);
     fireEvent.click(confirm);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: label })).toBeNull());
+    await waitFor(() => expect(listGets(get)).toBeGreaterThan(before));
     expect(post).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledWith(`/own-inventory/5/${label.toLowerCase()}`, { qty: 2 });
     expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
   });
 
   it("(6) deletes through the delete endpoint once", async () => {
-    getSpy();
+    const get = getSpy();
     const del = vi.spyOn(api, "delete").mockResolvedValue(undefined as never);
     view();
     const drawer = await openRow();
     fireEvent.click(within(drawer).getByRole("button", { name: "Delete" }));
     const dialog = screen.getByRole("dialog", { name: "Delete stock item" });
+    const before = listGets(get);
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Delete stock item" })).toBeNull());
+    await waitFor(() => expect(listGets(get)).toBeGreaterThan(before));
     expect(del).toHaveBeenCalledTimes(1);
     expect(del).toHaveBeenCalledWith("/own-inventory/5");
   });

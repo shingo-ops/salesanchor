@@ -4291,7 +4291,8 @@
   },
   "ownInventory": {
     "title": "Own Inventory",
-    "subtitle": "Manage physical stock, reservations, and shipments for your own (A) inventory.",
+    "subtitle": "Manage quantities, prices, and conditions of your own stock, plus reservations and shipments.",
+    "saveBeforeAction": "Save your changes first to reserve, release, or ship.",
     "physicalQty": "Physical Qty",
     "reservedQty": "Reserved",
     "availableQty": "Available",
