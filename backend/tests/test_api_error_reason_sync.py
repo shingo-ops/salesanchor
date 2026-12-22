@@ -72,6 +72,16 @@ def test_table_rows_are_read():
         "invalid_team",
         "existing_customer_is_automatic",
         "already_existing_customer",
+        # "duplicate:own_inventory" は引用符つきの行なので _ROW に入らない（画面側の突き合わせが確かめる）
+        "own_inventory_reserved",
+        "own_inventory_qty_below_reserved",
+        "own_inventory_condition_unknown",
+        "own_inventory_csv_not_csv",
+        "own_inventory_csv_empty",
+        "own_inventory_csv_too_large",
+        "own_inventory_csv_not_utf8",
+        "own_inventory_csv_changed",
+        "own_inventory_csv_has_errors",
     ]
 
 

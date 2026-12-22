@@ -1,25 +1,33 @@
 from __future__ import annotations
 
 """
-自社在庫（own_inventory）CRUD + 2段階引当 API。
+自社在庫（own_inventory）CRUD + CSV + 2段階引当 API。
 
 ADR SA-04/05: A在庫（テナント専用スキーマ）の管理エンドポイント。
-  - GET  /own-inventory          — 一覧（ページング）
-  - POST /own-inventory          — 作成
-  - GET  /own-inventory/{id}     — 単件取得
-  - PATCH /own-inventory/{id}    — 更新（unit_price / condition / status / notes）
-  - POST /own-inventory/{id}/reserve — 引当
-  - POST /own-inventory/{id}/release — 引当解除
-  - POST /own-inventory/{id}/ship    — 発送確定
+  - GET    /own-inventory                    — 一覧（ページング・検索）
+  - GET    /own-inventory/condition-options  — 状態の選択肢
+  - GET    /own-inventory/export             — CSV 書き出し
+  - POST   /own-inventory/import/preview     — CSV 取り込みの下見
+  - POST   /own-inventory/import/commit      — CSV 取り込みの確定
+  - POST   /own-inventory                    — 作成
+  - GET    /own-inventory/{id}               — 単件取得
+  - PATCH  /own-inventory/{id}               — 更新（在庫数 / 単価 / 状態 / 販売の状態 / メモ）
+  - DELETE /own-inventory/{id}               — 削除（引当済みがある行は断る）
+  - POST   /own-inventory/{id}/reserve       — 引当
+  - POST   /own-inventory/{id}/release       — 引当解除
+  - POST   /own-inventory/{id}/ship          — 発送確定
 
+固定の道は /own-inventory/{id} より前に宣言する。
 ADR-072: db.commit() 直後に reset_tenant_context() 必須。
 
 変更履歴:
   2026-06-04: 初版作成（SA-Foundation PR#6）
+  2026-12-23: 検索・商品名・削除・CSV の往復・重複の拒否を追加（own-inventory-menu 便1）
 """
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
@@ -32,10 +40,13 @@ from app.database import get_db
 from app.models import User
 from app.schemas.own_inventory import (
     OwnInventoryCreate,
+    OwnInventoryImportPreview,
+    OwnInventoryImportResult,
     OwnInventoryResponse,
     OwnInventoryUpdate,
     QtyRequest,
 )
+from app.services import own_inventory_svc as svc
 from app.services.audit import record_audit_log
 from app.services.inventory_reservation import (
     release_reservation,
@@ -45,15 +56,19 @@ from app.services.inventory_reservation import (
 
 router = APIRouter()
 
-_COLS = """
-    id, tenant_id, product_id,
-    physical_qty, reserved_qty, available_qty,
-    unit_price, condition, status,
-    note_ja, note_en, antique_ledger_id,
-    created_at, updated_at
-"""
+_UPDATABLE = {
+    "physical_qty", "unit_price", "condition", "status", "note_ja", "note_en", "antique_ledger_id",
+}
 
-_UPDATABLE = {"unit_price", "condition", "status", "note_ja", "note_en", "antique_ledger_id"}
+
+async def _raise_integrity(db: AsyncSession, tenant_id: int, exc: IntegrityError) -> None:
+    """重複・商品なしは画面向けの失敗にする。ほかはそのまま上げる。"""
+    error = svc.integrity_http_error(exc)
+    if error is None:
+        raise exc
+    await db.rollback()
+    await reset_tenant_context(db, tenant_id)  # ADR-072
+    raise error from exc
 
 
 @router.get(
@@ -65,26 +80,144 @@ async def list_own_inventory(
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=20, ge=1, le=100),
     status_filter: str | None = Query(default=None, alias="status", max_length=20),
+    search: str | None = Query(default=None, max_length=100),
     db: AsyncSession = Depends(get_db),
     tenant_id: int = Depends(get_current_tenant),
     current_user: User = Depends(get_current_user),
 ) -> list[OwnInventoryResponse]:
-    offset = (page - 1) * per_page
-    params: dict = {"limit": per_page, "offset": offset, "tenant_id": tenant_id}
-    conditions = ["tenant_id = :tenant_id"]
-    if status_filter:
-        conditions.append("status = :status_filter")
-        params["status_filter"] = status_filter
-    where = " AND ".join(conditions)
-    result = await db.execute(
-        text(
-            f"SELECT {_COLS} FROM own_inventory"
-            f" WHERE {where}"
-            f" ORDER BY id DESC LIMIT :limit OFFSET :offset"
-        ),
-        params,
+    rows = await svc.list_rows(
+        db,
+        tenant_id,
+        limit=per_page,
+        offset=(page - 1) * per_page,
+        status_filter=status_filter,
+        search=search,
     )
-    return [OwnInventoryResponse(**dict(row)) for row in result.mappings().all()]
+    return [OwnInventoryResponse(**row) for row in rows]
+
+
+@router.get(
+    "/own-inventory/condition-options",
+    response_model=list[str],
+    dependencies=[Depends(require_permission("products.view"))],
+)
+async def list_own_inventory_condition_options(
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+    current_user: User = Depends(get_current_user),
+) -> list[str]:
+    return await svc.condition_options(db, tenant_id)
+
+
+@router.get(
+    "/own-inventory/export",
+    dependencies=[Depends(require_permission("products.view"))],
+    response_class=Response,
+)
+async def export_own_inventory_csv(
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+    current_user: User = Depends(get_current_user),
+) -> Response:
+    return Response(
+        content=await svc.export_csv(db, tenant_id),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=own_inventory.csv"},
+    )
+
+
+@router.post(
+    "/own-inventory/import/preview",
+    response_model=OwnInventoryImportPreview,
+    dependencies=[
+        Depends(require_permission("products.create")),
+        Depends(require_permission("products.update")),
+    ],
+)
+async def preview_own_inventory_import(
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+    current_user: User = Depends(get_current_user),
+) -> OwnInventoryImportPreview:
+    raw = await svc.read_upload(file)
+    plan = await svc.build_plan(db, tenant_id, raw, lock=False)
+    return OwnInventoryImportPreview(
+        digest=svc.digest(raw),
+        total=plan.total,
+        inserts=len(plan.inserts),
+        updates=len(plan.updates),
+        unchanged=plan.unchanged,
+        errors=plan.errors,
+    )
+
+
+@router.post(
+    "/own-inventory/import/commit",
+    response_model=OwnInventoryImportResult,
+    dependencies=[
+        Depends(require_permission("products.create")),
+        Depends(require_permission("products.update")),
+    ],
+)
+async def commit_own_inventory_import(
+    file: UploadFile = File(...),
+    digest: str = Form(...),
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+    current_user: User = Depends(get_current_user),
+) -> OwnInventoryImportResult:
+    raw = await svc.read_upload(file)
+    if svc.digest(raw) != digest:
+        raise HTTPException(status_code=409, detail="own_inventory_csv_changed")
+    user_id = current_user.id
+    plan = await svc.build_plan(db, tenant_id, raw, lock=True)
+    if plan.errors:
+        await db.rollback()
+        await reset_tenant_context(db, tenant_id)  # ADR-072
+        raise HTTPException(status_code=422, detail="own_inventory_csv_has_errors")
+    try:
+        for new in plan.inserts:
+            inserted = await db.execute(
+                text(
+                    "INSERT INTO own_inventory"
+                    " (tenant_id, product_id, physical_qty, unit_price, condition, status, note_ja, note_en)"
+                    " VALUES (:tenant_id, :product_id, :physical_qty, :unit_price, :condition,"
+                    "         :status, :note_ja, :note_en)"
+                    " RETURNING id"
+                ),
+                {"tenant_id": tenant_id, **new},
+            )
+            await record_audit_log(
+                db=db, tenant_id=tenant_id, user_id=user_id,
+                action="create", table_name="own_inventory", record_id=inserted.scalar_one(),
+                new_data=new,
+            )
+        for old, new in plan.updates:
+            await db.execute(
+                text(
+                    "UPDATE own_inventory SET physical_qty = :physical_qty, unit_price = :unit_price,"
+                    " status = :status, note_ja = :note_ja, note_en = :note_en, updated_at = NOW()"
+                    " WHERE id = :id AND tenant_id = :tenant_id"
+                ),
+                {
+                    "id": old["id"],
+                    "tenant_id": tenant_id,
+                    **{k: new[k] for k in ("physical_qty", "unit_price", "status", "note_ja", "note_en")},
+                },
+            )
+            await record_audit_log(
+                db=db, tenant_id=tenant_id, user_id=user_id,
+                action="update", table_name="own_inventory", record_id=old["id"],
+                old_data=old, new_data=new,
+            )
+    except IntegrityError as exc:
+        await _raise_integrity(db, tenant_id, exc)
+    await db.commit()
+    await reset_tenant_context(db, tenant_id)  # ADR-072
+    return OwnInventoryImportResult(
+        inserted=len(plan.inserts), updated=len(plan.updates), unchanged=plan.unchanged
+    )
 
 
 @router.post(
@@ -104,42 +237,47 @@ async def create_own_inventory(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="reserved_qty は physical_qty 以下にしてください",
         )
-    result = await db.execute(
-        text(
-            "INSERT INTO own_inventory"
-            " (tenant_id, product_id, physical_qty, reserved_qty,"
-            "  unit_price, condition, status, note_ja, note_en, antique_ledger_id)"
-            " VALUES (:tenant_id, :product_id, :physical_qty, :reserved_qty,"
-            "         :unit_price, :condition, :status, :note_ja, :note_en, :antique_ledger_id)"
-            " RETURNING id"
-        ),
-        {
-            "tenant_id": tenant_id,
-            "product_id": data.product_id,
-            "physical_qty": data.physical_qty,
-            "reserved_qty": data.reserved_qty,
-            "unit_price": data.unit_price,
-            "condition": data.condition,
-            "status": data.status,
-            "note_ja": data.note_ja,
-            "note_en": data.note_en,
-            "antique_ledger_id": data.antique_ledger_id,
-        },
-    )
+    if data.condition not in await svc.condition_options(db, tenant_id):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="own_inventory_condition_unknown",
+        )
+    user_id = current_user.id
+    try:
+        result = await db.execute(
+            text(
+                "INSERT INTO own_inventory"
+                " (tenant_id, product_id, physical_qty, reserved_qty,"
+                "  unit_price, condition, status, note_ja, note_en, antique_ledger_id)"
+                " VALUES (:tenant_id, :product_id, :physical_qty, :reserved_qty,"
+                "         :unit_price, :condition, :status, :note_ja, :note_en, :antique_ledger_id)"
+                " RETURNING id"
+            ),
+            {
+                "tenant_id": tenant_id,
+                "product_id": data.product_id,
+                "physical_qty": data.physical_qty,
+                "reserved_qty": data.reserved_qty,
+                "unit_price": data.unit_price,
+                "condition": data.condition,
+                "status": data.status,
+                "note_ja": data.note_ja,
+                "note_en": data.note_en,
+                "antique_ledger_id": data.antique_ledger_id,
+            },
+        )
+    except IntegrityError as exc:
+        await _raise_integrity(db, tenant_id, exc)
     new_id = result.scalar_one()
-    fetched = await db.execute(
-        text(f"SELECT {_COLS} FROM own_inventory WHERE id = :id"),
-        {"id": new_id},
-    )
-    row = fetched.mappings().first()
+    row = await svc.get_row(db, tenant_id, new_id)
     await record_audit_log(
-        db=db, tenant_id=tenant_id, user_id=current_user.id,
+        db=db, tenant_id=tenant_id, user_id=user_id,
         action="create", table_name="own_inventory", record_id=new_id,
         new_data=data.model_dump(exclude_none=True),
     )
     await db.commit()
     await reset_tenant_context(db, tenant_id)  # ADR-072
-    return OwnInventoryResponse(**dict(row))
+    return OwnInventoryResponse(**row)
 
 
 @router.get(
@@ -153,20 +291,13 @@ async def get_own_inventory(
     tenant_id: int = Depends(get_current_tenant),
     current_user: User = Depends(get_current_user),
 ) -> OwnInventoryResponse:
-    result = await db.execute(
-        text(
-            f"SELECT {_COLS} FROM own_inventory"
-            " WHERE id = :id AND tenant_id = :tenant_id"
-        ),
-        {"id": own_inventory_id, "tenant_id": tenant_id},
-    )
-    row = result.mappings().first()
+    row = await svc.get_row(db, tenant_id, own_inventory_id)
     if not row:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="not_found:own_inventory",
         )
-    return OwnInventoryResponse(**dict(row))
+    return OwnInventoryResponse(**row)
 
 
 @router.patch(
@@ -181,14 +312,8 @@ async def update_own_inventory(
     tenant_id: int = Depends(get_current_tenant),
     current_user: User = Depends(get_current_user),
 ) -> OwnInventoryResponse:
-    old = await db.execute(
-        text(
-            f"SELECT {_COLS} FROM own_inventory"
-            " WHERE id = :id AND tenant_id = :tenant_id"
-        ),
-        {"id": own_inventory_id, "tenant_id": tenant_id},
-    )
-    old_row = old.mappings().first()
+    user_id = current_user.id
+    old_row = await svc.lock_row(db, tenant_id, own_inventory_id)
     if not old_row:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -200,25 +325,74 @@ async def update_own_inventory(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="no_fields_to_update",
         )
+    if "physical_qty" in update_data and update_data["physical_qty"] < old_row["reserved_qty"]:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="own_inventory_qty_below_reserved",
+        )
+    # 状態は変わるときだけ照合する（正本から外れた古い名前のままでも保存できる）
+    if "condition" in update_data and update_data["condition"] != old_row["condition"]:
+        if update_data["condition"] not in await svc.condition_options(db, tenant_id):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="own_inventory_condition_unknown",
+            )
     set_clauses = ", ".join(f"{k} = :{k}" for k in update_data)
-    update_data["id"] = own_inventory_id
-    update_data["tenant_id"] = tenant_id
-    result = await db.execute(
-        text(
-            f"UPDATE own_inventory SET {set_clauses}, updated_at = NOW()"
-            f" WHERE id = :id AND tenant_id = :tenant_id RETURNING {_COLS}"
-        ),
-        update_data,
-    )
-    row = result.mappings().first()
+    try:
+        await db.execute(
+            text(
+                f"UPDATE own_inventory SET {set_clauses}, updated_at = NOW()"
+                " WHERE id = :id AND tenant_id = :tenant_id"
+            ),
+            {**update_data, "id": own_inventory_id, "tenant_id": tenant_id},
+        )
+    except IntegrityError as exc:
+        await _raise_integrity(db, tenant_id, exc)
+    row = await svc.get_row(db, tenant_id, own_inventory_id)
     await record_audit_log(
-        db=db, tenant_id=tenant_id, user_id=current_user.id,
+        db=db, tenant_id=tenant_id, user_id=user_id,
         action="update", table_name="own_inventory", record_id=own_inventory_id,
-        old_data=dict(old_row), new_data=update_data,
+        old_data=old_row, new_data=update_data,
     )
     await db.commit()
     await reset_tenant_context(db, tenant_id)  # ADR-072
-    return OwnInventoryResponse(**dict(row))
+    return OwnInventoryResponse(**row)
+
+
+@router.delete(
+    "/own-inventory/{own_inventory_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_permission("products.delete"))],
+)
+async def delete_own_inventory(
+    own_inventory_id: int,
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+    current_user: User = Depends(get_current_user),
+) -> None:
+    user_id = current_user.id
+    old_row = await svc.lock_row(db, tenant_id, own_inventory_id)
+    if not old_row:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="not_found:own_inventory",
+        )
+    if old_row["reserved_qty"] > 0:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="own_inventory_reserved",
+        )
+    await db.execute(
+        text("DELETE FROM own_inventory WHERE id = :id AND tenant_id = :tenant_id"),
+        {"id": own_inventory_id, "tenant_id": tenant_id},
+    )
+    await record_audit_log(
+        db=db, tenant_id=tenant_id, user_id=user_id,
+        action="delete", table_name="own_inventory", record_id=own_inventory_id,
+        old_data=old_row,
+    )
+    await db.commit()
+    await reset_tenant_context(db, tenant_id)  # ADR-072
 
 
 @router.post(
