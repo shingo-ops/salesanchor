@@ -20,17 +20,17 @@
 
 | 観点 | 実物 |
 |---|---|
-| 設定パネル全体 | `/Users/tanizawashingo/worktrees/salesanchor/release-inventory-settings-ui-redesign/frontend/src/pages/inventory/InventoryPage.tsx:497-523` は `Drawer` の中に説明文・列のチェック欄・条件の入力欄・保存済み条件の行を縦に並べる。 |
+| 設定パネル全体 | `frontend/src/pages/inventory/InventoryPage.tsx:497-523` は `Drawer` の中に説明文・列のチェック欄・条件の入力欄・保存済み条件の行を縦に並べる。 |
 | 権限の無い人 | 同 `:499-500` は説明文だけを出し、`canManageSettings`（`:174`、`inventory.settings.manage`）が真のときだけ編集部品を出す。 |
 | 列の切り替え | 同 `:501-503` は `HIDEABLE_COLUMNS`（`:105-107`、7列）を `Checkbox` で並べ、押すとすぐ `toggleSharedColumn`（`:441-446`）が保存する。 |
 | 条件の入力 | 同 `:505-512` は `TextFieldControl`（名前）、`ContentToolbarRange` 2つ（単価・数量）、`MultiSelect` 2つ（状態・仕入元、どちらも既定の浮かぶ形）、`SelectControl`（並び替え）、保存の `Button` を使う。 |
 | 保存できる条件 | 同 `:478-480` は単価・数量・並び替え・状態・仕入元のどれか1つで真。保存ボタン（`:512`）は名前が空・条件0・新規で6件以上のとき押せない。 |
 | 保存の処理 | 同 `:430-440` `saveSharedSettings` は PUT `/inventory/shared-settings` に設定全体を送り、失敗時は `common.saveError` を出す。成功の表示は無い。 |
 | 条件の行 | 同 `:513-519` は名前と「編集」「削除」の `Button`。削除は確認なしですぐ保存する。 |
-| 並び替えの選択肢 | `/Users/tanizawashingo/worktrees/salesanchor/release-inventory-settings-ui-redesign/frontend/src/pages/inventory/InventoryToolbar.tsx:28-32` `buildSortOptions` は3つ（`unit_price:asc` 価格が安い順／`quantity:desc` 在庫が多い順／`offered_at:desc` 投稿が新しい）。 |
-| 状態・仕入元の選択肢 | `InventoryPage.tsx:260-262` は在庫一覧の返事の `suppliers`・`conditions` を選択肢にする。返事側 `/Users/tanizawashingo/worktrees/salesanchor/release-inventory-settings-ui-redesign/backend/app/routers/inventory_offers.py:306` は絞り込み前の行（`rows_x`/`rows_xp`）から作る。今の在庫に無い仕入元は選択肢に出ない。 |
-| サーバーの検査 | `/Users/tanizawashingo/worktrees/salesanchor/release-inventory-settings-ui-redesign/backend/app/schemas/inventory_settings.py:35-36` は単価・数量・並び替え・状態・仕入元のどれも無い条件を拒否する。並び替えだけの条件は通る。 |
-| 既存の試験 | `/Users/tanizawashingo/worktrees/salesanchor/release-inventory-settings-ui-redesign/frontend/src/pages/inventory/InventoryPage.settings.test.tsx:50-93` は権限なしで編集部品が無いこと・保存・削除を確かめる。 |
+| 並び替えの選択肢 | `frontend/src/pages/inventory/InventoryToolbar.tsx:28-32` `buildSortOptions` は3つ（`unit_price:asc` 価格が安い順／`quantity:desc` 在庫が多い順／`offered_at:desc` 投稿が新しい）。 |
+| 状態・仕入元の選択肢 | `frontend/src/pages/inventory/InventoryPage.tsx:260-262` は在庫一覧の返事の `suppliers`・`conditions` を選択肢にする。返事側 `backend/app/routers/inventory_offers.py:306` は絞り込み前の行（`rows_x`/`rows_xp`）から作る。今の在庫に無い仕入元は選択肢に出ない。 |
+| サーバーの検査 | `backend/app/schemas/inventory_settings.py:35-36` は単価・数量・並び替え・状態・仕入元のどれも無い条件を拒否する。並び替えだけの条件は通る。 |
+| 既存の試験 | `frontend/src/pages/inventory/InventoryPage.settings.test.tsx:50-93` は権限なしで編集部品が無いこと・保存・削除を確かめる。 |
 
 ## 3. 使える金型（origin/main の `frontend/src/components/`）
 
@@ -40,7 +40,7 @@
 | 下の操作欄 | `Drawer` の `footer` | `Drawer.tsx:38,195-196` |
 | 列のスイッチ | `Toggle` | `frontend/src/components/Toggle.tsx:12-19`（checked・onCheckedChange・disabled・aria-label） |
 | 「全員に反映」の注意 | `Callout` | `frontend/src/components/Callout.tsx:4,15-24`（warning/info・title・children） |
-| 名前・単価・数量 | `TextFieldControl`・`ContentToolbarRange` | 今の画面と同じ（`InventoryPage.tsx:506-508`） |
+| 名前・単価・数量 | `TextFieldControl`・`ContentToolbarRange` | 今の画面と同じ（`frontend/src/pages/inventory/InventoryPage.tsx:506-508`） |
 | 条件の行 | `ListRow` | `frontend/src/components/ListRow.tsx:17-34`（title・subtitle・onClick・右側の補助）。ただし右端に削除ボタンを置く口は無い。 |
 | ボタン | `Button`・`IconToggleButton` | 既存 |
 | 複数選択 | `MultiSelect` | `frontend/src/components/MultiSelect.tsx:41-69`。layout は popover / inline / row の3つ。**検索欄・選んだ物を上に寄せる・外せる札・「決定」ボタンは無い**。 |
@@ -51,7 +51,7 @@
 ## 4. 規則（関係する ADR・決まり）
 
 - ADR 検索: `git grep -il "MultiSelect\|カスタム条件\|inventory_custom_conditions\|チップ\|chip" -- docs/adr` → ADR-1014・ADR-1019 だけ（どちらも一覧の中身の規則で、設定画面の見た目は決めていない）。`docs/adr/FEATURE-INDEX.md:23` の在庫の行は ADR-099／093／014／1014／143／1066／158（データの規則）。
-- [ADR-144](../../../adr/ADR-144-ui-component-governance.md) と `docs/CC_UI_GOVERNANCE.md`: 金型が無ければ止まって PO 許可 → `Xxx.tsx`＋`Xxx.css`（var() だけ）＋`Xxx.stories.tsx` で登録。生の input/select/checkbox/radio 禁止。
+- [ADR-144](../../../adr/ADR-144-ui-component-governance.md) と `docs/CC_UI_GOVERNANCE.md`: 金型が無ければ止まって PO 許可 → Xxx.tsx＋Xxx.css（var() だけ）＋Xxx.stories.tsx で登録。生の input/select/checkbox/radio 禁止。
 - [ADR-067](../../../adr/ADR-067-design-token-enforcement.md): 色・寸法の直書き禁止（トークンだけ）。
 - [ADR-027](../../../adr/ADR-027-ui-internationalization.md): 画面の文字はすべて `t()`。ja/en は同じキー。
 
@@ -61,5 +61,5 @@
 
 ## 維持の仕組み
 
-- 守り手: `scripts/check-ui-governance.js`（生部品・色の直書き）、`frontend/src/pages/inventory/InventoryPage.settings.test.tsx`、新しい金型の `*.test.tsx`。
+- 守り手: `scripts/check-ui-governance.js`（生部品・色の直書き）、`frontend/src/pages/inventory/InventoryPage.settings.test.tsx`、新しい金型の試験（名前の後ろが .test.tsx）。
 - 対象: 金型外の直書き、文字の直書き、権限の無い人に編集部品が出ること。
