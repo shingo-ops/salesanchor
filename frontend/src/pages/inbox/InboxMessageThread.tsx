@@ -67,6 +67,8 @@ interface Props {
   sendReaction: (messageId: number, emojiName: string, emojiId?: string) => Promise<void>;
   /** Discord リアクション取り消し */
   deleteReaction: (messageId: number, emojiName: string, emojiId?: string) => Promise<void>;
+  /** 送信前の確認画面が開いているかを知らせる（useInboxState の setOutboundConfirmOpen をそのまま渡す） */
+  onOutboundConfirmOpenChange: (open: boolean) => void;
   /**
    * 一覧へ戻る（スマホの1画面1ページ用）。useInboxState の backToList をそのまま渡す。
    * PC・タブレットでは一覧が常に見えているのでボタン自体を出さない。
@@ -98,7 +100,7 @@ export function InboxMessageThread({
   trimmedDraft, submitSend, retrySend, handleKeyDown,
   attachedFile, setAttachedFile, clearAttachment,
   recipientLanguageSetting, setRecipientLanguage,
-  sendReaction, deleteReaction,
+  sendReaction, deleteReaction, onOutboundConfirmOpenChange,
 }: Props) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -215,6 +217,12 @@ export function InboxMessageThread({
 
   // ADR-142: 送信ガード Phase A
   const [showSendGuardDialog, setShowSendGuardDialog] = useState(false);
+  // 確認画面を見ている間は、カルテのリンクを返信欄へ入れさせない
+  const outboundConfirmOpen = showOutboundPreview || showSendGuardDialog;
+  useEffect(() => {
+    onOutboundConfirmOpenChange(outboundConfirmOpen);
+    return () => onOutboundConfirmOpenChange(false);
+  }, [outboundConfirmOpen, onOutboundConfirmOpenChange]);
 
   // Discord リアクション（ハートのみ）。タッチ端末は吹き出し長押しでハートを表示する
   const { revealedId, hide: hideRevealedHeart, bind: bindLongPress } = useLongPressReveal();

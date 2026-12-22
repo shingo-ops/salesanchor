@@ -157,6 +157,8 @@ test.describe("Karte Visual Gate -- ADR-108/110", () => {
     await page.getByRole("menuitem").first().click();
 
     await expect(page.locator(".inbox-textarea")).toHaveValue(new RegExp(registrationUrl));
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await page.waitForLoadState("networkidle");
     expect(sendCount).toBe(0);
   });
 

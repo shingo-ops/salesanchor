@@ -26,7 +26,7 @@ vi.mock("../../lib/api", () => ({
 }));
 vi.mock("../../components/loading/Toast", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../components/loading/Toast")>();
-  return { ...actual, toast: { ...actual.toast, success: vi.fn(), error: vi.fn() } };
+  return { ...actual, toast: { ...actual.toast, success: vi.fn(), error: vi.fn(), info: vi.fn() } };
 });
 
 import { toast } from "../../components/loading/Toast";
@@ -106,6 +106,7 @@ describe("Karte action bar registration link", () => {
     vi.mocked(api.post).mockReset().mockResolvedValue({ registration_url: URL });
     vi.mocked(toast.success).mockReset();
     vi.mocked(toast.error).mockReset();
+    vi.mocked(toast.info).mockReset();
   });
   afterEach(cleanup);
 
@@ -153,5 +154,32 @@ describe("Karte action bar registration link", () => {
     expect(onInsertLink).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("opens the closed menu again and tells where the link is", async () => {
+    let resolve: (v: unknown) => void = () => undefined;
+    vi.mocked(api.post).mockReturnValue(new Promise((r) => { resolve = r; }));
+    renderBar("lead", false, vi.fn(() => false));
+    await clickRegister();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole("menu")).toBeNull();
+    await act(async () => { resolve({ registration_url: URL }); });
+    expect(screen.getByText(URL)).toBeTruthy();
+    expect(screen.getByText(lookup("registration.copyLink"))).toBeTruthy();
+    expect(toast.info).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [ADD_ADDRESS, "add_address"],
+    [CHANGE_BILLING, "change_billing"],
+  ])("passes the link type for each menu item: %s", async (label, type) => {
+    const onInsertLink = vi.fn(() => true);
+    renderBar("lead", true, onInsertLink);
+    fireEvent.click(screen.getByTestId("karte-action-overflow"));
+    await act(async () => { fireEvent.click(screen.getByText(label)); });
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(api.post).toHaveBeenCalledWith("/registration-tokens", { lead_id: 1, type });
+    expect(onInsertLink).toHaveBeenCalledTimes(1);
+    expect(onInsertLink).toHaveBeenCalledWith(1, type, URL);
   });
 });
