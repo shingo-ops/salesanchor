@@ -7,7 +7,8 @@
  * value  : 選ばれている値（未選択は null）
  *
  * 中身は fieldset + legend + radio。radio は見た目だけ隠し、フォーカスと矢印キー操作はブラウザ標準のまま。
- * 縦並び（1列）。幅は親に合わせる。
+ * appearance="card"（既定）は縦並び（1列）。幅は親に合わせる。
+ * appearance="pill" は丸い小さな形を横に並べ、幅が足りなければ折り返す。
  */
 import './ChoiceCardGroup.css';
 
@@ -24,16 +25,18 @@ export type ChoiceCardGroupProps<V extends string> = {
   options: ChoiceCardOption<V>[];
   value: V | null;
   onChange: (value: V) => void;
+  appearance?: 'card' | 'pill';
 };
 
-export function ChoiceCardGroup<V extends string>({ legend, name, options, value, onChange }: ChoiceCardGroupProps<V>) {
+export function ChoiceCardGroup<V extends string>({ legend, name, options, value, onChange, appearance = 'card' }: ChoiceCardGroupProps<V>) {
+  const pill = appearance === 'pill';
   return (
-    <fieldset className="comp-choice-card-group">
+    <fieldset className={pill ? 'comp-choice-card-group comp-choice-card-group--pill' : 'comp-choice-card-group'}>
       <legend className="comp-choice-card-group__legend">{legend}</legend>
       {options.map((option) => (
         <label
           key={option.value}
-          className={['comp-choice-card', option.disabled ? 'comp-choice-card--disabled' : ''].filter(Boolean).join(' ')}
+          className={['comp-choice-card', pill ? 'comp-choice-card--pill' : '', option.disabled ? 'comp-choice-card--disabled' : ''].filter(Boolean).join(' ')}
         >
           <input
             type="radio"

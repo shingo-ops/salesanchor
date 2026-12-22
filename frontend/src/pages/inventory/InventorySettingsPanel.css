@@ -1,0 +1,107 @@
+/**
+ * 在庫表の設定パネル（一覧と条件フォーム）の並び
+ * ADR-067: 色・余白・文字はすべて CSS 変数参照のみ
+ */
+
+.inventory-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.inventory-settings__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.inventory-settings__heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--font-base);
+  font-weight: var(--font-weight-semi);
+  color: var(--text-primary);
+}
+
+.inventory-settings__help {
+  font-size: var(--font-sm);
+  font-weight: var(--font-weight-normal);
+  color: var(--text-secondary);
+  white-space: normal;
+}
+
+.inventory-settings__required {
+  font-size: var(--font-xs);
+  color: var(--danger-text);
+}
+
+.inventory-settings__error {
+  font-size: var(--font-sm);
+  color: var(--danger-text);
+}
+
+.inventory-settings__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--field-h-md);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.inventory-settings__row-name {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-primary);
+}
+
+.inventory-settings__condition {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.inventory-settings__condition-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  text-align: left;
+  white-space: normal;
+}
+
+.inventory-settings__field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.inventory-settings__label {
+  font-size: var(--font-sm);
+  color: var(--text-primary);
+}
+
+.inventory-settings__unit {
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+}
+
+.inventory-settings__footer {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.inventory-settings__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
