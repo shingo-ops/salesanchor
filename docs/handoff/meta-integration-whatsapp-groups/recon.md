@@ -117,3 +117,23 @@
 - 担当決定の Discord の知らせは、更新の道からだけ呼ばれる（`backend/app/routers/leads.py:770-787`）。新規登録・統合・復元では鳴らない。
 - Discord と Webhook もリードを作るが、`assigned_to` は書かない（`backend/app/discord_gateway/dm_writer.py:140`、`backend/app/discord_gateway/ticket_channel_creator.py:511`、`backend/app/routers/webhook.py:563`・`:664`）。
 - オーナーの判定は `is_tenant_owner`（`backend/app/auth/system_roles.py`）。管理者（admin）は含めない。
+
+## 8. 2026-12-23 の追加確認
+
+### 公式資料で確かめたこと（Meta の WhatsApp 料金とグループ料金の資料）
+
+- 24時間の決まり: グループの誰かが書くと、グループ全体に24時間の窓が開く。閉じている間は定型文だけを送れる。
+- 無料の枠: 会社番号1つにつき月1,000通（定型文以外で、届いた数）。繰り越しは無い。1対1とグループで共用する。グループは届いた人数分だけ減る。定型文は対象外。お客様からの文は無料。
+- 支払い方法が無いと、枠を使い切った後の文は届かない。
+- グループへ送れるのは文字・ファイル・定型文。押しボタン付きの文は送れない。
+- 会社番号へ個別に届いた文は Webhook で受け取れる。スタッフ個人の番号とお客様の個別のやりとりは受け取れない。
+
+公式文書（2026-12-23 に確認）: https://developers.facebook.com/documentation/business-messaging/whatsapp/groups/pricing ／ https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing
+
+### 今のコード（origin/main）
+
+- `leads.assigned_to` は空を許す。新規リードの画面に担当の欄は無い。担当が空のリードの本番件数は未確認。
+- Sales Anchor からの返事は `meta_messages.sent_by_staff_id` に送った人が残る。今の画面は送った人の名前を出していない。
+- Messenger・Instagram をアプリの外から返した文（`backend/app/routers/webhook.py` の `_persist_echo_message`）には、誰が書いたかの記録が無い。
+- 見積書・請求書は PDF を保存するだけで、お客様へ送る機能は無い。`POST /quotes/{id}/send` は状態を変えるだけである。受信箱に付けられるのは画像だけ（`backend/app/routers/leads.py:2444`）。
+- お客様が開ける請求書の公開ページは無い。PayPal の受け取り用リンクは保存している（`backend/app/routers/invoices.py:1052-1073`）。
