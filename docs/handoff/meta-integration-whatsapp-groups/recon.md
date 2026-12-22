@@ -105,8 +105,15 @@
 ### 今のコード（origin/main `d7171174f`）
 
 - 会話一覧は `meta_messages` をリードごとにまとめて作る（`backend/app/routers/meta_inbox.py:930-985`）。
-- `meta_messages` にグループを表す列は無い（`backend/app/services/tenant.py:1040-1071`）。
+- `meta_messages` にグループを表す列は無い（`backend/app/services/tenant.py:1040-1073`）。
 - `lead_channels` は `UNIQUE (platform, external_id)`（`backend/app/services/tenant.py:1076-1085`）。グループの ID をここに入れない（§3 と同じ）。
 - 会話一覧は `messaging.view` の権限だけで開き、担当では絞らない（`backend/app/routers/meta_inbox.py:873`）。`assigned_to` は「新規」の印の判定に使う（同 `:1032`）。
 - 会話一覧の `platform` は `all|messenger|instagram|discord` だけを受け付ける（同 `:876`）。
 - リードには `phone` がある（`backend/app/routers/leads.py:87`）。スタッフにも `phone` がある（`backend/app/schemas/staff.py:132`）。
+
+### 担当が入る道（origin/main `97453a9eb`）
+
+- `leads.assigned_to` に値が入る道は4つ。新規登録（`backend/app/routers/leads.py:429-457`）、更新（同 `:603`、変わったかの判定は `:590-593`）、統合の時の空欄の補い（同 `:3234-3242`）、保管からの復元（`backend/app/routers/archives.py:142-146`。`id` 以外の全列を書き戻すので、新しい id になる。本番で動くかは未確認）。
+- 担当決定の Discord の知らせは、更新の道からだけ呼ばれる（`backend/app/routers/leads.py:770-787`）。新規登録・統合・復元では鳴らない。
+- Discord と Webhook もリードを作るが、`assigned_to` は書かない（`backend/app/discord_gateway/dm_writer.py:140`、`backend/app/discord_gateway/ticket_channel_creator.py:511`、`backend/app/routers/webhook.py:563`・`:664`）。
+- オーナーの判定は `is_tenant_owner`（`backend/app/auth/system_roles.py`）。管理者（admin）は含めない。
