@@ -51,6 +51,7 @@ export default function InboxPage() {
     showConvertModal, convertAssigneeOptions, convertAssigneeLoading, convertAssigneeError,
     convertSaving, convertError, handleCancelConvert, handleConfirmConvert,
     handleLeadMerged,
+    insertRegistrationLink,
     karteTab, setKarteTab,
     selectedConversation, avatarErrors, handleAvatarError,
   } = state;
@@ -285,6 +286,7 @@ export default function InboxPage() {
             handleCancelConvert={handleCancelConvert}
             handleConfirmConvert={handleConfirmConvert}
             handleLeadMerged={handleLeadMerged}
+            insertRegistrationLink={insertRegistrationLink}
           />
         </div>
       </PageLayout>

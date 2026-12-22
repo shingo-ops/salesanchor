@@ -43,6 +43,7 @@ import {
 import type { ConvertAssigneeOption, InboxSettings, LeadDetail, StatusTabKey } from "./inbox.types";
 import { getKarteLayout } from "./karteLayout";
 import { buildReactionCreatePath, buildReactionDeletePath } from "./reactionPaths";
+import { buildRegistrationLinkMessage, type RegistrationLinkType } from "./registrationLinkMessage";
 
 // ---------------------------------------------------------------------------
 // 返却型
@@ -139,6 +140,8 @@ export interface UseInboxStateReturn {
   sendErrorCode: number | null;
   sendDisabled: boolean;
   canSend: boolean;
+  /** カルテで発行したリンクを返信欄へ入れる。入れたら true */
+  insertRegistrationLink: (leadId: number, type: RegistrationLinkType, url: string) => boolean;
   discordChannelMissing: boolean;
   trimmedDraft: string;
   messagingWindow: MessagingWindow | undefined;
@@ -226,7 +229,7 @@ export interface ExcludeConfirm {
 const NO_CONVERSATIONS: Conversation[] = [];
 
 export function useInboxState(): UseInboxStateReturn {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialLeadIdRaw = searchParams.get("lead_id");
@@ -826,6 +829,27 @@ export function useInboxState(): UseInboxStateReturn {
   const trimmedDraft = draft.trim();
   const sendDisabled = sending || !canSend || (trimmedDraft.length === 0 && !attachedFile) || selectedLeadId === null;
 
+  // カルテで発行したリンクを返信欄へ入れる（docs/handoff/karte-link-to-composer/design.md §3）。
+  // リンクの発行を待つ間に会話や状態が変わるので、判定は ref の最新値で行う。
+  const composerRef = useRef({ leadId: selectedLeadId, ready: false, language: recipientLanguageSetting });
+  useEffect(() => {
+    composerRef.current = {
+      leadId: selectedLeadId,
+      ready: canSend && !sending && !attachedFile && messagesData?.lead?.id === selectedLeadId,
+      language: recipientLanguageSetting,
+    };
+  }, [selectedLeadId, canSend, sending, attachedFile, messagesData, recipientLanguageSetting]);
+
+  /** 返信欄に入れたら true。別の人の会話・送れない・送信中・画像ありでは何もせず false。 */
+  const insertRegistrationLink = useCallback((leadId: number, type: RegistrationLinkType, url: string): boolean => {
+    const composer = composerRef.current;
+    if (composer.leadId !== leadId || !composer.ready) return false;
+    const message = buildRegistrationLinkMessage(i18n, type, url, composer.language);
+    setDraft((prev) => (prev.trim() ? `${prev.trimEnd()}\n\n${message}` : message));
+    closeKartePanel();
+    return true;
+  }, [i18n, closeKartePanel]);
+
   // 直近の送信が下書き経由だった場合の draft_id。失敗時だけ保持し、再送で同じ紐付けを使う
   const failedDraftIdRef = useRef<number | undefined>(undefined);
   // 失敗後に入力文を編集したら、下書き（翻訳プレビュー）との対応が崩れるため draft_id を使い回さない
@@ -1274,6 +1298,7 @@ export function useInboxState(): UseInboxStateReturn {
     sendErrorCode,
     sendDisabled,
     canSend,
+    insertRegistrationLink,
     discordChannelMissing,
     trimmedDraft,
     messagingWindow,

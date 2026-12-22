@@ -33,6 +33,7 @@ PO: しんご
 | [受信箱のページが縦にはみ出す件](../../handoff/inbox-header-tooltip-overflow/design.md) | 本番反映済み・本番実測 K1〜K3 合格（2026-11-24・#5703） |
 | [顧客カルテの段階ごとの見せ方](../../handoff/inbox-karte-stage-tabs/design.md)（ADR-1089） | 設計済み（2026-11-24 PO が項目の置き場所の表を承認） |
 | [受信箱ヘッダーの新規リード入口](../../handoff/inbox-new-lead-entry/design.md) | 本番反映済み（2026-12-22 00:55 JST・PC幅のみ・WhatsApp 専用グループの前段） |
+| [カルテのリンクを返信欄へ](../../handoff/karte-link-to-composer/design.md) | 設計審査済み・実装中（登録・住所追加・請求先変更のリンク。見積書・請求書の送り方は PO 確認待ち） |
 | Bot・定型文 | 未作成 |
 | 帳票・フォーム送付（見積/請求/登録） | 未作成 |
 
