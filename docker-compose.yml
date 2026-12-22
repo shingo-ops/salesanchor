@@ -334,6 +334,7 @@ services:
     tmpfs:
       - /tmp:size=64M
     networks:
+      - frontnet
       - backnet
 
   # Celery Beat（定期タスクスケジューラー）
