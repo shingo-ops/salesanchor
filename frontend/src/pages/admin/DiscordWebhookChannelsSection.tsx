@@ -189,8 +189,10 @@ function WebhookChannelsBody() {
           {
             key: "webhook_url",
             header: t("notifications.webhookUrlLabel"),
+            width: "var(--col-width-url)",
+            ellipsis: true,
             renderCell: (ch) => (
-              <span className="mono" style={{ maxWidth: 'var(--col-width-url)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{ch.webhook_url}</span>
+              <span className="mono" title={ch.webhook_url}>{ch.webhook_url}</span>
             ),
           },
           {
