@@ -22,7 +22,7 @@
 
 1. 直す前に、1つの pytest で `tests/test_own_inventory_pg.py tests/test_inventory_search_logic.py tests/test_tenant_loop_migration_guard.py` を流し、上の2件が落ちることを見る。落ちなければ直さずに `BLOCKED:`。
 2. `test_own_inventory_pg.py` の先頭の `from app.main import app` を消し、`app` を使う関数の中（最初の行）で読み込む。理由を1行のコメントで残す（先頭で読むと、名前で取り込む側が差し替え前の権限確認をつかむ）。
-3. `_REVIEWED` に足す: `"test_own_inventory_pg.py": ("own_database", "", frozenset({"20260925_010000_conditions_add_match_type.sql", "20261223_110000_add_own_inventory_unique.sql"}))`。この試験は `CREATE DATABASE` で使い捨ての DB を作り、その中だけに流す。
+3. `_REVIEWED` に足す: `"test_own_inventory_pg.py": ("own_database", "", frozenset({"20260925_010000_conditions_add_match_type.sql", "20261223_143700_add_own_inventory_unique.sql"}))`。この試験は `CREATE DATABASE` で使い捨ての DB を作り、その中だけに流す。
 4. 手順1と同じ命令を流す。次に3本を逆の順で書いて流す。どちらも失敗0件、`test_own_inventory_pg.py` の18件が skipped にならないこと。
 5. commit（`test: load app lazily in own inventory tests and classify migrations`）、`bash scripts/dev/check-before-submit.sh`、push。
 
