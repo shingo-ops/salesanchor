@@ -5,4 +5,5 @@ export const TOPICS = {
   authLoginRequest: "auth.login_request",
   notices: "notices",
   calendarEvents: "calendar.events",
+  notificationChannels: "notification.channels",
 } as const;

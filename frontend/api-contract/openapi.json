@@ -57765,6 +57765,31 @@
         ]
       }
     },
+    "/api/v1/notification-channels/room-status": {
+      "get": {
+        "description": "各送り先が Discord の部屋の名前とそろえられるか（K5）。Discord に届かなくても 200 で返す。",
+        "operationId": "get_room_status_api_v1_notification_channels_room_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Room Status",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
     "/api/v1/notification-channels/{channel_id}": {
       "delete": {
         "operationId": "delete_channel_api_v1_notification_channels__channel_id__delete",

@@ -1,0 +1,93 @@
+CARD-NOTICE-ROOM-NAME-SYNC-A-BACKEND
+読んだ節: docs/handoff/design-partner-card-ops/guards/00-common.md の 0.共通（cd始まり・1手順1コマンド・上限付き出力・commit後の git log 確認・プレースホルダなし）を照合済み
+
+受領確認
+  最初の応答で「受領。」と1行返してから開始する。
+
+停止時の報告
+  失敗した手順の番号と、エラー出力の全文を Bash の printf で出してから停止する。
+  見張りに止められたら言い換えず、BLOCKED: で始まる1行を printf で出して停止する。
+  設計に書いていないことを決める必要が出たら、NEEDS_DECISION: で始まる1行を printf で出して停止する。
+
+前提
+  承認: PO 2026-12-23「1」（R1〜R4・K1〜K7）。設計は自己審査済み（design.md §10）。
+  正本: origin/release/notice-room-name-sync の docs/handoff/notice-room-name-sync/design.md（§3-1〜§3-6）と recon.md。
+  作業ブランチ: release/notice-room-name-sync-impl（設計の枝を取り込む）。この名前のまま push する。
+  触ってよいファイル:
+    backend/app/services/notice_room_sync.py（新規）
+    backend/app/routers/notifications.py
+    backend/app/realtime/topics.py
+    frontend/src/lib/realtime/topics.ts（1行足すだけ）
+    backend/app/discord_gateway/client.py
+    backend/app/services/discord_blueprint.py
+    backend/app/routers/discord_own_server.py
+    backend/tests/ の新しい試験ファイルと、上の変更で直す必要が出た既存の試験
+  Bash に psql の語を書かない。commit 文は Write でファイルに書いて git commit -F で流す。git は1命令ずつ流す。
+  Webhook の応答（token を含む）を、記録・例外の文・戻り値・試験の出力に書かない。
+
+手順0
+  cd /home/user/salesanchor && git fetch origin && bash scripts/new-worktree.sh release/notice-room-name-sync-impl
+
+手順1
+  cd /root/worktrees/salesanchor/release-notice-room-name-sync-impl && git merge --no-edit origin/release/notice-room-name-sync
+
+手順2
+  cd /root/worktrees/salesanchor/release-notice-room-name-sync-impl && git log --oneline -3
+  期待: 「docs: design for notice room name sync」の commit を含む。無ければ停止する。
+
+手順3（共通の部品）
+  design.md §3-2 のとおり notice_room_sync.py を作る。
+  Discord への話しかけは backend/app/services/discord_rest.py の discord_api_request だけを使い、max_retries=1 を渡す。
+  publish は backend/app/realtime/publisher.py の publish_change を使う。
+  会社のスキーマへの出入りは app.auth.dependencies の set_tenant_context / reset_tenant_context を使う。
+  理由の語は design.md §3-1 と §3-3 の語をそのまま使う。
+
+手順4（API）
+  design.md §3-3 のとおり notifications.py を直す。
+  room-status のルートは /{channel_id} のルートより前に置く。
+  Bot の鍵は env DISCORD_BOT_TOKEN（discord_own_server.py の _load_own_context と同じ読み方）。
+  エラーの答えは HTTPException(status_code, detail="<理由の語>") で返す。
+
+手順5（合図）
+  design.md §3-4 のとおり topics.py と topics.ts を直す。
+
+手順6（ゲートウェイ）
+  design.md §3-5 のとおり client.py を直す。
+  会社を引く SELECT は新しい関数にする。今の _resolve_tenant_id（purpose='customer'）は変えない。
+
+手順7（設計図）
+  design.md §3-6 のとおり discord_own_server.py と discord_blueprint.py を直す。
+  notice_rooms を渡さないときの結果は今と同じにする。
+
+手順8（試験を書く）
+  新しい試験（例: backend/tests/test_notice_room_sync.py）に、少なくとも次を入れる。
+  Discord への HTTP は差し替える。本物の Discord に話しかけない。
+    parse_webhook_id の形の違い（discord.com / discordapp.com / ptb / canary / v10 あり・なし / 形違い）
+    PATCH で名前変更 → rename が呼ばれ、Discord が返した名前が DB に入る（K1）
+    URL だけの変更 → 新しい部屋の名前が入る（K3）
+    つながっていない部屋の名前変更 → 409 room_locked、DB 不変（K5）
+    Discord 400/403/429/500 → 422/409/429/502、DB 不変（K7）
+    event_types だけの変更 → Discord を呼ばない
+    resync_tenant → 違う行だけ UPDATE し、合図を1回、同じなら0回（K2）
+    他の会社の行が変わらない（K6）
+    caplog に webhook の token の文字列が出ない（K9）
+    build_plan に notice_rooms を渡すと rename・create が0件、None なら notice_room_unresolved（K4）
+    room-status が Discord に届かないときも 200 で discord_unreachable
+
+手順9（試験を流す）
+  cd /root/worktrees/salesanchor/release-notice-room-name-sync-impl/backend && python -m pytest tests/test_notice_room_sync.py tests/test_realtime_topics.py tests/test_discord_blueprint_apply.py tests/test_discord_blueprints.py tests/test_discord_own_server_plan.py tests/test_discord_own_server_apply.py tests/test_discord_own_server.py tests/test_notification_event_routing.py -q 2>&1 | tail -30
+  cd /root/worktrees/salesanchor/release-notice-room-name-sync-impl/backend && python -m pytest tests -q -k "notification or discord or realtime" 2>&1 | tail -30
+  cd /root/worktrees/salesanchor/release-notice-room-name-sync-impl/backend && ruff check app tests 2>&1 | tail -20
+  期待: 落ちた件数0件。ruff の誤り0件。
+  手元で DB が要る試験が流せないときは、流せなかった試験の名前と理由をそのまま報告する（推測で合格としない）。
+
+手順10（記録）
+  git add で触ったファイルだけを足す（new-worktree.sh が作る active-work.d の未追跡1件は add しない）。
+  commit 文: 「feat: sync notice room names between app and Discord (ADR-1095 backend)」と、空行のあとに「Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>」。
+  cd /root/worktrees/salesanchor/release-notice-room-name-sync-impl && git log --oneline -3
+  cd /root/worktrees/salesanchor/release-notice-room-name-sync-impl && git push -u origin release/notice-room-name-sync-impl
+  cd /root/worktrees/salesanchor/release-notice-room-name-sync-impl && git ls-remote origin release/notice-room-name-sync-impl
+
+報告
+  Bash の printf で1件ずつ出す（1回250字以内）。出すもの: 変えたファイルの一覧、試験と ruff の件数、流せなかった試験、先頭の commit、git ls-remote の値。
+  最後の printf の行は DONE: か BLOCKED: か NEEDS_DECISION: で始める。

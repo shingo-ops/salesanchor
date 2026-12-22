@@ -83,7 +83,7 @@ const cases: Case[] = [
   { name: "erp", Page: ERPPage, route: "/data", at: "/data", path: "/erp/sync-logs", text: "Fixture Sync", value: false, spinner: true },
   { name: "shifts", Page: ShiftsPage, route: "/shifts", at: "/shifts", path: "/shifts", text: "Fixture Shift", value: false, spinner: true },
   { name: "staff reports", Page: StaffReportsPage, route: "/reports", at: "/reports", path: "/staff-reports", text: "SR-FIX", value: false, spinner: true },
-  { name: "notifications", Page: DiscordWebhookChannelsSection, route: "/management-center/discord-config", at: "/management-center/discord-config", path: "/notification-channels", text: "Fixture Channel", value: false, spinner: false },
+  { name: "notifications", Page: DiscordWebhookChannelsSection, route: "/management-center/discord-config", at: "/management-center/discord-config", path: "/notification-channels", text: "Fixture Channel", value: true, spinner: false },
   { name: "sales", Page: SalesPage, route: "/sales", at: "/sales", path: "/financials/orders", text: "ORD-FIX", value: false, spinner: true },
   { name: "commissions", Page: CommissionsPage, route: "/commissions", at: "/commissions", path: /^\/commissions\/monthly\?year=\d{4}&month=\d{1,2}$/, text: "Fixture Staff", value: false, spinner: true },
   { name: "commission settings", Page: CommissionSettingsPage, route: "/commission-settings", at: "/commission-settings", path: "/tenant-commission-settings", text: "0.37", value: true, spinner: false },
