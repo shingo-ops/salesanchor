@@ -1,0 +1,67 @@
+CARD-CODEX-CLI-PARITY-IMPL-05
+読んだ節: docs/handoff/design-partner-card-ops/guards/00-common.md の 0.共通（cd始まり・1手順1コマンド・上限付き出力・commit後の git log 確認・プレースホルダなし）を照合済み
+
+受領確認
+  最初の応答で「受領。」と1行返してから開始する。
+
+停止時の報告
+  失敗した手順の番号と、画面に出たエラー出力の全文を Bash の printf で出してから停止する。
+  見張りに止められたら言い換えず、BLOCKED: で始まる1行を printf で出して停止する。
+  設計に書いていないことを決める必要が出たら、NEEDS_DECISION: で始まる1行を printf で出して停止する。
+
+前提
+  承認: PO 2026-12-23「本格的に導入するときに同様の停止がなくなるようにcodex側の設定を修正」。設計 §11-3 F1。
+  正本: origin/release/codex-cli-parity-2 の docs/handoff/codex-cli-parity/design.md の §11-3 F1 の3段落目。
+  直す理由: カード4で入れた案内の3段落目のひな形の名前が、実物（.github/PULL_REQUEST_TEMPLATE.md、大文字）と違う。
+  触ってよい場所: tools/codex-cli/salesanchor-sol.md だけ。
+
+手順0
+  cd /home/user/salesanchor && bash scripts/new-worktree.sh release/codex-cli-parity-2-impl5
+
+手順1
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl5 && git fetch origin release/codex-cli-parity-2
+
+手順2
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl5 && git merge origin/release/codex-cli-parity-2 --no-edit
+
+手順3
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl5 && git ls-tree --name-only HEAD .github/ | grep -c PULL_REQUEST_TEMPLATE.md
+
+期待する出力の説明
+  手順3は 1 であること。0 なら停止する。
+
+直す物
+  書き込みは Edit の道具で行う（Bash の中に文を書かない）。
+  tools/codex-cli/salesanchor-sol.md の中の「.github/pull_request_template.md」1か所を「.github/PULL_REQUEST_TEMPLATE.md」に置き換える。ほかは変えない。
+
+手順4
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl5 && grep -c 'PULL_REQUEST_TEMPLATE.md' tools/codex-cli/salesanchor-sol.md
+
+期待する出力の説明
+  手順4は 1 であること。0 なら停止する。
+
+手順5
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl5 && python3 -m pytest -q tools/codex-cli/tests 2>&1 | tail -5
+
+期待する出力の説明
+  手順5は落ちた件数が 0 であること。1件でも落ちたら停止する。
+
+手順6
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl5 && git add tools/codex-cli/salesanchor-sol.md
+
+手順7
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl5 && git commit -m "fix: Codex CLI の案内の PR ひな形の名前を実物にそろえる（設計 11-3 F1）"
+
+手順8
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl5 && git log --oneline -1
+
+手順9
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl5 && git push origin HEAD:release/codex-cli-parity-2
+
+手順10
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl5 && git ls-remote origin release/codex-cli-parity-2
+
+完了の報告
+  pytest の通った件数と落ちた件数、手順8の行、手順10の値を printf で出し、最後の行を DONE: で始める。PR は作らない。
+
+END OF CARD

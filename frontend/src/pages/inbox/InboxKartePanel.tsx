@@ -16,6 +16,8 @@ import ConfirmModal from "../../components/ConfirmModal";
 import { LoadingBlock } from "../../components/loading";
 import MergeLeadModal from "../../components/MergeLeadModal";
 import { usePermissions } from "../../hooks/usePermissions";
+import { toast } from "../../components/loading/Toast";
+import type { RegistrationLinkType } from "./registrationLinkMessage";
 
 interface CardForm {
   nickname?: string | null;
@@ -79,6 +81,7 @@ interface Props {
   handleConfirmConvert: (assignedToUserId: number) => void;
   // ADR-1049: リード統合の後始末（useInboxState が持つ）
   handleLeadMerged: (loserId: number, masterId: number) => void;
+  insertRegistrationLink: (leadId: number, type: RegistrationLinkType, url: string) => boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -98,6 +101,7 @@ export function InboxKartePanel({
   showConvertModal, convertAssigneeOptions, convertAssigneeLoading, convertAssigneeError,
   convertSaving, convertError, handleCancelConvert, handleConfirmConvert,
   handleLeadMerged,
+  insertRegistrationLink,
 }: Props) {
   const { t } = useTranslation();
   const { hasPermission } = usePermissions();
@@ -253,6 +257,8 @@ export function InboxKartePanel({
 
           {/* Fixed action bar with overflow */}
           <ActionBar
+            key={leadDetail.id}
+            onInsertLink={insertRegistrationLink}
             status={leadDetail.status}
             registrationCompleted={leadDetail.registration_completed === true}
             leadId={leadDetail.id}
@@ -341,7 +347,7 @@ const INVOICE_PRIMARY_STATUSES: readonly string[] = [
 ];
 
 export function ActionBar({
-  status, registrationCompleted, leadId, onConvertLead, onCreateInvoice, canMerge, onMerge,
+  status, registrationCompleted, leadId, onConvertLead, onCreateInvoice, canMerge, onMerge, onInsertLink,
 }: {
   status: string;
   /** ADR-1091: その人の会社に既定の請求先がある（backend の判定をそのまま使う） */
@@ -351,6 +357,7 @@ export function ActionBar({
   onCreateInvoice: () => void;
   canMerge: boolean;
   onMerge: () => void;
+  onInsertLink: (leadId: number, type: RegistrationLinkType, url: string) => boolean;
 }) {
   const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -369,16 +376,30 @@ export function ActionBar({
     return () => document.removeEventListener("mousedown", handler);
   }, [menuOpen]);
 
-  const generateLink = async (type: "register" | "add_address" | "change_billing") => {
+  // 会話を切り替えると key でこの部品は消える。消えたあとに前の人の結果を画面へ出さない。
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  const generateLink = async (type: RegistrationLinkType) => {
     setRegLinkLoading(true);
     setRegLink(null);
     try {
       const res = await api.post("/registration-tokens", { lead_id: leadId, type }) as { registration_url: string };
-      setRegLink(res.registration_url);
+      if (!mountedRef.current) return;
+      if (onInsertLink(leadId, type, res.registration_url)) {
+        setMenuOpen(false);
+        toast.success(t("registration.linkInserted"));
+      } else {
+        // 返信欄に入れられない会話では、今までどおりリンクとコピーを出す
+        setRegLink(res.registration_url);
+      }
     } catch {
-      // noop: keep menu open so user can retry
+      if (mountedRef.current) toast.error(t("registration.linkCreateFailed"));
     } finally {
-      setRegLinkLoading(false);
+      if (mountedRef.current) setRegLinkLoading(false);
     }
   };
 
