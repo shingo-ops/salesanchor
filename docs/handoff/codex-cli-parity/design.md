@@ -205,7 +205,7 @@
 | # | 起きたこと | 原因（事実） | 根拠 | 直す所 |
 |---|-----------|-------------|------|-------|
 | 1 | cxsa が作った作業場所なのに「新しい作業場所が要る」と止まった | 案内（salesanchor-sol.md 11行目）に「cxsa が作った・引き継いだ作業場所はそのまま使う」が無く、AGENTS.md:34「作業前に必ず new-worktree.sh」と食い違って読める | `tools/codex-cli/salesanchor-sol.md` | §11-3 F1 |
-| 2 | PR を作る前に PR 本文の見張りで止まった（「対象ADR: 行が見つかりません」） | 案内に PR 本文の必須項目（`.github/pull_request_template.md` 起点）が無い。手順書を書いた Opus も渡し忘れた | Codex の報告（PO の貼り付け） | §11-3 F1 |
+| 2 | PR を作る前に PR 本文の見張りで止まった（「対象ADR: 行が見つかりません」） | 案内に PR 本文の必須項目（`.github/PULL_REQUEST_TEMPLATE.md` 起点）が無い。手順書を書いた Opus も渡し忘れた | Codex の報告（PO の貼り付け） | §11-3 F1 |
 | 3 | 引き継ぎ（12/22 22:08:45 JST、札の持ち主が別のタブから新しいタブへ移り、guard-events に CW06 の記録）の後、「新しいタブで cxsa codex-smoke-handoff を」と止まった | 1 と同じ（引き継いだ作業場所を使ってよいと案内に無い） | Codex の報告・札の記録 | §11-3 F1 |
 | 4 | 追加する1行の文面が指定されていないので止まった | 手順書を書いた Opus の書き漏れ。推測で書かずに止まるのは正しい動き | Codex の報告 | 直さない（手順書側の書き漏れ） |
 | 5 | commit は通った（12/23 03:27:40 JST）。push は提出前チェックの UI governance で止まった（03:28:09） | 試しの枝を作った9秒後から main が進み、77b36f637（NotificationsPage.tsx の変更）が枝に入っていない。遅れた枝を main と比べると、他の作業の変更を「戻している」ように見えて止まる。チェック自身も「この枝は main より遅れている。main を取り込んでから流す」と出していた | Codex の会話記録の push の出力 | §11-3 F1（push の前に取り込む） |
@@ -230,7 +230,7 @@
 - F1 案内の書き足し（`tools/codex-cli/salesanchor-sol.md` の最後の行を、次の3段落に置き換える。文はこのまま使う）:
   1. 「cxsa が作った作業場所、または cxsa で引き継いだ作業場所で起動しているときは、新しい作業場所を作らずにそのまま使います。別の作業場所が要るのは、今の作業場所と違うテーマを始めるときだけです。そのときは書き込まずに止まり、PO に「新しいタブで cxsa <作業名> を打ってください」と案内します。」
   2. 「push の前に git fetch origin main と git merge origin/main --no-edit で main を取り込みます。提出前チェックが「main より遅れている」と出したときも、取り込んでから流し直します。」
-  3. 「PR は .github/pull_request_template.md を起点に本文を書き、「### 標準ワークフロー確認」「対象ADR:」「recon と設計のパス」「触るファイル:」「削除するファイル:」を埋めて、本文をファイルに書いてから下書き（draft）の PR として作ります。」
+  3. 「PR は .github/PULL_REQUEST_TEMPLATE.md を起点に本文を書き、「### 標準ワークフロー確認」「対象ADR:」「recon と設計のパス」「触るファイル:」「削除するファイル:」を埋めて、本文をファイルに書いてから下書き（draft）の PR として作ります。」
 - F2 許可の一覧をリポジトリに置く。新しいファイル tools/codex-cli/salesanchor.rules を作り、`tools/codex-cli/install.sh` の入れ先の表に1行足して ~/.codex/rules/salesanchor.rules に入れる（Codex は rules フォルダの *.rules を全部読む。公式資料 codex-rs/core/src/exec_policy.rs）。中身は次の4行だけ:
   - prefix_rule(pattern=["git", "add"], decision="allow")
   - prefix_rule(pattern=["git", "commit"], decision="allow")
