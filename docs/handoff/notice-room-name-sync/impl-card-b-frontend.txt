@@ -1,0 +1,67 @@
+CARD-NOTICE-ROOM-NAME-SYNC-B-FRONTEND
+読んだ節: docs/handoff/design-partner-card-ops/guards/00-common.md の 0.共通（cd始まり・1手順1コマンド・上限付き出力・commit後の git log 確認・プレースホルダなし）を照合済み
+
+受領確認
+  最初の応答で「受領。」と1行返してから開始する。
+
+停止時の報告
+  失敗した手順の番号と、エラー出力の全文を Bash の printf で出してから停止する。
+  見張りに止められたら言い換えず、BLOCKED: で始まる1行を printf で出して停止する。
+  設計に書いていないことを決める必要が出たら、NEEDS_DECISION: で始まる1行を printf で出して停止する。
+
+前提
+  承認: PO 2026-12-23「1」。画面は案1（送り先ごとのカード）。
+  正本: docs/handoff/notice-room-name-sync/design.md §3-7。
+  作業ブランチ: release/notice-room-name-sync-impl（カードAの push 済みの枝）。この名前のまま push する。
+  触ってよいファイル:
+    frontend/src/pages/admin/DiscordWebhookChannelsSection.tsx
+    frontend/src/pages/admin/discord-config.css
+    frontend/src/i18n/locales/ja.json と en.json（場所は実物で確かめる。同じキーを両方に）
+    frontend/src/pages/admin/DiscordWebhookChannelsSection.test.tsx と、この変更で直す必要が出た既存の試験
+  部品は今ある金型だけ: Card・TextFieldControl・Checkbox・Button・Spinner・LoadingBlock・Modal（追加用）・状態の表示は今の badge の書き方。
+  新しい部品は作らない。色・寸法の直書きをしない（CSS は既存のトークンの変数だけ）。
+  画面の文字はすべて t() を通す。
+  Bash に psql の語を書かない。commit 文は Write でファイルに書いて git commit -F で流す。git は1命令ずつ流す。
+
+手順0
+  cd /home/user/salesanchor && git fetch origin && bash scripts/new-worktree.sh release/notice-room-name-sync-impl
+  （既にある枝なら、その枝の作業部屋ができる。できないときは出力の全文を出して停止する）
+
+手順1
+  cd /root/worktrees/salesanchor/release-notice-room-name-sync-impl && git log --oneline -3
+  期待: 「feat: sync notice room names between app and Discord (ADR-1095 backend)」を含む。無ければ停止する。
+
+手順2（画面）
+  design.md §3-7 のとおり、DataTable と編集の Modal を、送り先1件ごとのカードに置き換える。
+  カードの中の順（見本どおり）: 名前の入力・状態の表示／Webhook URL の入力（全文）／知らせの種類のチェック／「削除」「保存」。
+  room-status（GET /notification-channels/room-status）を useApiQuery で読む。syncable=false のカードは名前の欄を読むだけにし、理由の文を出す。
+  保存は PATCH /notification-channels/{id}（変えた項目だけ送る）。保存中はそのカードのボタンを止める。
+  失敗の理由の語（webhook_unresolvable・not_in_registered_server・discord_unreachable・room_locked・discord_rate_limited・discord_rejected_name・bot_no_permission）ごとに文を出す。文は「起きたこと＋次にすること」。
+    API の失敗の中身の取り出し方は frontend/src/lib/api.ts の既存の型に合わせる（実物で確かめる）。
+  追加の Modal は今のまま。説明の1文（つながっている部屋なら Discord の名前も変わる）を足す。
+  useRealtimeRefresh([TOPICS.notificationChannels], load) を足す。load は一覧と room-status の両方を読み直す。
+  保存していない変更のあるカードは、読み直しで上書きしない（カードごとに下書きを持ち、保存済みの値と違うときは下書きを残す）。
+
+手順3（試験）
+  DiscordWebhookChannelsSection.test.tsx に、少なくとも次を入れる。
+    行ごとにカードが出て、名前と URL の入力欄に値が入っている
+    名前を変えて「保存」→ PATCH が名前だけで呼ばれる
+    syncable=false のカードは名前の欄が読むだけで、理由の文が出る
+    PATCH が 422 discord_rejected_name で失敗 → そのカードに理由の文が出る
+    合図で読み直したとき、保存していない入力は残る
+  cd /root/worktrees/salesanchor/release-notice-room-name-sync-impl/frontend && npm ci 2>&1 | tail -3
+  cd /root/worktrees/salesanchor/release-notice-room-name-sync-impl/frontend && npx tsc --noEmit -p . 2>&1 | tail -20
+  cd /root/worktrees/salesanchor/release-notice-room-name-sync-impl/frontend && npx vitest run src/pages/admin src/components src/lib/realtime 2>&1 | tail -30
+  cd /root/worktrees/salesanchor/release-notice-room-name-sync-impl/frontend && npm run lint 2>&1 | tail -20
+  期待: tsc の誤り0件。vitest の落ちた件数0件。lint の誤り0件。
+
+手順4（記録）
+  git add で触ったファイルだけを足す（active-work.d の未追跡は add しない）。
+  commit 文: 「feat: notice destination cards with live room name sync (ADR-1095 frontend)」と、空行のあとに「Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>」。
+  cd /root/worktrees/salesanchor/release-notice-room-name-sync-impl && git log --oneline -3
+  cd /root/worktrees/salesanchor/release-notice-room-name-sync-impl && git push origin release/notice-room-name-sync-impl
+  cd /root/worktrees/salesanchor/release-notice-room-name-sync-impl && git ls-remote origin release/notice-room-name-sync-impl
+
+報告
+  Bash の printf で1件ずつ出す（1回250字以内）。出すもの: 変えたファイルの一覧、tsc・vitest・lint の件数、先頭の commit、git ls-remote の値。
+  最後の printf の行は DONE: か BLOCKED: か NEEDS_DECISION: で始める。
