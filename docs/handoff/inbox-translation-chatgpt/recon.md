@@ -1,4 +1,4 @@
-# 受信箱の翻訳を ChatGPT に頼む — 今の状態の確認（草案 2026-12-22）
+# 受信箱の翻訳を ChatGPT に頼む — 今の状態の確認（2026-12-22）
 
 基準: origin/main 207e640a6。本番は読み取りだけ（変更0）。設計は [design.md](design.md)、例文は [sample-messages.md](sample-messages.md)。
 
