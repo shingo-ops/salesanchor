@@ -1,0 +1,147 @@
+# design: 在庫表の設定画面の作り直し（見た目と操作）
+
+> この文書は何か（専門用語なしの1行）: PO が選んだ見本どおりの設定画面を、決まった部品・色の決まり・翻訳の決まりを守ってアプリに作る設計図。
+
+- 親: [在庫表の会社共通表示設定とカスタム条件 design.md](../design.md)
+- 現在地: [recon.md](./recon.md)
+- 既存決定: [ADR-144](../../../adr/ADR-144-ui-component-governance.md)（金型）、[ADR-067](../../../adr/ADR-067-design-token-enforcement.md)（色・寸法）、[ADR-027](../../../adr/ADR-027-ui-internationalization.md)（翻訳）、[ADR-099](../../../adr/ADR-099-sa-inventory-model.md)（在庫の正本）
+- 状態: 設計審査済み（同じ AI の自己審査）。PO 承認済み（2026-12-23 チャットで「1」＝成功条件10項目を承認し設計書を記録。同じ返事で「PRマージ、デプロイまで完走させてくれ」と実装からマージ・本番反映までを委任）。実装カード: [card-bin1.md](./card-bin1.md)。
+
+## 1. 目的と、使う人に見える変化
+
+在庫表の設定を、管理者が迷わず早く直せるようにする。
+
+| 場面 | 今 | 作り直し後 |
+|---|---|---|
+| 列を出す・隠す | チェック欄が縦に7つ | 1行ずつスイッチ。右に「表示中」「隠し中」。「タイトル」は鍵の印と「いつも表示」 |
+| 全員に効くこと | 小さな説明文1行 | 上に注意の帯「ここで変えると、会社の全員の在庫表が変わります」 |
+| 保存済みの条件 | 名前と「編集」「削除」 | 名前と中身の要約（例「単価 〜6,000円 ／ 状態：Sealed box」）。行を押すと直す画面、ごみ箱で消す |
+| 新しい条件 | 入力欄が一覧の下に常に並ぶ | 「＋ 新しい条件を作る」でパネルごと切り替え。1 名前 → 2 しぼりこむ → 3 並べる順番 → 中身の要約 → 保存 |
+| 状態・仕入元 | 押すと浮かぶ一覧（検索なし） | 1行にたたむ。「選択」で検索つきの一覧が開き、選んだ物が上に来る。「決定」で閉じる。選んだ物は札で3件まで、残りは「ほか◯件」 |
+| 保存の結果 | 失敗だけ表示 | 下に「自動で保存しました（会社の全員に反映済み）」も出す |
+
+権限の無い人の画面（説明文だけ）は変えない。
+
+## 2. 対象と対象外
+
+- 対象: `frontend/src/pages/inventory/InventoryPage.tsx` の設定パネル（recon §2 の `:497-523`）、新しい部品ファイル、金型3つ、`ja.json`/`en.json`、試験。
+- 対象外（触らない）: 保存先 `public.tenant_settings` の2列、API（GET/PUT `/inventory/shared-settings`）、権限 `inventory.settings.manage`、サーバーの検査（`backend/app/schemas/inventory_settings.py`）、在庫表の上の「カスタム条件」の選び方（`InventoryToolbar.tsx:170-180`）と反映の仕方（`applyCustomCondition`）、スマホの絞り込みパネル、DB、migration。
+- データ: 新しい保存先・写し・別表を作らない。画面の下書き（入力中の値）は今と同じ画面の中の一時的な状態だけ。
+
+## 3. 部品の割り当て（金型）
+
+### 3-1. 既存の金型をそのまま使う
+
+| 見本の部分 | 金型 |
+|---|---|
+| パネル・戻る矢印・下の操作欄 | `Drawer`（`onBack`＋`backLabel`、`footer`） |
+| 注意の帯 | `Callout variant="warning"` |
+| 列のスイッチ | `Toggle`（`aria-label` に列名） |
+| 名前 | `TextFieldControl` |
+| 単価・数量の下限〜上限 | `ContentToolbarRange`（今と同じ） |
+| 条件の行の枠 | `Card variant="container" density="compact"` |
+| 行の「直す」・ごみ箱・作るボタン・やめる・保存 | `Button`（ごみ箱は `iconOnly`＋`aria-label`） |
+| 中身の要約 | `Callout variant="info"` |
+| 絵 | `frontend/src/constants/icons.tsx` の既存の絵（Trash・Plus・Lock・MagnifyingGlass）。新しい絵は足さない |
+
+### 3-2. 金型を3つ作り足す（ADR-144 の登録手順）
+
+PO 許可: 2026-12-23 の「1」（金型を含めた設計書を書く）。実装の承認は別に要る。
+
+**A. `MultiSelect` に `layout="picker"` を足す**（新しい複数選択の金型は作らず、今の金型を広げる）
+
+- 閉じた形: 1行。左に見出し、右に「N件えらび中」（0件なら空）と `Button`「選択」。下に B の札。
+- 開いた形: 検索欄（`TextFieldControl`）、注記「全X件中 Y件 ・ えらんだ物が上に来ます」、チェックの一覧（`CheckboxControl`）、下に `Button`「決定」。
+- 並び: 選んだ物を先、その後に残り。どちらも渡された順。
+- 検索: 名前の一部。大文字と小文字を区別しない。
+- 一覧の高さ: 新しいトークン `--comp-multiselect-picker-list-max-h` を `MultiSelect.css` に置き、中で縦に動かす。値はトークンの組み合わせで決め、数値の直書きはしない。
+- 足す受け口: `searchPlaceholder`・`searchAriaLabel`・`openLabel`・`doneLabel`・`selectedLabel(n)`・`noteLabel(total, shown)`・`noMatchLabel`・`chipRemoveLabel(name)`・`moreLabel(n)`。文字は呼ぶ側が `t()` で渡す。
+- 今の3つの形（popover・inline・row）と既定値は変えない。
+
+**B. `RemovableChips`（新規）**
+
+- 外せる札を横に並べる。`items`（value・label）、`maxVisible`（既定3）、`onRemove(value)`、`removeLabel(name)`、`moreLabel(n)`。
+- 4件以上なら3件と「ほか◯件」の文字。
+- 札の外すボタンは `Button iconOnly` を使う。生の button は使わない。
+
+**C. `ChoiceCardGroup` に `appearance="pill"` を足す**
+
+- 文字の選択肢を横に並べ、幅が足りなければ折り返す。1つだけ選べる。
+- 中身は今と同じ fieldset＋radio（見た目だけ隠す）。矢印キーの操作はブラウザのまま。
+- 既定の `appearance` は今のカード形のまま。
+
+`SegmentedToggle` は2〜3個のアイコン専用（`SegmentedToggle.tsx:2,24`）なので使わない。
+
+### 3-3. 画面の分け方
+
+`InventoryPage.tsx` に全部書くと長くなる。設定パネルの中身を `frontend/src/pages/inventory/InventorySettingsPanel.tsx`（一覧）と `InventoryConditionForm.tsx`（作る・直す）に分ける。保存（`saveSharedSettings`）・列の切り替え（`toggleSharedColumn`）・条件の保存（`saveCondition`）は `InventoryPage.tsx` に残し、引数で渡す。状態の置き場は今と同じで増やさない。
+
+## 4. 動き（変更前→変更後）
+
+| 動き | 変更前（`InventoryPage.tsx`） | 変更後 |
+|---|---|---|
+| 列の切り替え | `:501-503` Checkbox → `toggleSharedColumn` | `Toggle` → 同じ `toggleSharedColumn`。保存の中身は同じ |
+| 作る画面を開く | 入力欄が常に出る | 「新しい条件を作る」で `mode="create"`。`Drawer` の題を「新しい条件を作る」にし、`onBack` で一覧へ戻す |
+| 直す画面を開く | `:516` 「編集」で下書きに読み込む | 行を押すと `mode="edit"`。題は「条件を直す」。下書きの読み込みは今と同じ |
+| 保存できる条件 | `:478-480` と `:512` | 同じ規則（名前あり・単価/数量/並べる順番/状態/仕入元のどれか1つ・新規は6件未満）。加えて下限が上限より大きいと押せない（サーバーと同じ規則。`inventory_settings.py` の範囲の検査） |
+| 同じ名前 | サーバーが拒否 | 画面でも先に止め、案内を出す（前後の空白を除いて比べる。サーバーと同じ） |
+| 保存のあと | 入力欄を空にする | 一覧へ戻り、下に「条件「◯◯」を保存しました（全員に反映）」 |
+| 消す | `:517` すぐ保存 | ごみ箱で、今と同じくすぐ保存。下に「条件「◯◯」を消しました（全員に反映）」 |
+| 失敗 | `common.saveError` | 同じ文を下の欄に出す。下書きは消さない |
+| 並べる順番 | `SelectControl`、`buildSortOptions` の3つ | C の丸ボタン。「指定しない」＋`buildSortOptions` の3つ（`InventoryToolbar.tsx:28-32` をそのまま使い、写さない） |
+| 今の在庫に無い保存済みの仕入元 | 名前の代わりに番号 | 変えない（選択肢は今の在庫から作るため。recon §2）。札と一覧には `allOptions` から引ける名前を出し、引けなければ今と同じく値を出す |
+
+中身の要約（一覧の行と作る画面の両方で同じ関数を使う。区切りは「 ／ 」）: 単価「単価 6,000円〜9,000円」（片方が空ならその側を空にする。例「単価 〜6,000円」）／数量「数量 1〜10個」（同じ）／状態「状態：A・B・C ほか2件」（4件以上は3件と「ほか◯件」）／仕入元（同じ形。名前は `allOptions` から引き、引けなければ値）／並べる順番「並び：価格が安い順」。何も無ければ一覧は「条件の指定なし」、作る画面は「まだ何もえらんでいません」。数は今の在庫表と同じく `toLocaleString()`（`OwnInventoryPage.tsx:132`）。
+
+案内文（下の欄）: 名前が空 → 「保存するには、1の名前を入れてください。」／条件0 → 「保存するには、2か3で1つ以上えらんでください。」／範囲が逆 → 「下限が上限より大きくなっています。」／同じ名前 → 「同じ名前の条件があります。」／保存できる → 「保存すると、会社の全員の「カスタム条件」に出ます。」
+
+## 5. 足す翻訳キー（ja / en 同じキー）
+
+`inventory.settings.*`: `sharedWarning`、`columnsShown`（{{count}}/{{total}}）、`alwaysShown`、`columnOn`、`columnOff`、`autoSaved`
+`inventory.customConditions.*`: `sectionTitle`、`sectionHelp`、`create`、`createTitle`、`editTitle`、`remaining`（{{max}}・{{left}}）、`stepName`、`required`、`nameHelp`、`namePlaceholder`、`stepFilter`、`stepFilterHint`、`stepSort`、`stepSortHint`、`multiHint`（複数選択可）、`priceUnit`、`qtyUnit`、`minNone`、`maxNone`、`summaryTitle`、`summaryEmpty`、`more`（ほか{{count}}件）、`cancel`、`saveButton`、`hintName`、`hintNeedOne`、`hintRange`、`hintDuplicate`、`hintReady`、`saved`（{{name}}）、`deleted`（{{name}}）、`deleteAria`（{{name}}）、`back`、`sortNone`
+`inventory.picker.*`: `open`（選択）、`done`（決定）、`selected`（{{count}}件えらび中）、`searchPlaceholder`、`note`（{{total}}・{{shown}}）、`noMatch`、`removeChip`（{{name}}）
+
+既存キーは消さない（`inventory.customConditions.name`・`add` などは在庫表の上の部品や試験が使う可能性があるため、実装時に `grep` で使い道0件を確かめてから消す）。
+
+## 6. 成功条件（PO が画面で○×を付けられる形）
+
+| ID | 基準 | 検証方法 |
+|---|---|---|
+| K1 | 設定パネルで、列は1行ずつスイッチになり、押すとその列が在庫表からすぐ出入りする | 本番の管理者画面で「発送」を切って戻す（POの目視）＋ frontend 試験 |
+| K2 | 「新しい条件を作る」でパネルが切り替わり、左上の矢印で一覧へ戻る | 同上 |
+| K3 | 仕入元の「選択」で検索欄つきの一覧が開き、選んだ物が上に来て、「決定」で閉じる。状態も同じ | 同上 |
+| K4 | 仕入元を5件選ぶと、札が3件と「ほか2件」になる。札の×で外せる | 同上 |
+| K5 | 名前が空・条件0・範囲が逆・同じ名前のどれかなら保存できず、下に理由が出る | frontend 試験（4通り） |
+| K6 | 保存した条件が在庫表の上の「カスタム条件」に出て、選ぶと今と同じように効く | frontend 試験（既存の `InventoryPage.settings.test.tsx:112-` を残して緑）＋ PO の目視 |
+| K7 | 権限の無い人は今と同じく説明文だけで、スイッチもボタンも出ない | 既存試験 `InventoryPage.settings.test.tsx:50-57` を緑のまま |
+| K8 | 画面の文字の直書き0件・色や寸法の直書き0件・生の input/select/button 0件（金型の外） | CI の UI 規則の検査（`scripts/check-ui-governance.js`）と i18n の検査が緑 |
+| K9 | 金型3つにそれぞれ Storybook の見本と試験がある | ファイルの有無＋ frontend 試験 |
+| K10 | 保存先・API・DB は変わらない | PR の変更一覧に `backend/`・`migrations/` が0件 |
+
+## 7. リスクと対処
+
+| リスク | 対処 |
+|---|---|
+| `MultiSelect` を広げると今の使い道（在庫表の上・スマホのパネル・閲覧ページ）が壊れる | 新しい形は `layout="picker"` を渡したときだけ。既存の形の試験を全部緑のままにする |
+| `ChoiceCardGroup` を広げると今の使い道が壊れる | 既定はカード形のまま。既存試験を緑のまま |
+| 行を押すと直す・ごみ箱で消す、の押し間違い | ごみ箱は行の右端に分けて置き、押せる広さは金型の既定（44×44 相当）。消すのは今も確認なしで、見本も同じ。確認を足すかは PO の判断事項として残す（今回は足さない） |
+| 選択肢が多いとき重い | 一覧は今の在庫の仕入元・状態だけ（recon §2）。件数の実数は未確認。検索は手元の絞り込みだけでサーバーに問い合わせない |
+
+## 外部・過去事例の参照と我々への応用
+
+外部の事例は使わない。理由: 新しい仕組みや部品の書き物を入れず、既存の金型の組み合わせと広げ方だけで作るため。見た目は PO が見本で決めた。
+
+## 9. 戻し方
+
+PR を1本で入れ、問題があれば合流の取り消し（revert）1回で前の画面に戻る。DB と API を変えないので、データの戻しは要らない。
+
+## 10. 審査の記録（同じ AI による自己審査。独立した第三者の審査ではない）
+
+- 判定: APPROVE（設計として実装可能）。PO 承認は 2026-12-23 に受けた。
+- 根拠: 部品はすべて recon §3 の実物で確かめた。保存の規則はサーバー（`inventory_settings.py:35-36`）と同じにした。並べる順番の選択肢は既存の関数を使い写さない。
+- 未解決: 仕入元・状態の実数（設計の合否には効かない）。消す前の確認を足すか（今回は足さない）。
+
+## 維持の仕組み
+
+- 守り手: `scripts/check-ui-governance.js`（`.github/workflows/ui-governance-gate.yml`）、i18n の同じキーの検査、`frontend/src/pages/inventory/InventoryPage.settings.test.tsx`、`frontend/src/components/MultiSelect.test.tsx`、`frontend/src/components/RemovableChips.test.tsx`、`frontend/src/components/ChoiceCardGroup.test.tsx`。
+- 対象: 金型外の直書き、翻訳の抜け、権限の無い人への編集部品の表示、既存の複数選択・カード選択の使い道の崩れ。
