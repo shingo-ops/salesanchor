@@ -4,6 +4,7 @@ Mac の `~/.codex` などに入れる Codex 設定の**正本はここ**です�
 
 ## 中身と入れ先
 入れ先の表は `install.sh` の中にあり、この表の場所にしか書きません。`hooks.*.json` の `__HOME__` は入れるときに `$HOME` へ置き換わります。
+`salesanchor.rules` は `~/.codex/rules/salesanchor.rules` に入り、git の add・commit・fetch・origin/main の取り込みを Codex の守りの外で流す許可の一覧です。
 
 ## 使い方
 - `bash tools/codex-cli/install.sh` — origin/main と同じ中身のときだけ、今の入れ先を `~/.codex/backups/codex-cli-<日時>/` に退避してから入れる。最後に古い札の掃除と `--check` を流す。
