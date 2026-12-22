@@ -36,6 +36,7 @@ from app.discord_gateway import (
 )
 from app.discord_gateway.config import SingleBotConfig
 from app.discord_gateway.reaction_writer import ReactionWriter
+from app.services import notice_room_sync
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,7 @@ class JarvisDiscordClient(discord.Client):
         intents.message_content = True
         intents.members = True
         intents.reactions = True
+        intents.webhooks = True  # WEBHOOKS_UPDATE（知らせの送り先の付け替え。特別な許可は不要）
         # DM は B方式対象外のため dm_messages intent は不要
         super().__init__(intents=intents)
         self._db_factory_override = db_factory
@@ -83,6 +85,7 @@ class JarvisDiscordClient(discord.Client):
         self._viewer_sweep_task: asyncio.Task[None] | None = None
         self._viewer_interview_task: asyncio.Task[None] | None = None
         self._staff_join_sweep_task: asyncio.Task[None] | None = None
+        self._notice_resync_task: asyncio.Task[None] | None = None
 
         # asyncpg 用 DB URL（postgresql+asyncpg:// → postgresql:// に正規化）
         raw_url = database_url or os.environ.get(
@@ -130,6 +133,60 @@ class JarvisDiscordClient(discord.Client):
             )
             return None
 
+    async def _tenant_ids_for_guild_any_purpose(self, guild_id: str) -> list[int]:
+        """guild_id → 会社の番号（purpose は問わない・ADR-1095）。_resolve_tenant_id（customer 限定）は変えない。"""
+        db_factory = self._db_factory()
+        try:
+            async with db_factory() as session:  # type: ignore[misc]
+                result = await session.execute(
+                    # purpose は問わない（自社用サーバーの部屋も対象。ADR-1095）。列に出すのは漏れ止め試験に沿うため
+                    text("SELECT DISTINCT tenant_id, purpose FROM public.tenant_discord_config WHERE guild_id = :gid"),
+                    {"gid": guild_id},
+                )
+                return sorted({int(r[0]) for r in result.fetchall()})
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[discord-gateway] 会社の逆引き失敗(notice) guild_id=%s: %s", guild_id, exc)
+            return []
+
+    async def _resync_notice_rooms(self, guild_id: str) -> None:
+        """そのサーバーの会社の知らせの送り先の名前を Discord にそろえる。失敗は警告だけ（落とさない）。"""
+        bot_token = os.environ.get("DISCORD_BOT_TOKEN") or None
+        for tenant_id in await self._tenant_ids_for_guild_any_purpose(guild_id):
+            try:
+                n = await notice_room_sync.resync_tenant(self._db_factory(), tenant_id, bot_token)
+                if n:
+                    logger.info("[discord-gateway] notice room names resynced tenant_id=%d rows=%d", tenant_id, n)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("[discord-gateway] notice room resync failed tenant_id=%d: %s", tenant_id, exc)
+
+    async def _resync_all_notice_rooms(self) -> None:
+        """起動時に1回。止まっていた間の変更を拾う。"""
+        bot_token = os.environ.get("DISCORD_BOT_TOKEN") or None
+        db_factory = self._db_factory()
+        try:
+            async with db_factory() as session:  # type: ignore[misc]
+                result = await session.execute(
+                    text("SELECT DISTINCT tenant_id, purpose FROM public.tenant_discord_config"
+                         " WHERE guild_id IS NOT NULL AND guild_id <> ''")
+                )
+                tenant_ids = sorted({int(r[0]) for r in result.fetchall()})
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[discord-gateway] notice resync 起動時の会社一覧失敗: %s", exc)
+            return
+        for tenant_id in tenant_ids:
+            try:
+                await notice_room_sync.resync_tenant(self._db_factory(), tenant_id, bot_token)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("[discord-gateway] notice resync(起動時) failed tenant_id=%d: %s", tenant_id, exc)
+
     # --- lifecycle hooks -------------------------------------------------
 
     async def setup_hook(self) -> None:
@@ -147,6 +204,8 @@ class JarvisDiscordClient(discord.Client):
             self._viewer_interview_task.cancel()
         if self._staff_join_sweep_task is not None and not self._staff_join_sweep_task.done():
             self._staff_join_sweep_task.cancel()
+        if self._notice_resync_task is not None and not self._notice_resync_task.done():
+            self._notice_resync_task.cancel()
         await self.reaction_writer.close()
         await close_redis()
         await super().close()
@@ -171,6 +230,8 @@ class JarvisDiscordClient(discord.Client):
             self._viewer_interview_task = asyncio.create_task(self._viewer_interview_loop())
         if self._staff_join_sweep_task is None:
             self._staff_join_sweep_task = asyncio.create_task(self._staff_join_sweep_loop())
+        if self._notice_resync_task is None:
+            self._notice_resync_task = asyncio.create_task(self._resync_all_notice_rooms())
 
     async def _staff_join_sweep_loop(self) -> None:
         """持ち主のいないスタッフ登録の個室を、起動時に1回・その後24時間ごとに片付ける（失敗は警告のみ）。"""
@@ -235,6 +296,18 @@ class JarvisDiscordClient(discord.Client):
                     exc,
                     exc_info=True,
                 )
+
+    async def on_guild_channel_update(
+        self, before: discord.abc.GuildChannel, after: discord.abc.GuildChannel
+    ) -> None:
+        """部屋の名前が変わったとき、知らせの送り先の名前をそろえる（ADR-1095）。名前が同じなら何もしない。"""
+        if getattr(before, "name", None) == getattr(after, "name", None):
+            return
+        await self._resync_notice_rooms(str(after.guild.id))
+
+    async def on_webhooks_update(self, channel: discord.abc.GuildChannel) -> None:
+        """Webhook が付け替えられたとき、同じくそろえる。"""
+        await self._resync_notice_rooms(str(channel.guild.id))
 
     async def on_guild_channel_delete(self, channel: discord.abc.GuildChannel) -> None:
         """チケットチャンネル削除時: ticket-start を再表示し lead の部屋番号を消す。"""

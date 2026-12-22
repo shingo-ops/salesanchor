@@ -266,11 +266,15 @@ def build_plan(
     bot_role_ids: Any,
     app_roles: list[dict[str, Any]] | None = None,
     notice_links: list[dict[str, Any]] | None = None,
+    notice_rooms: dict[str, dict[str, Any] | None] | None = None,
 ) -> dict[str, Any]:
     """設計図と Discord の今の姿の差を出す。Discord の返事そのものを受ける純粋な関数。
 
     app_roles: アプリの役割（id・name・color・discord_role_id）。None なら今までと同じ結果（第2段 2a-2）。
     notice_links: 知らせの送り先の行（blueprint_key・event_types・is_active）。None なら今までと同じ結果（第2段 2c）。
+    notice_rooms: 知らせの部屋の key → {"channel_id","name"}（Webhook から引いた今の部屋）。引けなければ None。
+        渡すと、その部屋は番号と名前を差し替えて照合し、名前を戻す PATCH も作り直しも出さない（ADR-1095・K4）。
+        引数なし（None）なら今までと同じ結果。
     """
     guild_id = str(guild_id)
     bot_ids = {str(i) for i in bot_role_ids}
@@ -609,6 +613,13 @@ def build_plan(
         parent_name = bp_cats[ch.category].name if ch.category else None
         found = None
         problem = None
+        if notice_rooms is not None and ch.key in notice_rooms:
+            room = notice_rooms[ch.key]
+            if room is None:
+                chan_ref[ch.key] = None
+                emit(2, _row("update_channel", ch.key, ch.name, None, None, None), "notice_room_unresolved")
+                continue
+            ch = ch.model_copy(update={"discord_id": str(room["channel_id"]), "name": str(room["name"])})
         if ch.discord_id:
             found = next((c for c in d_chans if str(c.get("id")) == ch.discord_id), None)
             if found is None:
