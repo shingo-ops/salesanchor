@@ -1,7 +1,7 @@
 # 設計 — Discord「知らせの送り先」の表をページに収める
 
 版: 第1版 2026-12-22 22:14 JST・Claude Opus（設計担当）
-根拠: [recon.md](recon.md)
+根拠: docs/handoff/discord-webhook-table-fit/recon.md
 PO の決定: 2026-12-22「1,3のハイブリッド」。表をページに収め（案1）、Discord のページも広げる（案3）。
 前の作業: docs/handoff/discord-menu-cleanup/design.md（#5944）。この作業で表を通知設定から自社用タブへ移したが、ページが狭くなったことを確かめていなかった。今回はその直し。
 
@@ -99,7 +99,7 @@ PO の決定: 2026-12-22「1,3のハイブリッド」。表をページに収�
 - 列の幅は tokens.css の `--col-width-url` が正本。
 - 「…」にする仕組みは DataTable の `ellipsis` が正本。この画面の中に独自の省略の書き方を残さない。
 - ページの幅は `frontend/src/pages/admin/discord-config.css` の `.dc-page` 1か所だけ。
-- 守り手: CI の ADR-067 チェック（色・寸法の直書きを止める）と、この画面を直すときの設計担当（Claude Opus）。
+- 守り手: .github/workflows/design-token-guard.yml（CI の ADR-067 チェック。色・寸法の直書きを止める）と、この画面を直すときの設計担当（Claude Opus）。
 
 ## 10. 設計審査（Architect・同じ AI の自己審査）
 
