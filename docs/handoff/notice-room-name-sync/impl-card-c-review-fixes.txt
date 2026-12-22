@@ -1,0 +1,49 @@
+実装カード C: PR 5957 の審査で出た直し（ADR-1095）
+発行: Claude Opus（設計担当）2026-12-23。PO の実装承認は 2026-12-23「1」の範囲内（同じテーマの直し）。
+
+手順0 準備
+- git fetch origin release/notice-room-name-sync-impl
+- bash scripts/new-worktree.sh release/notice-room-name-sync-impl --claude で場所を作り、そこで作業する。
+- ./scripts/dev/executor-preflight.sh を流す。
+- git log -1 が 1ec414652 以降であることを確かめる。
+
+手順1 画面のカードを金型にする（審査の指摘3）
+- frontend/src/pages/admin/DiscordWebhookChannelsSection.tsx:229 の
+  <div className="dc-dest-card" data-testid={`dest-card-${channel.id}`}> を
+  <Card density="compact" data-testid={`dest-card-${channel.id}`}> にし、閉じタグも </Card> にする。
+- Card は frontend/src/components/Card.tsx の金型。import は同じファイルの他の金型の import と同じ書き方（相対パス）にそろえる。
+- frontend/src/pages/admin/discord-config.css の .dc-dest-card のかたまり（padding・border・border-radius の3行）を消す。
+  .dc-dest-list・.dc-dest-head・.dc-dest-name は残す。
+- 色・大きさの直値を足さない。新しい CSS 変数を作らない。
+
+手順2 URL だけの変更でも部屋の名前を入れる（審査の指摘4・設計 §3-3 手順4 にそろえる）
+- backend/app/routers/notifications.py の
+      elif wants_url and locked is None:
+          # URL だけの変更: 新しい部屋の今の名前を入れる（K3）
+          update_data["channel_name"] = room.name
+  を
+      elif wants_url and room is not None:
+          # URL だけの変更: 新しい部屋の今の名前を入れる（K3・登録の有無を問わない。§3-3 手順4）
+          update_data["channel_name"] = room.name
+  にする。room が引けないときは今のまま先の分岐で 422/502 になる。その動きは変えない。
+- backend/tests/test_notice_room_sync.py に試験を1つ足す:
+  登録していないサーバーの部屋へ URL だけ替えたとき、channel_name が新しい部屋の名前になり、Discord への名前変更（PATCH）は呼ばれない。
+
+手順3 API の型の書類を作り直す（CI「API contract is up to date」が赤）
+- cd backend && ENVIRONMENT=test python -m tools.export_openapi ../frontend/api-contract/openapi.json
+- CI の同じ検査が他のファイル（生成した型など）も見ているなら、.github/workflows の該当ジョブの手順を読んで、同じ手順で作り直す。
+
+手順4 試験
+- backend: pytest backend/tests/test_notice_room_sync.py backend/tests/test_realtime_topics.py
+- frontend: 関係する試験（DiscordWebhookChannelsSection.test.tsx・batch3dPages.test.tsx）と lint・stylelint。
+- 落ちたら直す。設計に無い判断が要るなら NEEDS_DECISION: で止まる。
+
+手順5 commit と push
+- commit は2つに分ける（画面と backend・型の書類）。メッセージは英語。
+- push は git -C <作業場所の絶対パス> push -u origin release/notice-room-name-sync-impl を単独で流す。
+
+報告
+- 変えたファイルの一覧（git diff --stat 1ec414652..HEAD）
+- 試験の結果（件数・合否）
+- push した HEAD の SHA
+- 最後の行は DONE: / BLOCKED: / NEEDS_DECISION:
