@@ -44,6 +44,7 @@ from app.services.discord_blueprint import (
 )
 from app.services.discord_blueprint_apply import apply_plan
 from app.services.discord_rest import DiscordAPIError, discord_api_request
+from app.services.notice_room_sync import RoomUnresolved, resolve_room
 from app.services.staff_join import RECEPTION_CHANNEL_KEY, ensure_reception_button
 
 logger = logging.getLogger(__name__)
@@ -315,12 +316,29 @@ async def _read_and_plan(db: AsyncSession, guild_id: str, blueprint: Blueprint, 
     app_roles = [dict(r) for r in app_result.mappings().all()]
     # 知らせの送り先（第2段 2c）。表が無い会社（新しい会社）はつなぎの段を出さない
     notice_links: list[dict[str, Any]] | None = None
+    notice_rooms: dict[str, dict[str, Any] | None] | None = None
     if await _notice_table_exists(db):
         notice_result = await db.execute(
-            text("SELECT blueprint_key, event_types, is_active FROM notification_channels ORDER BY id")
+            text("SELECT id, blueprint_key, channel_name, webhook_url, event_types, is_active "
+                 "FROM notification_channels ORDER BY id")
         )
-        notice_links = [dict(r) for r in notice_result.mappings().all()]
-    return build_plan(blueprint, roles, channels, guild_id, bot_role_ids, app_roles=app_roles, notice_links=notice_links)
+        notice_rows = [dict(r) for r in notice_result.mappings().all()]
+        notice_links = [
+            {k: r[k] for k in ("blueprint_key", "event_types", "is_active")} for r in notice_rows
+        ]
+        # 知らせの部屋は Webhook から今の部屋を引き、番号と名前で照合する（ADR-1095・K4）
+        notice_rooms = {}
+        for r in notice_rows:
+            key = r.get("blueprint_key")
+            if key not in NOTICE_ROOMS:
+                continue
+            try:
+                room = await resolve_room(r.get("webhook_url"), bot_token)
+                notice_rooms[key] = {"channel_id": room.channel_id, "name": room.name}
+            except RoomUnresolved:
+                notice_rooms[key] = None
+    return build_plan(blueprint, roles, channels, guild_id, bot_role_ids, app_roles=app_roles,
+                      notice_links=notice_links, notice_rooms=notice_rooms)
 
 
 # ---------------------------------------------------------------- 反映（便3b）
