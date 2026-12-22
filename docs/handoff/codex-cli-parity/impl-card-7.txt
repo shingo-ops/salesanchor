@@ -1,0 +1,71 @@
+CARD-CODEX-CLI-PARITY-IMPL-07
+読んだ節: docs/handoff/design-partner-card-ops/guards/00-common.md の 0.共通（cd始まり・1手順1コマンド・上限付き出力・commit後の git log 確認・プレースホルダなし）を照合済み
+
+受領確認
+  最初の応答で「受領。」と1行返してから開始する。
+
+停止時の報告
+  失敗した手順の番号と、画面に出たエラー出力の全文を Bash の printf で出してから停止する。
+  見張りに止められたら言い換えず、BLOCKED: で始まる1行を printf で出して停止する。
+  設計に書いていないことを決める必要が出たら、NEEDS_DECISION: で始まる1行を printf で出して停止する。
+
+前提
+  承認: PO 2026-12-23「2」（確かめを飛ばす指定も止める。設計から合流まで）。マージ前の審査役の指摘の直し。
+  正本: origin/release/codex-cli-parity-3 の docs/handoff/codex-cli-parity/design.md の §12-4（F9〜F12、G1b・G4b、K13b・K14b・K16b・K16c）。書く前に §12 を全部読む。12-2 の G1・G4 は 12-4 の G1b・G4b で置き換わっている。
+  触ってよい場所: tools/codex-cli/pre_tool_use_guard.py、tools/codex-cli/adapter.py、tools/codex-cli/tests/test_guard_skip_checks.py、tools/codex-cli/tests/test_adapter_messages.py の4つだけ。
+  触らない場所: tools/codex-cli/salesanchor.rules、hooks.global.json、hooks.repo.json、install.sh、permit_bridge.py、ほかの全部。
+
+手順0
+  cd /home/user/salesanchor && bash scripts/new-worktree.sh release/codex-cli-parity-3-impl7
+
+手順1
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl7 && git fetch origin release/codex-cli-parity-3
+
+手順2
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl7 && git merge origin/release/codex-cli-parity-3 --no-edit
+
+手順3
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl7 && grep -c "^### 12-4\." docs/handoff/codex-cli-parity/design.md
+
+期待する出力の説明
+  手順3は 1 であること。0 なら停止する。
+
+直す物
+  書き込みは Edit と Write の道具で行う（Bash の中に文を書かない）。
+  (1) pre_tool_use_guard.py の skips_checks と segment_skips_checks と commit_skips_checks と fetch_forces を §12-4 G1b のとおりに直す。語に分けるときは commenters を空にする（F10）。新しい import は足さない（shlex は入っている）。
+  (2) pre_tool_use_guard.py の evaluate・process・main を §12-4 G4b のとおりに直す。only が None のときの動きは1文字も変えない。deny_output と CW08 の文は変えない。
+  (3) adapter.py の run_guard に extra_args を足し、Bash の道の cw_guard の行だけを ("--only", "CW08") 付きにする（§12-4 G4b）。ほかの run_guard の呼び出しは変えない。
+  (4) tests/test_guard_skip_checks.py: K13 の並びに §12-4 K13b の9個を足す（3個目は Python の文字で "git commit -m \"title\n\nbody\" --no-verify"、2個目は 'git commit -m "a|b" -n'）。K14 の並びに K14b の5個を足す。K16c を1件足す（monkeypatch で guard.consume_write_receipt を呼ばれたら AssertionError を出す関数にする。command 'psql -c "insert into t values (1)"' の event で guard.evaluate(event, runner, only="CW08") が None、command "git commit -m x --no-verify" で "CW08"）。
+  (5) tests/test_adapter_messages.py: K16b を1件足す。K16 と同じ組み立てで、cw 用の python 台本が sys.argv[1:] を tmp_path の args.json に json で書いてから deny を出す。process_event が Denied を出した後、args.json の中身が ["--only", "CW08"] であることを確かめる。K16 の試験は変えない。
+
+手順4
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl7 && python3 -m pytest -q tools/codex-cli/tests 2>&1 | tail -8
+
+期待する出力の説明
+  手順4は落ちた件数が 0 で、通った件数が前の39件より増えていること。1件でも落ちたら停止する。
+
+手順5
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl7 && git diff --stat
+
+期待する出力の説明
+  手順5は触ってよい4つだけが出ること。ほかが出たら停止する。
+
+手順6
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl7 && git add tools/codex-cli/pre_tool_use_guard.py tools/codex-cli/adapter.py tools/codex-cli/tests/test_guard_skip_checks.py tools/codex-cli/tests/test_adapter_messages.py
+
+手順7
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl7 && git commit -m "fix: 確かめ飛ばしの判定を引用符を見て区切る形にし、作業場所では CW08 だけ見る（設計 12-4）"
+
+手順8
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl7 && git log --oneline -1
+
+手順9
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl7 && git push origin HEAD:release/codex-cli-parity-3
+
+手順10
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl7 && git ls-remote origin release/codex-cli-parity-3
+
+完了の報告
+  pytest の通った件数と落ちた件数、手順8の行、手順10の値を printf で出し、最後の行を DONE: で始める。PR は作らない。
+
+END OF CARD

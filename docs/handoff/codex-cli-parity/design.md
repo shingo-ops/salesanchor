@@ -256,7 +256,7 @@
 ## 12. 追補（2026-12-23）— 確かめを飛ばす指定を Codex でも止める（第3便）
 
 承認: PO 2026-12-23「2」（試し直しの前に、確かめを飛ばす指定も一覧から外す。設計から合流まで回す）。
-状態: 設計案・同じ AI（Opus）による審査で APPROVE（独立した第二者の審査ではない）。実装カードは `docs/handoff/codex-cli-parity/impl-card-6.txt`。
+状態: 設計案・同じ AI（Opus）による審査で APPROVE（独立した第二者の審査ではない）。実装カードは `docs/handoff/codex-cli-parity/impl-card-6.txt`。マージ前の審査役の指摘で 12-4 を足した（G1・G4・弊害は 12-4 が正）。
 
 ### 12-1. 事実（Opus が確かめた）
 
@@ -302,3 +302,44 @@
 
 - 試験の流し場所は §6 のとおり（CI に乗せない。クラウドで流し、Mac では pytest を流さない）。
 - K12（PO の実機の試し直し）はこの便の合流と反映の後に行う。
+
+### 12-4. 審査の指摘による直し（2026-12-23・第3便の2回目）
+
+マージ前の審査役（Opus・PR の head 2db32e62a）が REQUEST_CHANGES を出した。指摘を Opus が Mac で確かめ、次のとおり直す。12-2 の G1・G4・弊害は、この節の G1b・G4b・弊害b で置き換える（ほかの G は変えない）。
+
+事実（Opus が確かめた）:
+- F9 12-2 G1 は「先に `;`・`|`・`&&`・改行で区切ってから語に分ける」ため、引用符の中も区切る。`git commit -m "fix a; b" --no-verify` と、題と本文を改行で分けた説明文に `--no-verify` を付けた形を見逃す（審査役が関数を呼んで False を確認）。
+- F10 Python 標準の shlex.shlex(command, posix=True, punctuation_chars=True) で whitespace を「空白・タブ・\r」にすると、引用符の中の `;`・`|`・改行は語の中に残り、引用符の外の区切りは別の語（`&&`・`;`・`|`・`(`・`)`・`\n`）になる。ただし既定の commenters（`#`）のままだと `git commit -m x#y --no-verify` が `['git','commit','-m','x']` となり後ろを捨てる。commenters を空にすると捨てない（Mac の Python 3.14.3 で実測）。
+- F11 git は長い指定を一意な頭の文字だけでも受け付ける（Mac の git 2.39.3 で `git status --shor` と `git branch --show-curr` が通った）。`--no-verif`・`--amen` は見逃していた。
+- F12 adapter の Bash の道で見張りを全部（CW01〜CW05）呼ぶと、本店では1回の Bash で見張りが2回流れる（hooks.repo.json の分と adapter の分）。psql の書き込みの受け取り票は1回読むと消える（`tools/codex-cli/permit_bridge.py` の wait_for_receipt）ので、2回目が CW04 で止まる。また adapter は先頭の cd を外した命令を渡すため、票の鍵が合わない。12-2 の「弊害」はこれを書いていなかった。
+
+直し:
+- G1b skips_checks(command) は、命令全体を先に語に分けてから区切る。
+  - 語に分ける: `lexer = shlex.shlex(command, posix=True, punctuation_chars=True)`、`lexer.whitespace = " \t\r"`、`lexer.commenters = ""`、`list(lexer)`。ValueError（引用符が閉じていない等）のときは、今の区切り方（`re.split(r"&&|\|\||;|\||\n", command)` の区切りごとに split_words）に戻す。
+  - 区切る: 語のうち、全部の字が `;&|()` と改行のどれかでできている語（例 `&&`・`;`・`|`・`(`・`\n`）を区切りとし、区切りの間の語の並びごとに segment_skips_checks を呼ぶ。
+  - segment_skips_checks の先頭で飛ばす語を広げる: 「名前=値」の語、`env`・`sudo`・`command`・`builtin`・`exec`・`time`・`nohup`・`nice`・`xargs`、およびこれらの直後の「-」で始まる語。
+  - 「名前=値」の語で、名前が `GIT_CONFIG` で始まり、値（小文字にして）に `core.hookspath` を含むものがあれば真（環境変数での付け替え）。
+  - git の全体の指定に `--config-env` を足す。`--config-env` の次の語、または `--config-env=` の後ろが（小文字にして）`core.hookspath` で始まれば真。`--config-env` は次の語も飛ばす。
+  - commit: 値を次の語から取る字は今のまま m・F・C・c・t。値を語の中にだけ取る字 u・S を足す（その字より後ろはその語の値として見ず、次の語は飛ばさない）。例 `-uno` は u で止まるので n を拾わない。`-Sabc -n` は次の `-n` で真。
+  - 長い指定の省略: 「--」で始まる語の「=」より前を name とする。commit で `"--no-verify".startswith(name)` かつ len(name) >= 6、または `"--amend".startswith(name)` かつ len(name) >= 4 なら真。push・merge・pull の `--no-verify` も同じ（len >= 6）。fetch・pull の `--force` は `"--force".startswith(name)` かつ len(name) >= 4 なら真。
+  - config の読むだけの判定に足す: `--get-urlmatch`、および config の直後の語が `get` か `list`（新しい書き方）。
+- G4b adapter の Bash の道では、Codex 用の見張りを「CW08 だけ」の形で呼ぶ。
+  - adapter.py の run_guard に引数 `extra_args: Sequence[str] = ()` を足し、起動する命令を `[interpreter, str(path), *extra_args]` にする。ほかの呼び出しは変えない（既定の空のまま）。
+  - Bash の道の G4 の行を `run_guard(config.cw_guard, sys.executable, converted, owner, config.timeout_seconds, ("--only", "CW08"))` にする。
+  - pre_tool_use_guard.py の evaluate に引数 `only: str | None = None` を足す。`only == "CW08"` のときは、command が文字であることを確かめた直後に「tool_name が Bash で、skips_checks(command) が真で、is_salesanchor(command_target_dir(command, cwd), runner) が真なら "CW08"、それ以外は None」を返し、ほかの規則（CW01〜CW05、受け取り票）は見ない。process も only を受けて evaluate に渡す。
+  - main は sys.argv[1:] がちょうど `["--only", "CW08"]` のときだけ only="CW08" にする。それ以外の引数のときは今のまま全部を見る（引数は adapter だけが付ける。環境変数は使わない＝利用者の環境で見張りを弱められないようにするため）。
+  - 書き換え（apply_patch）の道と hooks.repo.json の呼び方は変えない。
+- 弊害b: 作業場所の Bash に新しく当たるのは CW08 だけ。CW01〜CW05 の当たり方は前と同じ。本店では CW08 を2回見る（同じ答えで、票を読まないため害はない）。
+- 限界（変えない・広げない）: `bash -c "…"` の文字の中、`nice -n 5` のように値を取る指定を前に付けた形、`GIT_CONFIG_GLOBAL` などで別の設定ファイルを読ませる形は見ない。リポジトリの core.hooksPath は作業場所の設定で、全体の設定より強いため、最後の形では飛ばせない。
+
+受け入れ基準（追加・置き換え）:
+
+| 基準 | 検証方法 |
+|------|---------|
+| K13b K13 の11個に加え、次の9個が CW08 になる: `git commit -m "fix a; b" --no-verify`／`git commit -m "a\|b" -n`／題と本文を改行で分けた説明文（`"title\n\nbody"`）に `--no-verify` を付けた commit／`git commit -m x#y --no-verify`／`git commit --no-verif -m x`／`git commit -Sabc -n -m x`／`git --config-env=core.hooksPath=HP commit -m x`／`GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x`／`(nohup git fetch -f origin main)` | pytest（`tools/codex-cli/tests/test_guard_skip_checks.py` の K13 の並びに足す） |
+| K14b K14 の8個に加え、次の5個が None になる: `git commit -uno -m x`／`git config get core.hooksPath`／`git config --get-urlmatch core.hooksPath x`／`git commit -m "a; git commit -n -m b"`／`git commit -m "fix #123"` | 同じ pytest（K14 の並びに足す） |
+| K16b adapter の Bash の道は、Codex 用の見張りを引数 `--only CW08` 付きで呼ぶ | pytest（test_adapter_messages.py。cw 用の台本が受け取った引数をファイルに書き、`--only` と `CW08` が入ることを確かめる。K16 の試験は、cw 用の台本が引数に関係なく deny を出すので今のままでよい） |
+| K16c evaluate(only="CW08") は、Sales Anchor での psql の書き込み命令に None を返し、受け取り票を読まない | pytest（test_guard_skip_checks.py。monkeypatch で consume_write_receipt を呼ばれたら失敗する関数にし、`psql -c "insert into t values (1)"` の event で None を確かめる。同じ関数で `git commit -m x --no-verify` は "CW08"） |
+| K17b K17 に加え、入れた見張りに `--only CW08` を付けて `git commit -m x --no-verify` を渡すと deny、付けずに渡しても deny | Opus が Mac で標準入力で渡して確かめる |
+
+- 状態: 12-4 は設計案・同じ AI（Opus）による審査で APPROVE（独立した第二者の審査ではない）。マージ前の審査役にもう一度見せる。実装カードは `docs/handoff/codex-cli-parity/impl-card-7.txt`。
