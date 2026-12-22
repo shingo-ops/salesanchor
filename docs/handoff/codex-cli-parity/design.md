@@ -252,3 +252,53 @@
 
 - 戻し方: bash tools/codex-cli/install.sh --restore <日時>（§8 と同じ）。
 - 片付け: 試し用の Draft PR #5945 を閉じ、枝 release/codex-smoke-test と作業場所を片付ける（K12 の試しの後）。
+
+## 12. 追補（2026-12-23）— 確かめを飛ばす指定を Codex でも止める（第3便）
+
+承認: PO 2026-12-23「2」（試し直しの前に、確かめを飛ばす指定も一覧から外す。設計から合流まで回す）。
+状態: 設計案・同じ AI（Opus）による審査で APPROVE（独立した第二者の審査ではない）。実装カードは `docs/handoff/codex-cli-parity/impl-card-6.txt`。
+
+### 12-1. 事実（Opus が確かめた）
+
+- F1 許可の一覧は先頭からの一致で判定し、引数の途中は見ない。当たった行のうち一番厳しい判定が勝つ（forbidden > prompt > allow）。出典: Context7 /openai/codex の codex-rs/execpolicy/README.md。よって `git commit -m x --no-verify` は2行目 `["git", "commit"]` に当たり allow になる。一覧だけでは「途中の指定」を止められない。
+- F2 Codex は Bash を含む全部の道具で、流す前に PreToolUse の見張りを呼ぶ。見張りが deny を返すと、許可の一覧が allow でも流れない。出典: Context7 /openai/codex の codex-rs/core/src/tools/registry.rs（apply_pre_tool_use）と codex-rs/hooks/src/events/pre_tool_use.rs。
+- F3 Codex 用の見張り `tools/codex-cli/pre_tool_use_guard.py` は、確かめを飛ばす指定・`--amend`・強制の取り込みを止めていない（evaluate 関数。CW01〜CW05 だけ）。
+- F4 作業場所（~/worktrees/salesanchor/ の下）で Codex が流す Bash には、この見張りが呼ばれていない。
+  - 見張りを Bash で呼ぶのは本店用の ~/salesanchor/.codex/hooks.json（`tools/codex-cli/hooks.repo.json` から入る）だけ。リポジトリが持つ .codex は config.toml だけで（git ls-tree の結果）、作業場所には hooks.json が無い。
+  - 全体用の ~/.codex/hooks.json（`tools/codex-cli/hooks.global.json`）は adapter.py を呼ぶ。adapter.py の Bash の道（process_event の `if tool_name == "Bash":` の塊）は worktree-only-guard と worktree-access-guard を呼ぶが、Codex 用の見張り（--cw-guard）は呼ばない。--cw-guard を使うのは書き換え（apply_patch）の道（run_patch_shared_guards）だけ。
+- F5 Claude 側の見張り（~/.claude/scripts と ~/.claude/hooks）にも --no-verify を止めるものは無い（grep 0件）。Claude 側は今回の対象外。
+- F6 リポジトリの確かめの置き場所は frontend/.husky（`frontend/package.json` の prepare が core.hooksPath を frontend/.husky にする）。husky の起動台本を通らないため、HUSKY=0 では飛ばせない。飛ばす道は「--no-verify / commit の -n」と「core.hooksPath の付け替え」。
+- F7 番号 CW06・CW07 は claim_handover.py が記録の番号として使っている（~/.codex/salesanchor/guard-events.jsonl に event handover / prune で出ている）。新しい規則は CW08 とする。
+- F8 リポジトリの中で --no-verify を使うのは試験の中の Python（`scripts/tests/run_rule_fixtures.py`・`scripts/tests/test_check_before_submit.py`）だけで、Bash の命令の文字には出ない。pytest を流す命令は止まらない。
+
+### 12-2. 直し（設計）
+
+- G1 `tools/codex-cli/pre_tool_use_guard.py` に規則 CW08 を足す。関数 skips_checks(command) を新しく作る。Bash の命令を、`&&`・`||`・`;`・`|`・改行で区切り、区切りごとに shlex で語に分ける（分けられないときは空白で分ける）。先頭の「名前=値」の語と `env` を飛ばし、最初の語の名前（パスの最後）が git の区切りだけを見る。git の後の全体の指定を飛ばし（`-C`・`-c`・`--git-dir`・`--work-tree`・`--namespace` は次の語も飛ばす。`--git-dir=…` の形は1語）、次の語を下位の命令とする。次のどれかなら真とする。
+  - 全体の指定の `-c` の値が core.hooksPath（大文字小文字を区別しない）で始まる。
+  - commit で、`--no-verify` か `--amend` がある。または「-」1つで始まる英字だけの語（例 `-nm`）の中で、値を取る字（m・F・C・c・t）より前に n がある。`-m`・`-F`・`-C`・`-c`・`-t`・`--message`・`--file`・`--template`・`--author`・`--date`・`--fixup`・`--squash`・`--trailer` の次の語は値として見ない。
+  - push・merge・pull で、`--no-verify` がある。
+  - fetch・pull で、`--force` か `-f` がある。または「-」1つの英字だけの語に f がある。または「-」で始まらない語が「+」で始まる（強制の取り込み）。
+  - config で、語のどれかが core.hooksPath（大文字小文字を区別しない）で、かつ `--get`・`--get-all`・`--get-regexp`・`-l`・`--list` のどれも無い。
+- G2 CW08 は Sales Anchor のときだけ当てる（is_salesanchor を、先頭の cd を読んだ後の場所 target_dir で確かめる）。evaluate の中では CW05 の permits の判定の後、psql の判定の前に置く。
+- G3 拒否の文。deny_output は今の英語の1文「Blocked by Sales Anchor guard CW08.」の後に、次の日本語を続ける（ほかの番号の文は変えない）: 「確かめ（hook）を飛ばす指定、直前の記録の書き換え（--amend）、強制の取り込みは使えません。指定を外して流し直してください。確かめで落ちたときは、落ちた理由を直してから記録し直します。」
+- G4 `tools/codex-cli/adapter.py` の Bash の道で、worktree-access-guard を呼ぶ行の直後に Codex 用の見張りを呼ぶ: `run_guard(config.cw_guard, sys.executable, converted, owner, config.timeout_seconds)`。書き換えの道と同じ呼び方。これで作業場所でも CW01〜CW05 と CW08 が Bash に当たる。
+- G5 許可の一覧（salesanchor.rules）は変えない。理由: F1 のとおり先頭一致では途中の指定を止められず、F2 のとおり見張りの deny が一覧の allow より先に効くため。
+- G6 docstring の「CW01--CW05」を「CW01--CW05 and CW08」に直す。
+- 選ばなかった案: 一覧に forbidden の行を足す案は、先頭の形（`git commit --no-verify`）しか止められず、~/.codex/rules は Sales Anchor 以外の作業にも効くため採らない。
+- 弊害: 作業場所の Bash にも CW04（psql の書き込みは受け取り票が要る）と CW05（permits）が当たるようになる。本店で既に当たっている決まりを作業場所にそろえるもので、Claude 側の決まりと同じ向き。止まる会話が増えたら K8 の数えで分かる（CW の拒否は guard-events.jsonl に出る）。
+- 限界: `bash -c "…"` のように別の殻の文字の中に書いた git は見ない（最初の語が git の区切りだけを見るため）。CW01〜CW05 と同じ限界で、今回は広げない。
+- 戻し方: bash tools/codex-cli/install.sh --restore <日時>。
+
+### 12-3. 受け入れ基準（第3便分）
+
+| 基準 | 検証方法 |
+|------|---------|
+| K13 次の11個が CW08 になる: `git commit -m x --no-verify`／`git commit -nm x`／`git commit --amend --no-edit`／`git commit -am x -n`／`git push --no-verify origin HEAD`／`git merge origin/main --no-edit --no-verify`／`git pull --no-verify origin main`／`git fetch --force origin main`／`git fetch origin +main:main`／`git -c core.hooksPath=/dev/null commit -m x`／`git config core.hooksPath /dev/null` | pytest（新しい試験 `tools/codex-cli/tests/test_guard_skip_checks.py`。evaluate に偽の runner を渡す） |
+| K14 次の8個は None になる: `git commit -m "fix: no-verify の記録"`／`git commit -m x`／`git commit -mnote`／`git merge origin/main --no-edit`／`git fetch origin main`／`git config --get core.hooksPath`／`git log --grep=--amend`／`grep -- --no-verify a.txt` | 同じ pytest |
+| K15 Sales Anchor でない場所では `git commit -m x --no-verify` が None になる | 同じ pytest（runner の remote を別のものにする） |
+| K16 adapter の Bash の道が Codex 用の見張りを呼び、その deny を Denied にする | pytest（`tools/codex-cli/tests/test_adapter_messages.py` に1件。cw_guard に「deny を出す小さな台本」を置き、作業場所での Bash の event で Denied と、文に CW08 が入ることを確かめる） |
+| K17 入れた後、Mac で、入れた見張りに作業場所での `git commit -m x --no-verify` の event を渡すと deny、`git commit -m x` は何も出ない | Opus が Mac で ~/salesanchor/.codex/hooks/pre_tool_use_guard.py に標準入力で event を渡して確かめる（pytest ではない） |
+| K18 既存の試験が全部通る | クラウドの Sonnet が pytest tools/codex-cli/tests を流した結果 |
+
+- 試験の流し場所は §6 のとおり（CI に乗せない。クラウドで流し、Mac では pytest を流さない）。
+- K12（PO の実機の試し直し）はこの便の合流と反映の後に行う。
