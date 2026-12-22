@@ -29,6 +29,9 @@ from app.auth.dependencies import (
 )
 from app.database import get_db
 from app.models import User
+from app.services import translation_errors
+from app.services.ai_assignment import AiAssignmentMissing
+from app.services.llm_budget import BudgetStatus
 from app.services.llm_errors import LLMConfigError, LLMParseError
 from app.services.message_translator import (
     BudgetExceededError,
@@ -147,21 +150,21 @@ async def outbound_preview(
             draft_text=body.draft_text,
             target_language=body.target_language,
         )
-    except BudgetExceededError:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="今月の翻訳上限に達しました",
-        )
-    except LLMConfigError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"翻訳サービス設定エラー: {exc}",
-        )
-    except LLMParseError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"翻訳失敗: {exc}",
-        )
+    except BudgetExceededError as exc:
+        # 予算の行が無い会社は「上限」ではなく「使えない」
+        raise translation_errors.http_error(
+            translation_errors.NOT_READY
+            if exc.status == BudgetStatus.NO_BUDGET_ROW
+            else translation_errors.BUDGET_EXCEEDED
+        ) from None
+    except translation_errors.TranslationFailure as exc:
+        raise translation_errors.http_error(exc.code) from None
+    except translation_errors.UnsupportedLanguage:
+        raise translation_errors.unsupported_language_error() from None
+    except (LLMConfigError, AiAssignmentMissing):
+        raise translation_errors.http_error(translation_errors.NOT_READY) from None
+    except LLMParseError:
+        raise translation_errors.http_error(translation_errors.FAILED) from None
 
     await reset_tenant_context(db, tenant_id)
     return OutboundPreviewResponse(

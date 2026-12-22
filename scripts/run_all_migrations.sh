@@ -1513,5 +1513,8 @@ run_sql migrations/20261201_100000_add_ops_guard_handout.sql
 # 在庫表の会社共通表示列・カスタム条件の構造（値の変更なし、ADR-1007）
 run_sql migrations/20261216_100000_add_inventory_shared_settings.sql
 
+# ADR-1058 追記・便2a: 会社ごとの翻訳の担当の表・翻訳の codex の選択肢・テナント1と4の行（冪等。ai_job_assignments の後に流す）
+run_sql migrations/20261223_100000_create_ai_job_tenant_assignments.sql
+
 # 実行済みの記録の集計（段5 5-3）。新しい手順は、この集計の行より上（上の run_ の並びの末尾）に足す。
 mr_report_summary

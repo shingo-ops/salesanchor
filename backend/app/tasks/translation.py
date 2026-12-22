@@ -10,21 +10,26 @@ ADR-110: 翻訳バックグラウンドタスク（Celery）。
 """
 
 import logging
+from typing import Any
 
 from app.auth.dependencies import clear_tenant_context, set_tenant_context
 from app.celery_app import celery_app
+from app.services.translation_errors import TranslationFailure
 
 logger = logging.getLogger(__name__)
+
+_MAX_RETRIES = 3
+_RETRY_COUNTDOWN_SECONDS = 60
 
 
 @celery_app.task(
     name="app.tasks.translation.translate_inbound_message",
     bind=True,
-    max_retries=3,
-    default_retry_delay=60,
+    max_retries=_MAX_RETRIES,
+    default_retry_delay=_RETRY_COUNTDOWN_SECONDS,
 )
 def translate_inbound_message(
-    self: object,
+    self: Any,
     tenant_id: int,
     table_ref: str = "meta_messages",
     message_id: str = "",
@@ -34,7 +39,8 @@ def translate_inbound_message(
     """単発の inbound 翻訳を実行して SSE 更新を通知する。
 
     gateway 側は保存後にこのタスクを enqueue するだけにし、
-    Gemini 呼び出しは worker 側へ寄せる。
+    AI の呼び出しは worker 側へ寄せる。混み合い・時間切れ・準備前は60秒おきに3回まで送り直す
+    （待つ間は worker の席を空ける。済んだ訳は飛ばすので二重に保存しない）。
     """
     import asyncio
 
@@ -50,6 +56,10 @@ def translate_inbound_message(
                 target_language=target_language,
             )
         )
+    except TranslationFailure as exc:
+        if not exc.retryable:
+            raise
+        raise self.retry(exc=exc, countdown=_RETRY_COUNTDOWN_SECONDS, max_retries=_MAX_RETRIES)
     finally:
         # Celery worker の asyncio ループ再利用に伴う
         # "Future attached to a different loop" を避ける。
@@ -85,21 +95,15 @@ async def _run_translate_inbound_message(
                 message_id=message_id,
                 message_text=message_text,
             )
+        except TranslationFailure as exc:
+            # 片方だけ済んだ時も画面に知らせる
+            if exc.saved_count:
+                await _publish_update(tenant_id, message_id)
+            raise
         finally:
             await clear_tenant_context(db)
 
-    try:
-        from app.services.sse_pubsub import publish_inbox_update
-
-        await publish_inbox_update(tenant_id)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning(
-            "[translation_task] SSE publish failed tenant=%s msg=%s: %s",
-            tenant_id,
-            message_id,
-            exc,
-            exc_info=True,
-        )
+    await _publish_update(tenant_id, message_id)
 
     return {
         "status": "ok",
@@ -114,6 +118,21 @@ async def _run_translate_inbound_message(
             else next(iter(results.values())).translated_text
         ) if results else "",
     }
+
+
+async def _publish_update(tenant_id: int, message_id: str) -> None:
+    try:
+        from app.services.sse_pubsub import publish_inbox_update
+
+        await publish_inbox_update(tenant_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "[translation_task] SSE publish failed tenant=%s msg=%s: %s",
+            tenant_id,
+            message_id,
+            exc,
+            exc_info=True,
+        )
 
 
 @celery_app.task(

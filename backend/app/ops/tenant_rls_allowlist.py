@@ -46,6 +46,11 @@ PUBLIC_TABLES_WITHOUT_RLS: dict[str, str] = {
     "llm_usage_events": (
         "AI の使用量の記録。会社が決まらない呼び出しもあるため会社番号は任意（backend/app/services/llm_budget.py）。運営が全社分を集計して読む。"
     ),
+    "ai_job_tenant_assignments": (
+        "会社ごとの AI の担当。書くのはスーパー管理者の口だけ、読むのは get_ai_assignment とスーパー管理者の口だけにする設計（ADR-1058 の追記）。"
+        "会社の画面からは読み書きしない。"
+    ),
+    "ai_job_assignment_history": "担当を変えた記録。tenant_id が空の行は全社の担当。スーパー管理者の口だけが読み書きする。",
     "data_deletion_logs": "運営のデータ削除の記録（backend/app/tasks/data_deletion.py が書く）。会社の画面からは読み書きしない。",
     "tenant_deletion_audit": "運営の会社削除の記録（backend/app/routers/super_admin_tenants.py が書く）。会社の画面からは読み書きしない。",
     "products_category_classification_backup": "移行で作った商品区分の控え。アプリは読み書きしない。",

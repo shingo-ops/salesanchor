@@ -102,6 +102,30 @@ _REVIEWED: dict[str, tuple[str, str]] = {
         "own_database",
         "db fixture が CREATE DATABASE（:102）。削除は db.cursor()（:415）",
     ),
+    "ops/test_ai_job_assignments_db.py::test_k_no_tenant_no_rows": (
+        "own_database",
+        "db fixture が CREATE DATABASE（:104）。削除は db.cursor()（:521）",
+    ),
+    "ops/test_ai_job_assignments_db.py::test_m_history_tenant_id_is_append_only": (
+        "own_database",
+        "db fixture が CREATE DATABASE（:104）。削除は db.cursor()（:577）",
+    ),
+    "ops/test_ai_job_assignments_db.py::test_n_deleting_tenant_removes_rows_but_keeps_history": (
+        "own_database",
+        "db fixture が CREATE DATABASE（:104）。削除は db.cursor()（:587）",
+    ),
+    "ops/test_ai_job_assignments_db.py::test_o_app_role_cannot_delete": (
+        "own_database",
+        "db fixture が CREATE DATABASE（:104）。文は拒否の確認で使い捨て DB 内（:630）",
+    ),
+    "test_translation_tenant_assignment_pg.py::test_k5_no_assignment_row": (
+        "own_database",
+        "env fixture が CREATE DATABASE した使い捨て DB。削除は env.run（その DB への接続）",
+    ),
+    "test_translation_tenant_assignment_pg.py::test_switch_rolls_back_everything_when_one_job_fails": (
+        "own_database",
+        "env fixture が CREATE DATABASE した使い捨て DB。削除は env.run（その DB への接続）",
+    ),
     "ops/test_ops_case_db.py::test_t6_app_cannot_change_read_count": (
         "own_database",
         "pg は _new_db（:135 → :91 CREATE DATABASE）。TRUNCATE は拒否の確認（:529）",

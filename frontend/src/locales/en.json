@@ -1414,8 +1414,12 @@
     "confirmBulkDelete": "Delete selected leads? This action cannot be undone.",
     "translate": "Translate",
     "translating": "Translating...",
-    "translationError": "Translation failed",
-    "translationBudgetExceeded": "Monthly translation limit reached",
+    "translationError": "Could not translate. Press the button again. If it keeps failing, tell your administrator",
+    "translationBudgetExceeded": "This month's translation limit has been reached. Tell your administrator",
+    "translationBusy": "Translation is busy. Wait a moment and press the button again",
+    "translationTimeout": "Translation took too long. Press the button again",
+    "translationNotReady": "Translation is not available right now. Tell your administrator",
+    "translationTooLong": "The text is too long to translate. Split it into shorter parts",
     "showOriginal": "Show original",
     "translatedBy": "AI Translation",
     "settings": {
@@ -4308,7 +4312,6 @@
       "modelLabel": "Model",
       "confidenceLabel": "Confidence",
       "editAriaLabel": "Edit English draft",
-      "previewError": "Failed to generate English translation",
       "confirmError": "Failed to send message"
     },
     "glossary": {
@@ -5515,7 +5518,17 @@
         "none": "—",
         "noHistory": "No changes yet",
         "userId": "ID {{id}}",
-        "unknownUser": "Unknown ID"
+        "unknownUser": "Unknown ID",
+        "tenantTitle": "Translation by company",
+        "tenantNone": "No company has its own assignment",
+        "colCompany": "Company",
+        "colTenantAi": "Current AI",
+        "switchToCodex": "Use ChatGPT",
+        "switchToGemini": "Back to Gemini",
+        "tenantModalTitle": "Change the translation AI for {{company}}",
+        "tenantConfirmText": "Change all three translation roles for {{company}} (inbound, inbound retry, outbound) from {{from}} to {{to}}. It takes effect from the next translation.",
+        "allCompanies": "All companies",
+        "companyId": "Company ID {{id}}"
       },
       "importTotal": "Total Imports",
       "importMessages": "Total Messages",
