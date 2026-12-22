@@ -130,10 +130,10 @@
 
 公式文書（2026-12-23 に確認）: https://developers.facebook.com/documentation/business-messaging/whatsapp/groups/pricing ／ https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing
 
-### 今のコード（origin/main）
+### 今のコード（origin/main `159380d66`）
 
-- `leads.assigned_to` は空を許す。新規リードの画面に担当の欄は無い。担当が空のリードの本番件数は未確認。
-- Sales Anchor からの返事は `meta_messages.sent_by_staff_id` に送った人が残る。今の画面は送った人の名前を出していない。
-- Messenger・Instagram をアプリの外から返した文（`backend/app/routers/webhook.py` の `_persist_echo_message`）には、誰が書いたかの記録が無い。
-- 見積書・請求書は PDF を保存するだけで、お客様へ送る機能は無い。`POST /quotes/{id}/send` は状態を変えるだけである。受信箱に付けられるのは画像だけ（`backend/app/routers/leads.py:2444`）。
+- `leads.assigned_to` は空を許す（`backend/app/services/tenant.py:376`）。新規リードの画面に担当の欄は無い。担当が空のリードの本番件数は未確認。
+- Sales Anchor からの返事は `meta_messages.sent_by_staff_id` に送った人が残る（`backend/app/routers/leads.py:2104`）。今の画面は送った人の名前を出していない。
+- Messenger・Instagram をアプリの外から返した文（`backend/app/routers/webhook.py:765` の `_persist_echo_message`）には、誰が書いたかの記録が無い。
+- 見積書・請求書は PDF を保存するだけで、お客様へ送る機能は無い。`POST /quotes/{id}/send` は状態を変えるだけである（`backend/app/routers/quotes.py:315`）。受信箱に付けられるのは画像だけ（`backend/app/routers/leads.py:2444`）。
 - お客様が開ける請求書の公開ページは無い。PayPal の受け取り用リンクは保存している（`backend/app/routers/invoices.py:1052-1073`）。
