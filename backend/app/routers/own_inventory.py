@@ -242,6 +242,11 @@ async def create_own_inventory(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="own_inventory_condition_unknown",
         )
+    if not await svc.product_is_visible(db, data.product_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="not_found:product",
+        )
     user_id = current_user.id
     try:
         result = await db.execute(

@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.auth.dependencies import get_current_tenant, get_current_user, set_tenant_context
 from app.database import get_db
 from app.main import app
+from app.services import own_inventory_svc as svc
 from tests.rls_bootstrap import _apply_migration, bootstrap_tenant_schema
 
 ADMIN_PG_URL = os.getenv("RLS_ADMIN_DATABASE_URL") or os.getenv("TEST_PG_URL")
@@ -84,6 +85,8 @@ async def _setup_database(admin_engine) -> dict[str, int]:
     async with admin_engine.begin() as conn:
         await conn.execute(text("ALTER TABLE public.conditions RENAME TO line_conditions"))
     await _apply_migration(admin_engine, "20260925_010000_conditions_add_match_type.sql")
+    # 本番と同じ商品の見え方の制限（共通の商品と自社の商品だけが見える）
+    await _apply_migration(admin_engine, "20260626_130000_force_rls_public_products.sql")
     async with admin_engine.begin() as conn:
         await conn.execute(text("ALTER TABLE public.line_conditions ADD COLUMN IF NOT EXISTS tenant_id INTEGER"))
         await conn.execute(
@@ -494,3 +497,125 @@ async def test_search_treats_percent_and_underscore_as_text():
         assert await found("oi-4") == ["OI-4"]
         assert await found("psa") == ["OI-4"]
         assert await found("100") == ["OI-4", "OI-3"]  # id の大きい順
+
+
+# (13)
+async def test_create_rejects_product_invisible_to_the_tenant():
+    async with _env() as env:
+        env.products["OI-B"] = (
+            await env.sql(
+                "INSERT INTO public.products (product_code, name, tenant_id) "
+                "VALUES ('OI-B', 'B だけの商品', :t) RETURNING id",
+                {"t": _B},
+            )
+        )[0][0]
+
+        env.as_tenant(_A)
+        hidden = await _create(env, code="OI-B")
+        assert (hidden.status_code, hidden.json()["detail"]) == (404, "not_found:product")
+        missing = await env.client.post(_URL, json={"product_id": 999999, "condition": "Case"})
+        assert (missing.status_code, missing.json()["detail"]) == (404, "not_found:product")
+        assert await env.rows(_A) == []
+
+        env.as_tenant(_B)
+        own = await _create(env, code="OI-B")
+        assert own.status_code == 201, own.text
+
+
+async def _stock(env: Env) -> list:
+    return await env.sql(f"SELECT physical_qty, reserved_qty FROM tenant_{_A}.own_inventory")
+
+
+# (14)
+async def test_concurrent_reserve_and_edit_keep_reserved_within_stock():
+    async with _env() as env:
+        url = f"{_URL}/{(await _create(env)).json()['id']}"
+        reserved, edited = await asyncio.gather(
+            env.client.post(f"{url}/reserve", json={"qty": 4}),
+            env.client.patch(url, json={"physical_qty": 3}),
+        )
+        # どちらが先でも、後の方が断られる
+        assert (reserved.status_code, edited.status_code) in ((204, 422), (422, 200))
+        stock = await _stock(env)
+        assert stock == ([(5, 4)] if reserved.status_code == 204 else [(3, 0)])
+        assert all(reserved_qty <= physical for physical, reserved_qty in stock)
+
+
+# (15)
+async def test_concurrent_reserve_and_delete_never_drop_a_reservation():
+    async with _env() as env:
+        url = f"{_URL}/{(await _create(env)).json()['id']}"
+        reserved, deleted = await asyncio.gather(
+            env.client.post(f"{url}/reserve", json={"qty": 4}),
+            env.client.delete(url),
+        )
+        assert (reserved.status_code, deleted.status_code) in ((204, 409), (422, 204))
+        assert await _stock(env) == ([(5, 4)] if reserved.status_code == 204 else [])
+
+
+# (16)
+async def test_csv_commit_rejects_reservation_made_after_preview():
+    async with _env() as env:
+        row = (await _create(env)).json()
+        raw = _csv([[env.products["OI-1"], "", "", "Sealed box", "2", "", "active", "", ""]])
+        preview = (await _preview(env, raw)).json()
+        assert (preview["errors"], preview["updates"]) == ([], 1)
+
+        assert (await env.client.post(f"{_URL}/{row['id']}/reserve", json={"qty": 4})).status_code == 204
+        before = await env.rows()
+        response = await _commit(env, raw, preview["digest"])
+        assert (response.status_code, response.json()["detail"]) == (422, "own_inventory_csv_has_errors")
+        assert await env.rows() == before
+
+
+# (17)
+async def test_csv_commit_failing_midway_leaves_no_csv_row():
+    async with _env() as env:
+        first, second = env.products["OI-1"], env.products["OI-2"]
+        raw = _csv([
+            [first, "", "", "Case", "1", "", "active", "", ""],
+            [second, "", "", "Case", "1", "", "active", "", ""],
+        ])
+        digest = (await _preview(env, raw)).json()["digest"]
+        real_build_plan = svc.build_plan
+
+        async def build_then_collide(*args, **kwargs):
+            plan = await real_build_plan(*args, **kwargs)
+            assert [new["product_id"] for new in plan.inserts] == [first, second]
+            # 判定の後に、2行目と同じ組の行がほかから入る
+            await env.sql(
+                f"INSERT INTO tenant_{_A}.own_inventory (tenant_id, product_id, condition, physical_qty) "
+                "VALUES (:t, :p, 'Case', 9)",
+                {"t": _A, "p": second},
+            )
+            return plan
+
+        with patch.object(svc, "build_plan", build_then_collide):
+            response = await _commit(env, raw, digest)
+        assert (response.status_code, response.json()["detail"]) == (409, "duplicate:own_inventory")
+        left = await env.sql(f"SELECT product_id, physical_qty FROM tenant_{_A}.own_inventory")
+        assert left == [(second, 9)]
+        audit = await env.sql(f"SELECT count(*) FROM tenant_{_A}.audit_logs WHERE table_name = 'own_inventory'")
+        assert audit == [(0,)]
+
+
+# (18)
+async def test_concurrent_csv_commits_in_reverse_order_do_not_fail():
+    async with _env() as env:
+        ids = [env.products["OI-1"], env.products["OI-2"]]
+        lines = [[pid, "", "", "Case", "1", "", "active", "", ""] for pid in ids]
+        files = [_csv(lines), _csv(lines[::-1])]
+        digests = [(await _preview(env, raw)).json()["digest"] for raw in files]
+        real_build_plan = svc.build_plan
+        both_planned = asyncio.Barrier(2)
+
+        async def build_then_wait(*args, **kwargs):
+            plan = await real_build_plan(*args, **kwargs)
+            await asyncio.wait_for(both_planned.wait(), 30)  # 両方が「追加2行」と判定してから書き始める
+            return plan
+
+        with patch.object(svc, "build_plan", build_then_wait):
+            responses = await asyncio.gather(*(_commit(env, raw, d) for raw, d in zip(files, digests)))
+        assert sorted(r.status_code for r in responses) == [200, 409], [r.text for r in responses]
+        left = await env.sql(f"SELECT product_id, condition FROM tenant_{_A}.own_inventory ORDER BY product_id")
+        assert left == [(pid, "Case") for pid in sorted(ids)]

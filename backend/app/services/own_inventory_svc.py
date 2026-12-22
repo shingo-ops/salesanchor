@@ -110,6 +110,14 @@ async def lock_row(db: AsyncSession, tenant_id: int, own_inventory_id: int) -> d
     return dict(row) if row else None
 
 
+async def product_is_visible(db: AsyncSession, product_id: int) -> bool:
+    """この接続（会社の見え方の制限つき）から商品が見えるか。"""
+    result = await db.execute(
+        text("SELECT 1 FROM public.products WHERE id = :id"), {"id": product_id}
+    )
+    return result.first() is not None
+
+
 async def condition_options(db: AsyncSession, tenant_id: int) -> list[str]:
     """状態の選択肢。有効・配信対象・単品の目印でないもの。同じ名前は1つ。"""
     result = await db.execute(
@@ -395,4 +403,6 @@ async def build_plan(db: AsyncSession, tenant_id: int, raw: bytes, *, lock: bool
             plan.unchanged += 1
         else:
             plan.updates.append((old, new))
+    # 同時の取り込みが一意の索引で互いに待ち合わないよう、追加の順番をそろえる
+    plan.inserts.sort(key=lambda new: (new["product_id"], new["condition"]))
     return plan
