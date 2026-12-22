@@ -70,6 +70,16 @@
   box-shadow: var(--focus-ring-shadow);
 }
 
+/* appearance="pill": 横並びで折り返す丸い形（settings-ui-redesign design §3-2 C） */
+.comp-choice-card-group--pill {
+  flex-flow: row wrap;
+}
+
+.comp-choice-card--pill {
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--comp-badge-radius);
+}
+
 .comp-choice-card--disabled {
   opacity: var(--opacity-dim);
   cursor: not-allowed;

@@ -242,6 +242,64 @@ describe("MultiSelect", () => {
     });
   });
 
+  describe("layout=\"picker\"", () => {
+    function Picker({ initial }: { initial: string[] }) {
+      const [sel, setSel] = useState<string[]>(initial);
+      return (
+        <MultiSelect
+          layout="picker"
+          label="Supplier"
+          options={OPTIONS}
+          selected={sel}
+          onChange={setSel}
+          clearLabel="Clear"
+          allLabel="All"
+          countLabel={(n) => `${n} selected`}
+          searchPlaceholder="Search"
+          openLabel="Select"
+          doneLabel="Done"
+          selectedLabel={(n) => `${n} selected`}
+          noteLabel={(total, shown) => `${shown} of ${total}`}
+          noMatchLabel="No match"
+          chipRemoveLabel={(name) => `Remove ${name}`}
+          moreLabel={(n) => `+${n}`}
+          testId="ms"
+        />
+      );
+    }
+    const rowTexts = () => screen.getAllByTestId("ms-option").map((row) => row.textContent);
+
+    it("narrows the list by part of the name, case-insensitively", () => {
+      render(<Picker initial={[]} />);
+      fireEvent.click(screen.getByTestId("ms-open"));
+      fireEvent.change(screen.getByTestId("ms-search"), { target: { value: "AMM" } });
+      expect(rowTexts()).toEqual(["Gamma"]);
+      expect(screen.getByText("1 of 3")).toBeTruthy();
+      fireEvent.change(screen.getByTestId("ms-search"), { target: { value: "zzz" } });
+      expect(screen.getByText("No match")).toBeTruthy();
+    });
+
+    it("puts selected options first, and keeps the order while open", () => {
+      render(<Picker initial={["c"]} />);
+      fireEvent.click(screen.getByTestId("ms-open"));
+      expect(rowTexts()).toEqual(["Gamma", "Alpha", "Beta"]);
+      fireEvent.click(screen.getByTestId("ms-option-b"));
+      expect(rowTexts()).toEqual(["Gamma", "Alpha", "Beta"]);
+      fireEvent.click(screen.getByTestId("ms-done"));
+      fireEvent.click(screen.getByTestId("ms-open"));
+      expect(rowTexts()).toEqual(["Beta", "Gamma", "Alpha"]);
+    });
+
+    it("closes with done and shows the chips", () => {
+      render(<Picker initial={["a"]} />);
+      fireEvent.click(screen.getByTestId("ms-open"));
+      fireEvent.click(screen.getByTestId("ms-done"));
+      expect(screen.queryByTestId("ms-search")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Remove Alpha" }));
+      expect(screen.queryByTestId("ms-chips")).toBeNull();
+    });
+  });
+
   describe("layout=\"row\"", () => {
     function setupRow(selected: string[], onOpen = vi.fn()) {
       render(
