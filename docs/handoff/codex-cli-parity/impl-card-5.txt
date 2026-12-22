@@ -26,7 +26,9 @@ CARD-CODEX-CLI-PARITY-IMPL-05
 
 手順3
   cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl5 && git ls-tree --name-only HEAD .github/ | grep -c PULL_REQUEST_TEMPLATE.md
-  期待: 1
+
+期待する出力の説明
+  手順3は 1 であること。0 なら停止する。
 
 直す物
   書き込みは Edit の道具で行う（Bash の中に文を書かない）。
@@ -34,11 +36,15 @@ CARD-CODEX-CLI-PARITY-IMPL-05
 
 手順4
   cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl5 && grep -c 'PULL_REQUEST_TEMPLATE.md' tools/codex-cli/salesanchor-sol.md
-  期待: 1
+
+期待する出力の説明
+  手順4は 1 であること。0 なら停止する。
 
 手順5
   cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl5 && python3 -m pytest -q tools/codex-cli/tests 2>&1 | tail -5
-  期待: 落ちた件数 0
+
+期待する出力の説明
+  手順5は落ちた件数が 0 であること。1件でも落ちたら停止する。
 
 手順6
   cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl5 && git add tools/codex-cli/salesanchor-sol.md
@@ -57,3 +63,5 @@ CARD-CODEX-CLI-PARITY-IMPL-05
 
 完了の報告
   pytest の通った件数と落ちた件数、手順8の行、手順10の値を printf で出し、最後の行を DONE: で始める。PR は作らない。
+
+END OF CARD
