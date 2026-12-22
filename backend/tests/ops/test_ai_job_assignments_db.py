@@ -603,10 +603,18 @@ def test_o_app_role_cannot_delete(db):
         "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO salesanchor_app"
     )
     privilege = "SELECT has_table_privilege('salesanchor_app', %s, %s)"
-    # 前提の確認: 何もしなければ4つ付く
-    c.execute("CREATE TABLE public.zz_default_privilege_probe (id int)")
-    for name in ("SELECT", "INSERT", "UPDATE", "DELETE"):
-        assert _rows(db, privilege, ("public.zz_default_privilege_probe", name)) == [(True,)], name
+    # 前提の確認: 何もしなければ4つ付く（この接続の役割が public に作る表の、既定の権限の登録を読む）
+    defaults = _rows(
+        db,
+        "SELECT acl.privilege_type FROM pg_default_acl d"
+        " JOIN pg_namespace n ON n.oid = d.defaclnamespace"
+        " CROSS JOIN LATERAL aclexplode(d.defaclacl) acl"
+        " JOIN pg_roles grantee ON grantee.oid = acl.grantee"
+        " JOIN pg_roles owner ON owner.oid = d.defaclrole"
+        " WHERE n.nspname = 'public' AND d.defaclobjtype = 'r'"
+        " AND grantee.rolname = 'salesanchor_app' AND owner.rolname = current_user",
+    )
+    assert sorted(row[0] for row in defaults) == ["DELETE", "INSERT", "SELECT", "UPDATE"], defaults
 
     _apply_tenant_assignment_chain(db)
 
