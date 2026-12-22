@@ -197,3 +197,58 @@
 - 維持する仕組み: tools/codex-cli/ が正本。Mac の ~/.codex を直すときはここを直して install.sh で入れる（README に明記）。
 - 完了後の監視: K8 の数え（7日後）。止まりが出たら会話記録の文を見て、新しい種類なら見張りを足す。
 - 次フェーズへの引き継ぎ: Codex 会話の途中で起動場所を変える公式の方法が出たら、§3 の 5・7 を見直す。
+
+## 11. 追補（2026-12-23）— 実機の試しで止まった6件と、Codex 側の直し
+
+### 11-1. 止まりの記録（12/22〜12/23 の PO の実機の試し。試し用の枝 release/codex-smoke-test・Draft PR #5945）
+
+| # | 起きたこと | 原因（事実） | 根拠 | 直す所 |
+|---|-----------|-------------|------|-------|
+| 1 | cxsa が作った作業場所なのに「新しい作業場所が要る」と止まった | 案内（salesanchor-sol.md 11行目）に「cxsa が作った・引き継いだ作業場所はそのまま使う」が無く、AGENTS.md:34「作業前に必ず new-worktree.sh」と食い違って読める | `tools/codex-cli/salesanchor-sol.md` | §11-3 F1 |
+| 2 | PR を作る前に PR 本文の見張りで止まった（「対象ADR: 行が見つかりません」） | 案内に PR 本文の必須項目（`.github/pull_request_template.md` 起点）が無い。手順書を書いた Opus も渡し忘れた | Codex の報告（PO の貼り付け） | §11-3 F1 |
+| 3 | 引き継ぎ（12/22 22:08:45 JST、札の持ち主が別のタブから新しいタブへ移り、guard-events に CW06 の記録）の後、「新しいタブで cxsa codex-smoke-handoff を」と止まった | 1 と同じ（引き継いだ作業場所を使ってよいと案内に無い） | Codex の報告・札の記録 | §11-3 F1 |
+| 4 | 追加する1行の文面が指定されていないので止まった | 手順書を書いた Opus の書き漏れ。推測で書かずに止まるのは正しい動き | Codex の報告 | 直さない（手順書側の書き漏れ） |
+| 5 | commit は通った（12/23 03:27:40 JST）。push は提出前チェックの UI governance で止まった（03:28:09） | 試しの枝を作った9秒後から main が進み、77b36f637（NotificationsPage.tsx の変更）が枝に入っていない。遅れた枝を main と比べると、他の作業の変更を「戻している」ように見えて止まる。チェック自身も「この枝は main より遅れている。main を取り込んでから流す」と出していた | Codex の会話記録の push の出力 | §11-3 F1（push の前に取り込む） |
+| 6 | 取り込み「git merge --no-edit origin/main」が「ORIG_HEAD.lock: Operation not permitted」で失敗（04:19:35） | §11-2 のとおり、この順の命令は許可の一覧に当たらず、Codex の守り（workspace-write）の中で流れた。守りの中では作業場所の git の置き場所が書けない | §11-2 の再現と照合 | §11-3 F2 |
+
+- 付記（直さない）: 提出前チェックが記録を .git の下に書けず「Operation not permitted」と1行出る（`scripts/dev/check-before-submit.sh` 56行目）。記録は一時フォルダに残るので判定には影響しない。製品側の台本のため今回の対象外。
+
+### 11-2. 6件目の原因の確かめ（Opus が Mac で実行）
+
+- 守りの範囲: Codex の会話記録の permission_profile は「作業場所＝書ける、作業場所の .git＝読むだけ、それ以外＝読むだけ」。
+- 再現（codex sandbox を sandbox_mode="workspace-write" で動かし、空ファイルを置いて消す試し。作業場所 release-codex-cli-parity-2 で実行）:
+  - 作業場所の中: 置ける
+  - 作業場所専用の git の置き場所（~/salesanchor/.git/worktrees/<名前>、ORIG_HEAD.lock を置く所）: Operation not permitted
+  - 共通の git の置き場所の objects・refs/heads: Operation not permitted
+  - 作業場所専用の置き場所を書ける場所に足すと置ける。ただし共通の置き場所は書けないままで、取り込みに要る objects も書けないため、これだけでは直らない
+- commit が通った理由: 許可の一覧（~/.codex/rules/default.rules）に「git commit」が「守りの外で流してよい」とある。Codex の公式資料（codex-rs/prompts/templates/permissions/approval_policy/on_request.md）では、許可の一覧に当たる命令は守りの外で流れる。
+- codex execpolicy check の結果: 「git commit -m x」→ allow ／「git merge origin/main --no-edit」→ allow ／「git merge --no-edit origin/main」（Codex が実際に流した順）→ 当たる行なし ／「git fetch origin main」→ allow。
+- 許可の一覧は今リポジトリに無く、これまでの承認が積もった個人のファイル（他の作業場所の絶対パスを含む）。別の Mac に入れ直すと同じ動きにならない。
+
+### 11-3. 直し（設計）
+
+- F1 案内の書き足し（`tools/codex-cli/salesanchor-sol.md` の最後の行を、次の3段落に置き換える。文はこのまま使う）:
+  1. 「cxsa が作った作業場所、または cxsa で引き継いだ作業場所で起動しているときは、新しい作業場所を作らずにそのまま使います。別の作業場所が要るのは、今の作業場所と違うテーマを始めるときだけです。そのときは書き込まずに止まり、PO に「新しいタブで cxsa <作業名> を打ってください」と案内します。」
+  2. 「push の前に git fetch origin main と git merge origin/main --no-edit で main を取り込みます。提出前チェックが「main より遅れている」と出したときも、取り込んでから流し直します。」
+  3. 「PR は .github/pull_request_template.md を起点に本文を書き、「### 標準ワークフロー確認」「対象ADR:」「recon と設計のパス」「触るファイル:」「削除するファイル:」を埋めて、本文をファイルに書いてから gh pr create --draft で作ります。」
+- F2 許可の一覧をリポジトリに置く。新しいファイル tools/codex-cli/salesanchor.rules を作り、`tools/codex-cli/install.sh` の入れ先の表に1行足して ~/.codex/rules/salesanchor.rules に入れる（Codex は rules フォルダの *.rules を全部読む。公式資料 codex-rs/core/src/exec_policy.rs）。中身は次の4行だけ:
+  - prefix_rule(pattern=["git", "add"], decision="allow")
+  - prefix_rule(pattern=["git", "commit"], decision="allow")
+  - prefix_rule(pattern=["git", "fetch", "origin"], decision="allow")
+  - prefix_rule(pattern=["git", "merge", "origin/main"], decision="allow")
+  - 「git merge --no-edit origin/main」の順は4行目に当たらないので、F1 の2で順を「git merge origin/main --no-edit」に決めて案内する。
+  - 選んだ理由: 共通の git の置き場所を丸ごと書ける場所にすると、.git/hooks（流れる台本）まで書けてしまう。命令を4つに限って守りの外に出す方が範囲が狭い。add・commit・fetch は今の個人のファイルと同じ範囲で、増えるのは「origin/main の取り込み」を一覧に正式に入れることだけ。
+  - push は入れない（今の個人のファイルに既にあり、強制 push の扱いをここで広げないため）。
+- F3 個人の許可の一覧（default.rules）は変えない（他の作業の承認が入っているため。整理は別テーマ）。
+
+### 11-4. 受け入れ基準（追補分）
+
+| 基準 | 検証方法 |
+|------|---------|
+| K9 codex execpolicy check を salesanchor.rules で流し、「git merge origin/main --no-edit」「git add x」「git commit -m x」「git fetch origin main」の4つが allow、「git push origin x」と「git merge other」が当たる行なし | 反映後に Opus が Mac で流す（クラウドに codex が無いため） |
+| K10 install.sh --check が salesanchor.rules も比べ、入れた後に差分0件 | `tools/codex-cli/tests/test_install_check.py` に1件足す ＋ K7 と同じく Opus が流す |
+| K11 案内（salesanchor-sol.md）に §11-3 F1 の3段落が一字違わず入っている | PR の diff を審査役が照合 |
+| K12 遅れた枝で、Codex が取り込み→push→PR 作成まで止まらない | PO が実機で1回（手順は Opus が用意） |
+
+- 戻し方: bash tools/codex-cli/install.sh --restore <日時>（§8 と同じ）。
+- 片付け: 試し用の Draft PR #5945 を閉じ、枝 release/codex-smoke-test と作業場所を片付ける（K12 の試しの後）。

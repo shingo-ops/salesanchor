@@ -1,0 +1,76 @@
+CARD-CODEX-CLI-PARITY-IMPL-04
+読んだ節: docs/handoff/design-partner-card-ops/guards/00-common.md の 0.共通（cd始まり・1手順1コマンド・上限付き出力・commit後の git log 確認・プレースホルダなし）を照合済み
+
+受領確認
+  最初の応答で「受領。」と1行返してから開始する。
+
+停止時の報告
+  失敗した手順の番号と、画面に出たエラー出力の全文を Bash の printf で出してから停止する。
+  見張りに止められたら言い換えず、BLOCKED: で始まる1行を printf で出して停止する。
+  設計に書いていないことを決める必要が出たら、NEEDS_DECISION: で始まる1行を printf で出して停止する。
+
+前提
+  承認: PO 2026-12-23「本格的に導入するときに同様の停止がなくなるようにcodex側の設定を修正」。設計 §11-3 F1・F2。
+  正本: origin/release/codex-cli-parity-2 の docs/handoff/codex-cli-parity/design.md の §11。
+  作業ブランチ: release/codex-cli-parity-2 の続き（新しい作業場所の名前は release/codex-cli-parity-2-impl）。
+  触ってよい場所: tools/codex-cli/salesanchor-sol.md・tools/codex-cli/salesanchor.rules（新規）・tools/codex-cli/install.sh・tools/codex-cli/tests/test_install_check.py・tools/codex-cli/README.md だけ。
+
+手順0
+  cd /home/user/salesanchor && bash scripts/new-worktree.sh release/codex-cli-parity-2-impl
+
+手順1
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl && git fetch origin release/codex-cli-parity-2
+
+手順2
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl && git merge origin/release/codex-cli-parity-2 --no-edit
+
+手順3
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl && grep -c '## 11. 追補' docs/handoff/codex-cli-parity/design.md
+
+期待する出力の説明
+  1 であること。0 なら停止する。
+
+直す物
+  A. tools/codex-cli/salesanchor-sol.md の最後の行（「作業の途中で別の作業場所が要るときは、」で始まる行）を消し、
+     設計 §11-3 F1 の1・2・3 のかぎかっこの中の文を、かぎかっこを外して1段落ずつ（段落の間は空行1つ）置く。文は一字も変えない。
+  B. tools/codex-cli/salesanchor.rules を新しく作る。中身は設計 §11-3 F2 の prefix_rule の4行を、その順で1行ずつ。ほかの行は書かない。
+  C. tools/codex-cli/install.sh の TABLE の最後の行の後に、次の1行を足す。ほかの行は変えない。
+     ("salesanchor.rules", HOME / ".codex/rules/salesanchor.rules", False, None),
+  D. tools/codex-cli/tests/test_install_check.py の「差分: 10件」を「差分: 11件」に直す。
+  E. tools/codex-cli/README.md の「中身と入れ先」の節に、salesanchor.rules が ~/.codex/rules/salesanchor.rules に入り、git の add・commit・fetch・origin/main の取り込みを Codex の守りの外で流す許可の一覧であることを1行で書く。
+
+手順4
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl && bash -n tools/codex-cli/install.sh && echo syntax-ok
+
+手順5
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl && python3 -m pytest -q tools/codex-cli/tests 2>&1 | tail -20
+
+期待する出力の説明
+  落ちた件数が0件であること。zsh が無ければ apt-get で入れてから流す。
+
+手順6
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl && git status --porcelain | head -20
+
+期待する出力の説明
+  変わったファイルが「触ってよい場所」の5件だけであること（new-worktree.sh が作る active-work.d の未追跡1件は除く。add しない）。
+
+手順7
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl && git add tools/codex-cli/salesanchor-sol.md tools/codex-cli/salesanchor.rules tools/codex-cli/install.sh tools/codex-cli/tests/test_install_check.py tools/codex-cli/README.md
+
+手順8
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl && git commit -m "fix: Codex CLI の案内と許可の一覧で試しの止まりをなくす（設計 11-3）"
+
+手順9
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl && git log --oneline -3
+
+手順10
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl && git push origin HEAD:release/codex-cli-parity-2
+
+手順11
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-2-impl && git ls-remote origin release/codex-cli-parity-2
+
+報告の形
+  手順5の通った件数と落ちた件数、手順9の先頭の commit、手順11の値、git show --stat HEAD の出力を、Bash の printf で1件ずつ出す。
+  最後の行は DONE: か BLOCKED: か NEEDS_DECISION: で始める。
+
+END OF CARD
