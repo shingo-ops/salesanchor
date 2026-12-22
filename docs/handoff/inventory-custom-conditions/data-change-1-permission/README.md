@@ -38,11 +38,11 @@ SQLはDB全体の件数・IDを決め打ちしない。開始時の件数との�
 
 | 段 | 日時・実行者・SQL sha256・出力 |
 |---|---|
-| backup | 未実行 |
-| precheck | 未実行 |
-| dry-run | 未実行 |
-| apply | 未実行 |
-| verify | 未実行 |
+| backup | 2026-12-22 22:14:44 JST・Claude Opus（PO「1」の同意で実行）・`scripts/backup.sh`（prod1）→ `salesanchor_db_20261222_221055.sql.gz` 1.1G。22:10 の1回目（`salesanchor_db_20261222_220646.sql.gz` 1.1G）は手元台本の判定行の誤りで apply 前に停止し、本番へ書き込みなし |
+| precheck | 2026-12-22 22:04:07 JST（dry-run 前）/ 22:14 JST（apply 直前）・reader 鍵・`00_precheck_read.sql` sha256 `0a36956a75d5c89c4ec2a489608fdc63fa4d01a370ad2e8fdc4062d0510c590f`・`KEY_ROWS=0` |
+| dry-run | 2026-12-22 22:04 JST・PO「1」・`01_dryrun.sql` sha256 `58685c3b2a3bba008ae3533896bc2ebb30ef285a16fae706b12a74052e04c871`・`DRYRUN_OK`（1行 inventory.settings.manage を確認後 ROLLBACK）・直後の precheck `KEY_ROWS=0` |
+| apply | 2026-12-22 22:14:44〜22:14:49 JST・PO「1」（dry-run とは別承認）・`01_apply.sql` sha256 `23ed4bcfa842fb1cd73f5a6d57c62ae8e535dad7baf74779c520ae568fe8d760`・`APPLY_OK` |
+| verify | 2026-12-22 22:14:49 JST・reader 鍵・`02_verify_read.sql` sha256 `0a36956a75d5c89c4ec2a489608fdc63fa4d01a370ad2e8fdc4062d0510c590f`・`KEY_ROWS=1`・`inventory.settings.manage|inventory|settings_manage|在庫|在庫表の共有設定を管理`。手順5（管理者の保存で200）は未確認 |
 | rollback-dryrun | 未実行 |
 | rollback-backup | 未実行 |
 | rollback-apply | 未実行 |
