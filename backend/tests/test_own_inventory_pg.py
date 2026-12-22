@@ -25,7 +25,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.auth.dependencies import get_current_tenant, get_current_user, set_tenant_context
 from app.database import get_db
-from app.main import app
 from app.services import own_inventory_svc as svc
 from tests.rls_bootstrap import _apply_migration, bootstrap_tenant_schema
 
@@ -129,7 +128,9 @@ async def _setup_database(admin_engine) -> dict[str, int]:
 
 @asynccontextmanager
 async def _env():
-    control = create_async_engine(ADMIN_PG_URL, isolation_level="AUTOCOMMIT")
+    from app.main import app  # 先頭で読むと、名前で取り込む側が差し替え前の権限確認をつかむ
+
+    control =create_async_engine(ADMIN_PG_URL, isolation_level="AUTOCOMMIT")
     name = "own_inv_" + uuid.uuid4().hex[:12]
     async with control.connect() as conn:
         await conn.execute(text(f'CREATE DATABASE "{name}"'))

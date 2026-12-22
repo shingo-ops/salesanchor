@@ -7,6 +7,10 @@
  * 一覧をそのまま描く（浮かせられない場所＝Drawer の中で使う。design.md 4-1）。
  * layout="row"（便2・design.md 4-2）: 押せる1行。左にラベル／右に現在値／右端に「>」。
  * 選択はこの layout では行わない。押すと onOpen を呼ぶだけ（選択画面への入口）。
+ * layout="picker"（settings-ui-redesign design §3-2 A）: 閉じていれば1行（見出し・件数・開くボタン）と
+ * 外せる札（RemovableChips）。開くと検索欄・件数の注記・チェックの一覧・決定ボタン。
+ * 選んだ物を先に並べる（並びは開くたびに作り直し、開いている間は動かさない）。
+ * testid: 開く `${testId}-open`、検索 `${testId}-search`、決定 `${testId}-done`、行 `${testId}-option`
  *
  * ボタンの表示（popover）: 0件「{label}: {allLabel}」／1件 その選択肢の label／2件以上 countLabel(n)
  * 要約の表示（inline・row の現在値）: 0件 allLabel／1件以上 選んだ label をカンマ+半角スペースでつなぐ
@@ -25,7 +29,10 @@ import { useState } from "react";
 import { Button } from "./Button";
 import { Popover } from "./Popover";
 import { CheckboxControl } from "./CheckboxControl";
-import { ChevronRight } from "../constants/icons-base";
+import { TextFieldControl } from "./TextField";
+import { RemovableChips } from "./RemovableChips";
+import { ChevronRight, MagnifyingGlass } from "../constants/icons-base";
+import { ICON } from "../constants/iconSizes";
 import "./MultiSelect.css";
 
 export interface MultiSelectOption {
@@ -56,9 +63,19 @@ export interface MultiSelectProps {
   /** 選択肢の出し方。既定 "popover"（ボタンを押すと浮かぶ＝今までどおり）。
    *  "inline" は浮かせず、その場にチェックボックスを並べる（浮かせられない場所＝Drawer の中で使う）。
    *  "row" は押せる1行（選択画面への入口。design.md 4-2） */
-  layout?: "popover" | "inline" | "row";
+  layout?: "popover" | "inline" | "row" | "picker";
   /** layout="row" で行を押したときに呼ばれる */
   onOpen?: () => void;
+  /* 以下は layout="picker" だけが使う。文字は呼び出し側が t() で渡す */
+  searchPlaceholder?: string;
+  searchAriaLabel?: string;
+  openLabel?: string;
+  doneLabel?: string;
+  selectedLabel?: (n: number) => string;
+  noteLabel?: (total: number, shown: number) => string;
+  noMatchLabel?: string;
+  chipRemoveLabel?: (name: string) => string;
+  moreLabel?: (n: number) => string;
 }
 
 export function MultiSelect({
@@ -74,8 +91,20 @@ export function MultiSelect({
   testId,
   layout = "popover",
   onOpen,
+  searchPlaceholder,
+  searchAriaLabel,
+  openLabel,
+  doneLabel,
+  selectedLabel,
+  noteLabel,
+  noMatchLabel,
+  chipRemoveLabel,
+  moreLabel,
 }: MultiSelectProps) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  // picker を開いた時点で選ばれていた値。開いている間の並びはこれで固定する
+  const [pinned, setPinned] = useState<string[] | null>(null);
   const tid = (suffix: string): string | undefined => (testId ? `${testId}-${suffix}` : undefined);
   const namesByValue = allOptions ?? options;
   const resolveLabel = (v: string): string => namesByValue.find((o) => o.value === v)?.label ?? v;
@@ -120,6 +149,72 @@ export function MultiSelect({
       )}
     </label>
   ));
+
+  if (layout === "picker") {
+    const isOpen = pinned !== null;
+    const openPicker = () => { setQuery(""); setPinned(selected); };
+    const needle = query.trim().toLowerCase();
+    const ordered = isOpen
+      ? [...options.filter((o) => pinned.includes(o.value)), ...options.filter((o) => !pinned.includes(o.value))]
+      : [];
+    const shown = needle ? ordered.filter((o) => o.label.toLowerCase().includes(needle)) : ordered;
+    return (
+      <div className="comp-multiselect__picker">
+        <div className="comp-multiselect__picker-head">
+          <span className="comp-multiselect__inline-label">{label}</span>
+          <span className="comp-multiselect__picker-count">
+            {selected.length > 0 ? selectedLabel?.(selected.length) : null}
+          </span>
+          {!isOpen && (
+            <Button variant="secondary" size="sm" type="button" aria-expanded={false} onClick={openPicker} data-testid={tid("open")}>
+              {openLabel}
+            </Button>
+          )}
+        </div>
+        {isOpen ? (
+          <div className="comp-multiselect__picker-panel">
+            <div className="comp-multiselect__picker-search">
+              <MagnifyingGlass size={ICON.sm} aria-hidden="true" />
+              <TextFieldControl
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={searchPlaceholder}
+                aria-label={searchAriaLabel ?? searchPlaceholder}
+                data-testid={tid("search")}
+              />
+            </div>
+            <div className="comp-multiselect__picker-note">{noteLabel?.(options.length, shown.length)}</div>
+            <div className="comp-multiselect__picker-list">
+              {shown.length === 0 ? (
+                <div className="comp-multiselect__empty">{options.length === 0 ? emptyLabel ?? noMatchLabel : noMatchLabel}</div>
+              ) : shown.map((o) => (
+                <label key={o.value} className="comp-multiselect__option" data-testid={tid("option")}>
+                  <CheckboxControl
+                    checked={selected.includes(o.value)}
+                    onChange={() => toggle(o.value)}
+                    data-testid={tid(`option-${o.value}`)}
+                  />
+                  <span className="comp-multiselect__option-text">{o.label}</span>
+                </label>
+              ))}
+            </div>
+            <Button variant="secondary" size="sm" type="button" onClick={() => setPinned(null)} data-testid={tid("done")}>
+              {doneLabel}
+            </Button>
+          </div>
+        ) : (
+          <RemovableChips
+            items={selected.map((value) => ({ value, label: resolveLabel(value) }))}
+            onRemove={toggle}
+            removeLabel={(name) => chipRemoveLabel?.(name) ?? name}
+            moreLabel={(n) => moreLabel?.(n) ?? String(n)}
+            testId={tid("chips")}
+          />
+        )}
+      </div>
+    );
+  }
 
   if (layout === "row") {
     return (
