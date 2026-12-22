@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.auth.dependencies import set_tenant_context
 from app.services.secretary_resolve import resolve_names
-from tests.rls_bootstrap import bootstrap_tenant_schema
+from tests.rls_bootstrap import bootstrap_tenant_schema, public_bootstrap_lock
 
 _RLS_DB_URL: Optional[str] = os.getenv("RLS_TEST_DATABASE_URL")
 _ADMIN_URL: str = os.getenv(
@@ -28,6 +28,8 @@ _ADMIN_URL: str = os.getenv(
 _MIGRATION = (
     Path(__file__).resolve().parents[2] / "migrations" / "20261101_120000_enable_secretary_chat_tenant4.sql"
 )
+_MIGRATION_TENANT1 = _MIGRATION.parent / "20261223_110000_enable_secretary_chat_tenant1.sql"
+_TENANT1_ROW = "WHERE tenant_id = 1 AND feature_key = 'secretary_chat'"
 _TENANT_A = 9561
 _TENANT_B = 9562
 
@@ -130,3 +132,47 @@ async def test_migration_twice_does_not_fail(admin_engine):
             )
         ).scalar_one()
     assert n == 1
+
+
+@pytest.mark.asyncio(loop_scope="module")
+async def test_tenant1_migration_twice_adds_one_enabled_row(admin_engine):
+    prereq = (_MIGRATION.parent / "20260627_120000_add_tenant_features_table.sql").read_text(encoding="utf-8")
+    sql = _MIGRATION_TENANT1.read_text(encoding="utf-8")
+    async with public_bootstrap_lock(admin_engine), admin_engine.connect() as conn:
+        pg = (await conn.get_raw_connection()).driver_connection
+        tx = pg.transaction()
+        await tx.start()
+        try:  # 共有の DB に行を残さないよう、1 つの取引の中で流して最後に取り消す
+            await pg.execute(prereq)
+            await pg.execute("SELECT set_config('app.is_operator', 'true', true)")
+            # 始めから行があると確かめにならないので、その 1 行だけを先に除く
+            await pg.execute(f"DELETE FROM public.tenant_features {_TENANT1_ROW}")
+            await pg.execute(sql)
+            await pg.execute(sql)
+            rows = await pg.fetch(f"SELECT enabled FROM public.tenant_features {_TENANT1_ROW}")
+            assert [r["enabled"] for r in rows] == [True]
+        finally:
+            await tx.rollback()
+
+
+@pytest.mark.asyncio(loop_scope="module")
+async def test_tenant1_migration_keeps_disabled_row(admin_engine):
+    prereq = (_MIGRATION.parent / "20260627_120000_add_tenant_features_table.sql").read_text(encoding="utf-8")
+    sql = _MIGRATION_TENANT1.read_text(encoding="utf-8")
+    async with public_bootstrap_lock(admin_engine), admin_engine.connect() as conn:
+        pg = (await conn.get_raw_connection()).driver_connection
+        tx = pg.transaction()
+        await tx.start()
+        try:
+            await pg.execute(prereq)
+            await pg.execute("SELECT set_config('app.is_operator', 'true', true)")
+            await pg.execute(
+                "INSERT INTO public.tenant_features (tenant_id, feature_key, enabled) "
+                "VALUES (1, 'secretary_chat', false) "
+                "ON CONFLICT (tenant_id, feature_key) DO UPDATE SET enabled = false"
+            )
+            await pg.execute(sql)
+            rows = await pg.fetch(f"SELECT enabled FROM public.tenant_features {_TENANT1_ROW}")
+            assert [r["enabled"] for r in rows] == [False]
+        finally:
+            await tx.rollback()
