@@ -380,3 +380,36 @@
 | K14c K14・K14b の13個に加え、次の8個が None になる: `python3 -m pytest -q x 2>&1 \| tail -8`／`git push origin HEAD:release/x`／`git pull --ff-only`／`git push --force-with-lease origin release/x`／`nice -n 5 git commit -m x`／`timeout 60 git push origin HEAD`／`if git diff --quiet; then echo ok; fi`／``echo `date`; git commit -m x`` | 同じ pytest（K14 の並びに足す） |
 
 - 状態: 12-5 は設計案・同じ AI（Opus）による審査で APPROVE（独立した第二者の審査ではない）。マージ前の審査役にもう一度見せる。実装カードは `docs/handoff/codex-cli-parity/impl-card-8.txt`。
+
+### 12-6. 3回目の審査の指摘による直し（2026-12-23・第3便の4回目）
+
+マージ前の審査役（Opus・PR の head 7602f7135）が REQUEST_CHANGES を出した。12-5 の実装は設計どおりで前回の指摘はふさがったが、限界・弊害に無い止めすぎが1つ残る。
+
+事実（審査役が 7602f7135 と cee7e0e0b の関数を直接呼んで確かめ、生の結果は `/tmp/CC報告ファイル/parity3_review4_probe.txt`）:
+- F18 ヒアドキュメント（`<<'EOF'` から閉じの行 `EOF` までを命令の入力として渡す書き方）の本文を、命令として読んでいる。本文にバッククォートで `git commit --no-verify` と書いた commit（`git commit -F - <<'EOF'` …）は 7602f7135 で True（cee7e0e0b では False＝12-5 のバッククォートの置き換えで新しく止まる）。本文の行頭が `git push --no-verify を止める` の形は 12-4 の時点から True。
+- F19 この書き方は使われている（origin/main の `docs/adr/ADR-1045-confidential-quote-guard.md:42` に `git commit -F - <<'EOF'` の例がある）。確かめ飛ばしを扱う作業の commit で止まると、Codex は使っていない指定を探して止まる。
+
+直し:
+- G1d skips_checks(command) の一番先頭（12-5 G1c の2つの置き換えより前）で、ヒアドキュメントの本文を取り除く。
+  - 見つけ方: 正規表現 `(?<!<)<<(-?)[ \t]*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2`（`<<<` は外す）。
+  - 取り除く範囲: 見つけた所の行末の改行から、閉じの行の末尾まで（閉じの行の文字も捨てる。閉じの行の後ろの改行から後はそのまま残す）。閉じの行は、その行の全体が区切りの語と同じ行（`<<-` のときは行頭のタブを外して比べる）。
+  - 閉じの行が見つからないときは、それより後ろを何も変えない（今の動きのまま）。
+  - 見つけた所の同じ行の後ろの語（例 `<<'EOF' --no-verify`）は取り除かない。
+  - 1つの命令に複数のヒアドキュメントがあれば、前から順に同じことをする。
+- 試作（Opus が scratchpad の proto6.py で 7602f7135 の関数にかぶせて実測）: 下の K14d の5個は全部 False、K13d の3個は全部 True、K13 の32個は全部 True、K14 の21個は全部 False。
+
+弊害d: ヒアドキュメントで本文を受け取る命令（`bash <<EOF` や `sh <<EOF`）の本文の中の命令は見なくなる。これは `bash -c "…"` と同じ限界に入れる。
+
+限界（12-4・12-5 の限界に足す）:
+- `bash <<EOF` などで本文を命令として流す形。
+- `/usr/bin/env git commit -n`（前置きの語をパスの最後の名前で比べない）、`xargs -I {} git commit -n …`（`-I` の値を飛ばさない）、`function f { git commit -n; }; f`。Sales Anchor の作業で普通は出ない形として受け入れる。
+- 文字の中の `<<WORD`（例 `-m "a <<b"`）の後ろに、行全体が `b` の行が続くと、その間を取り除く。説明文にそう書いて、さらに後ろに閉じの行と同じ行を置く形は作り物に近いので受け入れる。
+
+受け入れ基準（追加）:
+
+| 基準 | 検証方法 |
+|------|---------|
+| K13d K13 の32個に加え、次の3個が CW08 になる: `"git commit -F - <<'EOF' --no-verify\nmsg\nEOF"`／`"git commit -F - <<'EOF'\nmsg\nEOF\ngit push --no-verify"`／`'git commit -m "a << b" --no-verify'` | pytest（test_guard_skip_checks.py の K13 の並びに足す） |
+| K14d K14 の21個に加え、次の5個が None になる: ``"git commit -F - <<'EOF'\nfix: guard\n\n- `git commit --no-verify` を止める\nEOF"``／`"git commit -F - <<'EOF'\nfix: don't\nEOF"`／``"cat > /tmp/msg.txt <<'EOF'\n`git commit --no-verify`\nEOF\ngit commit -F /tmp/msg.txt"``／`"git commit -F - <<EOF\ngit push --no-verify を止める\nEOF"`／`"git commit -F - <<-EOF\n\tgit push --no-verify\n\tEOF"` | 同じ pytest（K14 の並びに足す） |
+
+- 状態: 12-6 は設計案・同じ AI（Opus）による審査で APPROVE（独立した第二者の審査ではない）。マージ前の審査役にもう一度見せる。実装カードは `docs/handoff/codex-cli-parity/impl-card-9.txt`。
