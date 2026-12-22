@@ -249,6 +249,7 @@ export default function InboxPage() {
                 setRecipientLanguage={state.setRecipientLanguage}
                 sendReaction={state.sendReaction}
                 deleteReaction={state.deleteReaction}
+                onOutboundConfirmOpenChange={state.setOutboundConfirmOpen}
                 onOpenSettings={() => setShowSettings(true)}
               />
             </div>
