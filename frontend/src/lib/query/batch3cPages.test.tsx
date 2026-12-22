@@ -43,7 +43,7 @@ vi.mock("react-i18next", () => ({
 // InvoicesPage.tsx:21-34・InvoiceCreatePage.tsx:30-38・api/funnel.ts:42-93）の欄
 const team = { id: 7, name: "Fixture Team", leader_id: null, description: null };
 const supplier = { id: 63, name: "Fixture supplier", contact_name: null, email: null, phone: null, address: null, notes: null };
-const ownRow = { id: 1, tenant_id: 1, product_id: 77, physical_qty: 2, reserved_qty: 0, available_qty: 2, unit_price: null, condition: "Fixture Cond", status: "in_stock", note_ja: null, note_en: null, antique_ledger_id: null, created_at: "", updated_at: "" };
+const ownRow = { id: 1, tenant_id: 1, product_id: 77, physical_qty: 2, reserved_qty: 0, available_qty: 2, unit_price: null, condition: "Fixture Cond", status: "active", product_code: "FX-77", product_name_ja: "Fixture Product", product_name_en: null, note_ja: null, note_en: null, antique_ledger_id: null, created_at: "", updated_at: "" };
 const invoice = { id: 7, invoice_number: "INV-7", company_id: 4, currency: "USD", total_amount: 10, amount_jpy: null, status: "draft", issued_at: null, due_date: null, paid_at: null, created_at: "" };
 // invoice-create-portfolio 便R5: 請求書の作成画面は在庫の道を読み、カテゴリの名前を選ぶ欄に出す（useDraftInventory.ts の型）
 const draftInventory = { categories: [{ code: "FX", name_ja: "Fixture Category" }], items: [] };
@@ -75,7 +75,7 @@ type Case = {
 };
 const cases: Case[] = [
   { name: "supplier edit", Page: SupplierEditPage, route: "/suppliers/:id/edit", at: "/suppliers/63/edit", path: "/suppliers/63", text: "Fixture supplier", value: true, spinner: false },
-  { name: "own inventory", Page: OwnInventoryPage, route: "/own-inventory", at: "/own-inventory", path: "/own-inventory?page=1&per_page=20", text: "Fixture Cond", value: false, spinner: true },
+  { name: "own inventory", Page: OwnInventoryPage, route: "/management-center/own-inventory", at: "/management-center/own-inventory", path: "/own-inventory?page=1&per_page=20", text: "Fixture Cond", value: false, spinner: true },
   { name: "follow ups", Page: FollowUpsPage, route: "/dashboard/follow-ups", at: "/dashboard/follow-ups", path: "/analytics/follow-ups?", text: "Fixture Customer", value: false, spinner: true },
   { name: "invoice create", Page: InvoiceCreatePage, route: "/invoices/new", at: "/invoices/new", path: "/invoices/draft-inventory", text: "Fixture Category", value: false, spinner: false },
   { name: "invoices", Page: InvoicesPage, route: "/invoices", at: "/invoices", path: "/invoices", text: "INV-7", value: false, spinner: true },

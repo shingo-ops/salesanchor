@@ -175,6 +175,8 @@ export function AsyncCombobox({
     if (event.key === "Escape") {
       if (editing) {
         event.preventDefault();
+        // 一覧が開いているときは一覧だけを閉じ、外の窓（Modal・Drawer）には伝えない
+        if (isListOpen) event.stopPropagation();
         close();
       }
       return;

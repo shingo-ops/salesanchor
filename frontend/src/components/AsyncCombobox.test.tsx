@@ -120,6 +120,20 @@ describe("AsyncCombobox", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
+  it("keeps Escape inside while the list is open, and lets it out when the list is closed", async () => {
+    const outside = vi.fn();
+    document.addEventListener("keydown", outside);
+    const { input } = setup();
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "box" } });
+    await screen.findByRole("listbox");
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(outside).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(outside).toHaveBeenCalledTimes(1);
+    document.removeEventListener("keydown", outside);
+  });
+
   it("shows the loading text while waiting and the no-results text for zero options, both from props", async () => {
     let resolve: (rows: AsyncComboboxOption[]) => void = () => undefined;
     const pending = new Promise<AsyncComboboxOption[]>((r) => { resolve = r; });
