@@ -413,3 +413,34 @@
 | K14d K14 の21個に加え、次の5個が None になる: ``"git commit -F - <<'EOF'\nfix: guard\n\n- `git commit --no-verify` を止める\nEOF"``／`"git commit -F - <<'EOF'\nfix: don't\nEOF"`／``"cat > /tmp/msg.txt <<'EOF'\n`git commit --no-verify`\nEOF\ngit commit -F /tmp/msg.txt"``／`"git commit -F - <<EOF\ngit push --no-verify を止める\nEOF"`／`"git commit -F - <<-EOF\n\tgit push --no-verify\n\tEOF"` | 同じ pytest（K14 の並びに足す） |
 
 - 状態: 12-6 は設計案・同じ AI（Opus）による審査で APPROVE（独立した第二者の審査ではない）。マージ前の審査役にもう一度見せる。実装カードは `docs/handoff/codex-cli-parity/impl-card-9.txt`。
+
+### 12-7. 4回目の審査の指摘による直し（2026-12-23・第3便の5回目）
+
+マージ前の審査役（Opus・PR の head 0d883feb3）が REQUEST_CHANGES を出した。12-6 の実装は設計どおりで前回の指摘はふさがったが、12-6 の設計の穴で、前は止められていた形が新しく通る。
+
+事実（審査役が 0d883feb3 と 1566184b2 の関数を直接呼び、本物の bash でも動かして確かめた。生の結果は `/tmp/CC報告ファイル/parity3_review5_probe.txt` と `parity3_review5_probe_old.txt`）:
+- F20 始まりの行の行末が `\`（次の行へつなぐ印）のとき、bash では本文はつないだ行の後から始まる。12-6 G1d は最初の改行から本文と見なすので、つないだ次の行（例 `  --no-verify`、`-n`、`&& git -c core.hooksPath=/dev/null push`）を本文として捨てる。この3つは 0d883feb3 で False、1566184b2 では True（高）。
+- F21 区切りの語の後ろに語の続き（例 `<<EOF.X`、`<<'EOF'X`）があると、正規表現は `EOF` だけを区切りと読み、bash と違う所で本文を終える。閉じの行と同じ行を後ろにわざと置く形なので作り物に近いが、ふさげる（低）。
+- F22 1行に2つのヒアドキュメント（`cat <<A <<B`）があると、2つ目の本文を命令として読む（止めすぎる側・低）。
+
+直し:
+- G1e 本文の始まりの改行の探し方を変える: 見つけた所の後ろの改行のうち、すぐ前に続く `\` の数が奇数の改行（つなぐ印）は飛ばし、偶数（0 を含む）の最初の改行を eol とする。つないだ行は取り除かず残す（その後で 12-5 G1c の置き換えが空白に直し、同じ命令の語として読む）。
+- G1f 正規表現の最後に、区切りの語の直後が空白・タブ・改行・`;`・`&`・`|`・`<`・`>`・`)` か文字の末尾であることの条件 `(?=[ \t\n;&|<>)]|$)` を足す。語の続きがあれば一致せず、本文を取り除かない（止めすぎる側に倒れる）。
+- 試作（Opus が scratchpad の proto7.py で 0d883feb3 の関数にかぶせて実測、生の結果は `/tmp/CC報告ファイル/parity3_proto7.txt`）: 下の K13e の5個は全部 True、K14e の2個は全部 False、K13 の35個は全部 True、K14 の26個は全部 False。
+
+弊害e: 区切りの語に語の続きがある書き方（`<<EOF.X`）では本文を命令として読む（12-6 より前と同じ動き）。Sales Anchor の commit の書き方（ADR-1045:42 の `<<'EOF'`）では起きない。
+
+限界（12-6 の限界に足す）:
+- F22（1行に2つのヒアドキュメント）は止めすぎる側として受け入れる。止まったら Codex は別の書き方で書き直せる。
+- 算術の `$((a<<b))` の後ろに、行全体が `b` の行が続く形。作り物に近いので受け入れる。
+
+受け入れ基準（追加）:
+
+| 基準 | 検証方法 |
+|------|---------|
+| K13e K13 の35個に加え、次の5個が CW08 になる: `"git commit -F - <<'EOF' \\\n  --no-verify\nmsg\nEOF"`／`"git commit -F - <<EOF \\\n-n\nmsg\nEOF"`／`"git commit -F - <<EOF \\\n&& git -c core.hooksPath=/dev/null push\nmsg\nEOF"`／`"cat <<EOF.X\nbody\nEOF.X\ngit commit --no-verify -m x\nEOF"`／`"cat <<'EOF'X\nbody\nEOFX\ngit push --no-verify\nEOF"` | pytest（test_guard_skip_checks.py の K13 の並びに足す） |
+| K14e K14 の26個に加え、次の2個が None になる: ``"git commit -F - <<'EOF' \\\n  -m extra\nfix: `git push --no-verify` を止める\nEOF"``／`"git commit -F - <<EOF\nline \\\ngit push --no-verify\nEOF"` | 同じ pytest（K14 の並びに足す） |
+
+（表の文字は Python の文字で書く。`\\\n` は「`\` 1文字と改行」。）
+
+- 状態: 12-7 は設計案・同じ AI（Opus）による審査で APPROVE（独立した第二者の審査ではない）。マージ前の審査役にもう一度見せる。実装カードは `docs/handoff/codex-cli-parity/impl-card-10.txt`。
