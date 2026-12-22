@@ -70,7 +70,7 @@ mode: handoff
 |---|---|
 | `translate-in-ja.txt` | 「## 最終の指示文（和訳）」 |
 | `translate-in-en.txt` | 「### 受信→英語の指示文」 |
-| `translate-out-en.txt` | 「### 採用した指示文（英訳・版4）」 |
+| `translate-out-en.txt` | 「### 採用した指示文（英訳・版4）」（最初の作業。今は下の「追加の直し」の版5に置き換え） |
 | `translate-out-ja.txt` | 「### 送信→日本語の指示文」 |
 
 1. `translate-in-ja.txt` だけ、1行目（`You are a professional translator specializing in e-commerce and trading card games (TCG).`）を、ほかの3つと同じ1行目（「あなたは世界を股にかける翻訳家である。」で始まる行）に置き換える。
@@ -84,8 +84,10 @@ mode: handoff
 |---|---|---|
 | `translate-in-ja.txt` | 21 | `bc75feadf92dd8b5ec7bec24e987907f950514db9476cfe9f406aa1789a79d1b` |
 | `translate-in-en.txt` | 21 | `c2bedd7ba1b43e024667bd4b6bdc0f868d8af5b35d4a47ffefed1fb82172dc77` |
-| `translate-out-en.txt` | 33 | `e74d52a750cbf6dbe19fd954acadd748516b9d58cae252197a291d876fa3ddce` |
+| `translate-out-en.txt`（版5） | 35 | `7bcdcd0a2b6b7eeb1319838557a8aae2a537917cde358feec42efbd959e66134` |
 | `translate-out-ja.txt` | 33 | `46b07e7212f4c023a0478ccb3e2b6736b29626934049d2556ac61dbe2863f8c9` |
+
+追加の直し（2026-12-23）: 版4（33行・`e74d52a750cbf6dbe19fd954acadd748516b9d58cae252197a291d876fa3ddce`）は書き方の合格ラインに届かなかった。`translate-out-en.txt` を、[trial-1-results.md](trial-1-results.md) の「### 採用した指示文（英訳・版5）」の囲みの中とまったく同じ中身に置き換える。上の決まり1〜4は当てない（もう当ててある）。変えるのはこの1ファイルと、版4の文を写した試験があればその試験だけ。
 
 合わない時は、違う行を探して直す。直しても合わなければ、違う行を報告に書いて続行する。
 
