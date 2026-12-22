@@ -2424,6 +2424,20 @@
     "webhookUrlLabel": "Webhook URL",
     "eventTypesLabel": "Notifications sent to this destination",
     "eventTypesEmpty": "(none selected)",
+    "addRoomNote": "If the room is linked to your Discord server, its Discord name also changes to this name.",
+    "roomLocked": {
+      "webhook_unresolvable": "This Webhook could not be resolved to a Discord room, so the name cannot be synced. Check that the Webhook still exists and enter its URL again.",
+      "not_in_registered_server": "This room is in a server that is not registered, so the name is read-only. Register the server in the Own server tab, or change the name in Discord.",
+      "discord_unreachable": "Discord could not be reached, so the name is read-only for now. Try again in a few minutes."
+    },
+    "saveError": {
+      "webhook_unresolvable": "The new Webhook URL could not be resolved to a Discord room, so nothing was saved. Check the URL and save again.",
+      "room_locked": "The name could not be changed: {{reason}}",
+      "discord_rate_limited": "Discord is limiting name changes, so nothing was saved. Wait a few minutes and save again.",
+      "discord_rejected_name": "Discord did not accept this name, so nothing was saved. Change the name (length or characters) and save again.",
+      "bot_no_permission": "The bot has no permission to rename this room, so nothing was saved. Allow Manage Channels for the bot in Discord, then save again.",
+      "discord_unreachable": "Discord could not be reached, so nothing was saved. Try again in a few minutes."
+    },
     "eventTypesColumn": "Notification types",
     "editChannel": "Edit destination",
     "eventType": {

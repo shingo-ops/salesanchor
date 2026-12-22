@@ -2424,6 +2424,20 @@
     "webhookUrlLabel": "Webhook URL",
     "eventTypesLabel": "この送信先に送る通知",
     "eventTypesEmpty": "（未選択）",
+    "addRoomNote": "つながっている部屋なら、Discord の部屋の名前もこの名前に変わります。",
+    "roomLocked": {
+      "webhook_unresolvable": "この Webhook から Discord の部屋を引けないため、名前はそろえられません。Webhook が残っているか確かめて、URL を入れ直してください。",
+      "not_in_registered_server": "登録していないサーバーの部屋のため、名前は読むだけです。「自社用」タブでサーバーを登録するか、名前は Discord 側で変えてください。",
+      "discord_unreachable": "Discord に届かないため、いまは名前を読むだけです。数分おいてからもう一度開いてください。"
+    },
+    "saveError": {
+      "webhook_unresolvable": "新しい Webhook URL から Discord の部屋を引けなかったため、保存していません。URL を確かめてもう一度保存してください。",
+      "room_locked": "名前を変えられませんでした: {{reason}}",
+      "discord_rate_limited": "Discord が名前の変更を制限しているため、保存していません。数分待ってからもう一度保存してください。",
+      "discord_rejected_name": "Discord がこの名前を受け付けなかったため、保存していません。名前（長さや文字）を変えてもう一度保存してください。",
+      "bot_no_permission": "Bot にこの部屋の名前を変える権限がないため、保存していません。Discord で Bot に「チャンネルの管理」を許可してから、もう一度保存してください。",
+      "discord_unreachable": "Discord に届かなかったため、保存していません。数分おいてからもう一度保存してください。"
+    },
     "eventTypesColumn": "通知の種類",
     "editChannel": "送信先を編集",
     "eventType": {
