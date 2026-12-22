@@ -53,6 +53,7 @@ mode: handoff
 | `backend/app/routers/translation.py`・`backend/app/routers/leads.py` | 失敗を合図で返す。日英以外は400 |
 | `backend/app/tasks/translation.py` | 混み合い・時間切れ・準備前だけ、60秒おきに3回まで送り直す |
 | `backend/app/routers/super_admin_ai_jobs.py` | 会社ごとの一覧と切り替え、履歴の会社の列 |
+| `backend/app/realtime/topics.py` | 会社ごとの切り替えの受け口（`PUT /api/v1/super-admin/ai-jobs/tenants/{tenant_id}`）を、担当の切り替えの行の隣に `_PENDING` で1行足す |
 | `backend/app/routers/webhook.py`・`backend/app/discord_gateway/`（呼び出しの2ファイル）・`backend/app/services/llm_errors.py` | 消した固定値を参照している時だけ直す。参照が無ければ触らない |
 | `frontend/src/lib/messages.ts` | 英訳と和訳ボタンだけ `postWithTimeout` で100秒待つ |
 | `frontend/src/pages/inbox/translationError.ts`（新規）と試験 | 合図と翻訳キーの対応表。英訳と和訳ボタンの両方が使う |

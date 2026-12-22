@@ -448,13 +448,16 @@ def _require_known_provider(assignment: AiAssignment) -> None:
 def _parse_agent_translation(body: object) -> tuple[str, float, str | None, list[FlaggedTerm], UsageCounts]:
     """容器の 200 の答えを読む。形が違えば unreadable（生の文を訳として返さない）。"""
     try:
-        assert isinstance(body, dict)
+        if not isinstance(body, dict):
+            raise TranslationFailure("unreadable")
         answer = body["translation"]
         translated_text = answer["translated_text"]
-        assert isinstance(translated_text, str) and translated_text.strip()
+        if not isinstance(translated_text, str) or not translated_text.strip():
+            raise TranslationFailure("unreadable")
         confidence = max(0.0, min(1.0, float(answer["confidence"])))
         original_language = answer["original_language"]
-        assert isinstance(original_language, str)
+        if not isinstance(original_language, str):
+            raise TranslationFailure("unreadable")
         flagged_terms = [
             FlaggedTerm(term=str(item["term"]).strip(), reason=str(item["reason"]).strip())
             for item in answer["flagged_terms"]
@@ -467,7 +470,7 @@ def _parse_agent_translation(body: object) -> tuple[str, float, str | None, list
             candidates_tokens=usage.get("output_tokens"),
             thoughts_tokens=usage.get("reasoning_output_tokens"),
         )
-    except (AssertionError, AttributeError, KeyError, TypeError, ValueError):
+    except (AttributeError, KeyError, TypeError, ValueError):
         raise TranslationFailure("unreadable") from None
     return (
         translated_text.strip(),
