@@ -1,5 +1,5 @@
 -- 戻す用（手動実行のみ・本番デプロイでは実行しない）。
--- 20261223_100000_add_own_inventory_unique.sql の索引を外すだけ。データは変えない。
+-- 20261223_110000_add_own_inventory_unique.sql の索引を外すだけ。データは変えない。
 DO $own_inv_unique_down$
 DECLARE
   schema_rec RECORD;

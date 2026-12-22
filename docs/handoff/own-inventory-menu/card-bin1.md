@@ -34,7 +34,7 @@ mode: handoff
 
 ## 2. 触るファイル（これ以外は触らない）
 
-- `migrations/20261223_100000_add_own_inventory_unique.sql`・`migrations/20261223_100001_add_own_inventory_unique_down.sql`（新規）
+- `migrations/20261223_110000_add_own_inventory_unique.sql`・`migrations/20261223_110001_add_own_inventory_unique_down.sql`（新規）
 - `scripts/run_all_migrations.sh`
 - `backend/app/services/tenant.py`
 - `backend/app/services/own_inventory_svc.py`（新規）
