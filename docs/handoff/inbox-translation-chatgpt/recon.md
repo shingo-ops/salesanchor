@@ -66,7 +66,7 @@
 | F43 | 翻訳の見張りは、知らせを送ると予算の行を作るか書き換える。作られる行の上限は0・止める設定は有効 | `backend/app/services/translation_monitor.py:130`・`migrations/062_create_inventory_movements_and_budget.sql:153`・`migrations/062_create_inventory_movements_and_budget.sql:156` |
 | F44 | 英訳の下書きの受け口は、訳す先の言語を2〜10文字なら何でも受ける | `backend/app/routers/translation.py:59` |
 | F45 | 裏の和訳は、かなだけの文は英語へ、かなと英単語が混じる文は日本語と英語の両方へ、かなの無い文は日本語へ訳す。かなの無い文は判定が英語以外なら英語へも訳す | `backend/app/services/message_translator.py:525` |
-| F46 | 新しい migration には値の操作を書かない決まり。一方、担当の表の最初の行は、この決まりのあとの migration で入れている | `docs/adr/ADR-1007-*.md:31`・`migrations/20261103_120000_create_ai_job_assignments.sql:108` |
+| F46 | 新しい migration には値の操作を書かない決まり。一方、担当の表の最初の行は、この決まりのあとの migration で入れている | `docs/adr/ADR-1007-migration-structure-only-run-once.md:31`・`migrations/20261103_120000_create_ai_job_assignments.sql:108` |
 | F47 | 秘書は、担当・会社の決まり・Meet の可否を全部読んでから commit し、そのあとで容器を呼ぶ | `backend/app/routers/assistant.py:280`・`backend/app/routers/assistant.py:314` |
 | F48 | 変えた記録の一覧は仕事名・前後の AI・変えた人・時刻だけで、会社の欄は無い | `backend/app/services/ai_assignment.py:86`・`frontend/src/pages/super-admin/components/AiJobsSection.tsx:222` |
 | F49 | 容器の試験(12)は同時2本目に 429 を、(14)は記録の欄が code と seconds だけであることを求める。順番待ちと記録の欄を足すと、この2つは落ちる | `secretary-codex/server.test.mjs:344`・`secretary-codex/server.test.mjs:384` |

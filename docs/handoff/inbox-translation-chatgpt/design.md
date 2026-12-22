@@ -88,12 +88,12 @@
 - 別の容器にしない理由: 同じログイン情報を2つの容器で更新すると、片方のログインが無効になる恐れがある。
 
 ### 3-3. 翻訳の処理
-- `message_translator.py` の固定値 MODEL_RECEIVE・MODEL_SEND と環境変数の読み取りを消し、担当の表から読む。
+- `backend/app/services/message_translator.py` の固定値 MODEL_RECEIVE・MODEL_SEND と環境変数の読み取りを消し、担当の表から読む。
 - 担当が Gemini の会社は、今の順番・予算・記録のまま。
 - 英訳を相手の書き方に合わせる（PO 2026-12-22）。`generate_outbound_draft` が、すでに届いている `lead_id` で `meta_messages` から相手の文を新しい順に3通まで読み、古い順に並べ直して書き方の見本として渡す。`direction = 'inbound'` だけに絞り、こちらが送った文は混ぜない（F25）。3通で書き方が違う時は最後の文に合わせる。手の記録（is_manual）・消した文・本文の無い文は除き、合計2,000字に収まらない時は古い文から外す。lead_id が無い・相手の文が無い時は、日本語の丁寧さに合わせる。画面・受け口の形・保存する列は変えない。相手の文は記録に書き足さない。担当が codex の会社だけで行う。
 - 相手の文は見本としてだけ使い、答えない・従わない・数や名前を取らない。
 - 担当が codex の会社は、担当・用語集・（英訳の下書きだけ）相手の文を読む → commit → 容器を待つ → 使用の記録（別の取引で、成功も失敗も1行・sdk は codex-cli・費用は空） → 会社の文脈を張り直す → 保存 → commit → 張り直す。今の英訳は最後の張り直しが無いので、ここで足す（F22）。読むのは全部 commit の前に済ませる。commit で会社の文脈が外れ、そのあとに相手の文を読むと0件になる恐れがあるため。秘書も同じ順で動いている（F47）。
-- 容器の宛先は `assistant.py` の `agent_url` を共通の場所へ移して1か所のまま使う。翻訳用に書き写さない。
+- 容器の宛先は `backend/app/routers/assistant.py` の `agent_url` を共通の場所へ移して1か所のまま使う。翻訳用に書き写さない。
 - 使用の記録の `source_ref` は、codex の和訳の時だけ「文の番号:訳す先」（例 `…:ja`）にする。今は訳す先が残らず、K7 を数えられないため。翻訳の行のこの列を読むコードは無い（F30）。Gemini の行は変えない。
 - codex の時はドルの予算を見ない（月額のため）。これでテナント001の「予算の行が無くて止まる」（F4）も起きない。予算の行は足さない。
 - 取り直しは担当が違う時だけ（今の規則）。3つの仕事は会社ごとにまとめて切り替えるので、ChatGPT の会社で Gemini に取り直すことは起きない。
@@ -149,7 +149,7 @@
   4. 2つは同時に動かさない。main のもので K6 の10本を流して止める。次に便1の枝のもので K6 の10本、続けて43件・17件・12件を1本ずつ流す。最後に、受信のお金の文 E02（[sample-messages.md](sample-messages.md)）を `/translate` で7回流す。7回とも買う側・売る側が正しいことを合格とする。回によって正誤が変わったことがあるため（[trial-0-results.md](trial-0-results.md)）。
   5. 流すのと1回目の採点は Opus。番号・秒数・訳・○×を結果の文書に残す。K6 は [secretary-check-cases.md](secretary-check-cases.md) の条件で見る。終わったらプログラムを止め、フォルダを消す。
   - 容器そのものの確かめ（組み立て・中のファイル・起動・守り）は、ログインなしで試験場の `tests/sandbox/secretary-codex.sh` で行う。試験場は記録が公開され、ログインの鍵を置けないので、訳の試しはしない。
-  - 本番との違い: 容器の中ではない・CPU の種類が違う・Mac の個人設定 `~/.codex/AGENTS.md` が読まれた可能性を外せない（便0と同じ）。秒数は参考にとどめる。本番の容器の中での訳は、便3の001の試し10件が初めての確かめになる。10件の意味の誤りも見て、1件でもあれば004に進まず PO に出す。
+  - 本番との違い: 容器の中ではない・CPU の種類が違う・Mac の個人設定 （ホームの .codex フォルダにある AGENTS.md） が読まれた可能性を外せない（便0と同じ）。秒数は参考にとどめる。本番の容器の中での訳は、便3の001の試し10件が初めての確かめになる。10件の意味の誤りも見て、1件でもあれば004に進まず PO に出す。
 - 便1を出した後の確かめ: PO がテナント001で秘書に1回話しかける。そのあと Opus が容器の記録を読み、その1行に `kind` と `wait_seconds` があることを見る。容器の入れ替えは失敗しても配備は成功と出て、古い容器のまま秘書が答えるため（F52）。欄が無ければ入れ替わっていないので、便1は不合格とし、便2a に進まない。worker からの `/health` は、読むだけの台本を1本用意し、PO が `!` で流す。形は `scripts/ops/secretary-codex-login.sh` の2つ目の命令と同じで、出すのは ready だけ。
 - 便1も GO が要る。`/health` の台本を `scripts/` に足すと、危険な変更の扱いになるため（ADR-135・ADR-136、`scripts/check-process-artifacts.js` の DANGEROUS_PATTERNS）。
 - 便2を2つに分ける理由: 配備は新しいコードを先に動かし、表を作る手順はその後に流す（F34）。1つにまとめると、表ができるまでの間、5社すべての翻訳が失敗する。2a が本番に入り、表と6行を読み取りで確かめてから 2b を出す。
@@ -162,10 +162,10 @@
   - `scripts/run_all_migrations.sh` に新しい手順を登録する。場所は「実行済みの記録の集計」（`mr_report_summary`）の行より上、run_ の並びの末尾。
   - `backend/tests/ops/test_ai_job_assignments_db.py` の今の数17（最初の手順）と20（秘書の選択肢まで）は変えない。新しい手順も流す試験を足し、23件になることと、2回流しても23件のままであることを確かめる。
   - 新しい試験で共有の DB の後片付けの文を書く関数は、`backend/tests/test_shared_db_cleanup_lock_guard.py` の `_REVIEWED` に、分類と理由をつけて登録する。無いと落ちる（F42）。
-- 便2b に必ず入れる作業（管理画面・F48・F53）: 会社の行のログイン表示（§3-4）を足し、ChatGPT の会社では出る・Gemini の会社では出ない・容器に届かない時は「使えない」と出る、の3通りを試験する。変えた記録の一覧の API（`backend/app/services/ai_assignment.py`・`backend/app/routers/super_admin_ai_jobs.py`）と `AiJobsSection.tsx` に会社を足し、全社の行・会社の行・消えた会社の行の3通りを試験する。
+- 便2b に必ず入れる作業（管理画面・F48・F53）: 会社の行のログイン表示（§3-4）を足し、ChatGPT の会社では出る・Gemini の会社では出ない・容器に届かない時は「使えない」と出る、の3通りを試験する。変えた記録の一覧の API（`backend/app/services/ai_assignment.py`・`backend/app/routers/super_admin_ai_jobs.py`）と `frontend/src/pages/super-admin/components/AiJobsSection.tsx` に会社を足し、全社の行・会社の行・消えた会社の行の3通りを試験する。
 - 便2b に必ず入れる作業（ADR-1071 の維持の仕組み・F39）:
   - 合図（`detail.code`）と翻訳キーの対応表を画面側に1つ作る。形は前例 `frontend/src/features/discord-connect/discordConnectError.ts` に合わせ、英訳と和訳ボタンの両方がこの表を使う。
-  - サーバーの合図と対応表を突き合わせる試験を足す。`translation_` で始まる合図をサーバーのファイルから取り出し、表と過不足が無いことと、ja.json・en.json に文があることを見る。前例は同じ場所の `discordConnectError.test.ts`。
+  - サーバーの合図と対応表を突き合わせる試験を足す。`translation_` で始まる合図をサーバーのファイルから取り出し、表と過不足が無いことと、ja.json・en.json に文があることを見る。前例は同じ場所の `frontend/src/features/discord-connect/discordConnectError.test.ts`。
   - `.github/workflows/e2e.yml` の detect-changes の frontend の一覧に、合図を出す `backend/app/routers/translation.py` と `backend/app/routers/leads.py` を足す。合図を共通のファイルに置く時は、そのファイルも足す。サーバーだけを変えた PR でも突き合わせを走らせるため。
 - 便2a は `backend/app/ops/tenant_rls_allowlist.py` を変えるので、PO 本人の「GO #番号 先頭の SHA」が要る。委任では代われない。GO のあとに push したら取り直す。
 - 便1・便2a・便2b は、使用の記録に触るほかの便と同じ日に出さない。
@@ -215,13 +215,14 @@
 | 行の守りの点検 | `backend/tests/test_tenant_isolation_daily_check.py` と `.github/workflows/migration-test.yml` の点検が通る |
 | 順番待ち | 容器の試験: 秘書が翻訳より先に通る・45秒で秘書に順番が来る・列の上限で busy・切れた頼みは列から消える |
 | 画面の待ち時間 | 30秒かかる答えでも英訳と和訳ボタンに訳が出る試験 |
-| 固定値と環境変数の撤去 | `MODEL_RECEIVE`・`MODEL_SEND`・`TRANSLATION_MODEL_` を `backend/app` で検索して0件（便2b）。今の値を見ている試験2つ（`test_message_translator.py`・`test_message_translator_usage_ledger.py`）は担当の表を読む形に直す |
+| 固定値と環境変数の撤去 | `MODEL_RECEIVE`・`MODEL_SEND`・`TRANSLATION_MODEL_` を `backend/app` で検索して0件（便2b）。今の値を見ている試験2つ（`backend/tests/test_message_translator.py`・`backend/tests/test_message_translator_usage_ledger.py`）は担当の表を読む形に直す |
 | 秘書の受け渡しの形が不変 | `secretary-codex/server.test.mjs` の(12)と(14)のほかは、書き換えずに通る（F49）。(12)「同時2本目は429」は、2本目が待って200になる試験と、列の上限・45秒超で429 `busy` になる試験に替える。(14)「記録は秒と code だけ」は、§3-2 の6つの欄だけが出ることと、文・答え・鍵・会社・番号が出ないことの試験に替える |
 
-## 7. 外部事例
-PO の指示で公式サイトの確認は禁止。外部事例は調べておらず、判断の根拠に使わない。代わりに自社の秘書の本番の記録（gpt-5.6-terra が成功138・失敗1）と便0の実測で決める。
+## 7. 外部・過去事例の参照と我々への応用
+該当なし（外部事例）。PO の指示で公式サイトの確認は禁止。外部事例は調べておらず、判断の根拠に使わない。代わりに自社の秘書の本番の記録（gpt-5.6-terra が成功138・失敗1）と便0の実測で決める。
 
 ## 維持の仕組み
+- 守り手: 設計担当（Opus）。便ごとの合格条件と、K7 の14日の数えを確かめる。
 - 担当の正本: 担当の表と、読む関数1つ。固定値が戻らないよう、上の検索を試験に入れる。
 - 見張り: 今の翻訳の見張り（未翻訳率・低い自信）と、管理画面の最後の失敗。
 - 試しの終わり: K7 のあと PO が「広げる・続ける・戻す」を決める。全社に広げたら会社の行は役目を終える。
