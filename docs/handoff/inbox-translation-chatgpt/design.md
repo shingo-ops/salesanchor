@@ -170,6 +170,7 @@
   - `.github/workflows/e2e.yml` の detect-changes の frontend の一覧に、合図を出す `backend/app/routers/translation.py` と `backend/app/routers/leads.py` を足す。合図を共通のファイルに置く時は、そのファイルも足す。サーバーだけを変えた PR でも突き合わせを走らせるため。
 - 便2a は `backend/app/ops/tenant_rls_allowlist.py` を変えるので、PO 本人の「GO #番号 先頭の SHA」が要る。委任では代われない。GO のあとに push したら取り直す。
 - 便1・便2a・便2b は、使用の記録に触るほかの便と同じ日に出さない。
+- 便3の試しの文10件には「2箱は」を含む文を1件入れる。版5でも3回に1回「both boxes」になったため（trial-1-results.md の H03）。
 - 便3の前に、recon の「個人情報の説明」と「学習の設定」を PO が確かめる。済むまで入れない。
 - 便3の前に、001の予算の行が今あるかを読み取りで見る。見張りが知らせを送ると、上限0の行が自動でできることがあるため（F43）。行の有無で、Gemini に戻した時の文が変わる（§5 の戻し方）。
 - 動作確認はテナント001で行う。004では試しの文を作らない。
