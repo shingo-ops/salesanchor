@@ -3,8 +3,8 @@
  * 帯はすべての段階で出す。大きいボタンは段階で決め、メニューのリンクは「登録が済んでいるか」だけで決める。
  * 試験の題は英語（lint の決まり local/no-japanese-literal）。
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ja from "../../locales/ja.json";
 
 const lookup = (key: string): string => {
@@ -24,7 +24,13 @@ vi.mock("../../hooks/usePermissions", () => ({
 vi.mock("../../lib/api", () => ({
   api: { get: vi.fn(() => Promise.resolve([])), post: vi.fn(() => Promise.resolve({})) },
 }));
+vi.mock("../../components/loading/Toast", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../components/loading/Toast")>();
+  return { ...actual, toast: { ...actual.toast, success: vi.fn(), error: vi.fn() } };
+});
 
+import { toast } from "../../components/loading/Toast";
+import { api } from "../../lib/api";
 import { ActionBar } from "./InboxKartePanel";
 
 const CONVERT = lookup("inbox.actionConvert");
@@ -33,8 +39,8 @@ const REGISTER = lookup("registration.generateLink");
 const ADD_ADDRESS = lookup("registration.generateAddressLink");
 const CHANGE_BILLING = lookup("registration.generateChangeBillingLink");
 
-function renderBar(status: string, registrationCompleted: boolean) {
-  render(
+function renderBar(status: string, registrationCompleted: boolean, onInsertLink = vi.fn(() => true)) {
+  return render(
     <ActionBar
       status={status}
       registrationCompleted={registrationCompleted}
@@ -43,6 +49,7 @@ function renderBar(status: string, registrationCompleted: boolean) {
       onCreateInvoice={vi.fn()}
       canMerge={true}
       onMerge={vi.fn()}
+      onInsertLink={onInsertLink}
     />,
   );
 }
@@ -90,4 +97,61 @@ describe("Karte action bar (ADR-1091)", () => {
       expect(screen.getByText(CHANGE_BILLING)).toBeTruthy();
     },
   );
+});
+
+describe("Karte action bar registration link", () => {
+  const URL = "https://app.salesanchor.jp/register/token";
+
+  beforeEach(() => {
+    vi.mocked(api.post).mockReset().mockResolvedValue({ registration_url: URL });
+    vi.mocked(toast.success).mockReset();
+    vi.mocked(toast.error).mockReset();
+  });
+  afterEach(cleanup);
+
+  async function clickRegister() {
+    fireEvent.click(screen.getByTestId("karte-action-overflow"));
+    await act(async () => { fireEvent.click(screen.getByText(REGISTER)); });
+  }
+
+  it("closes the menu and notifies when the link goes into the reply box", async () => {
+    const onInsertLink = vi.fn(() => true);
+    renderBar("lead", false, onInsertLink);
+    await clickRegister();
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(onInsertLink).toHaveBeenCalledTimes(1);
+    expect(onInsertLink).toHaveBeenCalledWith(1, "register", URL);
+    expect(toast.success).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the link and the copy button when it cannot be inserted", async () => {
+    renderBar("lead", false, vi.fn(() => false));
+    await clickRegister();
+    expect(screen.getByText(URL)).toBeTruthy();
+    expect(screen.getByText(lookup("registration.copyLink"))).toBeTruthy();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("notifies the failure and keeps the menu open", async () => {
+    vi.mocked(api.post).mockRejectedValue(new Error("boom"));
+    const onInsertLink = vi.fn(() => true);
+    renderBar("lead", false, onInsertLink);
+    await clickRegister();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("menu")).toBeTruthy();
+    expect(onInsertLink).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when the bar is gone before the link arrives", async () => {
+    let resolve: (v: unknown) => void = () => undefined;
+    vi.mocked(api.post).mockReturnValue(new Promise((r) => { resolve = r; }));
+    const onInsertLink = vi.fn(() => true);
+    const view = renderBar("lead", false, onInsertLink);
+    await clickRegister();
+    view.unmount();
+    await act(async () => { resolve({ registration_url: URL }); });
+    expect(onInsertLink).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
 });

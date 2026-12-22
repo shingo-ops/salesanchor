@@ -4136,6 +4136,13 @@
     "alreadyRegisteredGate": "Already registered. Cannot issue a new registration link.",
     "linkGenerated": "Registration Link",
     "copyLink": "Copy",
+    "linkInserted": "The link is in the reply box. Check the message, then send it.",
+    "linkCreateFailed": "The link could not be created. Reload the page and try again.",
+    "linkMessage": {
+      "register": "Please register your details so we can process your orders.\nUse the link below. It can only be used once.\n{{url}}",
+      "addAddress": "You can add a delivery address.\nUse the link below. It can only be used once.\n{{url}}",
+      "changeBilling": "You can change your billing address.\nUse the link below. It can only be used once.\n{{url}}"
+    },
     "invalidToken": "Invalid or expired link",
     "submitError": "Registration failed",
     "error": {
