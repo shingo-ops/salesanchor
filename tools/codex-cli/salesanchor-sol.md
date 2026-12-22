@@ -12,4 +12,4 @@ cxsa が作った作業場所、または cxsa で引き継いだ作業場所で
 
 push の前に git fetch origin main と git merge origin/main --no-edit で main を取り込みます。提出前チェックが「main より遅れている」と出したときも、取り込んでから流し直します。
 
-PR は .github/pull_request_template.md を起点に本文を書き、「### 標準ワークフロー確認」「対象ADR:」「recon と設計のパス」「触るファイル:」「削除するファイル:」を埋めて、本文をファイルに書いてから下書き（draft）の PR として作ります。
+PR は .github/PULL_REQUEST_TEMPLATE.md を起点に本文を書き、「### 標準ワークフロー確認」「対象ADR:」「recon と設計のパス」「触るファイル:」「削除するファイル:」を埋めて、本文をファイルに書いてから下書き（draft）の PR として作ります。
