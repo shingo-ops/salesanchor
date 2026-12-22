@@ -49,8 +49,8 @@ PO の決定: 2026-12-22「1,3のハイブリッド」。表をページに収�
   ),
 },
 ```
-- 1行に収め、はみ出しは「…」にする。この仕組みは DataTable の既存の `ellipsis` 機能（`DataTable.tsx:444-452`）にまかせる。幅の上限は既存の変数 `--col-width-url`（300px）を使う。
-- 中身が文字列でないため、DataTable は title を自動で付けない（`DataTable.tsx:452`）。そこで span に title を付ける。指を乗せると全文が出る。
+- 1行に収め、はみ出しは「…」にする。この仕組みは DataTable の既存の `ellipsis` 機能（`frontend/src/components/DataTable.tsx:444-452`）にまかせる。幅の上限は既存の変数 `--col-width-url`（300px）を使う。
+- 中身が文字列でないため、DataTable は title を自動で付けない（`frontend/src/components/DataTable.tsx:452`）。そこで span に title を付ける。指を乗せると全文が出る。
 - `style=` の直書きはなくす。
 
 ### 3-2. ページの最大幅（discord-config.css 6-11 行目）
@@ -91,14 +91,15 @@ PO の決定: 2026-12-22「1,3のハイブリッド」。表をページに収�
 
 ## 8. 外部・過去事例
 
-- 過去事例: 社内の DataTable は、ellipsis 列で在庫表の商品名などをすでに「…」にしている（`tokens.css:493` `--comp-inventory-title-max-w`）。同じ機能を使う。
+- 過去事例: 社内の DataTable は、ellipsis 列で在庫表の商品名などをすでに「…」にしている（`frontend/src/tokens.css:493` `--comp-inventory-title-max-w`）。同じ機能を使う。
 - 外部事例: 不要。既存の部品の既存の機能を使うだけで、新しい方式を入れないため。
 
 ## 9. 維持の仕組み
 
 - 列の幅は tokens.css の `--col-width-url` が正本。
 - 「…」にする仕組みは DataTable の `ellipsis` が正本。この画面の中に独自の省略の書き方を残さない。
-- ページの幅は `discord-config.css` の `.dc-page` 1か所だけ。
+- ページの幅は `frontend/src/pages/admin/discord-config.css` の `.dc-page` 1か所だけ。
+- 守り手: CI の ADR-067 チェック（色・寸法の直書きを止める）と、この画面を直すときの設計担当（Claude Opus）。
 
 ## 10. 設計審査（Architect・同じ AI の自己審査）
 
