@@ -343,3 +343,40 @@
 | K17b K17 に加え、入れた見張りに `--only CW08` を付けて `git commit -m x --no-verify` を渡すと deny、付けずに渡しても deny | Opus が Mac で標準入力で渡して確かめる |
 
 - 状態: 12-4 は設計案・同じ AI（Opus）による審査で APPROVE（独立した第二者の審査ではない）。マージ前の審査役にもう一度見せる。実装カードは `docs/handoff/codex-cli-parity/impl-card-7.txt`。
+
+### 12-5. 2回目の審査の指摘による直し（2026-12-23・第3便の3回目）
+
+マージ前の審査役（Opus・PR の head cee7e0e0b）が REQUEST_CHANGES を出した。12-4 の実装は設計どおりで前回の指摘はふさがったが、12-4 の「限界」に無い穴が残る。12-4 の G1b に次の G1c を足す（G1b のほかの項目と G4b は変えない）。
+
+事実（Opus が Mac で cee7e0e0b の skips_checks を呼んで確かめた。8個とも False）:
+- F13 行末の `\` と改行（行を次へ続ける書き方）は、shlex で `\n` の1語になり区切りと読まれる。`git commit -m x \`＋改行＋`--no-verify` を見逃す。
+- F14 bash の組み立ての語 `if`・`then`・`elif`・`else`・`while`・`until`・`do`・`{`・`!` が前置きの語に無いため、`if ! git commit -m x; then git commit --no-verify -m x; fi`（確かめに落ちたあとに流し直す形）、`{ git commit -n -m x; }`、`for i in 1; do git push --no-verify; done` を見逃す。
+- F15 `export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath …; git commit -m x` のように、前の区切りで環境変数を付け替える形を見逃す。
+- F16 値を取る前置きの指定（`sudo -u me`、`nice -n 5`、`timeout 60`）の値を git の前の語と読み、見逃す。
+- F17 バッククォート（`` `git commit -n -m x` ``）は1語になり見逃す。
+
+直し:
+- G1c skips_checks(command) の先頭で、次の2つを順に置き換えてから、G1b のとおり語に分ける（ValueError の戻り道にも同じ置き換え後の文字を使う）。
+  - `command.replace("\\\n", " ")`（行末の `\` と改行を空白1つにする）
+  - `command.replace("`", "\n")`（バッククォートを区切りにする。引用符の中のバッククォートは語の中に残るので、その中の命令は見ない＝限界）
+- 語に分けたあと、どの区切りかに関係なく、名前が `GIT_CONFIG` で始まり値（小文字にして）に `core.hookspath` を含む「名前=値」の語が1つでもあれば真（F15。`echo GIT_CONFIG_KEY_0=core.hooksPath` も止まるが安全な側の止めすぎとして受け入れる）。ValueError の戻り道では、命令を空白で分けた語に同じ判定をする。
+- PREFIX_COMMANDS に `timeout`・`if`・`then`・`elif`・`else`・`while`・`until`・`do`・`{`・`!` を足す。
+- 前置きの語の直後の「-」で始まる語を飛ばすとき、その語が `-u`・`-g`・`-n`・`-s`・`-k` のどれかなら、次の語（値）も飛ばす。前置きの語が `timeout` のときは、「-」の語を飛ばしたあとに、さらに1語（時間）を飛ばす。
+- 試作（Opus が scratchpad で今の関数にかぶせて実測）: 下の K13c の12個は全部真、K14c の8個と K14・K14b は全部偽、K13・K13b の20個は全部真。
+
+弊害c: 新しく止まるのは、上の形の確かめ飛ばしと、`GIT_CONFIG…=…core.hooksPath…` の語を含む命令だけ。`if git diff --quiet; then echo ok; fi` のような普通の組み立ては、git の後ろに飛ばす指定が無いので止まらない。
+
+限界（変えない・広げない。12-4 の限界に足す）:
+- 引用符の中のバッククォートと `$(…)` の中の命令、`bash -c "…"` の文字の中。
+- `git commit -m x # --no-verify` は止まる（bash では `#` 以降は注釈なので本当は飛ばしていない。安全な側の止めすぎ）。
+- 引用符を外した語が区切りの字だけでできている形（`git commit -m ";" --no-verify`）は、区切りと読むため見逃す。説明文が `;` だけの commit は作り物に近いので受け入れる。
+- `sudo` の `-u`・`-g` 以外の値を取る指定（`-C` など）、`timeout` の `-s`・`-k` 以外の値を取る指定。
+
+受け入れ基準（追加）:
+
+| 基準 | 検証方法 |
+|------|---------|
+| K13c K13・K13b の20個に加え、次の12個が CW08 になる: 行末の `\` と改行で `--no-verify` を次の行へ送る commit（Python の文字で `"git commit -m x \\\n  --no-verify"`）／`"git commit \\\n -n -m x"`／`if ! git commit -m x; then git commit --no-verify -m x; fi`／`{ git commit -n -m x; }`／`! git commit -n -m x`／`export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null; git commit -m x`／`timeout 60 git commit -n -m x`／`sudo -u me git commit -n -m x`／`nice -n 5 git commit -n -m x`／`` `git commit -n -m x` ``／`for i in 1; do git push --no-verify; done`／`while true; do git commit -n -m x; done` | pytest（test_guard_skip_checks.py の K13 の並びに足す） |
+| K14c K14・K14b の13個に加え、次の8個が None になる: `python3 -m pytest -q x 2>&1 \| tail -8`／`git push origin HEAD:release/x`／`git pull --ff-only`／`git push --force-with-lease origin release/x`／`nice -n 5 git commit -m x`／`timeout 60 git push origin HEAD`／`if git diff --quiet; then echo ok; fi`／``echo `date`; git commit -m x`` | 同じ pytest（K14 の並びに足す） |
+
+- 状態: 12-5 は設計案・同じ AI（Opus）による審査で APPROVE（独立した第二者の審査ではない）。マージ前の審査役にもう一度見せる。実装カードは `docs/handoff/codex-cli-parity/impl-card-8.txt`。
