@@ -7,6 +7,7 @@
 (d) 履歴は足すだけ（書き換え・消し・TRUNCATE は例外。users を消した時の changed_by の NULL 化だけ通る）。
 (e) outcome と error_code の組み合わせの決まり。
 (f) 読む関数 get_ai_assignment（秘1）。
+(i〜o) 会社ごとの担当の表（便2a）: 初めの行・流し直し・参照と job_key の決まり・履歴の tenant_id・会社の削除・権限。
 ai_reader / ai_reader_cloud はクラスタ共通のロールなので、このテストが作った場合だけ最後に消す。
 """
 
@@ -35,6 +36,7 @@ _PIPELINE_PUBLIC_SQL = "20260921_110000_pipeline_tables_public.sql"
 _LLM_USAGE_SQL = "20260930_150000_create_llm_usage_events.sql"
 _AI_JOB_SQL = "20261103_120000_create_ai_job_assignments.sql"
 _CODEX_CHOICES_SQL = "20261111_120000_add_codex_secretary_choices.sql"
+_TENANT_AI_JOB_SQL = "20261223_100000_create_ai_job_tenant_assignments.sql"
 
 _JOB_KEYS = (
     "line_extraction",
@@ -395,7 +397,8 @@ def test_h_history_names_fall_back(db):
     from app.services.ai_assignment import change_ai_assignment, list_ai_job_history
 
     c = db.cursor()
-    c.execute(_read(_AI_JOB_SQL))
+    # 変えた記録の一覧は会社の列（便2a で追加）も読むので、本番と同じ順で便2a まで流す
+    _apply_tenant_assignment_chain(db)
     c.execute("INSERT INTO public.users (id, email, full_name) VALUES (1003, 'ai-job-h1@example.test', '担当H')")
     c.execute("INSERT INTO public.users (id, email) VALUES (1004, 'ai-job-h2@example.test')")
     c.execute("INSERT INTO public.users (id, email, full_name) VALUES (1005, 'ai-job-h3@example.test', '担当消える')")
@@ -438,3 +441,201 @@ def test_g_codex_choices_added_once_and_assignment_kept(db):
     ) == [("gpt-5.6-luna",), ("gpt-5.6-terra",), ("gpt-6-luna",)]
     assert _assignment(db, "secretary_intent") == ("claude", "sonnet")
     assert _count(db, "ai_job_assignment_history") == 0
+
+
+# ---- ADR-1058 追記・便2a: 会社ごとの担当 ----
+
+_TENANT_JOB_KEYS = ("translation_inbound", "translation_inbound_escalation", "translation_outbound")
+
+
+def _add_tenant(conn, tenant_id):
+    conn.cursor().execute(
+        "INSERT INTO public.tenants (id, tenant_code, tenant_name, company_name) VALUES (%s, %s, %s, %s)",
+        (tenant_id, f"tenant_{tenant_id:03d}", f"Tenant {tenant_id}", f"Tenant {tenant_id}"),
+    )
+
+
+def _apply_tenant_assignment_chain(conn):
+    """段1a → 秘書の選択肢 → 会社ごとの担当、の順（本番と同じ順）。"""
+    c = conn.cursor()
+    c.execute(_read(_AI_JOB_SQL))
+    c.execute(_read(_CODEX_CHOICES_SQL))
+    c.execute(_read(_TENANT_AI_JOB_SQL))
+
+
+def _tenant_rows(conn):
+    return _rows(
+        conn,
+        "SELECT tenant_id, job_key, choice_id, updated_by FROM public.ai_job_tenant_assignments"
+        " ORDER BY tenant_id, job_key",
+    )
+
+
+def _global_rows(conn):
+    return _rows(
+        conn,
+        "SELECT job_key, choice_id, updated_by, updated_at FROM public.ai_job_assignments ORDER BY job_key",
+    )
+
+
+def test_i_tenant_rows_copy_global_choices(db):
+    """会社1・4にだけ、全社の行と同じ選択肢で3行ずつ入る。全社の担当は変わらず、流し直しても同じ。"""
+    _add_tenant(db, 2)
+    _add_tenant(db, 4)
+    c = db.cursor()
+    c.execute(_read(_AI_JOB_SQL))
+    c.execute(_read(_CODEX_CHOICES_SQL))
+    global_before = _global_rows(db)
+    assert len(global_before) == 5
+    global_choice = {row[0]: row[1] for row in global_before}
+    expected = [(t, job_key, global_choice[job_key], None) for t in (1, 4) for job_key in _TENANT_JOB_KEYS]
+
+    for _ in range(2):
+        c.execute(_read(_TENANT_AI_JOB_SQL))
+        assert _count(db, "ai_job_choices") == 23
+        assert _tenant_rows(db) == expected
+        assert _global_rows(db) == global_before
+    for job_key in _TENANT_JOB_KEYS:
+        _choice_id(db, job_key, "codex", "gpt-5.6-terra")
+
+
+def test_j_rerun_keeps_tenant_choice(db):
+    _apply_tenant_assignment_chain(db)
+    c = db.cursor()
+    codex_id = _choice_id(db, "translation_outbound", "codex", "gpt-5.6-terra")
+    c.execute(
+        "UPDATE public.ai_job_tenant_assignments SET choice_id = %s"
+        " WHERE tenant_id = 1 AND job_key = 'translation_outbound'",
+        (codex_id,),
+    )
+    c.execute(_read(_TENANT_AI_JOB_SQL))
+    assert _rows(
+        db,
+        "SELECT choice_id FROM public.ai_job_tenant_assignments"
+        " WHERE tenant_id = 1 AND job_key = 'translation_outbound'",
+    ) == [(codex_id,)]
+
+
+def test_k_no_tenant_no_rows(db):
+    """会社が1つも無い DB でも落ちず、会社の行は入らない。"""
+    c = db.cursor()
+    c.execute("DELETE FROM public.tenants")
+    assert _count(db, "tenants") == 0
+    _apply_tenant_assignment_chain(db)
+    c.execute(_read(_TENANT_AI_JOB_SQL))
+    assert _count(db, "ai_job_tenant_assignments") == 0
+    assert _count(db, "ai_job_choices") == 23
+
+
+def test_l_only_translation_jobs_and_matching_choice(db):
+    _add_tenant(db, 2)
+    _apply_tenant_assignment_chain(db)
+    assert _rows(db, "SELECT count(*) FROM public.ai_job_tenant_assignments WHERE job_key = 'secretary_intent'") == [
+        (0,)
+    ]
+    insert = "INSERT INTO public.ai_job_tenant_assignments (tenant_id, job_key, choice_id) VALUES (2, %s, %s)"
+    secretary_id = _choice_id(db, "secretary_intent", "claude", "sonnet")
+    outbound_id = _choice_id(db, "translation_outbound", "codex", "gpt-5.6-terra")
+    _fails(db, insert, ("secretary_intent", secretary_id))
+    _fails(db, insert, ("translation_inbound", outbound_id))
+    assert _rows(db, "SELECT count(*) FROM public.ai_job_tenant_assignments WHERE tenant_id = 2") == [(0,)]
+
+
+def _insert_history(conn, tenant_id, changed_by):
+    old_id = _choice_id(conn, "translation_outbound", "gemini", "gemini-3.5-flash-lite")
+    new_id = _choice_id(conn, "translation_outbound", "codex", "gpt-5.6-terra")
+    return _rows(
+        conn,
+        "INSERT INTO public.ai_job_assignment_history (job_key, old_choice_id, new_choice_id, changed_by, tenant_id)"
+        " VALUES ('translation_outbound', %s, %s, %s, %s) RETURNING id",
+        (old_id, new_id, changed_by, tenant_id),
+    )[0][0]
+
+
+def _history_tenants(conn):
+    return _rows(conn, "SELECT id, changed_by, tenant_id FROM public.ai_job_assignment_history ORDER BY id")
+
+
+def test_m_history_tenant_id_is_append_only(db):
+    _apply_tenant_assignment_chain(db)
+    c = db.cursor()
+    c.execute("INSERT INTO public.users (id, email) VALUES (1006, 'ai-job-m@example.test')")
+    with_tenant = _insert_history(db, 4, 1006)
+    global_row = _insert_history(db, None, 1006)
+
+    update = "UPDATE public.ai_job_assignment_history SET tenant_id = %s WHERE id = %s"
+    _fails(db, update, (1, with_tenant))
+    _fails(db, update, (None, with_tenant))
+    _fails(db, update, (4, global_row))
+    # changed_by の NULL 化に紛れて tenant_id を変えることもできない
+    _fails(
+        db,
+        "UPDATE public.ai_job_assignment_history SET changed_by = NULL, tenant_id = 1 WHERE id = %s",
+        (with_tenant,),
+    )
+    assert _history_tenants(db) == [(with_tenant, 1006, 4), (global_row, 1006, None)]
+
+    c.execute("DELETE FROM public.users WHERE id = 1006")
+    assert _history_tenants(db) == [(with_tenant, None, 4), (global_row, None, None)]
+
+
+def test_n_deleting_tenant_removes_rows_but_keeps_history(db):
+    _add_tenant(db, 4)
+    _apply_tenant_assignment_chain(db)
+    history_id = _insert_history(db, 4, None)
+    assert _rows(db, "SELECT count(*) FROM public.ai_job_tenant_assignments WHERE tenant_id = 4") == [(3,)]
+
+    db.cursor().execute("DELETE FROM public.tenants WHERE id = 4")
+
+    assert _rows(db, "SELECT count(*) FROM public.ai_job_tenant_assignments WHERE tenant_id = 4") == [(0,)]
+    assert _history_tenants(db) == [(history_id, None, 4)]
+
+
+def test_o_app_role_cannot_delete(db):
+    """新しい表に4つの権限が自動で付く状態でも、salesanchor_app に DELETE は残らない。"""
+    import psycopg2
+
+    c = db.cursor()
+    c.execute("SELECT 1 FROM pg_roles WHERE rolname = 'salesanchor_app'")
+    if c.fetchone() is None:
+        c.execute("CREATE ROLE salesanchor_app NOLOGIN NOSUPERUSER NOBYPASSRLS")
+    c.execute(
+        "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO salesanchor_app"
+    )
+    privilege = "SELECT has_table_privilege('salesanchor_app', %s, %s)"
+    # 前提の確認: 何もしなければ4つ付く（この接続の役割が public に作る表の、既定の権限の登録を読む）
+    defaults = _rows(
+        db,
+        "SELECT acl.privilege_type FROM pg_default_acl d"
+        " JOIN pg_namespace n ON n.oid = d.defaclnamespace"
+        " CROSS JOIN LATERAL aclexplode(d.defaclacl) acl"
+        " JOIN pg_roles grantee ON grantee.oid = acl.grantee"
+        " JOIN pg_roles owner ON owner.oid = d.defaclrole"
+        " WHERE n.nspname = 'public' AND d.defaclobjtype = 'r'"
+        " AND grantee.rolname = 'salesanchor_app' AND owner.rolname = current_user",
+    )
+    assert sorted(row[0] for row in defaults) == ["DELETE", "INSERT", "SELECT", "UPDATE"], defaults
+
+    _apply_tenant_assignment_chain(db)
+
+    table = "public.ai_job_tenant_assignments"
+    for name, expected in (("SELECT", True), ("INSERT", True), ("UPDATE", True), ("DELETE", False)):
+        assert _rows(db, privilege, (table, name)) == [(expected,)], name
+
+    _add_tenant(db, 2)
+    choice_id = _choice_id(db, "translation_outbound", "codex", "gpt-5.6-terra")
+    c.execute("SET ROLE salesanchor_app")
+    try:
+        c.execute(
+            "INSERT INTO public.ai_job_tenant_assignments (tenant_id, job_key, choice_id)"
+            " VALUES (2, 'translation_outbound', %s)",
+            (choice_id,),
+        )
+        c.execute("UPDATE public.ai_job_tenant_assignments SET updated_at = now() WHERE tenant_id = 2")
+        assert c.rowcount == 1
+        c.execute("SELECT count(*) FROM public.ai_job_tenant_assignments WHERE tenant_id = 2")
+        assert c.fetchone() == (1,)
+        with pytest.raises(psycopg2.errors.InsufficientPrivilege):
+            c.execute("DELETE FROM public.ai_job_tenant_assignments WHERE tenant_id = 2")
+    finally:
+        c.execute("RESET ROLE")

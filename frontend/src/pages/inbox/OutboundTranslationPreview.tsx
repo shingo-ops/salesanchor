@@ -15,6 +15,7 @@ import type { OutboundPreviewResponse } from "../../lib/messages";
 import { confirmOutboundDraft, requestOutboundPreview } from "../../lib/messages";
 import { TextareaControl } from "../../components/Textarea";
 import { Button } from "../../components/Button";
+import { getTranslationErrorKey } from "./translationError";
 
 interface Props {
   leadId: number | null;
@@ -52,8 +53,7 @@ export function OutboundTranslationPreview({
       setPreview(result);
       setEditedText(result.draft_text);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : t("translation.outbound.previewError");
-      setError(msg);
+      setError(t(getTranslationErrorKey(err, draftText)));
     } finally {
       setLoading(false);
     }
@@ -73,9 +73,8 @@ export function OutboundTranslationPreview({
     try {
       await confirmOutboundDraft(preview.draft_id, editedText.trim());
       onConfirmedSend(editedText.trim(), preview.draft_id);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : t("translation.outbound.confirmError");
-      setError(msg);
+    } catch {
+      setError(t("translation.outbound.confirmError"));
       setConfirming(false);
     }
   }, [preview, editedText, onConfirmedSend, t]);

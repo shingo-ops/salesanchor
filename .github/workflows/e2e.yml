@@ -59,6 +59,10 @@ jobs:
               # ADR-1071: 画面の対応表とサーバーの理由コードの突き合わせ試験を、サーバーだけ変えた PR でも走らせる。
               # 理由コードの対応表を新しく作ったら、その理由コードを出すサーバーのファイルをここに足す（design.md §8）。
               - 'backend/app/routers/discord_oauth.py'
+              # 受信箱の翻訳の合図（translationError.test.ts が突き合わせる）
+              - 'backend/app/routers/translation.py'
+              - 'backend/app/routers/leads.py'
+              - 'backend/app/services/translation_errors.py'
 
   # ─── ADR-067: ダークモード色規約チェック ───────────────────────────────────
   lint-run:

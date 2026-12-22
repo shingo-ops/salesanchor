@@ -25,6 +25,8 @@ from app.services.ai_assignment import (
     AiJobNotFound,
     AiJobNotWired,
     AiJobRow,
+    TenantJobAssignment,
+    TenantTranslationRow,
 )
 from app.services.llm_budget import USAGE_SDKS, USAGE_SDKS_BY_PROVIDER
 
@@ -51,6 +53,7 @@ _K4_PATTERNS = [
 class _FakeDb:
     def __init__(self):
         self.commit = AsyncMock()
+        self.rollback = AsyncMock()
 
 
 def _user(*, super_admin: bool, role: str) -> User:
@@ -107,11 +110,27 @@ def _stats(**over) -> dict:
     return base
 
 
+def _tenant_stats(**over) -> dict:
+    base = {"last_ok_at": None, "newest_error_code": None, "last_error_code": None, "last_error_at": None}
+    base.update(over)
+    return base
+
+
+def _tenant(tenant_id: int, provider: str) -> TenantTranslationRow:
+    model = "gpt-5.6-terra" if provider == "codex" else "gemini-3.5-flash-lite"
+    keys = ("translation_inbound", "translation_inbound_escalation", "translation_outbound")
+    return TenantTranslationRow(
+        tenant_id, f"会社{tenant_id}", tuple(TenantJobAssignment(k, provider, model) for k in keys)
+    )
+
+
 @pytest.fixture()
 def wired(monkeypatch):
     """担当表の読み書き・使用の記録・容器の /health を差し替える。"""
     monkeypatch.setenv("GEMINI_API_KEY", _FAKE_GEMINI_KEY)
     monkeypatch.setattr(mod, "list_ai_jobs", AsyncMock(return_value=_jobs()))
+    monkeypatch.setattr(mod, "list_tenant_translations", AsyncMock(return_value=[]))
+    monkeypatch.setattr(mod, "_tenant_usage_stats", AsyncMock(return_value=_tenant_stats()))
     monkeypatch.setattr(mod, "_usage_stats", AsyncMock(return_value=_stats()))
     monkeypatch.setattr(mod, "_secretary_health", AsyncMock(return_value={"ready": True, "last_refresh": None}))
     change = AsyncMock(return_value=True)
@@ -338,7 +357,7 @@ async def test_codex_row_reads_codex_health_and_refreshed_at(wired, monkeypatch)
         r = await c.get("/api/v1/super-admin/ai-jobs")
     assert r.status_code == 200, r.text
     health.assert_awaited_once()
-    from app.routers.assistant import agent_url
+    from app.services.codex_agent import agent_url
 
     assert health.await_args.args == (agent_url("codex"),)
     row = next(j for j in r.json()["jobs"] if j["job_key"] == "secretary_intent")
@@ -388,3 +407,92 @@ async def test_codex_row_not_logged_in_is_not_ready(wired, monkeypatch):
 )
 def test_parse_refreshed(value, expected):
     assert mod._parse_refreshed(value) == expected
+
+
+# --- 会社ごとの翻訳（inbox-translation-chatgpt design.md §3-4） -------------------------
+
+
+async def _get_jobs():
+    async with _client(_app(_FakeDb(), _user(super_admin=True, role="admin"))) as c:
+        return await c.get("/api/v1/super-admin/ai-jobs")
+
+
+@pytest.mark.asyncio
+async def test_login_is_shown_only_for_chatgpt_company_and_container_is_asked_once(wired, monkeypatch):
+    monkeypatch.setattr(mod, "list_ai_jobs", AsyncMock(return_value=_codex_jobs()))
+    monkeypatch.setattr(
+        mod, "list_tenant_translations",
+        AsyncMock(return_value=[_tenant(1, "codex"), _tenant(2, "gemini"), _tenant(4, "codex")]),
+    )
+    health = AsyncMock(return_value={"ready": True, "last_refresh": "2026-11-11T00:00:00Z"})
+    monkeypatch.setattr(mod, "_secretary_health", health)
+    r = await _get_jobs()
+    assert r.status_code == 200, r.text
+    health.assert_awaited_once()
+    tenants = {t["tenant_id"]: t for t in r.json()["tenants"]}
+    assert [(tenants[i]["provider"], tenants[i]["login_ok"]) for i in (1, 2, 4)] == [
+        ("codex", True), ("gemini", None), ("codex", True),
+    ]
+    assert tenants[1]["login_refreshed_at"] is not None
+    assert tenants[2]["login_refreshed_at"] is None
+    assert tenants[2]["login_reason"] is None
+
+
+@pytest.mark.asyncio
+async def test_chatgpt_company_is_not_ready_when_container_is_down(wired, monkeypatch):
+    monkeypatch.setattr(mod, "list_tenant_translations", AsyncMock(return_value=[_tenant(1, "codex")]))
+    monkeypatch.setattr(mod, "_secretary_health", AsyncMock(return_value=None))
+    r = await _get_jobs()
+    row = r.json()["tenants"][0]
+    assert (row["login_ok"], row["login_reason"]) == (False, "not_ready")
+
+
+@pytest.mark.asyncio
+async def test_tenant_switch_commits_and_returns_row(wired, monkeypatch):
+    change = AsyncMock(return_value=True)
+    monkeypatch.setattr(mod, "change_tenant_translation", change)
+    monkeypatch.setattr(mod, "list_tenant_translations", AsyncMock(return_value=[_tenant(1, "codex")]))
+    db = _FakeDb()
+    async with _client(_app(db, _user(super_admin=True, role="admin"))) as c:
+        r = await c.put("/api/v1/super-admin/ai-jobs/tenants/1", json={"provider": "codex"})
+    assert r.status_code == 200, r.text
+    change.assert_awaited_once_with(db, 1, "codex", 7)
+    db.commit.assert_awaited_once()
+    assert (r.json()["tenant_id"], r.json()["provider"]) == (1, "codex")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("exc", "status", "code"),
+    [(AiJobNotFound(9), 404, "not_found"), (AiChoiceMismatch("x"), 422, "choice_mismatch")],
+)
+async def test_tenant_switch_failure_rolls_back(wired, monkeypatch, exc, status, code):
+    monkeypatch.setattr(mod, "change_tenant_translation", AsyncMock(side_effect=exc))
+    db = _FakeDb()
+    async with _client(_app(db, _user(super_admin=True, role="admin"))) as c:
+        r = await c.put("/api/v1/super-admin/ai-jobs/tenants/9", json={"provider": "codex"})
+    assert (r.status_code, r.json()) == (status, {"detail": {"code": code}})
+    db.commit.assert_not_awaited()
+    db.rollback.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_tenant_switch_is_super_admin_only(wired, monkeypatch):
+    change = AsyncMock()
+    monkeypatch.setattr(mod, "change_tenant_translation", change)
+    async with _client(_app(_FakeDb(), _user(super_admin=False, role="admin"))) as c:
+        r = await c.put("/api/v1/super-admin/ai-jobs/tenants/1", json={"provider": "codex"})
+    assert r.status_code == 403, r.text
+    change.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_history_has_company(wired):
+    wired["history"].return_value = [
+        AiJobHistoryRow("translation_outbound", None, None, "codex", "m", None, None,
+                        datetime(2026, 12, 23, tzinfo=timezone.utc), tenant_id, name)
+        for tenant_id, name in ((None, None), (1, "会社1"), (9, None))
+    ]
+    async with _client(_app(_FakeDb(), _user(super_admin=True, role="admin"))) as c:
+        r = await c.get("/api/v1/super-admin/ai-jobs/history")
+    assert [(i["tenant_id"], i["tenant_name"]) for i in r.json()["items"]] == [(None, None), (1, "会社1"), (9, None)]

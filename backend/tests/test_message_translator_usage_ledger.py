@@ -18,12 +18,23 @@ import pytest
 from app.services import message_translator
 from app.services.llm_budget import BudgetStatus
 from app.services.message_translator import (
-    MODEL_RECEIVE,
-    MODEL_SEND,
     generate_outbound_draft,
     translate_inbound,
 )
-from tests.test_message_translator import _install_fake_genai, _make_gemini_json_response, stop_fake_genai
+from tests.test_message_translator import (
+    ESCALATION_MODEL,
+    RECEIVE_MODEL,
+    SEND_MODEL,
+    _install_fake_genai,
+    _make_gemini_json_response,
+    fake_assignment,
+    stop_fake_genai,
+)
+
+
+@pytest.fixture(autouse=True)
+def assignments(monkeypatch):
+    monkeypatch.setattr(message_translator, "get_ai_assignment", fake_assignment)
 
 
 @pytest.fixture(autouse=True)
@@ -66,7 +77,7 @@ async def test_translate_inbound_records_usage_event_with_message_id():
     mock_usage_event.assert_awaited_once()
     _, kwargs = mock_usage_event.call_args
     assert kwargs["purpose"] == "translation_inbound"
-    assert kwargs["model"] == MODEL_RECEIVE
+    assert kwargs["model"] == RECEIVE_MODEL
     assert kwargs["sdk"] == "google-genai"
     assert kwargs["tenant_id"] == 1
     assert kwargs["source_ref"] == "mid_ledger_1"
@@ -74,11 +85,9 @@ async def test_translate_inbound_records_usage_event_with_message_id():
 
 
 @pytest.mark.asyncio
-async def test_translate_inbound_escalation_records_second_usage_event(monkeypatch):
+async def test_translate_inbound_escalation_records_second_usage_event():
     db = AsyncMock()
-    # デフォルト設定では MODEL_RECEIVE == MODEL_SEND のためエスカレートが起きない
-    # （`model != MODEL_SEND` ガード）。テストでは明示的に分ける。
-    monkeypatch.setattr(message_translator, "MODEL_SEND", "gemini-2.5-pro")
+    # 取り直しは、担当の表の取り直しのモデルが受信と違う時だけ起きる
     # 低確信度で1回目 → エスカレート判定発火
     low_conf_resp = _make_gemini_json_response("下訳", confidence=0.10, original_language="en")
     escalated_resp = _make_gemini_json_response("上訳", confidence=0.95, original_language="en")
@@ -111,7 +120,7 @@ async def test_translate_inbound_escalation_records_second_usage_event(monkeypat
     assert mock_usage_event.await_count == 2
     purposes = [call.kwargs["purpose"] for call in mock_usage_event.await_args_list]
     assert purposes == ["translation_inbound", "translation_inbound_escalation"]
-    assert mock_usage_event.await_args_list[1].kwargs["model"] == "gemini-2.5-pro"
+    assert mock_usage_event.await_args_list[1].kwargs["model"] == ESCALATION_MODEL
 
 
 @pytest.mark.asyncio
@@ -144,5 +153,5 @@ async def test_generate_outbound_draft_records_usage_event_with_lead_id():
     mock_usage_event.assert_awaited_once()
     _, kwargs = mock_usage_event.call_args
     assert kwargs["purpose"] == "translation_outbound"
-    assert kwargs["model"] == MODEL_SEND
+    assert kwargs["model"] == SEND_MODEL
     assert kwargs["source_ref"] == "777"

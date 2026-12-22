@@ -54,12 +54,32 @@ const HISTORY = {
   ],
 };
 
-function mockGets(jobs = JOB_KEYS.map((k) => job(k))) {
+function tenant(id: number, provider: string, over: Record<string, unknown> = {}) {
+  const codex = provider === "codex";
+  return {
+    tenant_id: id,
+    tenant_name: `Company ${id}`,
+    provider,
+    models: [{ provider, model: codex ? "gpt-5.6-terra" : "gemini-3.5-flash-lite" }],
+    login_ok: codex ? true : null,
+    login_reason: null,
+    login_refreshed_at: null,
+    last_ok_at: null,
+    last_error_code: null,
+    last_error_at: null,
+    ...over,
+  };
+}
+
+function mockGets(jobs = JOB_KEYS.map((k) => job(k)), tenants: unknown[] = [], history: unknown = HISTORY) {
   vi.mocked(api.get).mockImplementation((path: string) => {
-    if (path.startsWith("/super-admin/ai-jobs/history")) return Promise.resolve(HISTORY as never);
-    return Promise.resolve({ jobs } as never);
+    if (path.startsWith("/super-admin/ai-jobs/history")) return Promise.resolve(history as never);
+    return Promise.resolve({ jobs, tenants } as never);
   });
 }
+
+const L = (key: string, opt?: Record<string, unknown>) => i18n.t(`analysisRules.dashboard.aiJobs.${key}`, opt);
+const tenantRow = (name: string) => screen.getAllByRole("row").find((r) => within(r).queryByText(name)) as HTMLElement;
 
 const view = () => render(<AiJobsSection t={i18n.t.bind(i18n)} />);
 
@@ -147,6 +167,61 @@ describe("AiJobsSection", () => {
     mockGets(JOB_KEYS.map((k) => (k === "secretary_intent" ? job(k, { count_24h: 70, failed_24h: 0 }) : job(k))));
     view();
     expect(await screen.findByText("70 calls (0 failed)")).toBeTruthy();
+  });
+
+  it("shows the container login only for ChatGPT companies, and 'not ready' when it cannot be reached", async () => {
+    mockGets(undefined, [
+      tenant(1, "codex"),
+      tenant(2, "gemini"),
+      tenant(4, "codex", { login_ok: false, login_reason: "not_ready" }),
+    ]);
+    view();
+    await screen.findByText("Company 1");
+    expect(within(tenantRow("Company 1")).getByText(L("loginOk"))).toBeTruthy();
+    expect(within(tenantRow("Company 2")).queryByText(L("loginOk"))).toBeNull();
+    expect(within(tenantRow("Company 2")).queryByText(L("loginNg"))).toBeNull();
+    expect(within(tenantRow("Company 4")).getByText(L("loginReason.not_ready"))).toBeTruthy();
+  });
+
+  it.each([
+    ["gemini", "switchToCodex", "codex"],
+    ["codex", "switchToGemini", "gemini"],
+  ])("switches a %s company only after confirming", async (provider, button, target) => {
+    mockGets(undefined, [tenant(4, provider)]);
+    vi.mocked(api.put).mockResolvedValue(tenant(4, target) as never);
+    view();
+    fireEvent.click(await screen.findByRole("button", { name: L(button) }));
+    const dialog = await screen.findByRole("dialog");
+    expect(api.put).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: L("change") }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith("/super-admin/ai-jobs/tenants/4", { provider: target }));
+  });
+
+  it("keeps the dialog open with a message when switching fails", async () => {
+    mockGets(undefined, [tenant(1, "gemini")]);
+    vi.mocked(api.put).mockRejectedValue(new Error("x"));
+    view();
+    fireEvent.click(await screen.findByRole("button", { name: L("switchToCodex") }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: L("change") }));
+    expect(await within(dialog).findByText(L("saveError"))).toBeTruthy();
+  });
+
+  it("shows the company of each history row: all, a company, a deleted company", async () => {
+    const row = (tenant_id: number | null, tenant_name: string | null, at: string) => ({
+      ...HISTORY.items[0], tenant_id, tenant_name, changed_at: at,
+    });
+    mockGets(undefined, [], {
+      items: [
+        row(null, null, "2026-12-23T01:00:00Z"),
+        row(1, "Company 1", "2026-12-23T02:00:00Z"),
+        row(9, null, "2026-12-23T03:00:00Z"),
+      ],
+    });
+    view();
+    expect(await screen.findByText(L("allCompanies"))).toBeTruthy();
+    expect(screen.getByText("Company 1")).toBeTruthy();
+    expect(screen.getByText(L("companyId", { id: 9 }))).toBeTruthy();
   });
 
   it("has ja and en keys for the merged column labels", () => {
