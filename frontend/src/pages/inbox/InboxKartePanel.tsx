@@ -393,8 +393,10 @@ export function ActionBar({
         setMenuOpen(false);
         toast.success(t("registration.linkInserted"));
       } else {
-        // 返信欄に入れられない会話では、今までどおりリンクとコピーを出す
+        // 返信欄に入れられない時は、リンクとコピーを出す。待つ間にメニューが閉じていても見えるように開く
         setRegLink(res.registration_url);
+        setMenuOpen(true);
+        toast.info(t("registration.linkReady"));
       }
     } catch {
       if (mountedRef.current) toast.error(t("registration.linkCreateFailed"));

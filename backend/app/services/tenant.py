@@ -1227,7 +1227,7 @@ CREATE TABLE IF NOT EXISTS {schema}.own_inventory (
     updated_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     CONSTRAINT chk_reserved_le_physical CHECK (reserved_qty <= physical_qty)
 );
--- 同じ商品・同じ状態は 1 行（migrations/20261223_110000_add_own_inventory_unique.sql と同じ索引）
+-- 同じ商品・同じ状態は 1 行（migrations/20261223_143700_add_own_inventory_unique.sql と同じ索引）
 CREATE UNIQUE INDEX IF NOT EXISTS uq_own_inventory_product_condition
     ON {schema}.own_inventory (tenant_id, product_id, condition) NULLS NOT DISTINCT;
 

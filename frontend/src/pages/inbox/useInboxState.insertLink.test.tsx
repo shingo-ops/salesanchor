@@ -177,4 +177,34 @@ describe("useInboxState - insert registration link", () => {
     expect(view.result.current.draft).toBe(AUTO_MESSAGE);
     expect(sendMessageMock).not.toHaveBeenCalled();
   });
+
+  it("returns false while a confirmation screen is open", async () => {
+    const view = await setup();
+    await waitFor(() => expect(view.result.current.canSend).toBe(true));
+    act(() => view.result.current.setDraft("Hello"));
+    act(() => view.result.current.setOutboundConfirmOpen(true));
+    expect(insert(view, 1)).toBe(false);
+    expect(view.result.current.draft).toBe("Hello");
+
+    act(() => view.result.current.setOutboundConfirmOpen(false));
+    expect(insert(view, 1)).toBe(true);
+    expect(view.result.current.draft).toBe(`Hello\n\n${AUTO_MESSAGE}`);
+    expect(sendMessageMock).not.toHaveBeenCalled();
+  });
+
+  it("returns false while a message is being sent", async () => {
+    let finish: (v: unknown) => void = () => undefined;
+    sendMessageMock.mockReturnValue(new Promise((r) => { finish = r; }));
+    const view = await setup();
+    await waitFor(() => expect(view.result.current.canSend).toBe(true));
+    act(() => view.result.current.setDraft("Hello"));
+    let pending: Promise<void> | void;
+    act(() => { pending = view.result.current.submitSend(); });
+    await waitFor(() => expect(view.result.current.sending).toBe(true));
+    expect(insert(view, 1)).toBe(false);
+    expect(view.result.current.draft).toBe("Hello");
+
+    await act(async () => { finish({}); await pending; });
+    await waitFor(() => expect(view.result.current.sending).toBe(false));
+  });
 });

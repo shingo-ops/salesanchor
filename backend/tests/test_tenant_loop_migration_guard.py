@@ -349,7 +349,7 @@ _REVIEWED: dict[str, tuple[str, str, frozenset[str]]] = {
     "test_own_inventory_pg.py": (
         "own_database",
         "",
-        frozenset({"20260925_010000_conditions_add_match_type.sql", "20261223_110000_add_own_inventory_unique.sql"}),
+        frozenset({"20260925_010000_conditions_add_match_type.sql", "20261223_143700_add_own_inventory_unique.sql"}),
     ),
 }
 
