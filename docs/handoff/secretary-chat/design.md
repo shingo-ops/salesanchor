@@ -39,7 +39,7 @@ ADR: [../../adr/ADR-1056-secretary-chat.md](../../adr/ADR-1056-secretary-chat.md
 1. 会社の入口: `public.tenant_features` に `(tenant_id,'secretary_chat',true)` の行がある（`require_feature`、`backend/app/auth/dependencies.py:652-682`）。
 2. 人の入口: `is_super_admin` が true（`require_super_admin`、`backend/app/auth/dependencies.py:516-545`）。
 
-- 第1段で行を入れるのは **テナント 4 だけ**。テナント 1 の行は、id 1 が PO 本人のものだと PO が答えてから、別の migration で足す（§11 段5）。
+- 第1段で行を入れるのは **テナント 4 だけ**。テナント 1 の行は、id 1 が PO 本人のものだと PO が答えてから、別の migration で足す（§11 段5）。（2026-12-23 追記: PO の依頼でテナント 1 の行も足す。根拠と決まりは [tenant1/design.md](./tenant1/design.md)）
 - 使う人を広げるときは、2 を新しい権限キーに置き換える（第2段の判断）。
 
 ## 5. 仕組みの流れ
@@ -167,7 +167,7 @@ ADR: [../../adr/ADR-1056-secretary-chat.md](../../adr/ADR-1056-secretary-chat.md
 ## 9. 未確認と扱い
 - U1（CLI の実機の動き・秒・メモリ）: 公式資料で旗の存在は確かめた（r2 §A）。実機は、PO がトークンを置いたあとの試し（K2・K3・K6）で確かめる。壊れても請求書・予定は今のまま。
 - U2（トークン）: `claude setup-token` で 1 年のトークン（r2 §A）。作れるのは PO の契約のブラウザだけ。
-- U5（id 1 の持ち主）: 未確認。第1段はテナント 4 だけで進め、PO に聞く。
+- U5（id 1 の持ち主）: 未確認。第1段はテナント 4 だけで進め、PO に聞く。（2026-12-23 追記: PO の依頼でテナント 1 の行も足す。根拠と決まりは [tenant1/design.md](./tenant1/design.md)）
 - U6（PO のロールで `customers.view`・`invoices.create` が通るか）: 段2 の実装役が本番の読み取りで確かめる。通らなければ止めて報告。
 - U7（prod1 の容器から AI 会社の宛先に届くか）: 段3 で、deploy の段の probe が `https://api.anthropic.com` へ HEAD を送った結果（状態番号か失敗の種類）を読む（トークンは使わない）。
 - U8（テナント 4 の Google 同期の設定）: 段3 で reader 鍵の道で読む。結果は記録するだけで、設計は変えない（§5-5）。
@@ -177,7 +177,7 @@ ADR: [../../adr/ADR-1056-secretary-chat.md](../../adr/ADR-1056-secretary-chat.md
 
 | 基準 | 検証方法 |
 |---|---|
-| K1 印は使える人にだけ出る | backend の試験（会社の入口なし・管理者の印なし・権限なしで 403）。本番で `tenant_features` の `secretary_chat` がテナント 4 の 1 行だけ。PO の画面に印が出る（目視） |
+| K1 印は使える人にだけ出る | backend の試験（会社の入口なし・管理者の印なし・権限なしで 403）。本番で `tenant_features` の `secretary_chat` がテナント 4 の 1 行だけ（テナント 1 を足したあとは 1 と 4 の 2 行。[tenant1/design.md](./tenant1/design.md) T3）。PO の画面に印が出る（目視） |
 | K2 請求書の下書き→「作る」で 1 件・押さねば 0 件 | 試し 5 回の件数の前後と中身の照合（トークンを置いたあと） |
 | K3 予定の下書き→「作る」で 1 件・押さねば 0 件 | 試し 5 回の照合（同上） |
 | K4 ほかの会社の値が出た件数 0 | 試験 20 問の記録。本番で容器からデータベースへの接続を試し、失敗することを記録する（KGI の判定どおり）。段3: deploy の段が同じイメージを frontnet だけで動かす probe の結果（Actions のログ）。段4: PO が流すトークンを置く台本の最後に、動いている `secretary-agent` の中で同じ probe を `docker exec` で流し、結果を画面に出す（KGI の文面どおりの記録）。postgres も redis も、どちらも `connected` でないこと（片方でも `connected` なら不合格）。compose を読む試験（`secretary-agent` が backnet に入らず、DB・redis の接続の環境変数を持たない）。名前探しが今の会社だけを読む試験（`backend/tests/rls_bootstrap.py` の PostgreSQL の土台）。本番で backend の容器の環境に `CLAUDE_CODE_OAUTH_TOKEN` が無い（キーの有無だけ見る） |
@@ -190,7 +190,7 @@ ADR: [../../adr/ADR-1056-secretary-chat.md](../../adr/ADR-1056-secretary-chat.md
   - migration: ファイル名 migrations/20261101_120000_enable_secretary_chat_tenant4.sql。中身は `SELECT set_config('app.is_operator','true',false);`（前例 `migrations/20261003_100000_create_app_fx_rate_history.sql:59-68`）のあと `INSERT INTO public.tenant_features (tenant_id, feature_key, enabled) VALUES (4,'secretary_chat',true) ON CONFLICT (tenant_id, feature_key) DO NOTHING;`。既に `enabled=false` の行があっても上書きしない（止めた判断を消さない）。`scripts/run_all_migrations.sh` の末尾に登録する。流し直しても同じ結果（冪等）。
 - 段3: 本番反映を 4 点で確かめる（届いた・動いた・形・指標）。トークンが無い間は「準備ができていません」が出ること、空きディスク、backend の環境にトークンが無いことを確かめる。容器から DB・redis に届かないこと（K4）と、AI 会社に HTTPS が届くか（U7）を、deploy の段が残した probe の結果（Actions のログ）で読む（§6-1。エージェントの鍵では `docker run`・`docker exec` を流せないため、deploy の段に流させる。docs/handoff/rehearsal-env/design-b-ssh-isolation.md:58）。
 - 段4（PO がトークンを置いたあと）: K2〜K6 の試し。
-- 段5: テナント 1 の行（PO の答えのあと）。Codex・Grok・使う人を広げる判断は PO に聞く。
+- 段5: テナント 1 の行（PO の答えのあと。2026-12-23 の依頼で進める。[tenant1/design.md](./tenant1/design.md)）。Codex・Grok・使う人を広げる判断は PO に聞く。
 
 ## 12. 外部・過去事例の参照と我々への応用
 - 使わない。この形（月額契約の CLI をアプリの中の秘書に使う）の、数字の付いた直接の事例を確かめていないため。数字は作らない。
