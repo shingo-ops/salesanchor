@@ -32,6 +32,8 @@ export interface AsyncComboboxProps {
   loadOptions: (query: string) => Promise<AsyncComboboxOption[]>;
   /** 候補を選んだときだけ呼ぶ */
   onSelect: (option: AsyncComboboxOption) => void;
+  /** 利用者が入力欄の文字を変えるたびに呼ぶ（focus・blur・Escape・候補の選択では呼ばない） */
+  onQueryChange?: (query: string) => void;
   /** 何文字から検索するか（既定 1） */
   minChars?: number;
   /** 入力が止まってから検索するまでの待ち（ms・既定 300） */
@@ -80,6 +82,7 @@ export function AsyncCombobox({
   disabled = false,
   loadOptions,
   onSelect,
+  onQueryChange,
   minChars = DEFAULT_MIN_CHARS,
   debounceMs = DEFAULT_DEBOUNCE_MS,
   noResultsText,
@@ -175,6 +178,8 @@ export function AsyncCombobox({
     if (event.key === "Escape") {
       if (editing) {
         event.preventDefault();
+        // 一覧が開いているときは一覧だけを閉じ、外の窓（Modal・Drawer）には伝えない
+        if (isListOpen) event.stopPropagation();
         close();
       }
       return;
@@ -235,6 +240,7 @@ export function AsyncCombobox({
           if (disabled) return;
           setEditing(true);
           setQuery(event.target.value);
+          onQueryChange?.(event.target.value);
         }}
         onBlur={close}
         onKeyDown={handleKeyDown}
