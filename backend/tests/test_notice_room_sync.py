@@ -209,6 +209,21 @@ async def test_patch_url_only_stores_new_room_name(client, db_session, discord):
 
 
 @pytest.mark.asyncio
+async def test_patch_url_only_to_unregistered_server_stores_room_name_without_rename(client, db_session, discord):
+    """§3-3 手順4: 登録していないサーバーの部屋へ URL だけ替えても、新しい部屋の名前が入り PATCH は呼ばれない"""
+    discord.add_room(_HOOK_A, _TOKEN_A, _ROOM_A, _GUILD_OK, "room-a")
+    discord.add_room(_HOOK_B, _TOKEN_B, _ROOM_B, _GUILD_OTHER, "room-b-other")
+    await _register_guild(db_session)  # 登録は _GUILD_OK だけ
+    rid = await _insert(db_session, "room-a", _url(_HOOK_A, _TOKEN_A))
+
+    resp = await client.patch(f"{_BASE}/{rid}", json={"webhook_url": _url(_HOOK_B, _TOKEN_B)})
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["channel_name"] == "room-b-other"
+    assert discord.renames() == []
+
+
+@pytest.mark.asyncio
 async def test_patch_url_unresolvable_is_422(client, db_session, discord):
     await _register_guild(db_session)
     rid = await _insert(db_session, "x", _url(_HOOK_A, _TOKEN_A))

@@ -224,8 +224,8 @@ async def update_channel(channel_id: int, data: ChannelUpdate, db: AsyncSession 
         if wants_name and locked is None:
             if update_data["channel_name"] != room.name:
                 update_data["channel_name"] = await _rename(room, update_data["channel_name"], bot_token)
-        elif wants_url and locked is None:
-            # URL だけの変更: 新しい部屋の今の名前を入れる（K3）
+        elif wants_url and room is not None:
+            # URL だけの変更: 新しい部屋の今の名前を入れる（K3・登録の有無を問わない。§3-3 手順4）
             update_data["channel_name"] = room.name
     set_clauses = ", ".join(f"{k} = :{k}" for k in update_data)
     update_data["id"] = channel_id
