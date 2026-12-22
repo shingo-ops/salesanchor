@@ -12,12 +12,10 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -53,6 +51,7 @@ from app.schemas.secretary_rules import RuleFeedbackIn, RuleListOut, RuleOut, Ru
 from app.services import secretary_tts
 from app.services.ai_assignment import get_ai_assignment
 from app.services.calendar_service import can_add_meet
+from app.services.codex_agent import AgentCallError, agent_url, post_to_agent
 from app.services.llm_budget import USAGE_SDKS_BY_PROVIDER, UsageCounts, record_usage_isolated
 from app.services.secretary_dates import afternoon_hours, apply_day, same_day
 from app.services.secretary_karte import edit_changed, merge_edit, merge_karte, next_ask, same_time, settle_dates
@@ -82,8 +81,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-SECRETARY_AGENT_URL = os.getenv("SECRETARY_AGENT_URL", "http://secretary-agent:8090")
-SECRETARY_CODEX_URL = os.getenv("SECRETARY_CODEX_URL", "http://secretary-codex:8090")
 AGENT_TIMEOUT_SECONDS = 85.0
 # 容器へ送る頼みの大きさの上限（バイト）。容器の上限 MAX_BODY 16,384（secretary-agent/server.mjs）より小さくする（design.md §3「大きさ」）
 AGENT_BODY_MAX_BYTES = 15_000
@@ -101,15 +98,6 @@ _SECRETARY_DEPENDENCIES = [
     Depends(_perm_customers_view),
     Depends(_perm_invoices_create),
 ]
-
-
-def agent_url(provider: str) -> str | None:
-    """ADR-1058 段3: 担当表の provider → 秘書の容器の宛先（配線の正本はここ1か所。design.md §5-3）。
-
-    ここに無い provider は容器が無いので None（呼び手は not_ready にする）。
-    呼ぶたびにこのモジュールの値を読む（試験で宛先を差し替えられるように）。
-    """
-    return {"claude": SECRETARY_AGENT_URL, "codex": SECRETARY_CODEX_URL}.get(provider)
 
 
 def _sdk_for(provider: str) -> str | None:
@@ -218,49 +206,25 @@ async def _read_meet_available(db: AsyncSession, tenant_id: int, user_id: int) -
         return False
 
 
+# 容器の失敗の理由 → (番号, 画面への code, ログの code)。cli_failed と tool_used は画面には agent_failed。
+_AGENT_FAILURES: dict[str, tuple[int, str, str]] = {
+    "timeout": (504, "timeout", "timeout"),
+    "not_ready": (503, "not_ready", "not_ready"),
+    "busy": (429, "busy", "busy"),
+    "auth_failed": (503, "auth_failed", "auth_failed"),
+    "cli_failed": (502, "agent_failed", "cli_failed"),
+    # ADR-1058 段3: 道具を使った合図で答えを捨てた（K2②。台帳の error_code も tool_used）
+    "tool_used": (502, "agent_failed", "tool_used"),
+    "unreadable": (502, "unreadable", "unreadable"),
+}
+
+
 async def _call_agent(payload: bytes, url: str) -> dict:
     """容器を呼ぶ（payload は _agent_payload の値・url は agent_url の値）。失敗は (HTTPException, ログの code) に直す。"""
     try:
-        async with httpx.AsyncClient(timeout=AGENT_TIMEOUT_SECONDS) as client:
-            resp = await client.post(
-                f"{url}/intent",
-                content=payload,
-                headers={"Content-Type": "application/json"},
-            )
-    except httpx.TimeoutException:
-        raise _fail(504, "timeout")
-    except httpx.HTTPError:
-        # 届かない・接続拒否など
-        raise _fail(503, "not_ready")
-
-    if resp.status_code == 200:
-        try:
-            return resp.json()
-        except ValueError:
-            raise _fail(502, "unreadable")
-    if resp.status_code == 503:
-        raise _fail(503, "not_ready")
-    if resp.status_code == 429:
-        raise _fail(429, "busy")
-    if resp.status_code == 504:
-        raise _fail(504, "timeout")
-    if resp.status_code == 502:
-        agent_code = None
-        try:
-            body = resp.json()
-            if isinstance(body, dict):
-                agent_code = body.get("code")
-        except ValueError:
-            pass
-        if agent_code == "auth_failed":
-            raise _fail(503, "auth_failed")
-        if agent_code == "cli_failed":
-            raise _fail(502, "agent_failed", "cli_failed")
-        if agent_code == "tool_used":
-            # ADR-1058 段3: 道具を使った合図で答えを捨てた（K2②。台帳の error_code も tool_used）
-            raise _fail(502, "agent_failed", "tool_used")
-        raise _fail(502, "unreadable")
-    raise _fail(502, "unreadable")
+        return await post_to_agent(url, "/intent", payload, AGENT_TIMEOUT_SECONDS)
+    except AgentCallError as exc:
+        raise _fail(*_AGENT_FAILURES[exc.reason]) from None
 
 
 @router.post(
