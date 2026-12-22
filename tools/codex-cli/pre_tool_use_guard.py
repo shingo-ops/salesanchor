@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Codex PreToolUse guard for the verified Sales Anchor rules CW01--CW05."""
+"""Codex PreToolUse guard for the verified Sales Anchor rules CW01--CW05 and CW08."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import json
 import importlib.util
 import os
 import re
+import shlex
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -75,6 +76,98 @@ def is_psql_write(command: str) -> bool:
     )
 
 
+GLOBAL_OPTIONS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
+COMMIT_VALUE_OPTIONS = {
+    "-m", "-F", "-C", "-c", "-t", "--message", "--file", "--template", "--author",
+    "--date", "--fixup", "--squash", "--trailer",
+}
+COMMIT_VALUE_LETTERS = "mFCct"
+
+
+def split_words(segment: str) -> list[str]:
+    try:
+        return shlex.split(segment)
+    except ValueError:
+        return segment.split()
+
+
+def short_cluster(word: str) -> bool:
+    return re.fullmatch(r"-[A-Za-z]+", word) is not None
+
+
+def commit_skips_checks(args: list[str]) -> bool:
+    index = 0
+    while index < len(args):
+        word = args[index]
+        index += 1
+        if word == "--":
+            break
+        if word in ("--no-verify", "--amend"):
+            return True
+        if word in COMMIT_VALUE_OPTIONS:
+            index += 1
+            continue
+        if short_cluster(word):
+            for position, letter in enumerate(word[1:], start=1):
+                if letter in COMMIT_VALUE_LETTERS:
+                    if position == len(word) - 1:
+                        index += 1
+                    break
+                if letter == "n":
+                    return True
+    return False
+
+
+def fetch_forces(args: list[str]) -> bool:
+    for word in args:
+        if word == "--":
+            break
+        if word in ("--force", "-f"):
+            return True
+        if short_cluster(word) and "f" in word[1:]:
+            return True
+        if not word.startswith("-") and word.startswith("+"):
+            return True
+    return False
+
+
+def segment_skips_checks(words: list[str]) -> bool:
+    index = 0
+    while index < len(words) and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[index]) or words[index] == "env"):
+        index += 1
+    if index >= len(words) or os.path.basename(words[index]) != "git":
+        return False
+    index += 1
+    while index < len(words) and words[index].startswith("-"):
+        option = words[index]
+        index += 1
+        if option in GLOBAL_OPTIONS_WITH_VALUE:
+            if option == "-c" and index < len(words) and words[index].lower().startswith("core.hookspath"):
+                return True
+            index += 1
+    if index >= len(words):
+        return False
+    subcommand, args = words[index], words[index + 1:]
+    if subcommand == "commit":
+        return commit_skips_checks(args)
+    if subcommand in ("push", "merge", "pull") and "--no-verify" in args:
+        return True
+    if subcommand in ("fetch", "pull") and fetch_forces(args):
+        return True
+    if subcommand == "config":
+        reads = {"--get", "--get-all", "--get-regexp", "-l", "--list"}
+        if any(word.lower() == "core.hookspath" for word in args) and not reads.intersection(args):
+            return True
+    return False
+
+
+def skips_checks(command: str) -> bool:
+    for segment in re.split(r"&&|\|\||;|\||\n", command):
+        if segment_skips_checks(split_words(segment)):
+            return True
+    return False
+
+
 def consume_write_receipt(event: dict) -> bool:
     try:
         spec = importlib.util.spec_from_file_location("permit_bridge", Path(__file__).with_name("permit_bridge.py"))
@@ -113,6 +206,8 @@ def evaluate(event: dict, runner: GitOutput = git_output) -> str | None:
         return "CW02"
     if is_permits_path(command):
         return "CW05"
+    if skips_checks(command) and is_salesanchor(target_dir, runner):
+        return "CW08"
     if is_salesanchor(cwd, runner) and is_psql_write(command):
         if not consume_write_receipt(event):
             return "CW04"
@@ -141,12 +236,21 @@ def record_deny(rule_id: str, tool_name: str) -> None:
         pass
 
 
+CW08_REASON = (
+    "確かめ（hook）を飛ばす指定、直前の記録の書き換え（--amend）、強制の取り込みは使えません。"
+    "指定を外して流し直してください。確かめで落ちたときは、落ちた理由を直してから記録し直します。"
+)
+
+
 def deny_output(rule_id: str) -> dict:
+    reason = f"Blocked by Sales Anchor guard {rule_id}."
+    if rule_id == "CW08":
+        reason = f"{reason}{CW08_REASON}"
     return {
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
-            "permissionDecisionReason": f"Blocked by Sales Anchor guard {rule_id}.",
+            "permissionDecisionReason": reason,
         }
     }
 

@@ -53,6 +53,26 @@ def test_non_release_branch_only_suggests_worktree_flag(env):
     assert "cxsa --worktree" in adapter.cxsa_hint(ctx) and "cxsa x" not in adapter.cxsa_hint(ctx)
 
 
+def test_k16_bash_path_calls_cw_guard_and_denies(env, monkeypatch, tmp_path):
+    wt = env.worktree("foo")
+    quiet = tmp_path / "quiet.sh"
+    quiet.write_text("#!/bin/bash\nexit 0\n")
+    cw = tmp_path / "cw.py"
+    cw.write_text(
+        "import json\n"
+        "print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', "
+        "'permissionDecision': 'deny', "
+        "'permissionDecisionReason': 'Blocked by Sales Anchor guard CW08.'}}))\n"
+    )
+    cfg = adapter.AdapterConfig(quiet, quiet, cw, GUARD, GUARD, GUARD, GUARD)
+    monkeypatch.setattr(adapter, "ensure_started_and_claimed", lambda *a, **k: None)
+    bash_event = {"hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "Bash",
+                  "cwd": str(wt), "tool_input": {"command": "git commit -m x --no-verify"}}
+    with pytest.raises(adapter.Denied) as info:
+        adapter.process_event(cfg, bash_event, {"TERM_SESSION_ID": "T"})
+    assert "CW08" in str(info.value)
+
+
 def test_owned_by_another_session_message(env):
     wt = env.worktree("foo")
     env.set_claim("release/foo", "OTHER", wt)
