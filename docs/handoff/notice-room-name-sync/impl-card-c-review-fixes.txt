@@ -4,7 +4,7 @@
 手順0 準備
 - git fetch origin release/notice-room-name-sync-impl
 - bash scripts/new-worktree.sh release/notice-room-name-sync-impl --claude で場所を作り、そこで作業する。
-- ./scripts/dev/executor-preflight.sh を流す。
+- executor-preflight.sh はクラウドでは gh の名義切替ができず通らないため流さない（カード A・B と同じ）。代わりに git status が空で HEAD が origin と同じことを確かめる。
 - git log -1 が 1ec414652 以降であることを確かめる。
 
 手順1 画面のカードを金型にする（審査の指摘3）
