@@ -76,12 +76,25 @@ def is_psql_write(command: str) -> bool:
     )
 
 
-GLOBAL_OPTIONS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
+GLOBAL_OPTIONS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
+PREFIX_COMMANDS = {"env", "sudo", "command", "builtin", "exec", "time", "nohup", "nice", "xargs"}
+SEPARATOR_CHARS = set(";&|()\n")
 COMMIT_VALUE_OPTIONS = {
     "-m", "-F", "-C", "-c", "-t", "--message", "--file", "--template", "--author",
     "--date", "--fixup", "--squash", "--trailer",
 }
 COMMIT_VALUE_LETTERS = "mFCct"
+COMMIT_INLINE_VALUE_LETTERS = "uS"
+
+
+def long_option_name(word: str) -> str | None:
+    if not word.startswith("--") or word == "--":
+        return None
+    return word.split("=", 1)[0]
+
+
+def abbreviates(name: str, full: str, minimum: int) -> bool:
+    return len(name) >= minimum and full.startswith(name)
 
 
 def split_words(segment: str) -> list[str]:
@@ -102,16 +115,21 @@ def commit_skips_checks(args: list[str]) -> bool:
         index += 1
         if word == "--":
             break
-        if word in ("--no-verify", "--amend"):
-            return True
         if word in COMMIT_VALUE_OPTIONS:
             index += 1
             continue
+        name = long_option_name(word)
+        if name is not None and (
+            abbreviates(name, "--no-verify", 6) or abbreviates(name, "--amend", 4)
+        ):
+            return True
         if short_cluster(word):
             for position, letter in enumerate(word[1:], start=1):
                 if letter in COMMIT_VALUE_LETTERS:
                     if position == len(word) - 1:
                         index += 1
+                    break
+                if letter in COMMIT_INLINE_VALUE_LETTERS:
                     break
                 if letter == "n":
                     return True
@@ -122,7 +140,10 @@ def fetch_forces(args: list[str]) -> bool:
     for word in args:
         if word == "--":
             break
-        if word in ("--force", "-f"):
+        if word == "-f":
+            return True
+        name = long_option_name(word)
+        if name is not None and abbreviates(name, "--force", 4):
             return True
         if short_cluster(word) and "f" in word[1:]:
             return True
@@ -133,16 +154,31 @@ def fetch_forces(args: list[str]) -> bool:
 
 def segment_skips_checks(words: list[str]) -> bool:
     index = 0
-    while index < len(words) and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[index]) or words[index] == "env"):
-        index += 1
+    while index < len(words):
+        word = words[index]
+        assignment = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", word, re.DOTALL)
+        if assignment:
+            if assignment.group(1).startswith("GIT_CONFIG") and "core.hookspath" in assignment.group(2).lower():
+                return True
+            index += 1
+        elif word in PREFIX_COMMANDS:
+            index += 1
+            while index < len(words) and words[index].startswith("-"):
+                index += 1
+        else:
+            break
     if index >= len(words) or os.path.basename(words[index]) != "git":
         return False
     index += 1
     while index < len(words) and words[index].startswith("-"):
         option = words[index]
         index += 1
+        if option.startswith("--config-env="):
+            if option.split("=", 1)[1].lower().startswith("core.hookspath"):
+                return True
+            continue
         if option in GLOBAL_OPTIONS_WITH_VALUE:
-            if option == "-c" and index < len(words) and words[index].lower().startswith("core.hookspath"):
+            if option in ("-c", "--config-env") and index < len(words) and words[index].lower().startswith("core.hookspath"):
                 return True
             index += 1
     if index >= len(words):
@@ -150,22 +186,47 @@ def segment_skips_checks(words: list[str]) -> bool:
     subcommand, args = words[index], words[index + 1:]
     if subcommand == "commit":
         return commit_skips_checks(args)
-    if subcommand in ("push", "merge", "pull") and "--no-verify" in args:
-        return True
+    if subcommand in ("push", "merge", "pull"):
+        for word in args:
+            if word == "--":
+                break
+            name = long_option_name(word)
+            if name is not None and abbreviates(name, "--no-verify", 6):
+                return True
     if subcommand in ("fetch", "pull") and fetch_forces(args):
         return True
     if subcommand == "config":
-        reads = {"--get", "--get-all", "--get-regexp", "-l", "--list"}
-        if any(word.lower() == "core.hookspath" for word in args) and not reads.intersection(args):
+        reads = {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "-l", "--list"}
+        new_reads = bool(args) and args[0] in ("get", "list")
+        if any(word.lower() == "core.hookspath" for word in args) and not reads.intersection(args) and not new_reads:
             return True
     return False
+
+
+def is_separator(word: str) -> bool:
+    return bool(word) and all(char in SEPARATOR_CHARS for char in word)
 
 
 def skips_checks(command: str) -> bool:
-    for segment in re.split(r"&&|\|\||;|\||\n", command):
-        if segment_skips_checks(split_words(segment)):
-            return True
-    return False
+    try:
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lexer.whitespace = " \t\r"
+        lexer.commenters = ""
+        words = list(lexer)
+    except ValueError:
+        for segment in re.split(r"&&|\|\||;|\||\n", command):
+            if segment_skips_checks(split_words(segment)):
+                return True
+        return False
+    segment: list[str] = []
+    for word in words:
+        if is_separator(word):
+            if segment_skips_checks(segment):
+                return True
+            segment = []
+        else:
+            segment.append(word)
+    return segment_skips_checks(segment)
 
 
 def consume_write_receipt(event: dict) -> bool:
@@ -180,12 +241,17 @@ def consume_write_receipt(event: dict) -> bool:
         return False
 
 
-def evaluate(event: dict, runner: GitOutput = git_output) -> str | None:
+def evaluate(event: dict, runner: GitOutput = git_output, only: str | None = None) -> str | None:
     tool_name = event.get("tool_name", "")
     tool_input = event.get("tool_input", {})
     command = tool_input.get("command", "")
     cwd = event.get("cwd") or os.getcwd()
     if not isinstance(command, str):
+        return None
+
+    if only == "CW08":
+        if tool_name == "Bash" and skips_checks(command) and is_salesanchor(command_target_dir(command, cwd), runner):
+            return "CW08"
         return None
 
     if tool_name == "apply_patch":
@@ -255,8 +321,8 @@ def deny_output(rule_id: str) -> dict:
     }
 
 
-def process(event: dict, runner: GitOutput = git_output) -> dict | None:
-    rule_id = evaluate(event, runner)
+def process(event: dict, runner: GitOutput = git_output, only: str | None = None) -> dict | None:
+    rule_id = evaluate(event, runner, only=only)
     if not rule_id:
         return None
     try:
@@ -271,7 +337,8 @@ def main() -> int:
         event = json.load(sys.stdin)
     except (json.JSONDecodeError, OSError):
         return 0
-    output = process(event)
+    only = "CW08" if sys.argv[1:] == ["--only", "CW08"] else None
+    output = process(event, only=only)
     if output:
         print(json.dumps(output, separators=(",", ":")))
     return 0

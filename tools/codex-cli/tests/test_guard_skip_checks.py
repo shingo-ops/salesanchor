@@ -16,6 +16,15 @@ K13 = [
     "git fetch origin +main:main",
     "git -c core.hooksPath=/dev/null commit -m x",
     "git config core.hooksPath /dev/null",
+    'git commit -m "fix a; b" --no-verify',
+    'git commit -m "a|b" -n',
+    "git commit -m \"title\n\nbody\" --no-verify",
+    "git commit -m x#y --no-verify",
+    "git commit --no-verif -m x",
+    "git commit -Sabc -n -m x",
+    "git --config-env=core.hooksPath=HP commit -m x",
+    "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x",
+    "(nohup git fetch -f origin main)",
 ]
 
 K14 = [
@@ -27,6 +36,11 @@ K14 = [
     "git config --get core.hooksPath",
     "git log --grep=--amend",
     "grep -- --no-verify a.txt",
+    "git commit -uno -m x",
+    "git config get core.hooksPath",
+    "git config --get-urlmatch core.hooksPath x",
+    'git commit -m "a; git commit -n -m b"',
+    'git commit -m "fix #123"',
 ]
 
 
@@ -60,3 +74,15 @@ def test_k15_other_repo_is_not_blocked(tmp_path):
     runner = make_runner(tmp_path, remote="https://github.com/other/repo.git")
     event = make_event("git commit -m x --no-verify", tmp_path)
     assert guard.evaluate(event, runner) is None
+
+
+def test_k16c_only_cw08_does_not_read_receipt(tmp_path, monkeypatch):
+    def fail(event):
+        raise AssertionError("consume_write_receipt must not be called")
+
+    monkeypatch.setattr(guard, "consume_write_receipt", fail)
+    runner = make_runner(tmp_path)
+    psql = make_event('psql -c "insert into t values (1)"', tmp_path)
+    assert guard.evaluate(psql, runner, only="CW08") is None
+    skip = make_event("git commit -m x --no-verify", tmp_path)
+    assert guard.evaluate(skip, runner, only="CW08") == "CW08"
