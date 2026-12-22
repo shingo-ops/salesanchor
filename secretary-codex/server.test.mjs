@@ -273,6 +273,22 @@ test("(8) 読めない時は 502 unreadable", async () => {
   });
 });
 
+test("(18w) 標準出力が日本語の1文字の途中で分かれても、答えは元の文と同じ", async () => {
+  login();
+  writeFake({ events: okEvents() });
+  // 答えの中の日本語の1文字の1バイト目の後ろで切り、間を空けて2回に分けて出す
+  const cut = fs.readFileSync(eventsFile).indexOf(Buffer.from("詳")) + 1;
+  assert.ok(cut > 1);
+  const script = path.join(work, "codex");
+  const split = `head -c ${cut} '${eventsFile}'; sleep 0.3; tail -c +${cut + 1} '${eventsFile}'`;
+  fs.writeFileSync(script, fs.readFileSync(script, "utf8").replace(`cat '${eventsFile}'`, () => split), { mode: 0o755 });
+  await withServer({}, async ({ port }) => {
+    const r = await post(port);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json.intent, INTENT);
+  });
+});
+
 test("(9) 引数: 止め設定19組・-m のすぐ後に model・最後は -・答えの形のファイルがある・頼みの文は引数に無く標準入力にある", async () => {
   login();
   writeFake({ events: okEvents() });

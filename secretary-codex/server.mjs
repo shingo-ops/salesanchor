@@ -172,13 +172,15 @@ function runCodex(text, now, model, rules, karte, asked) {
     let outSize = 0;
     let tooLarge = false;
     let err = "";
+    // 1文字がかたまりをまたいで届いても壊さずに読む（大きさの上限はバイトで数える）
+    const decoder = new TextDecoder();
     child.stdout.on("data", (d) => {
       outSize += d.length;
       if (outSize > MAX_STDOUT) {
         tooLarge = true;
         return;
       }
-      out += d;
+      out += decoder.decode(d, { stream: true });
     });
     child.stderr.on("data", (d) => {
       if (err.length < MAX_STDERR) err += d;
