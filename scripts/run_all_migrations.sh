@@ -1512,6 +1512,8 @@ run_sql migrations/20261201_100000_add_ops_guard_handout.sql
 
 # 在庫表の会社共通表示列・カスタム条件の構造（値の変更なし、ADR-1007）
 run_sql migrations/20261216_100000_add_inventory_shared_settings.sql
+# ADR-1056 段5: チャット秘書の会社の入口 secretary_chat をテナント 1 に足す（冪等・既にある行は上書きしない）
+run_sql migrations/20261223_110000_enable_secretary_chat_tenant1.sql
 
 # 実行済みの記録の集計（段5 5-3）。新しい手順は、この集計の行より上（上の run_ の並びの末尾）に足す。
 mr_report_summary
