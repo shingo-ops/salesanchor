@@ -82,13 +82,13 @@
 
 | 基準 | 検証方法 |
 |---|---|
-| K1 | `useInboxState.insertLink.test.tsx`・`karte-visual-gate.spec.ts`（CI） |
-| K2 | `karte-visual-gate.spec.ts` で送信の通信が0回（CI） |
-| K3 | `useInboxState.insertLink.test.tsx`（CI） |
-| K4 | `useInboxState.insertLink.test.tsx`（別の人の id では `false`、返信欄は変わらない）と `InboxKartePanel.actionBar.test.tsx`（部品が消えたあとに知らせを出さない）（CI） |
-| K5 | `useInboxState.insertLink.test.tsx`（送れない・画像あり）と `InboxKartePanel.actionBar.test.tsx`（`false` でコピー欄）（CI） |
-| K6 | `registrationLinkMessage.test.ts`（CI） |
-| K7 | `InboxKartePanel.actionBar.test.tsx`（CI） |
+| K1 | `frontend/src/pages/inbox/useInboxState.insertLink.test.tsx`・`frontend/tests-e2e/karte-visual-gate.spec.ts`（CI） |
+| K2 | `frontend/tests-e2e/karte-visual-gate.spec.ts` で送信の通信が0回（CI） |
+| K3 | `frontend/src/pages/inbox/useInboxState.insertLink.test.tsx`（CI） |
+| K4 | `frontend/src/pages/inbox/useInboxState.insertLink.test.tsx`（別の人の id では `false`、返信欄は変わらない）と `frontend/src/pages/inbox/InboxKartePanel.actionBar.test.tsx`（部品が消えたあとに知らせを出さない）（CI） |
+| K5 | `frontend/src/pages/inbox/useInboxState.insertLink.test.tsx`（送れない・画像あり）と `frontend/src/pages/inbox/InboxKartePanel.actionBar.test.tsx`（`false` でコピー欄）（CI） |
+| K6 | `frontend/src/pages/inbox/registrationLinkMessage.test.ts`（CI） |
+| K7 | `frontend/src/pages/inbox/InboxKartePanel.actionBar.test.tsx`（CI） |
 | K8 | `ActionBar` の `key` を審査役が差分で確かめる |
 | K9 | CI の lint・`check:all`・i18n 検査 |
 | 本番 | 反映後に、配信中の画面のファイルに新しい文言があることを Opus が確かめる。実際のお客様の会話ではリンクを発行しない。見た目は PO の目視 |
