@@ -417,3 +417,11 @@ Message to translate:
 | U1 | yooo whats good 🔥 ／ lmk what u got this week!! ／ yo! u got any OP-05 boxes?? 🔥🔥 | Sorry, it's sold out. | 5.7 |
 | U2 | yooo whats good 🔥 ／ lmk what u got this week!! ／ yo! u got any OP-05 boxes?? 🔥🔥 | We haven’t been able to confirm your payment yet. | 5.4 |
 | U3 | yooo whats good 🔥 ／ lmk what u got this week!! ／ yo! u got any OP-05 boxes?? 🔥🔥 | Yeah, I do! I'll send you photos 🔥 | 4.9 |
+
+## K2 の結果 — PO の○×（2026-12-22）
+- 対象: 和訳15件（5回目の E01〜E15）と英訳15件（7回目の J01〜J15）。元の文と訳を並べた表を PO に見せた。
+- 聞いた文: 「30件のうち、直さないと使えない訳はどれですか？」
+- PO の回答: 「1」。選択肢1の文は「全部使える：合格として記録し、作り始める許可を別にお願いします。」
+- 結果: **30件中30件が「使える」。K2 は合格**（合格ラインは27件以上）。
+- 1件ずつの○×ではなく、30件まとめての回答である。
+- この回答は、実装の開始・マージ・本番への反映の許可ではない。
