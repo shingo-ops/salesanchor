@@ -113,7 +113,7 @@
 
 ### 担当が入る道（origin/main `97453a9eb`）
 
-- `leads.assigned_to` に値が入る道は3つ。新規登録（`backend/app/routers/leads.py:429-457`）、更新（同 `:603`、変わったかの判定は `:590-593`）、統合の時の空欄の補い（同 `:3234-3242`）。
-- 担当決定の Discord の知らせは、更新の道からだけ呼ばれる（同 `:770-787`）。新規登録と統合では鳴らない。
+- `leads.assigned_to` に値が入る道は4つ。新規登録（`backend/app/routers/leads.py:429-457`）、更新（同 `:603`、変わったかの判定は `:590-593`）、統合の時の空欄の補い（同 `:3234-3242`）、保管からの復元（`backend/app/routers/archives.py:142-146`。`id` 以外の全列を書き戻すので、新しい id になる。本番で動くかは未確認）。
+- 担当決定の Discord の知らせは、更新の道からだけ呼ばれる（同 `:770-787`）。新規登録・統合・復元では鳴らない。
 - Discord と Webhook もリードを作るが、`assigned_to` は書かない（`backend/app/discord_gateway/dm_writer.py:140`、`backend/app/discord_gateway/ticket_channel_creator.py:511`、`backend/app/routers/webhook.py:563`・`:664`）。
 - オーナーの判定は `is_tenant_owner`（`backend/app/auth/system_roles.py`）。管理者（admin）は含めない。
