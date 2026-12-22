@@ -31,6 +31,7 @@ CARD-CODEX-CLI-PARITY-IMPL-04
   1 であること。0 なら停止する。
 
 直す物
+  書き込みは Edit か Write の道具で行う（Bash の中に文を書かない。文に命令の名前が入っていて見張りが止めるため）。
   A. tools/codex-cli/salesanchor-sol.md の最後の行（「作業の途中で別の作業場所が要るときは、」で始まる行）を消し、
      設計 §11-3 F1 の1・2・3 のかぎかっこの中の文を、かぎかっこを外して1段落ずつ（段落の間は空行1つ）置く。文は一字も変えない。
   B. tools/codex-cli/salesanchor.rules を新しく作る。中身は設計 §11-3 F2 の prefix_rule の4行を、その順で1行ずつ。ほかの行は書かない。

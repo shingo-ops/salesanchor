@@ -230,7 +230,7 @@
 - F1 案内の書き足し（`tools/codex-cli/salesanchor-sol.md` の最後の行を、次の3段落に置き換える。文はこのまま使う）:
   1. 「cxsa が作った作業場所、または cxsa で引き継いだ作業場所で起動しているときは、新しい作業場所を作らずにそのまま使います。別の作業場所が要るのは、今の作業場所と違うテーマを始めるときだけです。そのときは書き込まずに止まり、PO に「新しいタブで cxsa <作業名> を打ってください」と案内します。」
   2. 「push の前に git fetch origin main と git merge origin/main --no-edit で main を取り込みます。提出前チェックが「main より遅れている」と出したときも、取り込んでから流し直します。」
-  3. 「PR は .github/pull_request_template.md を起点に本文を書き、「### 標準ワークフロー確認」「対象ADR:」「recon と設計のパス」「触るファイル:」「削除するファイル:」を埋めて、本文をファイルに書いてから gh pr create --draft で作ります。」
+  3. 「PR は .github/pull_request_template.md を起点に本文を書き、「### 標準ワークフロー確認」「対象ADR:」「recon と設計のパス」「触るファイル:」「削除するファイル:」を埋めて、本文をファイルに書いてから下書き（draft）の PR として作ります。」
 - F2 許可の一覧をリポジトリに置く。新しいファイル tools/codex-cli/salesanchor.rules を作り、`tools/codex-cli/install.sh` の入れ先の表に1行足して ~/.codex/rules/salesanchor.rules に入れる（Codex は rules フォルダの *.rules を全部読む。公式資料 codex-rs/core/src/exec_policy.rs）。中身は次の4行だけ:
   - prefix_rule(pattern=["git", "add"], decision="allow")
   - prefix_rule(pattern=["git", "commit"], decision="allow")
