@@ -1,0 +1,110 @@
+# design: カルテで発行したリンクを受信箱の返信欄へ入れる
+
+> この文書は何か: カルテの「登録リンクを発行」「住所を追加」「請求先を変更」を押すと、返信欄に案内の文とリンクが入るようにする設計書。
+
+親（設計仕様書）: [docs/specs/inbox/README.md](../../specs/inbox/README.md) ／ 調査: [docs/handoff/karte-link-to-composer/recon.md](./recon.md) ／ 実装カード: [impl-card.md](./impl-card.md)
+関連: ADR-127（登録後フォーム。追補に理由を残す）、ADR-110、ADR-1091、ADR-142、ADR-143、ADR-027、ADR-144、ADR-1071
+
+- 起案: 2026-12-23 Claude Opus（設計担当）
+- 区分: 既存テーマ（受信箱）の延長
+- 状態: 設計案作成済み・Opus 自己審査 APPROVE（§9）。PO 承認: 2026-12-23「1」と「確立したなら進める」「PRマージ、デプロイまで完走させてくれ」
+
+## 1. 目的
+
+- PO の言葉: recon §1。
+- 奥の目的: 担当者がリンクを写して貼る手間を無くし、全部のメッセージツールで同じボタンから送れるようにする。
+
+## 2. KGI（○×で判定）
+
+| # | 基準 |
+|---|---|
+| K1 | 送れる会話で「登録リンクを発行」を押すと、返信欄に案内の文とリンクが1つ入る。住所の追加・請求先の変更も同じ |
+| K2 | 押しただけでは送信されない（送信の通信が0回） |
+| K3 | 書きかけの文は消えず、空行を挟んで後ろに足される |
+| K4 | リンクを待つ間に別の会話へ移ったら、移った先の返信欄には何も入らない |
+| K5 | 送れない会話・送信中・画像を付けている時は返信欄に入れず、今までどおりリンクと「コピー」が出る |
+| K6 | 相手の言語が「日本語」なら日本語、それ以外（自動・英語）は英語の文が入る |
+| K7 | 発行に失敗したら、失敗と次にすることが画面に出る |
+| K8 | 会話を切り替えると、前の人のリンクはカルテに残らない |
+| K9 | 色・寸法の直書き0件、文言は ja と en に同じキー（lint・`check:all` が緑） |
+
+## 3. 技術の方法
+
+### 3-1. 方針
+
+- 返信欄に入れてよいかの判定と差し込みは、返信欄の状態を持つ `useInboxState` に1つの関数で置く。カルテ側は「入ったか・入らなかったか」だけを受け取る。
+- 案内の文は文言ファイル（ja/en）だけに置く。リンクの期限の日数は文に書かない。期限を決めているのは backend で、写すと2か所になる。
+- backend・DB は変えない。
+
+### 3-2. 変更するファイル
+
+1. 新規 `frontend/src/pages/inbox/registrationLinkMessage.ts`
+   - `RegistrationLinkType`（`register`・`add_address`・`change_billing`）と `buildRegistrationLinkMessage(i18n, type, url, recipientLanguage)`。`recipientLanguage` が `ja` なら ja、それ以外は en の文を `i18n.getFixedT` で取り出す。`i18n` は `useTranslation()` から受け取る（`frontend/src/i18n.ts` を直接読み込むと、`react-i18next` を差し替えている既存の試験が動かなくなる）。
+2. 変更 `frontend/src/pages/inbox/useInboxState.ts`
+   - `insertRegistrationLink(leadId, type, url): boolean` を足す。待っている間の変化に負けないよう、判定は ref の最新値で行う。
+   - 入れる条件: 開いている会話が `leadId` と同じ、読み込み済みのメッセージも同じ人のもの、送れる、送信中でない、画像が付いていない。
+   - 入れたらカルテの引き出し（狭い幅）を閉じて `true`、入れなければ何もせず `false`。
+3. 変更 `frontend/src/pages/inbox/InboxPage.tsx`: 上の関数をカルテへ渡す。
+4. 変更 `frontend/src/pages/inbox/InboxKartePanel.tsx`
+   - `ActionBar` に `key={leadDetail.id}` を付ける。
+   - 発行のあと関数を呼ぶ。`true` ならメニューを閉じて知らせを出す。`false` なら今までどおりリンクと「コピー」を出す。
+   - 失敗したら失敗の知らせを出し、メニューは開いたままにする。
+   - 待つ間に会話が変わって部品が消えていたら、知らせもリンクも出さない。
+5. 変更 `frontend/src/locales/ja.json`・`frontend/src/locales/en.json`: `registration` に案内の文3つと知らせ2つを足す。
+6. 試験: 新規 `frontend/src/pages/inbox/registrationLinkMessage.test.ts`、新規 `frontend/src/pages/inbox/useInboxState.insertLink.test.tsx`、変更 `frontend/src/pages/inbox/InboxKartePanel.actionBar.test.tsx`、変更 `frontend/tests-e2e/karte-visual-gate.spec.ts`。
+
+### 3-3. 触らない範囲
+
+- 送信の処理・送信前の確認（ADR-142）・翻訳。
+- backend・DB・リンクの期限と回数。
+- 見積書・請求書（送る形が未決。recon §4）。
+- スマホの受信箱（別の画面。ADR-1089）。
+- カルテの見た目（色・配置・CSS）。
+
+## 4. 代わりの案と選ばなかった理由
+
+| 案 | 内容 | 選ばなかった理由 |
+|---|---|---|
+| B | 押したらすぐ送る | PO が「担当者が確かめて送る」を選んだ |
+| C | 送信用の新しいボタンを作る | PO が既存のカルテのボタンを使うと決めた |
+| D | 案内の文を画面の表示言語で入れる | 表示言語は担当者のもの。海外のお客様に日本語が入り、送信前の確認で毎回止まる |
+
+## 5. 弊害・トレードオフと対処
+
+| 弊害 | 対処 |
+|---|---|
+| 言語が「自動」の日本人のお客様にも英語の文が入る | 担当者が確かめて送る。相手の言語を「日本語」にすれば日本語で入る。送信前の確認（自動は日本語以外として扱う）と同じ規則 |
+| 押すたびに新しいリンクが作られ、文も足される | 今も押すたびに作られる。発行中はボタンを押せない。余分な文は担当者が消せる |
+| リンクだけ欲しい時にコピー欄が出なくなる | 返信欄から写せる。送れない会話では今までどおりコピー欄が出る |
+| 書きかけの日本語を翻訳すると、リンクも翻訳にかかる | 翻訳の下書きは送る前に担当者が見る。今も手で貼ったリンクで同じ |
+
+## 6. 受け入れ基準と検証方法
+
+| 基準 | 検証方法 |
+|---|---|
+| K1 | `frontend/src/pages/inbox/useInboxState.insertLink.test.tsx`・`frontend/tests-e2e/karte-visual-gate.spec.ts`（CI） |
+| K2 | `frontend/tests-e2e/karte-visual-gate.spec.ts` で送信の通信が0回（CI） |
+| K3 | `frontend/src/pages/inbox/useInboxState.insertLink.test.tsx`（CI） |
+| K4 | `frontend/src/pages/inbox/useInboxState.insertLink.test.tsx`（別の人の id では `false`、返信欄は変わらない）と `frontend/src/pages/inbox/InboxKartePanel.actionBar.test.tsx`（部品が消えたあとに知らせを出さない）（CI） |
+| K5 | `frontend/src/pages/inbox/useInboxState.insertLink.test.tsx`（送れない・画像あり）と `frontend/src/pages/inbox/InboxKartePanel.actionBar.test.tsx`（`false` でコピー欄）（CI） |
+| K6 | `frontend/src/pages/inbox/registrationLinkMessage.test.ts`（CI） |
+| K7 | `frontend/src/pages/inbox/InboxKartePanel.actionBar.test.tsx`（CI） |
+| K8 | `ActionBar` の `key` を審査役が差分で確かめる |
+| K9 | CI の lint・`check:all`・i18n 検査 |
+| 本番 | 反映後に、配信中の画面のファイルに新しい文言があることを Opus が確かめる。実際のお客様の会話ではリンクを発行しない。見た目は PO の目視 |
+
+## 7. 外部・過去事例の参照と我々への応用
+
+- 外部事例は使わない。理由: 既にある発行と返信欄をつなぐだけで、作り方の選択に外部の数値は要らない。
+- 過去事例: ADR-127 の二段の止め（画面と backend）はそのまま使う。
+
+## 8. 維持の仕組み
+
+- 守り手: §6 の試験4本。対象: 別の人の返信欄に入る・勝手に送る・書きかけが消える・失敗が無言になる。PR のたびに CI で動く。
+- 新しいメッセージツール（WhatsApp など）も同じ返信欄を使うので、足すものは無い。
+
+## 9. 設計審査（Opus 自己審査・同一AIのため独立審査ではない）
+
+- 判定: **APPROVE**
+- 根拠: 変更箇所は recon の行番号で特定済み。別の人へ入る道は「id の一致」と `key` の2つで塞ぐ。backend・DB・送信の処理に触らない。K1〜K9 は ○× で決まる。
+- 未解決: 見積書・請求書の送り方（範囲外。PO に聞く）。
