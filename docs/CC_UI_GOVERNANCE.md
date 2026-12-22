@@ -66,6 +66,14 @@ CC（Claude Code）が UI 部品を新設・修正するたびに参照するこ
 | `TotalsBox` | 色つきの合計枠（行の並びと一番大きい字の合計） | `frontend/src/components/TotalsBox.tsx` |
 | `ColorSwatchPicker` | 色見本から 1 つ選ぶ欄（押すと下に丸の一覧が開く。中は RadioControl） | `frontend/src/components/ColorSwatchPicker.tsx` |
 
+## 金型の目録（在庫表の設定画面の作り直しで足したもの・settings-ui-redesign design §3-2）
+
+| 金型 | 使う場面 | 置き場所 |
+|------|----------|----------|
+| `RemovableChips` | 外せる札を横に並べる（既定は3件まで、残りは「ほか◯件」） | `frontend/src/components/RemovableChips.tsx` |
+| `MultiSelect（layout="picker"）` | 検索つきの複数選択を1行にたたむ（選んだ物が上・決定で閉じる・札つき） | `frontend/src/components/MultiSelect.tsx` |
+| `ChoiceCardGroup（appearance="pill"）` | 丸い小さな選択肢を横に並べて1つ選ぶ（折り返す） | `frontend/src/components/ChoiceCardGroup.tsx` |
+
 ---
 
 ## 参照

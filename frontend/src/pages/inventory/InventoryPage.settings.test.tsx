@@ -52,7 +52,9 @@ describe('InventoryPage shared settings', () => {
     await screen.findByTestId('inventory-row-r1');
     fireEvent.click(screen.getByTestId('inventory-settings-open'));
     expect(await screen.findByTestId('inventory-settings-panel')).toBeTruthy();
-    expect(screen.queryByPlaceholderText('Condition name')).toBeNull();
+    expect(screen.queryByPlaceholderText(en.inventory.customConditions.namePlaceholder)).toBeNull();
+    expect(screen.queryByTestId('inventory-condition-create')).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
     expect(mock.put).not.toHaveBeenCalled();
   });
 
@@ -67,9 +69,10 @@ describe('InventoryPage shared settings', () => {
     renderPage();
     await screen.findByTestId('inventory-row-r1');
     fireEvent.click(screen.getByTestId('inventory-settings-open'));
-    fireEvent.change(await screen.findByPlaceholderText('Condition name'), { target: { value: 'Low price' } });
+    fireEvent.click(await screen.findByTestId('inventory-condition-create'));
+    fireEvent.change(screen.getByTestId('inventory-condition-name'), { target: { value: 'Low price' } });
     fireEvent.change(screen.getByTestId('inventory-condition-price-min'), { target: { value: '10' } });
-    fireEvent.click(screen.getByText('Save condition'));
+    fireEvent.click(screen.getByTestId('inventory-condition-save'));
     await waitFor(() => expect(mock.put).toHaveBeenCalledWith('/inventory/shared-settings', expect.objectContaining({ custom_conditions: [expect.objectContaining({ name: 'Low price', price_min: 10 })] })));
   });
 
@@ -86,10 +89,83 @@ describe('InventoryPage shared settings', () => {
     renderPage();
     await screen.findByTestId('inventory-row-r1');
     fireEvent.click(screen.getByTestId('inventory-settings-open'));
-    const alphaLabel = (await screen.findAllByText('Alpha')).find((node) => node.tagName === 'SPAN') as HTMLElement;
-    const alphaRow = alphaLabel.parentElement as HTMLElement;
-    fireEvent.click(within(alphaRow).getByText('Delete'));
+    const alphaRow = await screen.findByTestId('inventory-condition-row-a');
+    fireEvent.click(within(alphaRow).getByRole('button', { name: 'Delete condition "Alpha"' }));
     await waitFor(() => expect(mock.put).toHaveBeenCalledWith('/inventory/shared-settings', { hidden_columns: [], custom_conditions: [b] }));
+  });
+
+  const asManager = (conditions: unknown[] = [], extra: Record<string, unknown> = {}) => {
+    mock.get.mockImplementation(async (url: string) => {
+      if (url === '/me/permissions') return { permissions: ['inventory.settings.manage'] };
+      if (url === '/products/tcg-types') return [];
+      if (url === '/inventory/shared-settings') return { hidden_columns: [], custom_conditions: conditions };
+      if (url.startsWith('/inventory?')) return { items: [row], total: 1, page: 1, per_page: 50, window_hours: 18, fresh_window_hours: 24, ...extra };
+      throw new Error(`Unexpected GET ${url}`);
+    });
+  };
+  const openSettings = async () => {
+    renderPage();
+    await screen.findByTestId('inventory-row-r1');
+    fireEvent.click(screen.getByTestId('inventory-settings-open'));
+  };
+  const cc = en.inventory.customConditions;
+  const existing = { id: 'a', name: 'Alpha', price_min: 10, price_max: null, qty_min: null, qty_max: null, sort_field: null, sort_dir: null, conditions: [], supplier_ids: [] };
+
+  it('a column switch saves the hidden column and shows the saved notice', async () => {
+    asManager();
+    await openSettings();
+    fireEvent.click(await screen.findByRole('switch', { name: en.inventory.col.ship }));
+    await waitFor(() => expect(mock.put).toHaveBeenCalledWith('/inventory/shared-settings', { hidden_columns: ['ship'], custom_conditions: [] }));
+    expect(await screen.findByText(en.inventory.settings.autoSaved)).toBeTruthy();
+  });
+
+  it('the create button switches to the form and back returns to the list', async () => {
+    asManager();
+    await openSettings();
+    fireEvent.click(await screen.findByTestId('inventory-condition-create'));
+    expect(screen.getByTestId('inventory-condition-name')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('drawer-back'));
+    expect(screen.queryByTestId('inventory-condition-name')).toBeNull();
+    expect(screen.getByTestId('inventory-condition-create')).toBeTruthy();
+  });
+
+  it('pressing a row opens the edit form with the saved values', async () => {
+    asManager([existing]);
+    await openSettings();
+    fireEvent.click(await screen.findByTestId('inventory-condition-edit-a'));
+    expect((screen.getByTestId('inventory-condition-name') as HTMLInputElement).value).toBe('Alpha');
+    expect(screen.getByText(cc.editTitle)).toBeTruthy();
+    expect((screen.getByTestId('inventory-condition-save') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it.each([
+    ['empty name', '', '10', '', cc.hintName],
+    ['no filter', 'New one', '', '', cc.hintNeedOne],
+    ['reversed range', 'New one', '20', '10', cc.hintRange],
+    ['duplicate name', ' Alpha ', '10', '', cc.hintDuplicate],
+  ])('cannot save with %s and shows the reason', async (_case, name, min, max, hint) => {
+    asManager([existing]);
+    await openSettings();
+    fireEvent.click(await screen.findByTestId('inventory-condition-create'));
+    fireEvent.change(screen.getByTestId('inventory-condition-name'), { target: { value: name } });
+    fireEvent.change(screen.getByTestId('inventory-condition-price-min'), { target: { value: min } });
+    fireEvent.change(screen.getByTestId('inventory-condition-price-max'), { target: { value: max } });
+    expect(screen.getByTestId('inventory-condition-hint').textContent).toBe(hint);
+    expect((screen.getByTestId('inventory-condition-save') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('five selected suppliers show three chips and "+2 more", and x removes one', async () => {
+    asManager([], { suppliers: [1, 2, 3, 4, 5].map((id) => ({ id, name: `Sup${id}` })) });
+    await openSettings();
+    fireEvent.click(await screen.findByTestId('inventory-condition-create'));
+    fireEvent.click(screen.getByTestId('inventory-condition-suppliers-open'));
+    for (const id of [1, 2, 3, 4, 5]) fireEvent.click(screen.getByTestId(`inventory-condition-suppliers-option-${id}`));
+    fireEvent.click(screen.getByTestId('inventory-condition-suppliers-done'));
+    expect(screen.getAllByTestId('inventory-condition-suppliers-chips-chip')).toHaveLength(3);
+    expect(screen.getByTestId('inventory-condition-suppliers-chips-more').textContent).toBe('+2 more');
+    expect(screen.getByTestId('inventory-condition-summary').textContent).toBe('Supplier: Sup1, Sup2, Sup3 +2 more');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Sup1' }));
+    expect(screen.getByTestId('inventory-condition-suppliers-chips-more').textContent).toBe('+1 more');
   });
 
   it('hides the Model column header when hidden_columns contains mark', async () => {

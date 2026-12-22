@@ -42,6 +42,18 @@ export const WithDisabled: Story = {
   render: () => <Demo initial={null} options={OPTIONS.map((o) => (o.value === 'condition' || o.value === 'keep' ? { ...o, disabled: true } : o))} />,
 }
 
+const PILL_OPTIONS: ChoiceCardOption<Choice>[] = OPTIONS.map(({ description: _description, ...rest }) => rest)
+
+function PillDemo() {
+  const [value, setValue] = useState<Choice | null>('register')
+  return <ChoiceCardGroup appearance="pill" legend="Sort order" name="story-pill" options={PILL_OPTIONS} value={value} onChange={setValue} />
+}
+
+export const Pill: Story = {
+  args: { legend: 'Sort order', name: 'story-pill', options: PILL_OPTIONS, value: 'register', onChange: noop, appearance: 'pill' },
+  render: () => <PillDemo />,
+}
+
 export const WithoutDescription: Story = {
   args: { legend: 'What do you want to fix?', name: 'story-choice', options: OPTIONS, value: null, onChange: noop },
   render: () => <Demo initial={null} options={OPTIONS.map(({ description: _description, ...rest }) => rest)} />,
