@@ -7,7 +7,7 @@
 現在地の記録: [recon.md](./recon.md)
 recon: docs/handoff/meta-integration-whatsapp-groups/recon.md
 対象ADR: ADR-095, ADR-098, ADR-119
-状態: **REVISE — Meta 側の前提（P1〜P3）と、P5・P8 の残りと P9〜P11 が未確定のため実装を開始しない**
+状態: **REVISE — Meta 側の前提（P1〜P3）と、P5・P8 の残りと P9〜P12 が未確定のため実装を開始しない**
 
 ## 1. 採用する形
 
