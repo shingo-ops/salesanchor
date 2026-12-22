@@ -1,0 +1,38 @@
+/**
+ * RemovableChips — 外せる札の並び
+ * ADR-067: 色・余白・角丸・文字はすべて CSS 変数参照のみ
+ */
+
+.comp-removable-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.comp-removable-chips__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
+  padding-left: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--comp-badge-radius);
+  background: var(--bg-surface);
+  font-size: var(--font-sm);
+  color: var(--text-primary);
+}
+
+.comp-removable-chips__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comp-removable-chips__more {
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+}
