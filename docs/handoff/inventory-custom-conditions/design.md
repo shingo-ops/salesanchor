@@ -4,6 +4,7 @@
 
 - 親仕様書: [在庫管理](../../specs/inventory-management/README.md)
 - 現在地: [recon.md](./recon.md)
+- 子: [設定画面の作り直し（見た目と操作）](./settings-ui-redesign/design.md)
 - 既存決定: [ADR-099](../../adr/ADR-099-sa-inventory-model.md)、[ADR-093](../../adr/ADR-093-inventory-table-product-master-redesign.md)（在庫表再設計）、[ADR-1014](../../adr/ADR-1014-inventory-view-shows-distribution-rows.md)、[ADR-1007](../../adr/ADR-1007-migration-structure-only-run-once.md)、[ADR-144](../../adr/ADR-144-ui-component-governance.md)
 
 ## 1. 完了条件

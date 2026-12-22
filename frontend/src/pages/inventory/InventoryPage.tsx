@@ -15,12 +15,16 @@ import { PageLayout } from "../../components/PageLayout";
 import { HoverCardHost } from "../../components/HoverCard";
 import InventoryFilterPanel from "./InventoryFilterPanel";
 import InventoryToolbar, { SORT_MENU_VALUES, buildSortOptions, buildTypeOptions, inventoryChoiceRow } from "./InventoryToolbar";
-import { Button } from "../../components/Button";
-import { Checkbox } from "../../components/Checkbox";
-import { TextFieldControl } from "../../components/TextField";
-import { ContentToolbarRange } from "../../components/ContentToolbar";
-import { MultiSelect } from "../../components/MultiSelect";
 import { SelectControl } from "../../components/Select";
+import {
+  InventoryConditionFooter,
+  InventoryConditionForm,
+  emptyConditionDraft,
+  toNonNegInt,
+  type ConditionDraft,
+  type InventoryCustomCondition,
+} from "./InventoryConditionForm";
+import { InventorySettingsFooter, InventorySettingsPanel } from "./InventorySettingsPanel";
 import { HeaderButton } from "../../components/HeaderButton";
 import { Drawer } from "../../components/Drawer";
 import { useIsMobile } from "../../hooks/useIsMobile";
@@ -57,29 +61,12 @@ interface InventoryListResponse {
   next_expiry_in_seconds?: number | null;
 }
 
-interface InventoryCustomCondition {
-  id: string;
-  name: string;
-  price_min: number | null;
-  price_max: number | null;
-  qty_min: number | null;
-  qty_max: number | null;
-  sort_field: string | null;
-  sort_dir: "asc" | "desc" | null;
-  conditions: string[];
-  supplier_ids: number[];
-}
-
 interface InventorySharedSettings {
   hidden_columns: string[];
   custom_conditions: InventoryCustomCondition[];
 }
 
-type ConditionDraft = Omit<InventoryCustomCondition, "id">;
-const emptyConditionDraft = (): ConditionDraft => ({
-  name: "", price_min: null, price_max: null, qty_min: null, qty_max: null,
-  sort_field: null, sort_dir: null, conditions: [], supplier_ids: [],
-});
+type SettingsMode = "list" | "create" | "edit";
 
 const PER_PAGE = 50;
 
@@ -93,13 +80,6 @@ type InventoryChoicePanel = "none" | "series" | "sort";
 
 // 表示条件「在庫・予約」の選択肢（固定 2 値）。
 const OFFER_TYPES = ["in_stock", "pre_order"] as const;
-
-// 数量/単価フィルタ用に、入力文字列を 0 以上の整数へ正規化（小数・不正値は無視）。
-// backend は int(ge=0) のため、小数や負値をそのまま送ると 422 になるのを防ぐ。
-const toNonNegInt = (s: string): number | null => {
-  const n = Number(s);
-  return s.trim() !== "" && Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
-};
 
 // title(タイトル) は識別子のため常時表示。下記は列トグル対象。
 const HIDEABLE_COLUMNS = [
@@ -164,6 +144,8 @@ export default function InventoryPage() {
   const [settingsError, setSettingsError] = useState("");
   const [editingConditionId, setEditingConditionId] = useState<string | null>(null);
   const [conditionDraft, setConditionDraft] = useState<ConditionDraft>(emptyConditionDraft);
+  const [settingsMode, setSettingsMode] = useState<SettingsMode>("list");
+  const [settingsNotice, setSettingsNotice] = useState("");
   const [windowHours, setWindowHours] = useState<number | null | undefined>(undefined);
   // 中分類マスタ（type_master.code → 日本語名）。カテゴリー列を日本語表示するために使う。
   const [tcgTypes, setTcgTypes] = useState<{ code: string; name_ja: string }[]>([]);
@@ -429,6 +411,7 @@ export default function InventoryPage() {
   };
   const saveSharedSettings = async (next: InventorySharedSettings): Promise<boolean> => {
     setSettingsError("");
+    setSettingsNotice("");
     try {
       const saved = await api.put<InventorySharedSettings>("/inventory/shared-settings", next);
       setSharedSettings(saved);
@@ -438,11 +421,41 @@ export default function InventoryPage() {
       return false;
     }
   };
-  const toggleSharedColumn = (column: string) => {
+  const toggleSharedColumn = async (column: string) => {
     const hidden = sharedSettings.hidden_columns.includes(column)
       ? sharedSettings.hidden_columns.filter((value) => value !== column)
       : [...sharedSettings.hidden_columns, column];
-    void saveSharedSettings({ ...sharedSettings, hidden_columns: hidden });
+    const ok = await saveSharedSettings({ ...sharedSettings, hidden_columns: hidden });
+    if (ok) setSettingsNotice(t("inventory.settings.autoSaved"));
+  };
+  // 設定パネルの中の画面を一覧へ戻し、下書きを空にする
+  const backToSettingsList = () => {
+    setSettingsMode("list");
+    setEditingConditionId(null);
+    setConditionDraft(emptyConditionDraft());
+    setSettingsError("");
+  };
+  const closeSettings = () => {
+    setShowSettings(false);
+    backToSettingsList();
+    setSettingsNotice("");
+  };
+  const openCreateCondition = () => {
+    backToSettingsList();
+    setSettingsNotice("");
+    setSettingsMode("create");
+  };
+  const openEditCondition = (condition: InventoryCustomCondition) => {
+    const { id, ...draft } = condition;
+    setEditingConditionId(id);
+    setConditionDraft(draft);
+    setSettingsError("");
+    setSettingsNotice("");
+    setSettingsMode("edit");
+  };
+  const deleteCondition = async (condition: InventoryCustomCondition) => {
+    const ok = await saveSharedSettings({ ...sharedSettings, custom_conditions: sharedSettings.custom_conditions.filter((value) => value.id !== condition.id) });
+    if (ok) setSettingsNotice(t("inventory.customConditions.deleted", { name: condition.name }));
   };
   const saveCondition = async () => {
     const name = conditionDraft.name.trim();
@@ -457,8 +470,8 @@ export default function InventoryPage() {
       : [...sharedSettings.custom_conditions, condition];
     const ok = await saveSharedSettings({ ...sharedSettings, custom_conditions: customConditions });
     if (!ok) return;
-    setEditingConditionId(null);
-    setConditionDraft(emptyConditionDraft());
+    backToSettingsList();
+    setSettingsNotice(t("inventory.customConditions.saved", { name }));
   };
   const applyCustomCondition = (id: string) => {
     const condition = sharedSettings.custom_conditions.find((value) => value.id === id);
@@ -475,9 +488,24 @@ export default function InventoryPage() {
     }
     setPage(1);
   };
-  const draftHasFilter = conditionDraft.price_min !== null || conditionDraft.price_max !== null
-    || conditionDraft.qty_min !== null || conditionDraft.qty_max !== null
-    || conditionDraft.sort_field !== null || conditionDraft.conditions.length > 0 || conditionDraft.supplier_ids.length > 0;
+  const inConditionForm = canManageSettings && settingsMode !== "list";
+  const settingsTitle = !inConditionForm
+    ? t("inventory.settings.title")
+    : t(settingsMode === "edit" ? "inventory.customConditions.editTitle" : "inventory.customConditions.createTitle");
+  const settingsBack: { onBack: () => void; backLabel: string } | { onBack?: undefined; backLabel?: undefined } =
+    inConditionForm ? { onBack: backToSettingsList, backLabel: t("inventory.customConditions.back") } : {};
+  const settingsFooter =!canManageSettings ? undefined : inConditionForm ? (
+    <InventoryConditionFooter
+      draft={conditionDraft}
+      conditions={sharedSettings.custom_conditions}
+      editingId={editingConditionId}
+      error={settingsError}
+      onCancel={backToSettingsList}
+      onSave={() => void saveCondition()}
+    />
+  ) : settingsNotice || settingsError ? (
+    <InventorySettingsFooter notice={settingsNotice} error={settingsError} />
+  ) : undefined;
 
   return (
     <PageLayout
@@ -494,31 +522,35 @@ export default function InventoryPage() {
         </HeaderButton>
       }
     >
-      <Drawer open={showSettings} onClose={() => setShowSettings(false)} title={t("inventory.settings.title")}>
+      <Drawer
+        open={showSettings}
+        onClose={closeSettings}
+        title={settingsTitle}
+        footer={settingsFooter}
+        {...settingsBack}
+      >
         <div data-testid="inventory-settings-panel">
-          <p>{t("inventory.settings.sharedDescription")}</p>
-          {canManageSettings && <>
-            <div>{t("inventory.settings.columns")}</div>
-            {HIDEABLE_COLUMNS.map((column) => (
-              <Checkbox key={column} label={t(`inventory.col.${column}`)} checked={!sharedSettings.hidden_columns.includes(column)} onChange={() => toggleSharedColumn(column)} />
-            ))}
-            <div>{t("inventory.customConditions.manage")}</div>
-            <TextFieldControl value={conditionDraft.name} onChange={(event) => setConditionDraft((draft) => ({ ...draft, name: event.target.value }))} placeholder={t("inventory.customConditions.name")} />
-            <ContentToolbarRange minValue={conditionDraft.price_min == null ? "" : String(conditionDraft.price_min)} maxValue={conditionDraft.price_max == null ? "" : String(conditionDraft.price_max)} onMinChange={(value) => setConditionDraft((draft) => ({ ...draft, price_min: toNonNegInt(value) }))} onMaxChange={(value) => setConditionDraft((draft) => ({ ...draft, price_max: toNonNegInt(value) }))} minPlaceholder={t("inventory.range.priceMin")} maxPlaceholder={t("inventory.range.priceMax")} minAriaLabel={t("inventory.range.priceMin")} maxAriaLabel={t("inventory.range.priceMax")} testIdPrefix="inventory-condition-price" />
-            <ContentToolbarRange minValue={conditionDraft.qty_min == null ? "" : String(conditionDraft.qty_min)} maxValue={conditionDraft.qty_max == null ? "" : String(conditionDraft.qty_max)} onMinChange={(value) => setConditionDraft((draft) => ({ ...draft, qty_min: toNonNegInt(value) }))} onMaxChange={(value) => setConditionDraft((draft) => ({ ...draft, qty_max: toNonNegInt(value) }))} minPlaceholder={t("inventory.range.qtyMin")} maxPlaceholder={t("inventory.range.qtyMax")} minAriaLabel={t("inventory.range.qtyMin")} maxAriaLabel={t("inventory.range.qtyMax")} testIdPrefix="inventory-condition-qty" />
-            <MultiSelect testId="inventory-condition-conditions" label={t("inventory.conditionFilter.label")} options={conditionFacet.map((value) => ({ value, label: value }))} selected={conditionDraft.conditions} onChange={(conditions) => setConditionDraft((draft) => ({ ...draft, conditions }))} clearLabel={t("inventory.conditionFilter.clear")} allLabel={t("inventory.conditionFilter.all")} countLabel={(count) => t("inventory.conditionFilter.count", { count })} />
-            <MultiSelect testId="inventory-condition-suppliers" label={t("inventory.supplierFilter.label")} options={supplierOptions} selected={conditionDraft.supplier_ids.map(String)} onChange={(supplierIds) => setConditionDraft((draft) => ({ ...draft, supplier_ids: supplierIds.map(Number) }))} clearLabel={t("inventory.supplierFilter.clear")} allLabel={t("inventory.supplierFilter.all")} countLabel={(count) => t("inventory.supplierFilter.count", { count })} />
-            <SelectControl size="sm" value={conditionDraft.sort_field && conditionDraft.sort_dir ? `${conditionDraft.sort_field}:${conditionDraft.sort_dir}` : ""} onChange={(event) => { const [sort_field, sort_dir] = event.target.value.split(":"); setConditionDraft((draft) => ({ ...draft, sort_field: sort_field || null, sort_dir: sort_field ? (sort_dir === "asc" ? "asc" : "desc") : null })); }} options={buildSortOptions(t)} placeholder={t("inventory.sortMenu.placeholder")} />
-            <Button type="button" variant="secondary" size="sm" disabled={!conditionDraft.name.trim() || !draftHasFilter || (!editingConditionId && sharedSettings.custom_conditions.length >= 6)} onClick={() => void saveCondition()}>{editingConditionId ? t("common.save") : t("inventory.customConditions.add")}</Button>
-            {sharedSettings.custom_conditions.map((condition) => (
-              <div key={condition.id}>
-                <span>{condition.name}</span>
-                <Button type="button" variant="secondary" size="sm" onClick={() => { const { id: _id, ...draft } = condition; setEditingConditionId(condition.id); setConditionDraft(draft); }}>{t("common.edit")}</Button>
-                <Button type="button" variant="secondary" size="sm" onClick={() => void saveSharedSettings({ ...sharedSettings, custom_conditions: sharedSettings.custom_conditions.filter((value) => value.id !== condition.id) })}>{t("common.delete")}</Button>
-              </div>
-            ))}
-          </>}
-          {settingsError && <div role="alert">{settingsError}</div>}
+          {!canManageSettings ? (
+            <p>{t("inventory.settings.sharedDescription")}</p>
+          ) : inConditionForm ? (
+            <InventoryConditionForm
+              draft={conditionDraft}
+              setDraft={setConditionDraft}
+              conditionFacet={conditionFacet}
+              supplierOptions={supplierOptions}
+            />
+          ) : (
+            <InventorySettingsPanel
+              columns={HIDEABLE_COLUMNS}
+              hiddenColumns={sharedSettings.hidden_columns}
+              onToggleColumn={(column) => void toggleSharedColumn(column)}
+              conditions={sharedSettings.custom_conditions}
+              supplierOptions={supplierOptions}
+              onCreate={openCreateCondition}
+              onEdit={openEditCondition}
+              onDelete={(condition) => void deleteCondition(condition)}
+            />
+          )}
         </div>
       </Drawer>
       {error && (

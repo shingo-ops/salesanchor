@@ -98,6 +98,59 @@
   color: var(--text-secondary);
 }
 
+/* layout="picker"（settings-ui-redesign design §3-2 A）: 1行にたたむ／開くと検索つきの一覧 */
+.comp-multiselect__picker {
+  --comp-multiselect-picker-list-max-h: calc(var(--dropdown-max-h) + var(--space-12));
+
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.comp-multiselect__picker-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.comp-multiselect__picker-count {
+  flex: 1;
+  text-align: right;
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+}
+
+.comp-multiselect__picker-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.comp-multiselect__picker-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+}
+
+.comp-multiselect__picker-search .comp-field__input {
+  flex: 1;
+  min-width: 0;
+}
+
+.comp-multiselect__picker-note {
+  font-size: var(--font-xs);
+  color: var(--text-secondary);
+}
+
+.comp-multiselect__picker-list {
+  display: flex;
+  flex-direction: column;
+  max-height: var(--comp-multiselect-picker-list-max-h);
+  overflow: auto;
+}
+
 /* layout="row"（便2・design.md 4-2）: 押せる1行。左にラベル／右に現在値／右端に「>」 */
 .comp-multiselect__row {
   display: flex;
