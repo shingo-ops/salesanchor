@@ -11,6 +11,7 @@ Webhook URL設定 + イベント発火時にDiscordに自動送信。
 
 import json
 import logging
+import os
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -28,6 +29,19 @@ from app.database import get_db
 from app.models import User
 from app.schemas.notification import NotificationEventType
 from app.services.audit import record_audit_log
+from app.services.discord_rest import DiscordAPIError
+from app.services.notice_room_sync import (
+    REASON_NOT_REGISTERED,
+    REASON_UNREACHABLE,
+    REASON_UNRESOLVABLE,
+    RoomInfo,
+    RoomUnresolved,
+    parse_webhook_id,
+    registered_guild_ids,
+    rename_room,
+    resolve_room,
+    room_status,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -73,6 +87,44 @@ def _channel_response(row) -> ChannelResponse:
     return ChannelResponse(**data)
 
 
+def _bot_token() -> str | None:
+    """Bot の鍵。自社サーバーの画面（discord_own_server._load_own_context）と同じ読み方。"""
+    return os.environ.get("DISCORD_BOT_TOKEN") or None
+
+
+async def _connected_room(db: AsyncSession, tenant_id: int, webhook_url: str,
+                          bot_token: str | None) -> tuple[RoomInfo | None, str | None]:
+    """部屋を引き、つながっているかを調べる。(部屋, つながっていない理由)。部屋が引けなければ (None, 理由)。"""
+    try:
+        room = await resolve_room(webhook_url, bot_token)
+    except RoomUnresolved as exc:
+        return None, exc.reason
+    if room.guild_id not in await registered_guild_ids(db, tenant_id):
+        return room, REASON_NOT_REGISTERED
+    return room, None
+
+
+def _rename_failure(exc: DiscordAPIError) -> HTTPException:
+    """Discord が名前の変更を断ったときの API の答え（design.md §3-3）。応答の中身は載せない。"""
+    code = exc.status_code
+    if code == 429:
+        return HTTPException(status_code=429, detail="discord_rate_limited")
+    if code == 400:
+        return HTTPException(status_code=422, detail="discord_rejected_name")
+    if code == 403:
+        return HTTPException(status_code=409, detail="bot_no_permission")
+    return HTTPException(status_code=502, detail=REASON_UNREACHABLE)
+
+
+async def _rename(room: RoomInfo, new_name: str, bot_token: str | None) -> str:
+    if not bot_token:
+        raise HTTPException(status_code=502, detail=REASON_UNREACHABLE)
+    try:
+        return await rename_room(room.channel_id, new_name, bot_token)
+    except DiscordAPIError as exc:
+        raise _rename_failure(exc) from None
+
+
 @router.get("/notification-event-types", response_model=list[EventTypeResponse],
             dependencies=[Depends(require_permission("notifications.view"))])
 async def list_event_types() -> list[EventTypeResponse]:
@@ -89,24 +141,42 @@ async def list_channels(db: AsyncSession = Depends(get_db),
     return [_channel_response(row) for row in result.mappings().all()]
 
 
+@router.get("/notification-channels/room-status",
+            dependencies=[Depends(require_permission("notifications.view"))])
+async def get_room_status(db: AsyncSession = Depends(get_db),
+                          tenant_id: int = Depends(get_current_tenant),
+                          current_user: User = Depends(get_current_user)):
+    """各送り先が Discord の部屋の名前とそろえられるか（K5）。Discord に届かなくても 200 で返す。"""
+    result = await db.execute(text("SELECT id, webhook_url FROM notification_channels ORDER BY id"))
+    rows = [dict(r) for r in result.mappings().all()]
+    return await room_status(db, tenant_id, rows, _bot_token())
+
+
 @router.post("/notification-channels", response_model=ChannelResponse, status_code=201,
              dependencies=[Depends(require_permission("notifications.manage"))])
 async def create_channel(data: ChannelCreate, db: AsyncSession = Depends(get_db),
                          tenant_id: int = Depends(get_current_tenant),
                          current_user: User = Depends(get_current_user)):
+    channel_name = data.channel_name
+    if parse_webhook_id(data.webhook_url):
+        bot_token = _bot_token()
+        room, locked = await _connected_room(db, tenant_id, data.webhook_url, bot_token)
+        if room is not None and locked is None:
+            # つながっている部屋: 入力した名前に Discord の部屋の名前も変え、返ってきた名前を入れる
+            channel_name = await _rename(room, data.channel_name, bot_token)
     result = await db.execute(
         text(f"""
             INSERT INTO notification_channels (tenant_id, channel_name, webhook_url, event_types)
             VALUES (:tid, :name, :url, :events)
             RETURNING {_COLS}
         """),
-        {"tid": tenant_id, "name": data.channel_name, "url": data.webhook_url,
+        {"tid": tenant_id, "name": channel_name, "url": data.webhook_url,
          "events": json.dumps([e.value for e in data.event_types])},
     )
     row = result.mappings().first()
     await record_audit_log(db=db, tenant_id=tenant_id, user_id=current_user.id,
                            action="create", table_name="notification_channels", record_id=row["id"],
-                           new_data={"channel_name": data.channel_name})
+                           new_data={"channel_name": channel_name})
     await db.commit()
     await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
     return _channel_response(row)
@@ -125,6 +195,38 @@ async def update_channel(channel_id: int, data: ChannelUpdate, db: AsyncSession 
     if "event_types" in update_data:
         update_data["event_types"] = json.dumps(
             [e.value if hasattr(e, "value") else e for e in update_data["event_types"]])
+    # 名前か URL を変えるときは Discord の部屋とそろえる（design.md §3-3）。event_types / is_active だけなら話しかけない
+    wants_name = "channel_name" in update_data
+    wants_url = "webhook_url" in update_data
+    if wants_name or wants_url:
+        cur = await db.execute(
+            text("SELECT webhook_url, channel_name FROM notification_channels "
+                 "WHERE id = :id AND tenant_id = :tenant_id"),
+            {"id": channel_id, "tenant_id": tenant_id},
+        )
+        current = cur.mappings().first()
+        if not current:
+            raise HTTPException(status_code=404, detail="not_found:notification_channel")
+        target_url = update_data.get("webhook_url") or current["webhook_url"]
+        bot_token = _bot_token()
+        room, locked = await _connected_room(db, tenant_id, target_url, bot_token)
+        if room is None:
+            if wants_url:
+                if locked == REASON_UNREACHABLE:
+                    raise HTTPException(status_code=502, detail=REASON_UNREACHABLE)
+                raise HTTPException(status_code=422, detail=REASON_UNRESOLVABLE)
+            raise HTTPException(
+                status_code=502 if locked == REASON_UNREACHABLE else 409,
+                detail=REASON_UNREACHABLE if locked == REASON_UNREACHABLE else f"room_locked:{locked}",
+            )
+        if wants_name and locked is not None:
+            raise HTTPException(status_code=409, detail=f"room_locked:{locked}")
+        if wants_name and locked is None:
+            if update_data["channel_name"] != room.name:
+                update_data["channel_name"] = await _rename(room, update_data["channel_name"], bot_token)
+        elif wants_url and locked is None:
+            # URL だけの変更: 新しい部屋の今の名前を入れる（K3）
+            update_data["channel_name"] = room.name
     set_clauses = ", ".join(f"{k} = :{k}" for k in update_data)
     update_data["id"] = channel_id
     # tenant_id も条件に入れる（多重防御）。他テナントの id を指定しても 404 になる。
