@@ -757,6 +757,7 @@ def process_event(
         ensure_started_and_claimed(config, context, owner, mutation=False)
         run_guard(config.worktree_only_guard, "bash", converted, owner, config.timeout_seconds)
         run_guard(config.worktree_access_guard, "bash", converted, owner, config.timeout_seconds)
+        run_guard(config.cw_guard, sys.executable, converted, owner, config.timeout_seconds)
         command = converted.get("tool_input", {}).get("command")
         if not isinstance(command, str):
             raise Denied("Bash command must be a string.")
