@@ -23,7 +23,7 @@ PO の決定（原文は docs/specs/discord-server-management/ideal-state.md の
   - 合図の表（`backend/app/realtime/topics.py`、`frontend/src/lib/realtime/topics.ts`）
   - ゲートウェイ（`backend/app/discord_gateway/client.py`）
   - 設計図の照合（`backend/app/services/discord_blueprint.py`、`backend/app/routers/discord_own_server.py`）
-  - 画面（`frontend/src/pages/admin/DiscordWebhookChannelsSection.tsx`、`ja.json`・`en.json`）
+  - 画面（`frontend/src/pages/admin/DiscordWebhookChannelsSection.tsx`、`frontend/src/locales/ja.json`・`frontend/src/locales/en.json`）
   - 試験
 - 対象外
   - 表の形（列の追加・migration は無し）
@@ -75,7 +75,7 @@ API とゲートウェイの両方がこれだけを使う。実装を2つにし
   - 1行でも変えたら publish_change("notification.channels", SCOPE_TENANT, tenant_id) を1回送る。
   - 変えた行の数を戻す。引けない行は記録して飛ばす（token を書かない）。
 
-### 3-3. API の動き（`notifications.py`）
+### 3-3. API の動き（`backend/app/routers/notifications.py`）
 
 - 変更（PATCH）で、名前か URL が変わるとき:
   1. 行を読む（無ければ今の 404）。
@@ -131,7 +131,7 @@ API とゲートウェイの両方がこれだけを使う。実装を2つにし
 
 ### 3-7. 画面（案1）
 
-- `DiscordWebhookChannelsSection.tsx` の DataTable と編集の Modal をやめる。送り先1件ごとに入力欄の開いたカードにする。
+- `frontend/src/pages/admin/DiscordWebhookChannelsSection.tsx` の DataTable と編集の Modal をやめる。送り先1件ごとに入力欄の開いたカードにする。
 - カードの中身（見本 project/Main.dc.html の順）
   - 名前の入力
   - 状態（有効／無効）
@@ -205,12 +205,7 @@ API とゲートウェイの両方がこれだけを使う。実装を2つにし
 - 名前の正本は notification_channels.channel_name。部屋は Webhook から引く。この2つは ADR-1095 に書く。
 - Discord との話し口は notice_room_sync.py の1か所だけ。
 - 合図は topics.py と topics.ts。試験が照合する。
-- 守り手
-  - CI の test_realtime_topics.py
-  - 新しい試験
-  - design-token-guard.yml
-  - i18n の検査
-  - Discord の画面を直すときの設計担当（Claude Opus）
+- 守り手: `backend/tests/test_realtime_topics.py`・`backend/tests/test_notice_room_sync.py`・`frontend/src/pages/admin/DiscordWebhookChannelsSection.test.tsx`・`.github/workflows/design-token-guard.yml`・i18n の検査・Discord の画面を直すときの設計担当（Claude Opus）
 
 ## 10. 設計審査（Architect・同じ AI の自己審査）
 
