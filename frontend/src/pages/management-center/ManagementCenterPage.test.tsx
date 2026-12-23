@@ -64,6 +64,20 @@ it("hides the admin page entries without permission", () => {
   }
 });
 
+it("(1) links Inventory to own-inventory in data management, and hides it without permission", () => {
+  mockPermissions(true);
+  view("staff");
+  const link = screen.getByRole("link", { name: "Inventory" });
+  expect(link.getAttribute("href")).toBe("/management-center/own-inventory");
+  const dataSection = screen.getByText("Data Management", { selector: ".comp-subnav__group-title" }).parentElement;
+  expect(dataSection?.contains(link)).toBe(true);
+  cleanup();
+
+  mockPermissions(false);
+  view("staff");
+  expect(screen.queryByRole("link", { name: "Inventory" })).toBeNull();
+});
+
 it("separates master menus from data management and omits 'Master' from their labels", () => {
   mockPermissions(true);
   view("staff");
