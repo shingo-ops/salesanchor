@@ -51,6 +51,7 @@ export default function ManagementCenterPage() {
       titleKey: "managementCenter.sectionData",
       items: [
         { to: "suppliers",      labelKey: "nav.suppliers",      visible: can("suppliers") },
+        { to: "own-inventory",  labelKey: "nav.ownInventoryMenu", visible: can("inventory") },
         { to: "data",           labelKey: "nav.dataManagement", visible: can("dataManagement") },
       ],
     },

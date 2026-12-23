@@ -13,6 +13,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useInboxSSE } from "../../hooks/useInboxSSE";
 import { api, ApiError } from "../../lib/api";
 import { useIsMobile } from "../../hooks/useIsMobile";
+import { useBodyScrollLock } from "../../hooks/useBodyScrollLock";
 import {
   Conversation,
   ConversationsResponse,
@@ -142,6 +143,8 @@ export interface UseInboxStateReturn {
   canSend: boolean;
   /** カルテで発行したリンクを返信欄へ入れる。入れたら true */
   insertRegistrationLink: (leadId: number, type: RegistrationLinkType, url: string) => boolean;
+  /** 送信前の確認画面（翻訳・送信の確認）が開いているかを知らせる。開いている間はリンクを返信欄へ入れない */
+  setOutboundConfirmOpen: (open: boolean) => void;
   discordChannelMissing: boolean;
   trimmedDraft: string;
   messagingWindow: MessagingWindow | undefined;
@@ -335,21 +338,20 @@ export function useInboxState(): UseInboxStateReturn {
   const autoSelectRef = useRef(false);
 
   // ---------------------------------------------------------------------------
-  // カルテパネル開閉（iOSスクロール貫通対策）
+  // カルテパネル開閉（開いている間は背面のスクロールを止める）
+  // 2026-12-23: 旧コメントは「iOSスクロール貫通対策」だったが、body の overflow:hidden は
+  // iOS Safari の背面スクロールを止めない。実際に効くのは Android Chrome で
+  // 書類がツールバー分だけ縦に余る件（frontend/src/hooks/useBodyScrollLock.ts の説明が正本）。
   // ---------------------------------------------------------------------------
   const openKartePanel = useCallback(() => {
     setShowKartePanel(true);
-    document.body.style.overflow = "hidden";
   }, []);
   const closeKartePanel = useCallback(() => {
     setShowKartePanel(false);
-    document.body.style.overflow = "";
   }, []);
-
-  // アンマウント時に body.style.overflow を必ずリセット（ページ遷移時のスクロール固着対策）
-  useEffect(() => {
-    return () => { document.body.style.overflow = ""; };
-  }, []);
+  // 背面スクロール固定は共通フックへ寄せる（frontend/src/hooks/useBodyScrollLock.ts。
+  // アンマウント時の解放・他の Sheet との参照カウントもそちらで面倒を見る）
+  useBodyScrollLock(showKartePanel);
 
   // ---------------------------------------------------------------------------
   // アバターエラー
@@ -840,10 +842,16 @@ export function useInboxState(): UseInboxStateReturn {
     };
   }, [selectedLeadId, canSend, sending, attachedFile, messagesData, recipientLanguageSetting]);
 
-  /** 返信欄に入れたら true。別の人の会話・送れない・送信中・画像ありでは何もせず false。 */
+  // 確認画面を見ている間に返信欄が変わると、確かめていない文が送られるか、送られずに消える（design.md §11）
+  const outboundConfirmOpenRef = useRef(false);
+  const setOutboundConfirmOpen = useCallback((open: boolean) => {
+    outboundConfirmOpenRef.current = open;
+  }, []);
+
+  /** 返信欄に入れたら true。別の人の会話・送れない・送信中・画像あり・確認画面が開いている時は何もせず false。 */
   const insertRegistrationLink = useCallback((leadId: number, type: RegistrationLinkType, url: string): boolean => {
     const composer = composerRef.current;
-    if (composer.leadId !== leadId || !composer.ready) return false;
+    if (composer.leadId !== leadId || !composer.ready || outboundConfirmOpenRef.current) return false;
     const message = buildRegistrationLinkMessage(i18n, type, url, composer.language);
     setDraft((prev) => (prev.trim() ? `${prev.trimEnd()}\n\n${message}` : message));
     closeKartePanel();
@@ -1299,6 +1307,7 @@ export function useInboxState(): UseInboxStateReturn {
     sendDisabled,
     canSend,
     insertRegistrationLink,
+    setOutboundConfirmOpen,
     discordChannelMissing,
     trimmedDraft,
     messagingWindow,

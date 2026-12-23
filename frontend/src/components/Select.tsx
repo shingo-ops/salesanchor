@@ -15,7 +15,11 @@ import "./FormField.css";
 
 export type SelectSize = "sm" | "md" | "lg";
 export type SelectIndicator = "default" | "none";
-export type SelectVariant = "standard" | "karte" | "header" | "tabbar" | "tab" | "product-edit" | "editor-filled";
+/**
+ * filter: 絞り込みシート内のプルダウン（InboxPage.tsx の inbox-filter-sheet）専用。
+ * 高さは `--field-h-md`（36px）据え置き（PO 決定 2026-12-23）。
+ */
+export type SelectVariant = "standard" | "karte" | "header" | "tabbar" | "tab" | "product-edit" | "editor-filled" | "filter";
 
 export interface SelectOption {
   value: string;
