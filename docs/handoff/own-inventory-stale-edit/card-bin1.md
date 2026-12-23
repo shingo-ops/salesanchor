@@ -22,7 +22,8 @@
 8. `frontend/src/pages/inventory/OwnInventoryPage.tsx`
 9. `frontend/src/pages/inventory/OwnInventoryPage.test.tsx`
 10. `frontend/api-contract/openapi.json`（道具で作り直す。手で書かない）
-11. `frontend/src/api/generated/schema.d.ts`（道具で作り直す。手で書かない）
+11. `frontend/src/api/generated/schema.d.ts`（道具で作り直す。手で書かない。git の管理外なので commit には入らない）
+12. `frontend/src/lib/apiErrorReason.test.ts`（理由コードの件数 42 を 43 にする1か所だけ）
 
 ## 2. 変更
 
@@ -43,6 +44,7 @@
 
 - `apiErrorReason.ts` の `own_inventory_reserved` の次の行に `own_inventory_qty_changed: "apiError.ownInventoryQtyChanged",` を足す。
 - `test_api_error_reason_sync.py` の一覧の同じ位置に `"own_inventory_qty_changed",` を足す。
+- `frontend/src/lib/apiErrorReason.test.ts` の件数の期待 `toBe(42)` を `toBe(43)` にする（コードを1つ足すため）。ほかは変えない。
 - ja.json と en.json の `apiError.ownInventoryReserved` の次に、design.md §4 の文をそのまま足す。
 
 ## 3. 試験（今ある試験は消さない・弱めない）
@@ -83,8 +85,8 @@
     期待する出力: 差分は expected_physical_qty の分だけ。
 
 手順3 使い捨ての PostgreSQL（localhost）で流す
-    cd 作業場所/backend && python -m pytest tests/test_own_inventory.py tests/test_own_inventory_pg.py tests/test_api_error_reason_sync.py -q
-    期待する出力: 全部 passed、skipped 0。PostgreSQL を立てられない時は飛ばさず報告に書く。
+    cd 作業場所/backend && python -m pytest tests/test_own_inventory.py tests/test_own_inventory_pg.py tests/test_api_error_reason_sync.py -q --no-cov
+    期待する出力: exit 0、全部 passed、skipped 0（一部だけ流すので、全体のカバレッジの線は測らない。CI が全体で測る）。PostgreSQL を立てられない時は飛ばさず報告に書く。
 
 手順4 画面側の検査
     cd 作業場所/frontend && npx tsc --noEmit
