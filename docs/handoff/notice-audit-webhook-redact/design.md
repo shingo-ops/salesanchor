@@ -1,6 +1,6 @@
 # 設計 — 知らせの送り先を変えたときの監査記録から Webhook の鍵を除く
 
-状態: 設計審査済み。PO の実装・合流・本番反映の承認は 2026-12-24 の「離席するので…PRマージ、デプロイまで完走させてくれ」（この件の選択肢1「直し方を設計し、しんごさんに見せます」を選んだ直後の指示）。現在地は [recon.md](recon.md)。関連: ADR-129（監査記録では鍵の列を除く）・ADR-1095（Webhook の token を記録に入れない）。
+状態: 設計審査済み。PO の実装・合流・本番反映の承認は 2026-12-24 の「離席するので…PRマージ、デプロイまで完走させてくれ」（この件の選択肢1「直し方を設計し、しんごさんに見せます」を選んだ直後の指示）。現在地は [recon.md](recon.md)（docs/handoff/notice-audit-webhook-redact/recon.md）。関連: ADR-129（監査記録では鍵の列を除く・docs/adr/ADR-129-audit-log-coverage-medium.md）・ADR-1095（Webhook の token を記録に入れない・docs/adr/ADR-1095-notice-room-name-sync.md）。
 
 ## 1. 目的
 
