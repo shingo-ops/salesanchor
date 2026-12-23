@@ -1415,8 +1415,12 @@
     "confirmBulkDelete": "選択したリードを削除しますか？この操作は取り消せません。",
     "translate": "翻訳",
     "translating": "翻訳中...",
-    "translationError": "翻訳に失敗しました",
-    "translationBudgetExceeded": "今月の翻訳上限に達しました",
+    "translationError": "翻訳できませんでした。もう一度押してください。続く時は管理者に知らせてください",
+    "translationBudgetExceeded": "今月の翻訳の上限に達しました。管理者に知らせてください",
+    "translationBusy": "翻訳が混み合っています。少し待ってからもう一度押してください",
+    "translationTimeout": "翻訳に時間がかかりすぎました。もう一度押してください",
+    "translationNotReady": "いま翻訳を使えません。管理者に知らせてください",
+    "translationTooLong": "文が長すぎて翻訳できません。短く分けてください",
     "showOriginal": "原文を見る",
     "translatedBy": "AI翻訳",
     "settings": {
@@ -4444,7 +4448,6 @@
       "modelLabel": "モデル",
       "confidenceLabel": "確信度",
       "editAriaLabel": "英訳を編集",
-      "previewError": "英訳の生成に失敗しました",
       "confirmError": "送信に失敗しました"
     },
     "glossary": {
@@ -5651,7 +5654,17 @@
         "none": "—",
         "noHistory": "まだ変えた記録はありません",
         "userId": "ID {{id}}",
-        "unknownUser": "ID 不明"
+        "unknownUser": "ID 不明",
+        "tenantTitle": "会社ごとの翻訳",
+        "tenantNone": "会社ごとの担当はありません",
+        "colCompany": "会社",
+        "colTenantAi": "今の AI",
+        "switchToCodex": "ChatGPT にする",
+        "switchToGemini": "Gemini に戻す",
+        "tenantModalTitle": "{{company}} の翻訳の担当を変える",
+        "tenantConfirmText": "{{company}} の翻訳3つ（受信・受信のやり直し・送信）を {{from}} から {{to}} に変えます。次の翻訳から効きます。",
+        "allCompanies": "全社",
+        "companyId": "会社 ID {{id}}"
       },
       "importTotal": "インポート総数",
       "importMessages": "メッセージ総数",

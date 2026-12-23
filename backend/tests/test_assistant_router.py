@@ -17,6 +17,7 @@ from sqlalchemy import text
 
 from app.auth.dependencies import get_current_user, require_super_admin
 from app.routers import assistant
+from app.services import codex_agent
 from app.services.ai_assignment import AiAssignment
 from app.services.llm_budget import UsageCounts
 
@@ -65,7 +66,7 @@ def _mock_agent(monkeypatch, handler):
         kwargs.pop("transport", None)
         return _RealAsyncClient(transport=httpx.MockTransport(handler), **kwargs)
 
-    monkeypatch.setattr(assistant.httpx, "AsyncClient", factory)
+    monkeypatch.setattr(codex_agent.httpx, "AsyncClient", factory)
 
 
 def _respond(status: int, body=None):
@@ -472,14 +473,14 @@ def codex(allowed, monkeypatch):
         return AiAssignment("codex", "gpt-5.6-luna")
 
     monkeypatch.setattr(assistant, "get_ai_assignment", _assignment)
-    monkeypatch.setattr(assistant, "SECRETARY_AGENT_URL", "http://agent.test")
-    monkeypatch.setattr(assistant, "SECRETARY_CODEX_URL", "http://codex.test")
+    monkeypatch.setattr(codex_agent, "SECRETARY_AGENT_URL", "http://agent.test")
+    monkeypatch.setattr(codex_agent, "SECRETARY_CODEX_URL", "http://codex.test")
     return allowed
 
 
 def test_agent_url_mapping(monkeypatch):
-    monkeypatch.setattr(assistant, "SECRETARY_AGENT_URL", "http://agent.test")
-    monkeypatch.setattr(assistant, "SECRETARY_CODEX_URL", "http://codex.test")
+    monkeypatch.setattr(codex_agent, "SECRETARY_AGENT_URL", "http://agent.test")
+    monkeypatch.setattr(codex_agent, "SECRETARY_CODEX_URL", "http://codex.test")
     assert assistant.agent_url("claude") == "http://agent.test"
     assert assistant.agent_url("codex") == "http://codex.test"
     assert assistant.agent_url("gemini") is None
@@ -506,8 +507,8 @@ async def test_codex_goes_to_codex_container_with_model(codex, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_claude_still_goes_to_agent_container(allowed, monkeypatch):
-    monkeypatch.setattr(assistant, "SECRETARY_AGENT_URL", "http://agent.test")
-    monkeypatch.setattr(assistant, "SECRETARY_CODEX_URL", "http://codex.test")
+    monkeypatch.setattr(codex_agent, "SECRETARY_AGENT_URL", "http://agent.test")
+    monkeypatch.setattr(codex_agent, "SECRETARY_CODEX_URL", "http://codex.test")
     sent = {}
 
     def handler(request: httpx.Request) -> httpx.Response:

@@ -6,6 +6,7 @@ import { ICON } from "../../constants/iconSizes";
 import { api } from "../../lib/api";
 import type { Conversation, MessagesResponse } from "../../lib/messages";
 import { translateMessage } from "../../lib/messages";
+import { getTranslationErrorKey } from "./translationError";
 import { OutboundTranslationPreview } from "./OutboundTranslationPreview";
 import { formatAbsolute, getInitials, relativeTime } from "./inbox.types";
 import type { LeadDetail } from "./inbox.types";
@@ -365,13 +366,7 @@ export function InboxMessageThread({
         [messageId]: { text: result.translated_text, loading: false, error: null },
       }));
     } catch (err: unknown) {
-      let errorMsg = t("inbox.translationError");
-      if (err && typeof err === "object" && "status" in err) {
-        const status = (err as { status: number }).status;
-        if (status === 429) {
-          errorMsg = t("inbox.translationBudgetExceeded");
-        }
-      }
+      const errorMsg = t(getTranslationErrorKey(err));
       setTranslations((prev) => ({
         ...prev,
         [messageId]: { text: null, loading: false, error: errorMsg },

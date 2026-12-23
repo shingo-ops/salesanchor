@@ -30,8 +30,6 @@ from app.services.message_translator import (
     BudgetExceededError,
     detect_inbound_language,
     ensure_inbound_translations,
-    MODEL_RECEIVE,
-    MODEL_SEND,
     LegacyTranslationResult,
     TranslationResult,
     _parse_translation_response,
@@ -39,12 +37,33 @@ from app.services.message_translator import (
     translate_inbound,
     translate_message,
 )
+from app.services.ai_assignment import AiAssignment
 from app.services.llm_budget import BudgetStatus
 
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+# 担当の表の代わり（仕事ごとのモデル）。試験で取り違えが分かるように3つとも違う名前にする
+RECEIVE_MODEL = "gemini-3.5-flash-lite"
+ESCALATION_MODEL = "gemini-2.5-pro"
+SEND_MODEL = "gemini-2.5-flash"
+
+
+async def fake_assignment(db, job_key, tenant_id=None):
+    assert tenant_id is not None  # 翻訳は必ず会社の番号を渡して読む
+    models = {
+        "translation_inbound": RECEIVE_MODEL,
+        "translation_inbound_escalation": ESCALATION_MODEL,
+        "translation_outbound": SEND_MODEL,
+    }
+    return AiAssignment("gemini", models[job_key])
+
+
+@pytest.fixture(autouse=True)
+def assignments(monkeypatch):
+    monkeypatch.setattr(message_translator, "get_ai_assignment", fake_assignment)
 
 
 _FAKE_PATCHES: list = []
@@ -529,7 +548,7 @@ async def test_translate_message_compat_returns_legacy_result():
 
 @pytest.mark.asyncio
 async def test_outbound_uses_send_model():
-    """送信英訳は MODEL_SEND（最上位）を使用。受け入れ条件 6。"""
+    """送信英訳は担当の表の translation_outbound のモデルを使う。受け入れ条件 6。"""
     db = AsyncMock()
     fake_resp = _make_gemini_json_response("Draft EN text", confidence=0.91)
     genai_mock = _install_fake_genai(fake_resp)
@@ -567,11 +586,11 @@ async def test_outbound_uses_send_model():
 
     assert draft_id == 42
     assert result.translated_text == "Draft EN text"
-    assert result.engine == MODEL_SEND
+    assert result.engine == SEND_MODEL
 
-    # agenerate_content_routed が MODEL_SEND で呼ばれたことを確認
+    # agenerate_content_routed が担当のモデルで呼ばれたことを確認
     genai_mock.assert_awaited_once()
-    assert genai_mock.await_args.kwargs["model"] == MODEL_SEND
+    assert genai_mock.await_args.kwargs["model"] == SEND_MODEL
     mock_save_draft.assert_awaited_once()
 
     # reset_monthly_if_needed は check_budget より前に呼ばれる（月初リセット→予算チェックの順）

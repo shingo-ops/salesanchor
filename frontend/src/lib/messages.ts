@@ -264,6 +264,9 @@ export async function sendImageMessage(
 // ADR-088: メッセージ翻訳
 // ---------------------------------------------------------------------------
 
+/** 英訳と和訳ボタンの待ち時間。容器の順番待ちと訳す時間（backend は 70 秒）より長くする */
+export const TRANSLATION_TIMEOUT_MS = 100_000;
+
 export interface TranslateMessageResponse {
   translated_text: string;
   cached: boolean;
@@ -280,9 +283,10 @@ export async function translateMessage(
   messageId: string,
   targetLanguage: string,
 ): Promise<TranslateMessageResponse> {
-  return api.post<TranslateMessageResponse>(
+  return api.postWithTimeout<TranslateMessageResponse>(
     `/leads/${leadId}/messages/${messageId}/translate`,
     { target_language: targetLanguage },
+    TRANSLATION_TIMEOUT_MS,
   );
 }
 
@@ -319,11 +323,11 @@ export async function requestOutboundPreview(
   leadId: number | null,
   targetLanguage = "en",
 ): Promise<OutboundPreviewResponse> {
-  return api.post<OutboundPreviewResponse>("/translation/outbound-preview", {
-    draft_text: draftText,
-    lead_id: leadId,
-    target_language: targetLanguage,
-  });
+  return api.postWithTimeout<OutboundPreviewResponse>(
+    "/translation/outbound-preview",
+    { draft_text: draftText, lead_id: leadId, target_language: targetLanguage },
+    TRANSLATION_TIMEOUT_MS,
+  );
 }
 
 /**
