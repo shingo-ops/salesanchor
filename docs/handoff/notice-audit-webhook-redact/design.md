@@ -71,7 +71,7 @@ def _audit_new_data(update_data: dict) -> dict:
 
 | 基準 | 検証方法 |
 |---|---|
-| K1: URL を変える PATCH の監査記録に、鍵の文字列が 0 回出る | 試験: `test_notice_room_sync.py` に新しい試験を足す。`record_audit_log` を差し替え、`json.dumps(new_data)` に `_TOKEN_B` と `/api/webhooks/` が含まれないことを確かめる |
+| K1: URL を変える PATCH の監査記録に、鍵の文字列が 0 回出る | 試験: `backend/tests/test_notice_room_sync.py` に新しい試験を足す。`record_audit_log` を差し替え、`json.dumps(new_data)` に `_TOKEN_B` と `/api/webhooks/` が含まれないことを確かめる |
 | K2: 同じ監査記録に `webhook_url_changed: true` と `webhook_id`（`_HOOK_B`）が入る | 同じ試験で値を確かめる |
 | K3: 名前だけの PATCH の監査記録は今と同じ形（`channel_name`・`id`・`tenant_id`） | 試験で `new_data` のキーを確かめる |
 | K4: DB に入る URL は今と同じ（新しい URL がそのまま入る） | 既存の試験 `test_patch_url_only_stores_new_room_name` が通る。新しい試験で DB の `webhook_url` も確かめる |
@@ -86,6 +86,7 @@ def _audit_new_data(update_data: dict) -> dict:
 ## 9. 維持の仕組み
 
 - 新しい試験（K1〜K3）が CI で毎回走る。URL を監査記録に戻す変更が入れば、その試験が落ちる。
+- 守り手: `backend/tests/test_notice_room_sync.py`（CI で毎回）・Discord の送り先の API を直すときの設計担当（Claude Opus）
 
 ## 10. 設計審査（Architect・同じ AI の自己審査）
 
