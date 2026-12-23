@@ -97,3 +97,51 @@ Modal / Drawer にも同じ穴があるが、本便の射程外（別便で PO �
 - Modal / Drawer への背面固定の展開。
 - 実機での目視確認（ADB が使えないため PO にお願いする）。
 - Playwright の実行（この端末ではブラウザが入らない）。
+
+## 外部・過去事例の参照と我々への応用
+
+- 社内の先例: docs/handoff/drawer-inert-when-closed/design.md（宿題 D5）。
+  Drawer / Sheet に inert を入れた便。あのとき「CSS に触らない」方針を取ったため
+  スクロールは射程外のまま残り、今回の穴になった。応用として、今回は
+  「金型が持つべき振る舞い」を金型側に入れ、使う側のページには残さない。
+- 社内の先例: frontend/src/pages/inbox/useInboxState.ts:343-353（カルテパネルの iOS スクロール貫通対策）。
+  同じ問題を1ページだけで解いた結果、正本が2か所に分かれていた。
+  応用として、今回は参照カウント付きの共通フックに寄せ、2か所目を消す。
+- 外部の作法: 背面固定（body scroll lock）は、重なりを数えずに
+  overflow を直接書き戻すと「後から閉じた側が先の固定を消す」事故が起きることが知られている。
+  応用として、acquire / release を参照カウントで対にし、frontend/src/hooks/useBodyScrollLock.test.tsx と
+  frontend/src/components/Sheet.test.tsx の S11 でこの性質を固定する。
+- 外部の基準: WCAG 2.5.5（Target Size, AAA）は 44px、2.5.8（AA）は 24px。
+  今回の 36px は AAA を下回り AA を満たす位置にある。PO にこのトレードオフを示したうえでの
+  決定であり、社内トークン 44px の方針そのものは変えない（他の部品は 44px のまま）。
+
+## 維持の仕組み
+
+守り手: frontend/tests-e2e/visual-language/inbox-single-column.spec.ts と frontend/src/components/Sheet.test.tsx
+
+- 寸法が元に戻る/ずれるのは、inbox-single-column.spec.ts の FILTER_CHIP_HEIGHT_PX 検査2か所が赤にする。
+  値の正本は frontend/tests-e2e/visual-language/inbox-helpers.ts の FILTER_CHIP_HEIGHT_PX 1か所だけに置く。
+- 背面固定が外れる/重なりで壊れるのは、frontend/src/components/Sheet.test.tsx の S10・S11 と
+  frontend/src/hooks/useBodyScrollLock.test.tsx が赤にする。
+- 見た目の直書きが戻るのは、ADR-144 の関所（scripts/check-ui-governance.js）が
+  pages 配下の生 button 増加として検出する。
+- 生の数値・色が入るのは npm run check:css-values / check:css-colors が赤にする。
+
+## 受け入れ基準
+
+区分の判定は ADR-1015（危険でない変更（B 区分）は KGI・設計の PO 承認なしで PR まで進める）に従う。
+本便は B-1。ADR-1015 §1 の A の条件（危険パス・ファイル名の語・正本文書・.sql・新機能・
+新しい画面/API/表・ADR-1003 の7例外）にいずれも当たらないことを §1 で確認した。
+
+| 基準 | 検証方法 |
+|---|---|
+| AC-1 Sheet を開いている間 document.body のスクロールが止まる | frontend/src/components/Sheet.test.tsx S10 |
+| AC-2 Sheet が2枚重なっても最後の1枚が閉じるまで固定が解けない | frontend/src/components/Sheet.test.tsx S11 |
+| AC-3 参照カウントがアンマウントでも必ず解放される | frontend/src/hooks/useBodyScrollLock.test.tsx |
+| AC-4 カルテパネルの固定が共通フック経由になり直書きが0件 | grep -n "body.style.overflow" frontend/src/pages/inbox/useInboxState.ts が0件 |
+| AC-5 絞り込みの選択肢の高さが36px以上 | frontend/tests-e2e/visual-language/inbox-single-column.spec.ts:204 |
+| AC-6 送信先言語の選択肢の高さが36px以上 | frontend/tests-e2e/visual-language/inbox-single-column.spec.ts:1182 |
+| AC-7 選択肢の見た目の正本が Chip 金型1か所だけ | grep -rn "inbox-filter-sheet-option" frontend/src の結果が、由来を説明する Chip.tsx:5 と Chip.css:8 のコメント2件だけで、CSS 定義と className の使用が0件 |
+| AC-8 プルダウンの高さがスマホ幅でも36px | frontend/src/components/FormField.css の .comp-select__control.comp-select--filter |
+| AC-9 生の数値・色の直書きが無い | cd frontend && npm run check:all |
+| AC-10 型が通る | cd frontend && npm run generate:api-types && npx tsc --noEmit |
