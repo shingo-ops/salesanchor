@@ -38,6 +38,7 @@ import ProductsPage from "./pages/products/ProductsPage";
 import ProductEditPage from "./pages/products/ProductEditPage";
 import InventoryPage from "./pages/inventory/InventoryPage";
 import OwnInventoryPage from "./pages/inventory/OwnInventoryPage";
+import OwnInventoryImportPage from "./pages/inventory/OwnInventoryImportPage";
 import QuotesPage from "./pages/quotes/QuotesPage";
 import QuoteCreatePage from "./pages/quote-create/QuoteCreatePage";
 import QuoteDetailPage from "./pages/quote-detail/QuoteDetailPage";
@@ -239,7 +240,7 @@ function App() {
                     {/* 在庫表（最終ユーザー向け offers ビュー / ADR-093 Phase 2） */}
                     <Route path="/inventory" element={<InventoryPage />} />
                     {/* 自社在庫（A在庫）管理（ADR SA-04/05） */}
-                    <Route path="/own-inventory" element={<OwnInventoryPage />} />
+                    <Route path="/own-inventory" element={<Navigate to="/management-center/own-inventory" replace />} />
                     {/* 商品マスタ CRUD（管理者向けに退避。操作は Page 内 hasPermission で制御） */}
                     <Route path="/admin/products/new" element={<ProductEditPage />} />
                     <Route path="/admin/products/:id/edit" element={<ProductEditPage />} />
@@ -288,6 +289,7 @@ function App() {
                     <Route path="/suppliers" element={<SuppliersPage />} />
                     <Route path="/suppliers/import" element={<SupplierImportTenantPage />} />
                     <Route path="/management-center/units/import" element={<UnitImportTenantPage />} />
+                    <Route path="/management-center/own-inventory/import" element={<OwnInventoryImportPage />} />
                     <Route path="/management-center/conditions/import" element={<ConditionImportTenantPage />} />
                     <Route path="/management-center/status-master/import" element={<StatusMasterImportTenantPage />} />
                     <Route path="/management-center/note-master/import" element={<NoteMasterImportTenantPage />} />
@@ -435,6 +437,7 @@ function App() {
                       <Route path="bots"                element={<BotsPage />} />
                       <Route path="login-requests"      element={<TenantLoginRequestsPage />} />
                       <Route path="suppliers"           element={<SuppliersPage />} />
+                      <Route path="own-inventory"       element={<OwnInventoryPage />} />
                       <Route path="status-master"       element={<StatusMasterPage />} />
                       <Route path="conditions"          element={<ConditionsPage />} />
                       <Route path="product-categories" element={<ProductCategoriesPage />} />

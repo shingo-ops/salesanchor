@@ -1,0 +1,47 @@
+/**
+ * Chip — 選択切り替えピル型ボタン
+ *
+ * 名前空間: .comp-chip-*
+ * ADR-067: 色・余白・寸法はすべて CSS 変数参照のみ（生の値を書かない）
+ *
+ * 高さは PO 決定（2026-12-23）で `--field-h-md`（36px）。
+ * 実機計測では既存の見た目（InboxPage.css の旧 .inbox-filter-sheet-option）は
+ * ちょうど 44px（社内の WCAG 2.5.5 タッチターゲット基準どおり）だったが、
+ * PO が見た目・押せる範囲ともに 36px に縮めると決めたため、意図的にこの基準を下回る。
+ *
+ * Button.css の `@media (max-width: 767px)` の 44px 床（`--size-icon-btn-lg`）は
+ * `.comp-btn` にだけ掛かる。Chip は `.comp-btn` クラスを持たないため、
+ * スマホ幅でもこの床の影響を受けず 36px のまま出る。
+ */
+
+.comp-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--field-h-md);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: var(--font-base);
+  /* line-height を明示する理由（独立審査の指摘・2026-12-23）:
+     省くとブラウザ既定の normal（およそ 1.2）任せになり、高さが 36px ちょうどになるかが
+     ブラウザ次第になる。--line-height-tight（1.25）なら
+     14.4px × 1.25 ＝ 18px ＋ 上下 padding 16px ＋ 枠 2px ＝ ちょうど 36px に決まる。
+     Button.css の :9（min-height）と :17（line-height）と同じ型。 */
+  line-height: var(--line-height-tight);
+  font-family: inherit;
+  cursor: pointer;
+  transition: background var(--transition-micro), color var(--transition-micro);
+}
+
+.comp-chip:hover {
+  background: var(--bg-subtle);
+}
+
+.comp-chip--active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
