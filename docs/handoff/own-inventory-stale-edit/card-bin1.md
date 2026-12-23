@@ -3,6 +3,12 @@
 - 枝: `release/own-inventory-stale-edit`
 - 設計: `docs/handoff/own-inventory-stale-edit/design.md`
 - 目的: 在庫数を直す間に入った発送の減りが、保存で消えないようにする
+- 状態: PO 実装承認済み（2026-12-24 チャット「1」「PRマージ、デプロイまで完走させてくれ」）
+- 担当: クラウドの Sonnet（実装）。Opus は審査・PR 作成・マージ判断
+
+読んだ節（docs/handoff/design-partner-card-ops/guards/）: 00-common.md・04-worktree.md・10-executor.md。
+照合結果: 命令は cd で始める・1手順の命令は1つずつ流す・作業場所は公式の道具で作る・push は -u を付ける。どれもこのカードと依頼文に入れた。
+「作業場所」は、依頼文の手順で作った場所のフルパスに置き換える。
 
 ## 1. 直してよいファイル（これ以外は触らない）
 
