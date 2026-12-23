@@ -1669,7 +1669,6 @@
       "title": "在庫表の設定",
       "sharedDescription": "この設定は会社の在庫表を使う全員に反映されます。",
       "columns": "表示する列",
-      "sharedWarning": "ここで変えると、会社の全員の在庫表が変わります",
       "columnsShown": "{{count}}/{{total}} 表示中",
       "alwaysShown": "いつも表示",
       "columnOn": "表示中",

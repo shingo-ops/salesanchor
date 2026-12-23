@@ -1669,7 +1669,6 @@
       "title": "Inventory settings",
       "sharedDescription": "These settings apply to everyone using this company's inventory list.",
       "columns": "Visible columns",
-      "sharedWarning": "Changes here affect everyone's inventory list in your company",
       "columnsShown": "{{count}}/{{total}} shown",
       "alwaysShown": "Always shown",
       "columnOn": "Shown",
