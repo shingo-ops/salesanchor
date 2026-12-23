@@ -608,6 +608,30 @@
   font-weight: var(--font-weight-semi);
 }
 
+/* ── filter: 絞り込みシート内のプルダウン（PO 決定 2026-12-23・高さ 36px） ──
+   詳細度 (0,2,0) にして、下の「8. モバイル タッチターゲット」の
+   .comp-select__control（0,1,0）が付ける 44px 床に勝たせる。
+   クラスの並び順では後に出る方が最終的に勝つわけではなく、詳細度の勝負なので、
+   ここに書く位置自体は床より前でも後でも結果は変わらない。
+
+   min-height ではなく height で決める理由（独立審査の指摘・2026-12-23）:
+   min-height は「下限」でしかない。共通ベース（:47-61）の
+   font-size: var(--font-base)（14.4px）× line-height: var(--line-height-base)（1.5）
+   ＝ 21.6px に、上下の padding var(--space-2)（8px×2）と枠 1px×2 を足すと 39.6px になり、
+   36px の下限は効かず 36px にならない（実機スクショの実測 44.0px は、この 39.6px が
+   44px の床に押し上げられた値で、計算と一致する）。
+   直し方として line-height を詰める手もあるが、このファイルの他の種類
+   （karte :201 / header :222 / tabbar :240 / tab :579）は4つとも
+   「min-height: 0 ＋ height: <トークン> ＋ line-height: normal」で高さを決めており、
+   select の高さを数値の line-height で決めた前例がこのリポジトリに1つも無い。
+   Blink が select に数値の line-height を反映しない場合でも確実に 36px になる
+   この型に揃える（box-sizing: border-box は index.css:432-436 で全要素に効いている）。 */
+.comp-select__control.comp-select--filter {
+  min-height: 0;
+  height: var(--field-h-md);
+  line-height: normal;
+}
+
 /* ── 8. モバイル タッチターゲット（WCAG 2.5.5）── */
 @media (max-width: 767px) {
   .comp-field__input,

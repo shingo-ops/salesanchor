@@ -1515,6 +1515,10 @@ run_sql migrations/20261216_100000_add_inventory_shared_settings.sql
 # ADR-1056 段5: チャット秘書の会社の入口 secretary_chat をテナント 1 に足す（冪等・既にある行は上書きしない）
 run_sql migrations/20261223_110000_enable_secretary_chat_tenant1.sql
 
+# 自社在庫は同じ商品・同じ状態を 1 行にする一意の索引（値の変更なし・冪等）
+run_sql migrations/20261223_143700_add_own_inventory_unique.sql
+# 自社在庫の索引のロールバック用（手動実行のみ・本番デプロイでは実行しない）: migrations/20261223_143701_add_own_inventory_unique_down.sql
+
 # ADR-1058 追記・便2a: 会社ごとの翻訳の担当の表・翻訳の codex の選択肢・テナント1と4の行（冪等。ai_job_assignments の後に流す）
 run_sql migrations/20261223_100000_create_ai_job_tenant_assignments.sql
 

@@ -14,6 +14,7 @@
  * - a11y: role="dialog" / aria-modal / aria-labelledby
  * - ReactDOM.createPortal で document.body にマウント
  * - z-index: --z-modal（400）— 画面全体を覆うため Drawer(301) より前面
+ * - 開いている間、背面（document.body）のスクロールを止める（useBodyScrollLock）
  *
  * ADR-027: 閉じるラベルは t("common.close") を使用
  * ADR-067: 色・余白・寸法・重ね順はすべて var() 参照（Sheet.css）
@@ -25,6 +26,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "./Button";
 import { X } from "../constants/icons-base";
 import { useFocusTrap, useInertWhenClosed, getFirstFocusable } from "../hooks/useFocusTrap";
+import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
 import "./Sheet.css";
 
 interface SheetProps {
@@ -84,6 +86,8 @@ export function Sheet({ open, onClose, title, children, footer }: SheetProps) {
   useFocusTrap(open, panelRef);
   /* 閉じている間だけ中身を無効化する（宿題 D5。docs/handoff/drawer-inert-when-closed/design.md 4-3） */
   useInertWhenClosed(open, panelRef, portalTarget);
+  /* 開いている間、背面のスクロールを止める（frontend/src/hooks/useBodyScrollLock.ts） */
+  useBodyScrollLock(open);
 
   if (!portalTarget) return null;
 
