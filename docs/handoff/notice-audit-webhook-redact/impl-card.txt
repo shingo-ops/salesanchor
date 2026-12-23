@@ -1,0 +1,17 @@
+実装カード — 監査記録から Webhook の鍵を除く（design.md §3・§7）
+
+場所: bash scripts/new-worktree.sh release/notice-audit-webhook-redact-impl で作った場所で作業し、最初に git merge --no-edit origin/release/notice-audit-webhook-redact（設計書を取り込む）。
+
+触るファイル（この2つだけ）:
+1. backend/app/routers/notifications.py
+   - _channel_response の近くに design.md §3 の _audit_new_data をそのまま足す。
+   - 242-244 行の new_data=update_data を new_data=_audit_new_data(update_data) に変える。ほかの行は触らない。
+2. backend/tests/test_notice_room_sync.py（末尾に試験を足す）
+   - URL を変える PATCH: patch("app.routers.notifications.record_audit_log", new=AsyncMock()) で差し替え、new_data の json.dumps に _TOKEN_B と "/api/webhooks/" が無い・webhook_url_changed is True・webhook_id == _HOOK_B・DB の webhook_url が新しい URL（K1・K2・K4）。手本は test_patch_url_only_stores_new_room_name（197 行）。
+   - 名前だけの PATCH: new_data のキーが {"channel_name","id","tenant_id"}（K3）。手本は test_patch_name_renames_discord_and_stores_returned_name（168 行）。
+
+確かめ: cd backend && python -m pytest tests/test_notice_room_sync.py -q が全部合格。ruff check を2ファイルにかける。
+
+止まる条件: 242-244 行の形がカードと違う／既存の試験が落ちる／2ファイル以外を触る必要が出た → 直さずに BLOCKED: と理由を書いて終わる。
+
+commit 後: git -C <作業場所の絶対パス> push -u origin release/notice-audit-webhook-redact-impl。PR は作らない。最後に DONE と HEAD の番号を書く。
