@@ -1519,5 +1519,8 @@ run_sql migrations/20261223_110000_enable_secretary_chat_tenant1.sql
 run_sql migrations/20261223_143700_add_own_inventory_unique.sql
 # 自社在庫の索引のロールバック用（手動実行のみ・本番デプロイでは実行しない）: migrations/20261223_143701_add_own_inventory_unique_down.sql
 
+# ADR-1058 追記・便2a: 会社ごとの翻訳の担当の表・翻訳の codex の選択肢・テナント1と4の行（冪等。ai_job_assignments の後に流す）
+run_sql migrations/20261223_100000_create_ai_job_tenant_assignments.sql
+
 # 実行済みの記録の集計（段5 5-3）。新しい手順は、この集計の行より上（上の run_ の並びの末尾）に足す。
 mr_report_summary

@@ -40,6 +40,7 @@ _AUTH_EVENTS_SQL = "001_create_auth_events.sql"
 _SELF_AUTH_SQL = "20261013_160000_add_self_hosted_auth_tables.sql"
 _WEB_PUSH_SQL = "20261102_090000_add_user_push_subscriptions.sql"
 _AI_JOB_SQL = "20261103_120000_create_ai_job_assignments.sql"
+_AI_JOB_TENANT_SQL = "20261223_100000_create_ai_job_tenant_assignments.sql"
 _PIPELINE_PUBLIC_SQL = "20260921_110000_pipeline_tables_public.sql"
 _LLM_USAGE_SQL = "20260930_150000_create_llm_usage_events.sql"
 _DENY_RE = DENY_COLUMN_RE  # 正本は backend/app/ops/readonly_query.py（ADR-1061 A46）
@@ -484,7 +485,7 @@ def test_role_migration_is_idempotent(pg):
     # meta の migration も冪等（分類表の中身は消えない）
     n0 = _rows(pg, "SELECT count(*) FROM ai_cloud_meta.column_class")[0][0]
     c.execute(_read(_META_SQL))
-    assert _rows(pg, "SELECT count(*) FROM ai_cloud_meta.column_class")[0][0] == n0 == 1175
+    assert _rows(pg, "SELECT count(*) FROM ai_cloud_meta.column_class")[0][0] == n0 == 1176
 
 
 # ---------------------------------------------------------------- T10（CI の見張り）
@@ -691,19 +692,20 @@ _AI_JOB_CLASSIFIED = {
     ("ai_job_choices", "job_key"),
     ("ai_job_choices", "provider"),
     ("ai_job_choices", "model"),
+    ("ai_job_tenant_assignments", "job_key"),
     ("llm_usage_events", "outcome"),
     ("llm_usage_events", "error_code"),
 }
 
 
 def test_t10_ai_job_assignment_columns_are_classified_on_bootstrapped_db(cluster):
-    """本番の migration 順に近い DB に段1a の migration を流し、7列に column_class の行があり、分類の漏れが無い。
+    """本番の migration 順に近い DB に段1a と会社ごとの担当の migration を流し、8列に column_class の行があり、分類の漏れが無い。
 
-    流す順: bootstrap → pipeline の public 表 → llm_usage_events → 段1a（2回・冪等）→ ai_cloud の分類。
+    流す順: bootstrap → pipeline の public 表 → llm_usage_events → 段1a（2回・冪等）→ 会社ごとの担当（2回・冪等）→ ai_cloud の分類。
     専用の DB を作り、終わったら消す。"""
     from sqlalchemy.ext.asyncio import create_async_engine
 
-    assert len(_AI_JOB_CLASSIFIED) == 7
+    assert len(_AI_JOB_CLASSIFIED) == 8
     name, conn = _new_db(cluster.control, "ai_cloud_t10_aijob")
     try:
         c = conn.cursor()
@@ -725,6 +727,8 @@ def test_t10_ai_job_assignment_columns_are_classified_on_bootstrapped_db(cluster
         c.execute(_read(_LLM_USAGE_SQL))
         c.execute(_read(_AI_JOB_SQL))
         c.execute(_read(_AI_JOB_SQL))  # 冪等
+        c.execute(_read(_AI_JOB_TENANT_SQL))
+        c.execute(_read(_AI_JOB_TENANT_SQL))  # 冪等
         c.execute(_read(_CREATE_SQL))
         rows = _rows(
             conn, "SELECT table_name, column_name FROM ai_cloud_meta.column_class WHERE schema_pattern = 'public'"
@@ -733,7 +737,13 @@ def test_t10_ai_job_assignment_columns_are_classified_on_bootstrapped_db(cluster
         missing = _AI_JOB_CLASSIFIED - have
         assert missing == set(), f"column_class に行が無い: {sorted(missing)}"
 
-        new_tables = {"ai_job_choices", "ai_job_assignments", "ai_job_assignment_history", "llm_usage_events"}
+        new_tables = {
+            "ai_job_choices",
+            "ai_job_assignments",
+            "ai_job_assignment_history",
+            "ai_job_tenant_assignments",
+            "llm_usage_events",
+        }
         gaps = [g for g in _classification_gaps(conn) if g[1] in new_tables]
         assert gaps == [], f"分類の漏れ（表名・列名）: {[(g[1], g[2]) for g in gaps]}"
     finally:
