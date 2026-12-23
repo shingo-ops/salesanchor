@@ -1,6 +1,6 @@
 実装カード — 監査記録から Webhook の鍵を除く（design.md §3・§7）
 
-場所: bash scripts/new-worktree.sh release/notice-audit-webhook-redact-impl で作った場所で作業し、最初に git merge --no-edit origin/release/notice-audit-webhook-redact（設計書を取り込む）。
+場所: bash scripts/new-worktree.sh release/notice-audit-webhook-redact で作った場所へ cd し、git switch -C release/notice-audit-webhook-redact origin/release/notice-audit-webhook-redact（cloud/rules.md の決まり）。
 
 触るファイル（この2つだけ）:
 1. backend/app/routers/notifications.py
@@ -14,4 +14,4 @@
 
 止まる条件: 242-244 行の形がカードと違う／既存の試験が落ちる／2ファイル以外を触る必要が出た → 直さずに BLOCKED: と理由を書いて終わる。
 
-commit 後: git -C <作業場所の絶対パス> push -u origin release/notice-audit-webhook-redact-impl。PR は作らない。最後に DONE と HEAD の番号を書く。
+commit 後: git -C <作業場所の絶対パス> push -u origin release/notice-audit-webhook-redact。PR は作らない。最後に DONE と HEAD の番号を書く。
