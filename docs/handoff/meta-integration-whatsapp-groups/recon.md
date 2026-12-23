@@ -137,3 +137,25 @@
 - Messenger・Instagram をアプリの外から返した文（`backend/app/routers/webhook.py:765` の `_persist_echo_message`）には、誰が書いたかの記録が無い。
 - 見積書・請求書は PDF を保存するだけで、お客様へ送る機能は無い。`POST /quotes/{id}/send` は状態を変えるだけである（`backend/app/routers/quotes.py:315`）。受信箱に付けられるのは画像だけ（`backend/app/routers/leads.py:2444`）。
 - お客様が開ける請求書の公開ページは無い。PayPal の受け取り用リンクは保存している（`backend/app/routers/invoices.py:1052-1073`）。
+
+## 9. 2026-12-24 の追加確認
+
+### 公式資料で確かめたこと（Groups API の管理と Webhook の資料）
+
+- グループは `DELETE /<GROUP_ID>` で終わらせられる。参加者全員と会社番号が外れる。
+- 結果は `group_lifecycle_update` の `type: group_delete` で届く。失敗の時は `errors` が付く。
+- 使っているグループの一覧は `GET /<BUSINESS_PHONE_NUMBER_ID>/groups`、1つの詳しい情報は `GET /<GROUP_ID>?fields=…` で取れる。
+- `total_participant_count` は会社番号を含まない人数である。上限の8人に会社番号を含むかは書かれていない。
+- 終わらせた後に元へ戻す操作と、各人のスマホで過去の会話がどう見えるかは、この2つの資料では見つからなかった。
+
+公式文書（2026-12-24 に確認）: https://developers.facebook.com/documentation/business-messaging/whatsapp/groups/reference ／ https://developers.facebook.com/documentation/business-messaging/whatsapp/groups/webhooks
+
+### 今のコード（origin/main `3f14ba10a`）
+
+- リードの行を消す道は3つ。削除（`backend/app/routers/leads.py:800` の `delete_lead`）、統合で消える側（同 `:3247`）、保管（`backend/app/routers/archives.py:75` の `archive_record`）。どれもグループの確認は無い。
+- 統合は13の表の `lead_id` を付け替える（`backend/app/routers/leads.py:3065` の `LEAD_MERGE_TABLES`）。`unique` を付けた表では、残る側と重なる行を消す。空欄埋めには `assigned_to` も含まれる。
+- 保管からの復元は `id` 以外を書き戻すので、新しい id になる（`backend/app/routers/archives.py:142-146`）。
+- リードを消すと、`meta_messages.lead_id` は空になり行は残る（`backend/app/services/tenant.py:1043`）。
+- 削除と統合は `leads.delete` の権限が要る（`backend/app/routers/leads.py:798`・`:3261`・`:3281`）。初期の役割ではマネージャーが持ち、営業は持たない（`backend/app/services/tenant.py:69-125`）。
+- 保管は `archive.manage` の権限が要る（`backend/app/routers/archives.py:74`）。今の画面が使うのは保管の一覧と復元だけで、リードを保管する入口は無い（`frontend/src/pages/archives/ArchivesPage.tsx:17`・`:28`）。
+- スタッフの登録の削除は `staff` の行と副テーブルを消し、`leads.assigned_to` を変えない（`backend/app/routers/staff.py:637` の `delete_staff`）。`leads.assigned_to` の列の定義に外部キーは書かれていない（`backend/app/services/tenant.py:376`）。
