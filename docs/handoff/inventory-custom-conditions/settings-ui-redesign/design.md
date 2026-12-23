@@ -14,7 +14,7 @@
 | 場面 | 今 | 作り直し後 |
 |---|---|---|
 | 列を出す・隠す | チェック欄が縦に7つ | 1行ずつスイッチ。右に「表示中」「隠し中」。「タイトル」は鍵の印と「いつも表示」 |
-| 全員に効くこと | 小さな説明文1行 | 上に注意の帯「ここで変えると、会社の全員の在庫表が変わります」 |
+| 全員に効くこと | 小さな説明文1行 | 出さない（PO 2026-12-24「この表示は不要」で注意の帯を取りやめ。§11） |
 | 保存済みの条件 | 名前と「編集」「削除」 | 名前と中身の要約（例「単価 〜6,000円 ／ 状態：Sealed box」）。行を押すと直す画面、ごみ箱で消す |
 | 新しい条件 | 入力欄が一覧の下に常に並ぶ | 「＋ 新しい条件を作る」でパネルごと切り替え。1 名前 → 2 しぼりこむ → 3 並べる順番 → 中身の要約 → 保存 |
 | 状態・仕入元 | 押すと浮かぶ一覧（検索なし） | 1行にたたむ。「選択」で検索つきの一覧が開き、選んだ物が上に来る。「決定」で閉じる。選んだ物は札で3件まで、残りは「ほか◯件」 |
@@ -97,7 +97,7 @@ PO 許可: 2026-12-23 の「1」（金型を含めた設計書を書く）。実
 
 ## 5. 足す翻訳キー（ja / en 同じキー）
 
-`inventory.settings.*`: `sharedWarning`、`columnsShown`（{{count}}/{{total}}）、`alwaysShown`、`columnOn`、`columnOff`、`autoSaved`
+`inventory.settings.*`: ~~`sharedWarning`~~（§11 で削除）、`columnsShown`（{{count}}/{{total}}）、`alwaysShown`、`columnOn`、`columnOff`、`autoSaved`
 `inventory.customConditions.*`: `sectionTitle`、`sectionHelp`、`create`、`createTitle`、`editTitle`、`remaining`（{{max}}・{{left}}）、`stepName`、`required`、`nameHelp`、`namePlaceholder`、`stepFilter`、`stepFilterHint`、`stepSort`、`stepSortHint`、`multiHint`（複数選択可）、`priceUnit`、`qtyUnit`、`minNone`、`maxNone`、`summaryTitle`、`summaryEmpty`、`more`（ほか{{count}}件）、`cancel`、`saveButton`、`hintName`、`hintNeedOne`、`hintRange`、`hintDuplicate`、`hintReady`、`saved`（{{name}}）、`deleted`（{{name}}）、`deleteAria`（{{name}}）、`back`、`sortNone`
 `inventory.picker.*`: `open`（選択）、`done`（決定）、`selected`（{{count}}件えらび中）、`searchPlaceholder`、`note`（{{total}}・{{shown}}）、`noMatch`、`removeChip`（{{name}}）
 
@@ -145,3 +145,18 @@ PR を1本で入れ、問題があれば合流の取り消し（revert）1回で
 
 - 守り手: `scripts/check-ui-governance.js`（`.github/workflows/ui-governance-gate.yml`）、i18n の同じキーの検査、`frontend/src/pages/inventory/InventoryPage.settings.test.tsx`、`frontend/src/components/MultiSelect.test.tsx`、`frontend/src/components/RemovableChips.test.tsx`、`frontend/src/components/ChoiceCardGroup.test.tsx`。
 - 対象: 金型外の直書き、翻訳の抜け、権限の無い人への編集部品の表示、既存の複数選択・カード選択の使い道の崩れ。
+
+## 11. 追加の変更（便2）: 上の注意の帯を消す
+
+- PO の決定（2026-12-24 チャット原文）: 「ここで変えると、会社の全員の在庫表が変わります→この表示は不要」
+- 変更前: 設定パネルの一番上に黄色の注意の帯（`frontend/src/pages/inventory/InventorySettingsPanel.tsx:42` の `Callout variant="warning"`）。本番 2026-12-24 の画面で表示を確認済み。
+- 変更後: 帯を出さない。使わなくなる `Callout` の読み込み（同ファイル `:7`）と翻訳キー `inventory.settings.sharedWarning`（`frontend/src/locales/ja.json:1668`・`frontend/src/locales/en.json:1668`）も消す。`sharedWarning` の使い道は origin/main で上記1か所だけ（`git grep sharedWarning` 実測）。
+- 触らない: 権限の無い人向けの説明文 `inventory.settings.sharedDescription`、条件の画面の `Callout variant="info"`（`InventoryConditionForm.tsx:222`）、保存のあとの「全員に反映」の文、ほかの全部。
+- GAS 在庫一覧との揃え: GAS 側にこの設定画面は無いため対象外。
+- 実装カード: [card-bin2.md](./card-bin2.md)
+
+| 基準 | 検証方法 |
+|---|---|
+| B1 設定パネルに「ここで変えると、会社の全員の在庫表が変わります」が出ない | 本番で設定を開いた写真（Opus が Chrome で確認） |
+| B2 `sharedWarning` が frontend に0件、ja/en のキー数が同じ | `git grep -c sharedWarning frontend/` が0件・CI の i18n 検査が緑 |
+| B3 ほかの見た目・動きは変わらない | 変更ファイルが上記3つだけ・既存 frontend 試験が緑 |
