@@ -1,0 +1,214 @@
+# design: Modal と Drawer にも背面スクロール固定を入れる
+
+起点 origin/main SHA: eec265fba（前便 PR #5969 のマージコミット）。
+前便の設計: docs/handoff/inbox-mobile-filter-ui/design.md（§5 で「Modal / Drawer への展開」を
+本便送りにしたもの）。
+
+## §0 KGI / この便で達成すること
+
+Modal・Drawer を開いている間、スマホで背面（ページ全体）が動かないこと。
+前便で Sheet 金型に入れた振る舞いを、残り2つの全面を覆う金型にも同じ正本で行き渡らせる。
+
+## §1 区分と根拠
+
+区分: B-1（不具合修正）。触るのは `frontend/src/components/` の金型4ファイルとその単体テストのみ。
+危険パス・.sql・正本文書に当たらず、ファイル名に auth/session/permission/payment を含まない。
+画面・API・表・金型を新設しない（前便で作った共通フックを呼ぶだけ）。
+ADR-1015 により、B 区分は KGI・設計の PO 承認なしで PR まで進める。
+
+### B-1 に必要な「期待値」と「実際の挙動」
+
+#### 期待値
+
+ADR-144（UI 共通部品の遵守ガバナンス）§1。背面固定は「開いたら全面を覆う金型が持つべき振る舞い」
+であり、使う側のページが各自で持つものではない。正本は前便で新設した
+`frontend/src/hooks/useBodyScrollLock.ts`（参照カウントで重なりを数え、0→1 で `document.body` の
+`overflow` を保存して hidden、1→0 で元へ戻す）。Sheet 金型は `frontend/src/components/Sheet.tsx:90` で
+これを呼んでいる。
+
+#### 実際の挙動
+
+1. `frontend/src/components/Modal.tsx` は `useFocusTrap`(:84) までで、背面固定を呼んでいない
+   （`useBodyScrollLock` の取り込みが無い）。`:88` で `document.body` へポータル描画する。
+2. `frontend/src/components/Drawer.tsx` も同様（:114 フォーカストラップ・:116 無効化まで。背面固定なし）。
+3. 中身がスクロールする箱（`Modal.css:73-77` の `.comp-modal-body`、`Drawer.css:97-101` の
+   `.comp-drawer-body`。どちらも `overflow-y: auto`）に `overscroll-behavior` が無く、
+   中身を下まで送り切るとスクロールが背面へ連鎖する。
+4. `Drawer.css:14-19` の暗幕 `.comp-drawer-overlay` に `touch-action` が無い
+   （Sheet は `Sheet.css:19-28` で `touch-action: none` ＋ `overscroll-behavior: contain`）。
+
+背面が余る仕組みは前便と同じ（`frontend/src/index.css:449-451` の `#root { min-height: 100vh }` が
+Android Chrome ではツールバーを隠した高さを指すため、ツールバー表示中は書類が縦に余る）。
+PO が実機で Sheet について確認済み（2026-12-23）。Modal・Drawer は同じ土台に乗っており、
+背面固定を持たない点だけが共通で残っている。
+
+## §2 直し
+
+0. `frontend/src/hooks/useBodyScrollLock.ts`（前便の正本）に、スクロールバーの幅ぶんの
+   隙間を補う処理を足す。0→1 で `window.innerWidth - document.documentElement.clientWidth` を
+   `body` の右余白に当て、1→0 で元の値へ戻す。差が0のとき（スマホ・`app-shell` の内側）と
+   `documentElement.clientWidth` が 0 のとき（レイアウトを持たない試験環境）は何もしない。
+   理由は「外部・過去事例の参照」の最後の項目（PC の横ずれ）。
+   **測る順番**: 幅の差は `overflow: hidden` を当てる**前**に測る。`clientWidth` の読み取りは
+   レイアウトの計算を強制するため、先に hidden にするとその時点でスクロールバーが消えて
+   差が常に0になり、補正が一度も効かない。この順番の誤りは jsdom にレイアウトが無いため
+   単体テストでは捕まえられないので、コードにコメントで残す（実装の見直しで発見・2026-12-24）。
+1. `Modal.tsx`: `useBodyScrollLock(open)` を `if (!open) return null`（:86）より**前**に置く
+   （後ろに置くと呼び出し順が変わって React の決まりに反する）。
+2. `Drawer.tsx`: `useBodyScrollLock(open)` を `if (!portalTarget) return null`（:118）より前に置く。
+   Drawer は閉じていても DOM に残る作り（宿題 D5 の `useInertWhenClosed`）なので、
+   引数は `open` でよい。
+3. `Drawer.css` の `.comp-drawer-overlay` に `touch-action: pinch-zoom` を足す
+   （暗幕はタップで閉じるだけで、1本指でなぞる操作を受け付ける必要が無い）。
+   `none` ではなく `pinch-zoom` にする理由: `none` はその要素で始まる**2本指の拡大まで禁止する**。
+   暗幕は `inset: 0` の全画面で、タブレットでは画面の大半、スマホでも `mobileInset` 指定時は
+   左の約17%を占める（`frontend/src/pages/viewer/InventoryView.tsx:792` で実使用）。
+   背面固定という目的に「拡大の禁止」は含まれない（§0）ので、止めたい1本指のパンだけを禁止する。
+   独立審査の指摘・2026-12-24。
+4. 前便で入れた `Sheet.css` の暗幕も同じ形へ揃える（`touch-action: none` → `pinch-zoom`）。
+   金型ごとに拡大の可否が違う状態を作らないため。これは前便の直しでもある。
+5. `Modal.css` / `Drawer.css` の本体（`.comp-modal-body` / `.comp-drawer-body`）に
+   `overscroll-behavior: contain` を足す。中身を送り切ったときの背面への連鎖を止める。
+6. 暗幕には `overscroll-behavior` を書かない。3つの金型の暗幕はいずれも `overflow` 指定を持たず
+   スクロールコンテナではないため、このプロパティは効かない（仕様上スクロールコンテナにしか効かない）。
+   前便で `Sheet.css` の暗幕に入れた分も、死にコードなので取り除く。
+   「Modal には無意味だから書かない」と言いながら Drawer には書く、という矛盾を残さないため。
+   独立審査の指摘・2026-12-24。
+7. `frontend/src/components/MobileShell.tsx` の「もっと」シート（`:221-234`。スマホの下タブバーから
+   開く、全画面の暗幕つき・`role="dialog" aria-modal="true"` のシート）にも
+   `useBodyScrollLock(moreSheetOpen)` を足し、`frontend/src/mobile-shell.css:38-53` の
+   `.mobile-more-sheet`（`max-height: 70vh; overflow-y: auto`）に `overscroll-behavior: contain` を足す。
+   金型を通っていないが、**スマホの全ページから開ける**ため本便の KGI のど真ん中であり、
+   フックを呼ぶ1行で済んで正本も1つのままなので、本便に含める。独立審査の指摘・2026-12-24。
+
+### `.comp-modal-overlay` には touch-action を入れない（重要）
+
+DOM の形が Sheet・Drawer と Modal で違う。
+
+- Sheet（`Sheet.tsx:95-115`）・Drawer（`Drawer.tsx:121-130`）: 暗幕とパネルは**兄弟**。
+- Modal（`Modal.tsx:88-123`）: 暗幕 `.comp-modal-overlay` が**ダイアログの親**
+  （`Modal.css:13-22` が flex で中央寄せしているため構造上そうなっている）。
+
+`touch-action` は「当たった要素から祖先へ遡った値の積」で決まる仕様のため、Modal の暗幕に
+`touch-action: none` を書くと、その中のダイアログ本体（`.comp-modal-body`）を指でなぞって
+スクロールできなくなる。Modal には入れない。背面を止めるのは §2-1 の本体ロックが担い、
+連鎖止めは §2-4 が担うので、機能としては足りている。
+
+`overscroll-behavior` はスクロールする箱にしか効かないため、スクロールしない暗幕
+（`.comp-modal-overlay`）へ書いても働かない。Sheet の暗幕に入っている同プロパティも実質は
+効いていない（効いているのは `touch-action: none` の方）。Modal の暗幕には両方とも書かない。
+
+## §3 やらないこと
+
+- 金型を通さない独自の暗幕のうち、「もっと」シート（§2-7）以外。実測で9か所ある
+  （`var(--overlay-bg)` を持つ `position: fixed; inset: 0` を数えた。金型3つを除く）:
+  `frontend/src/components.css:316 .modal-overlay` /
+  `frontend/src/loading-animations.css:344 .sa-overlay` /
+  `frontend/src/mobile-shell.css:30 .mobile-more-backdrop`（§2-7 で中身側だけ手当て） /
+  `frontend/src/topbar.css:138 .user-drawer-backdrop` /
+  `frontend/src/features/tcg-analysis-review/supplier-detail-view.css:117 .pmd-backdrop` /
+  `frontend/src/features/tcg-distribution/distribution.css:190 .dist-drawer-backdrop` /
+  同 `:342 .dist-dialog-backdrop` /
+  `frontend/src/pages/inbox/InboxPage.css:1619 .outbound-translation-overlay` /
+  同 `:1778 .send-guard-overlay`。
+  このうち `role="dialog" aria-modal="true"` の全画面ダイアログで金型を通っていないのは
+  `InboxProfileModal.tsx:73`・`InboxMessageThread.tsx:720`（送信ガード・ADR-143）・同 `:895`・
+  `OutboundTranslationPreview.tsx:84` の4つ。受信箱はスマホの主戦場なので、次の便で扱う（§5 G2）。
+- `frontend/src/components/EditorPage.tsx`（`position: fixed; inset: 0`）。
+  これは画面そのものであり、背面に別の画面が無い。
+- 実機での目視確認（ADB が使えないため PO にお願いする）。
+- Playwright の実行（この端末にブラウザが入らない）。
+
+## §4 検査
+
+- `frontend/src/hooks/useBodyScrollLock.test.tsx` に隙間の補正を1本足す
+  （`documentElement.clientWidth` を偽装して差を作り、ロック中は `body` の右余白に差が入り、
+  解放で元へ戻ること。差が0・レイアウト無しのときは何もしないこと）。
+  元の `overflow` 値の復元は同ファイルの既存テスト（`:24-33`「restores the original overflow value」）が
+  既に測っているので足さない（独立審査はこれを「守り手が無い」と指摘したが、現物を見ると存在する）。
+- `frontend/src/components/MobileShell.test.tsx` に「もっと」シートの1本（開くと hidden・閉じると復帰）。
+- `frontend/src/components/Modal.test.tsx` に M14・M15 を足す。
+  - M14: 開くと `document.body.style.overflow` が hidden、閉じると元へ戻る。
+  - M15: Modal を2枚重ね、片方だけ閉じてもロックが解けない（参照カウント）。
+- `frontend/src/components/Drawer.test.tsx` に同じ2本を足す（このファイルはテスト名に番号を
+  振らない作法なので `describe("Drawer body scroll lock …")` の下に置く）。
+  **テスト名は英語で書く**。pre-commit は変更したファイルに `eslint --max-warnings=0` を掛けるため
+  （`frontend/package.json` の lint-staged）、日本語の文字列リテラルは警告1件で**コミットが止まる**
+  （ADR-027 の `local/no-japanese-literal`）。このファイルの既存のテスト名も全て英語。
+  日本語名で書いて警告4件で止まることを実測した（2026-12-24）。
+- 各テストの後始末で `__resetBodyScrollLockForTest()` を `cleanup()` の**後**に呼ぶ
+  （`Sheet.test.tsx:19-22` と同じ `afterEach`。モジュール変数の持ち越しを断つ。
+  順番が逆だと、アンマウントによる解放が参照カウントを負に回す）。
+- 退行の確認: Modal / Drawer を使うページの単体テスト（90ファイル）。
+  本体ロックはモジュール変数を使うため、アンマウントし損ねたテストが
+  `document.body.style.overflow` を hidden のまま次のテストへ持ち越す恐れがある。
+  単体テスト全体を流して確かめる。
+
+## 外部・過去事例の参照と我々への応用
+
+- 社内の先例: docs/handoff/inbox-mobile-filter-ui/design.md（前便）。
+  Sheet に同じ振る舞いを入れた便。あのとき §5 で「Modal / Drawer にも同じ穴がある」と
+  書き残したものを、本便で閉じる。応用として、フックは作り直さず前便の正本をそのまま呼ぶ。
+- 社内の先例: docs/handoff/drawer-inert-when-closed/design.md（宿題 D5）。
+  Drawer / Sheet に `inert` を入れた便。`inert`（`frontend/src/hooks/useFocusTrap.ts:117-127` の `useInertWhenClosed`）は
+  フォーカス・読み上げ・クリックを止めるが、属性を入れるだけで CSS には触らない方針のため（同:98-99）、
+  スクロールは止まらず穴が残っていた。
+  応用として、本便では「スクロールだけ」を足し、`inert` の範囲には触らない。
+- 外部の作法: 背面固定で `body { overflow: hidden }` を使うと、縦スクロールバーが消えて
+  中身が横にずれる事故が知られている。本リポジトリでの実測（独立審査の指摘・2026-12-24）:
+  - `app-shell`（`frontend/src/sidebar.css:10-15` の `height: 100vh; overflow: hidden`）が付くのは
+    `frontend/src/components/DesktopShell.tsx:209` の**1か所だけ**で、ログイン後の画面に限られる。
+    ここでは書類自体がスクロールしないため、ロックは何も起こさない。
+  - **shell の外にも Modal / Drawer を使う画面がある**。`/login`
+    （`frontend/src/pages/login/LoginPage.tsx:602,636` に Modal 2つ。`.login-page` は
+    `frontend/src/pages-layout.css:194-200` で `min-height: 100vh` のみ＝書類がスクロールしうる）と、
+    別エントリの `/viewer/`（`frontend/src/pages/viewer/InventoryView.tsx:784,869,880` に Drawer 3つ。
+    `viewer.css:2-6` も `min-height: 100vh` のみ）。
+    viewer の3つは `isMobile &&` で囲ってあるので PC の広い窓では描かれないが、
+    これは幅の囲いに助けられているだけで、`.app-shell` のおかげではない。
+  - `scrollbar-gutter` はリポジトリ全体で0件＝横ずれの保険は無い。
+  応用として、設計の主張を「PC では何も起きない」で済ませず、`useBodyScrollLock.ts` 側に
+  **スクロールバーの幅ぶんの隙間を補う処理**（`window.innerWidth - documentElement.clientWidth` を
+  `body` の右余白に当て、解放時に元へ戻す）を入れて、構造として横ずれを起こさないようにした。
+  スマホ・`app-shell` の内側では差が0なので何も起きない。
+  スマホで書類がスクロールする理由は `.mobile-shell { min-height: 100dvh }`（`frontend/src/mobile-shell.css:9-13`）
+  そのものではなく、高さが決まっていない縦 flex の中で `.mobile-content { flex: 1; overflow-y: auto }`
+  （同:22-26）が内側スクロールにならず、`.mobile-shell` ごと伸びるため
+  （`height: 100dvh` に変えるとロックは効かなくなる＝将来の落とし穴）。
+- 外部の作法: `touch-action` は祖先との積で決まる（W3C Pointer Events）。
+  応用として §2 の「Modal の暗幕には入れない」判断の根拠にした。
+
+## 維持の仕組み
+
+守り手: `frontend/src/components/Modal.test.tsx`（M14・M15）と
+`frontend/src/components/Drawer.test.tsx`（背面スクロール固定の2本）。
+どちらも `npm run test:unit` と pre-commit で毎回流れる。
+
+- 金型から `useBodyScrollLock` の呼び出しが消えると M14 と Drawer 側の1本目が赤になる。
+- 参照カウントを使わない素朴な書き戻しに退行すると M15 と Drawer 側の2本目が赤になる。
+- 新しく Modal / Drawer を使う画面が増えても、金型が持っているので呼び出し側の作業は要らない。
+- CSS（`overscroll-behavior` / `touch-action`）には機械の守り手が無い。
+  これは Sheet（前便）も同じで、金型の CSS を指で触る検査が無いため。§5 の継続に記す。
+- 隙間の補正も、**効く値になっているか**までは単体テストでは測れない（jsdom にレイアウトが無く、
+  `clientWidth` を偽装して筋道だけを測っている）。本物のブラウザで測るなら §5 G1 の画面検査に含める。
+
+## §5 継続（この便の後）
+
+| # | 内容 |
+|---|---|
+| G1 | 金型の暗幕 CSS（`touch-action` / `overscroll-behavior`）に機械の守り手が無い。Sheet・Drawer・Modal の3つとも。画面検査（Playwright）で「暗幕をなぞっても背面の scrollY が変わらない」を測る便を立てる |
+| G2 | 金型を通さない全画面ダイアログ4つ（`InboxProfileModal.tsx:73`・`InboxMessageThread.tsx:720`・同 `:895`・`OutboundTranslationPreview.tsx:84`）に背面固定を広げる。受信箱はスマホの主戦場なので優先。残る暗幕5か所（§3 の一覧）は金型へ寄せる |
+| G4 | iOS Safari は `body { overflow: hidden }` だけでは背面が動く場合があると広く知られている（この端末では実測不能）。Sheet・Drawer は暗幕の `touch-action` が二の矢になるが、**Modal は暗幕に何も入れない判断のため本体ロック一本**。iPhone での実機確認が取れたら、赤なら `position: fixed` 方式を別便で検討する |
+| G3 | 前便からの持ち越し: PO による実機での目視確認（絞り込みシートの背面固定と 36px） |
+
+## 受け入れ基準
+
+PO の作業は2つまで・声でできること。
+
+1. スマホで `app.salesanchor.jp` を開き、次の3つをその場で見る。
+   - 下のタブバーの「もっと」を開いて、**後ろの一覧を指でなぞる** → 後ろが動かない
+   - 会社詳細などで右から出るパネル（Drawer）か確認のポップアップ（Modal）を開いて、同じくなぞる → 動かない
+   - そのまま**2本指で広げる**（拡大できること。前の便で拡大できなくなっていたのを戻したため）
+2. 合否を声で伝える。
+
+機械で測れること（PO の作業は不要）: 上記「維持の仕組み」の単体テスト4本と、CI の必須チェック。

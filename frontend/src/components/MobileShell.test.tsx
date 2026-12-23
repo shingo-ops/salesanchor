@@ -18,6 +18,7 @@ import { MemoryRouter } from "react-router-dom";
 import type { ReactNode } from "react";
 import MobileShell from "./MobileShell";
 import { useHideMobileTabbar } from "../hooks/useMobileTabbarHidden";
+import { __resetBodyScrollLockForTest } from "../hooks/useBodyScrollLock";
 
 const outletState = vi.hoisted(() => ({ child: null as ReactNode }));
 
@@ -157,7 +158,10 @@ describe("MobileShell", () => {
   });
 
   afterEach(() => {
+    // RTL の自動 cleanup（@testing-library/react の import 時に afterEach 登録済み）の後に呼ぶ。
+    // 順番が逆だと、アンマウントによる解放が参照カウントを負に回す（Sheet.test.tsx と同じ理由）。
     outletState.child = null;
+    __resetBodyScrollLockForTest();
   });
 
   describe("tabbar hidden (card-a2 §13)", () => {
@@ -248,6 +252,17 @@ describe("MobileShell", () => {
       expect(backdrop).toBeTruthy();
       fireEvent.click(backdrop!);
       expect(container.querySelector(".mobile-more-sheet--open")).toBeNull();
+    });
+
+    it("locks document.body scroll while open and restores it on close (design.md §2-7)", () => {
+      const { container } = renderMobileShell();
+      expect(document.body.style.overflow).toBe("");
+
+      fireEvent.click(screen.getByRole("button", { name: "nav.menu" }));
+      expect(document.body.style.overflow).toBe("hidden");
+
+      fireEvent.click(container.querySelector(".mobile-more-backdrop")!);
+      expect(document.body.style.overflow).toBe("");
     });
   });
 
