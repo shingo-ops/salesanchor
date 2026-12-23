@@ -229,14 +229,19 @@ export default function OwnInventoryPage() {
       (Object.keys(all) as (keyof typeof all)[]).filter(changed).map((key) => [key, all[key]]),
     );
     if (Object.keys(payload).length === 0) return;
+    /* 在庫数を直すときは開いた時の数も送る（その間に発送があればサーバーが断る） */
+    const body = changed("physical_qty")
+      ? { ...payload, expected_physical_qty: Number(baseForm.physical_qty) }
+      : payload;
     void runLocked(async () => {
       setEditError("");
       try {
-        await api.patch(`/own-inventory/${editId}`, payload);
+        await api.patch(`/own-inventory/${editId}`, body);
         closeEdit();
         load();
       } catch (err) {
         setEditError(messageOf(err, "common.saveError"));
+        load();
       }
     });
   };

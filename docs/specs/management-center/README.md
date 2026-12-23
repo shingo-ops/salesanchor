@@ -30,7 +30,7 @@
 | 顧客 | 未着手（CSV機能あり・CRM機能は顧客管理テーマと別） |
 | 商品マスタ | 未着手（CSV機能あり） |
 | 仕入先 | 未着手（CSV機能あり） |
-| 在庫（自社在庫） | 成功条件7つを PO 承認 2026-12-23（CSV機能あり・設計は [own-inventory-menu](../../handoff/own-inventory-menu/design.md)） |
+| 在庫（自社在庫） | 成功条件7つを PO 承認 2026-12-23（CSV機能あり・設計は [own-inventory-menu](../../handoff/own-inventory-menu/design.md)、同時編集の守りは [own-inventory-stale-edit](../../handoff/own-inventory-stale-edit/design.md)） |
 | Google | 未着手（接続設定型） |
 | メッセージ（Meta・Discord） | 未着手（接続設定型） |
 | 配送（FedEx・DHL） | 未着手（接続設定型） |

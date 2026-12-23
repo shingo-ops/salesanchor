@@ -8,6 +8,7 @@ ADR SA-04/05: A在庫（テナント専用）の CRUD + 2段階引当 API スキ
 変更履歴:
   2026-06-04: 初版作成（SA-Foundation PR#6）
   2026-12-23: 商品名つきの応答・在庫数の置き換え・CSV 取り込みの応答を追加（own-inventory-menu 便1）
+  2026-12-24: 在庫数の PATCH に開いた時の在庫数を必須化（own-inventory-stale-edit 便1）
 """
 
 from datetime import datetime
@@ -40,6 +41,9 @@ class OwnInventoryCreate(BaseModel):
 
 class OwnInventoryUpdate(BaseModel):
     physical_qty: int | None = Field(default=None, ge=0, le=INT_MAX, description="在庫数（置き換え）")
+    expected_physical_qty: int | None = Field(
+        default=None, ge=0, le=INT_MAX, description="開いた時の在庫数（在庫数を直すときは必須）"
+    )
     unit_price: Decimal | None = Field(default=None, ge=0, le=PRICE_MAX, description="単価")
     condition: str | None = Field(default=None, min_length=1, max_length=50, description="状態の名前")
     status: _STATUS_VALUES | None = Field(default=None, description="販売の状態")
@@ -52,6 +56,8 @@ class OwnInventoryUpdate(BaseModel):
         for name in _NOT_NULLABLE:
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} は null にできません")
+        if "physical_qty" in self.model_fields_set and self.expected_physical_qty is None:
+            raise ValueError("在庫数を直すときは expected_physical_qty が必要です")
         return self
 
 

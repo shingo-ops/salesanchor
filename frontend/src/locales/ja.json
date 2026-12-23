@@ -6830,6 +6830,7 @@
     "alreadyExistingCustomer": "この人はすでに既存顧客です。画面を読み込み直してください。",
     "duplicateOwnInventory": "同じ商品・同じ状態の在庫がすでにあります。一覧でその在庫を開いて数を直してください。",
     "ownInventoryReserved": "引当済みの数があるため、削除できません。先に引当を解除してから、もう一度削除してください。",
+    "ownInventoryQtyChanged": "開いている間に在庫数が変わったため、保存していません。一覧からもう一度開いて、最新の数を見てから直してください。",
     "ownInventoryQtyBelowReserved": "在庫数が引当済みの数より少なくなるため、保存できません。引当済みの数以上にするか、先に引当を解除してください。",
     "ownInventoryConditionUnknown": "この状態は選べません。画面を読み込み直して、一覧の中から状態を選んでください。",
     "ownInventoryCsvNotCsv": "CSV ファイルとして読めませんでした。CSV の形で保存したファイルを選んでください。",
