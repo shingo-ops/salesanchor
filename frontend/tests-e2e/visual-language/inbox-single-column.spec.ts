@@ -24,6 +24,7 @@ import { installAuthBypass } from "../utils/auth";
 import { mockApi } from "../utils/api-mock";
 import {
   FILTER_CHIP_HEIGHT_PX,
+  HEIGHT_TOLERANCE_PX,
   MIN_TOUCH_TARGET_PX,
   MOBILE_MAX_PX,
   SAMPLE_CONVERSATION_NAME,
@@ -198,12 +199,24 @@ test.describe("visual-language: 受信箱 1画面1ページ", () => {
     await expect(sheet.getByRole("heading")).toBeVisible();
 
     // 選ぶと閉じて、絞り込みが効く（印が付く）
-    const option = page.locator(".comp-chip").first();
+    // 2026-12-23（独立審査の指摘）: 下限だけだと 44px に戻っても緑のままで、
+    // PO 決定の 36px を守れない。上下の幅を持たせ、開いているシートの中に限定する。
+    const option = sheetOpen.locator(".comp-chip").first();
     await expect(option).toBeVisible();
     const optionBox = await option.boundingBox();
     expect(optionBox, "選択肢の寸法が取れない").not.toBeNull();
-    expect(optionBox!.height, "選択肢の高さ").toBeGreaterThanOrEqual(FILTER_CHIP_HEIGHT_PX);
-    await page.locator(".comp-chip", { hasText: "未読" }).first().click();
+    expect(optionBox!.height, "選択肢の高さ（下限）").toBeGreaterThanOrEqual(FILTER_CHIP_HEIGHT_PX);
+    expect(optionBox!.height, "選択肢の高さ（上限）").toBeLessThan(FILTER_CHIP_HEIGHT_PX + HEIGHT_TOLERANCE_PX);
+
+    // プルダウンも同じ 36px（variant="filter"）。min-height は下限でしかないので実測で縛る。
+    const platformSelect = sheetOpen.locator(".comp-select--filter").first();
+    await expect(platformSelect).toBeVisible();
+    const selectBox = await platformSelect.boundingBox();
+    expect(selectBox, "プルダウンの寸法が取れない").not.toBeNull();
+    expect(selectBox!.height, "プルダウンの高さ（下限）").toBeGreaterThanOrEqual(FILTER_CHIP_HEIGHT_PX);
+    expect(selectBox!.height, "プルダウンの高さ（上限）").toBeLessThan(FILTER_CHIP_HEIGHT_PX + HEIGHT_TOLERANCE_PX);
+
+    await sheetOpen.locator(".comp-chip", { hasText: "未読" }).first().click();
     await expect(sheetOpen).toHaveCount(0);
     await expect(filterInHeader).toHaveClass(/has-active/);
 
@@ -1172,7 +1185,7 @@ test.describe("visual-language: 受信箱 第6便（会話画面のヘッダー�
     await expect(sheetOpen).toHaveCount(1);
     await expect(sheetOpen.getByRole("heading")).toHaveText("送信先言語");
 
-    // 選択肢は3つ（自動／日本語／英語）・各36px以上
+    // 選択肢は3つ（自動／日本語／英語）・各36px（2026-12-23 PO 決定）
     const options = sheetOpen.locator(".comp-chip");
     await expect(options).toHaveCount(3);
     const labels = await options.allTextContents();
@@ -1180,7 +1193,8 @@ test.describe("visual-language: 受信箱 第6便（会話画面のヘッダー�
     const optionBoxes = await Promise.all((await options.all()).map((o) => o.boundingBox()));
     for (const b of optionBoxes) {
       expect(b, "選択肢の寸法が取れない").not.toBeNull();
-      expect(b!.height, "選択肢の高さ").toBeGreaterThanOrEqual(FILTER_CHIP_HEIGHT_PX);
+      expect(b!.height, "選択肢の高さ（下限）").toBeGreaterThanOrEqual(FILTER_CHIP_HEIGHT_PX);
+      expect(b!.height, "選択肢の高さ（上限）").toBeLessThan(FILTER_CHIP_HEIGHT_PX + HEIGHT_TOLERANCE_PX);
     }
 
     // 既定値（auto）に active が付いている＝いま選ばれている値が分かる

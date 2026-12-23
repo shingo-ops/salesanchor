@@ -72,7 +72,9 @@ Modal / Drawer にも同じ穴があるが、本便の射程外（別便で PO �
 ## §3 直し（寸法）
 
 1. frontend/src/components/Chip.tsx + Chip.css + Chip.stories.tsx を新設（ADR-144 §4 の作法）。
-   高さは `--field-h-md`。見た目は旧 `.inbox-filter-sheet-option` をそのまま移す。
+   高さは `--field-h-md` の下限に `--line-height-tight` を対で指定して 36px に決める
+   （14.4px × 1.25 ＝ 18px ＋ 上下 padding 16px ＋ 枠 2px）。
+   見た目は旧 `.inbox-filter-sheet-option` をそのまま移す。
    Button.css:175-178 の 44px 床は `.comp-btn` にしか掛からないので影響しない。
 2. InboxPage.tsx（8個）・InboxThreadHeaderMobile.tsx（3個）の生 button を Chip に置換。
    両者は同じクラスを共有していたため、送信先言語の選択肢も同じ 36px になる。
@@ -80,13 +82,20 @@ Modal / Drawer にも同じ穴があるが、本便の射程外（別便で PO �
 3. frontend/src/pages/inbox/InboxPage.css の `.inbox-filter-sheet-option` 系4ブロックを削除。
    `.inbox-filter-sheet` / `.inbox-filter-sheet-group`（並べ方）はページ側に残す。
 4. Select.tsx の `SelectVariant` に `"filter"` を追加し、FormField.css に
-   `.comp-select__control.comp-select--filter { min-height: var(--field-h-md); }` を足す。
-   詳細度 (0,2,0) で、モバイルの 44px 床 (0,1,0) に勝たせる。
+   `.comp-select__control.comp-select--filter` を足す。詳細度 (0,2,0) で、
+   モバイルの 44px 床 (0,1,0) に勝たせる。
+   `min-height` だけでは 36px にならない（共通ベースの line-height 1.5 で自然な高さが
+   39.6px になり、下限が効かない）ため、`line-height: var(--line-height-tight)` を対で指定する。
+   この 39.6px という計算は、実機スクショの実測 44.0px（39.6px が 44px の床に
+   押し上げられた値）と一致する。独立審査の指摘・2026-12-23。
 
 ## §4 検査
 
-- frontend/tests-e2e/visual-language/inbox-helpers.ts に `FILTER_CHIP_HEIGHT_PX = 36` を足し、
-  inbox-single-column.spec.ts の2か所（:204 / :1182）をこれに替える。セレクタも `.comp-chip` へ。
+- frontend/tests-e2e/visual-language/inbox-helpers.ts に `FILTER_CHIP_HEIGHT_PX = 36` と
+  `HEIGHT_TOLERANCE_PX = 2` を足し、inbox-single-column.spec.ts の高さ検査を
+  下限と上限の対に替える（下限だけだと 44px に戻っても緑のままになるため）。
+  セレクタも `.comp-chip` へ替え、開いているシートの中に限定する。
+  プルダウン（`.comp-select--filter`）の高さを測る検査も1組足す。
   `MIN_TOUCH_TARGET_PX = 44` は他の部品が使うので残す。
 - Sheet.test.tsx に S10（開くと hidden・閉じると復帰）と S11（2枚重ねても最後の1枚まで解けない）。
 - useBodyScrollLock.test.tsx を新設（参照カウント・アンマウント時の解放）。
@@ -119,8 +128,14 @@ Modal / Drawer にも同じ穴があるが、本便の射程外（別便で PO �
 
 守り手: frontend/tests-e2e/visual-language/inbox-single-column.spec.ts と frontend/src/components/Sheet.test.tsx
 
-- 寸法が元に戻る/ずれるのは、inbox-single-column.spec.ts の FILTER_CHIP_HEIGHT_PX 検査2か所が赤にする。
-  値の正本は frontend/tests-e2e/visual-language/inbox-helpers.ts の FILTER_CHIP_HEIGHT_PX 1か所だけに置く。
+- 寸法が元に戻る/ずれるのは、inbox-single-column.spec.ts の高さ検査が赤にする。
+  下限だけでは 44px に戻っても緑のままなので、下限と上限を対にして測る
+  （選択肢2か所・プルダウン1か所、各2本）。
+  値の正本は frontend/tests-e2e/visual-language/inbox-helpers.ts の
+  FILTER_CHIP_HEIGHT_PX と HEIGHT_TOLERANCE_PX の2つだけに置く。
+- min-height は「下限」でしかないため、高さを決めるには line-height と対で書く必要がある。
+  frontend/src/components/Chip.css と frontend/src/components/FormField.css の filter variant の
+  どちらにも、その理由をコメントで残した（独立審査の指摘・2026-12-23）。
 - 背面固定が外れる/重なりで壊れるのは、frontend/src/components/Sheet.test.tsx の S10・S11 と
   frontend/src/hooks/useBodyScrollLock.test.tsx が赤にする。
 - 見た目の直書きが戻るのは、ADR-144 の関所（scripts/check-ui-governance.js）が
@@ -139,9 +154,9 @@ Modal / Drawer にも同じ穴があるが、本便の射程外（別便で PO �
 | AC-2 Sheet が2枚重なっても最後の1枚が閉じるまで固定が解けない | frontend/src/components/Sheet.test.tsx S11 |
 | AC-3 参照カウントがアンマウントでも必ず解放される | frontend/src/hooks/useBodyScrollLock.test.tsx |
 | AC-4 カルテパネルの固定が共通フック経由になり直書きが0件 | grep -n "body.style.overflow" frontend/src/pages/inbox/useInboxState.ts が0件 |
-| AC-5 絞り込みの選択肢の高さが36px以上 | frontend/tests-e2e/visual-language/inbox-single-column.spec.ts:204 |
-| AC-6 送信先言語の選択肢の高さが36px以上 | frontend/tests-e2e/visual-language/inbox-single-column.spec.ts:1182 |
+| AC-5 絞り込みの選択肢の高さが36px（上下の幅つきで固定） | frontend/tests-e2e/visual-language/inbox-single-column.spec.ts の「選択肢の高さ（下限）／（上限）」2本 |
+| AC-6 送信先言語の選択肢の高さが36px（上下の幅つきで固定） | frontend/tests-e2e/visual-language/inbox-single-column.spec.ts の送信先言語シートの「選択肢の高さ（下限）／（上限）」2本 |
 | AC-7 選択肢の見た目の正本が Chip 金型1か所だけ | grep -rn "inbox-filter-sheet-option" frontend/src の結果が、由来を説明する Chip.tsx:5 と Chip.css:8 のコメント2件だけで、CSS 定義と className の使用が0件 |
-| AC-8 プルダウンの高さがスマホ幅でも36px | frontend/src/components/FormField.css の .comp-select__control.comp-select--filter |
+| AC-8 プルダウンの高さがスマホ幅でも36px | frontend/tests-e2e/visual-language/inbox-single-column.spec.ts の「プルダウンの高さ（下限）／（上限）」2本（本物のブラウザで実測する。CSS ルールの存在確認では足りない） |
 | AC-9 生の数値・色の直書きが無い | cd frontend && npm run check:all |
 | AC-10 型が通る | cd frontend && npm run generate:api-types && npx tsc --noEmit |

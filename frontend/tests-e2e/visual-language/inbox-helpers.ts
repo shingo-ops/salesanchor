@@ -26,8 +26,16 @@ export const MOBILE_MAX_PX = 767;
 /** 押す場所の最小寸法（design.md §10 / WhatsApp 実測の 48dp に対する下限） */
 export const MIN_TOUCH_TARGET_PX = 44;
 
-/** 絞り込み・言語の選択肢（Chip 金型）の高さ。PO決定 2026-12-23 で 36px に縮めた */
+/** 絞り込み・言語の選択肢（Chip 金型）と、絞り込みのプルダウンの高さ。PO決定 2026-12-23 で 36px に縮めた */
 export const FILTER_CHIP_HEIGHT_PX = 36;
+
+/**
+ * 高さの許容幅。これ未満なら同じ高さとみなす。
+ * 2026-12-23（独立審査の指摘）: 下限だけの検査では 44px に戻っても緑のままで、
+ * PO 決定の 36px を守れない。上限と対にして使う。
+ * 小数のはみ出し（端末の拡大率・フォントの丸め）だけを吸収する幅にする。
+ */
+export const HEIGHT_TOLERANCE_PX = 2;
 
 export function baseMocks() {
   return {

@@ -608,13 +608,23 @@
   font-weight: var(--font-weight-semi);
 }
 
-/* ── filter: 絞り込みシート内のプルダウン（PO 決定 2026-12-23・高さ据え置き 36px） ──
+/* ── filter: 絞り込みシート内のプルダウン（PO 決定 2026-12-23・高さ 36px） ──
    詳細度 (0,2,0) にして、下の「8. モバイル タッチターゲット」の
    .comp-select__control（0,1,0）が付ける 44px 床に勝たせる。
    クラスの並び順では後に出る方が最終的に勝つわけではなく、詳細度の勝負なので、
-   ここに書く位置自体は床より前でも後でも結果は変わらない。 */
+   ここに書く位置自体は床より前でも後でも結果は変わらない。
+
+   line-height を対で指定する理由（独立審査の指摘・2026-12-23）:
+   min-height は「下限」でしかない。共通ベース（:47-61）の
+   font-size: var(--font-base)（14.4px）× line-height: var(--line-height-base)（1.5）
+   ＝ 21.6px に、上下の padding var(--space-2)（8px×2）と枠 1px×2 を足すと 39.6px になり、
+   36px の下限は効かず 36px にならない（実機スクショの実測 44.0px は、この 39.6px が
+   44px の床に押し上げられた値で、計算と一致する）。
+   --line-height-tight（1.25）にすると 14.4×1.25 ＝ 18px ＋ 16px ＋ 2px ＝ ちょうど 36px。
+   Button.css:9,16-17 が min-height と line-height-tight を対で書いているのと同じ型。 */
 .comp-select__control.comp-select--filter {
   min-height: var(--field-h-md);
+  line-height: var(--line-height-tight);
 }
 
 /* ── 8. モバイル タッチターゲット（WCAG 2.5.5）── */
