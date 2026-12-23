@@ -9,6 +9,7 @@ import type { LeadDetail } from "./inbox.types";
 import { ContextMenu } from "../../components/ContextMenu";
 import type { ContextMenuAnchor, ContextMenuItem } from "../../components/ContextMenu";
 import { Sheet } from "../../components/Sheet";
+import { Chip } from "../../components/Chip";
 
 interface Props {
   selectedLeadId: number | null;
@@ -199,18 +200,16 @@ export function InboxThreadHeaderMobile({
         <div className="inbox-filter-sheet">
           <div className="inbox-filter-sheet-group">
             {LANGUAGE_OPTIONS.map((opt) => (
-              <button
+              <Chip
                 key={opt.value}
-                type="button"
-                className={`inbox-filter-sheet-option${recipientLanguageSetting === opt.value ? " active" : ""}`}
-                aria-pressed={recipientLanguageSetting === opt.value}
+                active={recipientLanguageSetting === opt.value}
                 onClick={() => {
                   setRecipientLanguage(opt.value);
                   setLangSheetOpen(false);
                 }}
               >
                 {t(opt.labelKey)}
-              </button>
+              </Chip>
             ))}
           </div>
         </div>

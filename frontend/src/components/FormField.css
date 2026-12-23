@@ -608,6 +608,15 @@
   font-weight: var(--font-weight-semi);
 }
 
+/* ── filter: 絞り込みシート内のプルダウン（PO 決定 2026-12-23・高さ据え置き 36px） ──
+   詳細度 (0,2,0) にして、下の「8. モバイル タッチターゲット」の
+   .comp-select__control（0,1,0）が付ける 44px 床に勝たせる。
+   クラスの並び順では後に出る方が最終的に勝つわけではなく、詳細度の勝負なので、
+   ここに書く位置自体は床より前でも後でも結果は変わらない。 */
+.comp-select__control.comp-select--filter {
+  min-height: var(--field-h-md);
+}
+
 /* ── 8. モバイル タッチターゲット（WCAG 2.5.5）── */
 @media (max-width: 767px) {
   .comp-field__input,

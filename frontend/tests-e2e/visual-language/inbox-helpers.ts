@@ -26,6 +26,9 @@ export const MOBILE_MAX_PX = 767;
 /** 押す場所の最小寸法（design.md §10 / WhatsApp 実測の 48dp に対する下限） */
 export const MIN_TOUCH_TARGET_PX = 44;
 
+/** 絞り込み・言語の選択肢（Chip 金型）の高さ。PO決定 2026-12-23 で 36px に縮めた */
+export const FILTER_CHIP_HEIGHT_PX = 36;
+
 export function baseMocks() {
   return {
     ...commonMocks(),
