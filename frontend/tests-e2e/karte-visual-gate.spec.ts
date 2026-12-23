@@ -65,6 +65,7 @@ async function renderKarte(
   page: Page,
   leadFixture: Record<string, unknown>,
   statsFixture: unknown,
+  extraMocks: MockMap = {},
 ) {
   const leadId = leadFixture.id as number;
 
@@ -94,6 +95,7 @@ async function renderKarte(
       { id: 4, label: "卸・代理店", value: "wholesale", sort_order: 4, is_active: true },
       { id: 5, label: "その他", value: "other", sort_order: 5, is_active: true },
     ],
+    ...extraMocks,
   };
 
   await mockApi(page, mocks);
@@ -120,6 +122,45 @@ async function renderKarte(
 // ---------------------------------------------------------------------------
 
 test.describe("Karte Visual Gate -- ADR-108/110", () => {
+
+  test("[karte-link] Register link goes into the reply box without sending", async ({ page }) => {
+    const leadId = leadShinkiNoDeal.id as number;
+    const registrationUrl = "https://app.salesanchor.jp/register/e2e-token";
+    let sendCount = 0;
+    page.on("request", (req) => {
+      if (req.method() === "POST" && new URL(req.url()).pathname === `/api/v1/leads/${leadId}/messages`) {
+        sendCount += 1;
+      }
+    });
+
+    await renderKarte(page, leadShinkiNoDeal, leadStatsEmpty, {
+      [`GET /leads/${leadId}/messages`]: {
+        messages: [],
+        lead: {
+          id: leadId,
+          lead_code: leadShinkiNoDeal.lead_code,
+          customer_name: leadShinkiNoDeal.customer_name,
+          platform: "messenger",
+        },
+        messaging_window: {
+          last_inbound_at: null,
+          expires_at: null,
+          can_send_response: true,
+          requires_human_agent_tag: false,
+          can_send_at_all: true,
+        },
+      },
+      "POST /registration-tokens": { registration_url: registrationUrl },
+    });
+
+    await page.locator('[data-testid="karte-action-overflow"]').click();
+    await page.getByRole("menuitem").first().click();
+
+    await expect(page.locator(".inbox-textarea")).toHaveValue(new RegExp(registrationUrl));
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await page.waitForLoadState("networkidle");
+    expect(sendCount).toBe(0);
+  });
 
   test.describe("Tab structure (all stages)", () => {
 

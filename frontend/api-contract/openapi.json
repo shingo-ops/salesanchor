@@ -1558,11 +1558,6 @@
             ],
             "title": "Error Hint"
           },
-          "role_order_guide_url": {
-            "default": "https://github.com/shingo-ops/salesanchor/blob/main/docs/runbooks/discord-role-order-guide.md",
-            "title": "Role Order Guide Url",
-            "type": "string"
-          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -1731,6 +1726,25 @@
           "confirmed_digest"
         ],
         "title": "Body_commit_import_endpoint_api_v1_tcg_products_import_commit_post",
+        "type": "object"
+      },
+      "Body_commit_own_inventory_import_api_v1_own_inventory_import_commit_post": {
+        "properties": {
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "digest"
+        ],
+        "title": "Body_commit_own_inventory_import_api_v1_own_inventory_import_commit_post",
         "type": "object"
       },
       "Body_commit_review_csv_api_v1_tcg_review_csv_commit_post": {
@@ -2228,6 +2242,20 @@
           "file"
         ],
         "title": "Body_preview_import_api_v1_tcg_products_import_preview_post",
+        "type": "object"
+      },
+      "Body_preview_own_inventory_import_api_v1_own_inventory_import_preview_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_preview_own_inventory_import_api_v1_own_inventory_import_preview_post",
         "type": "object"
       },
       "Body_preview_review_csv_api_v1_tcg_review_csv_preview_post": {
@@ -13699,44 +13727,31 @@
         "title": "InventoryCheckResponse",
         "type": "object"
       },
-      "InventoryFilterPayload": {
-        "description": "在庫表フィルタ設定（ユーザー別）。",
+      "InventoryCustomCondition": {
         "properties": {
-          "enabled": {
-            "default": false,
-            "description": "フィルタ ON/OFF トグル",
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "hidden_categories": {
-            "description": "非表示にするカテゴリー（複数選択）",
+          "conditions": {
+            "description": "状態",
             "items": {
+              "maxLength": 40,
               "type": "string"
             },
-            "title": "Hidden Categories",
+            "maxItems": 50,
+            "title": "Conditions",
             "type": "array"
           },
-          "hidden_columns": {
-            "description": "非表示にする列キー（category/mark/condition/unit/offer_type/quantity/unit_price/supplier）",
-            "items": {
-              "type": "string"
-            },
-            "title": "Hidden Columns",
-            "type": "array"
+          "id": {
+            "description": "条件ID",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
           },
-          "hidden_supplier_ids": {
-            "description": "非表示にする仕入元ID（複数選択）",
-            "items": {
-              "type": "integer"
-            },
-            "title": "Hidden Supplier Ids",
-            "type": "array"
-          },
-          "merge_same_post": {
-            "default": false,
-            "description": "同じ投稿のランク違いを1行にまとめる",
-            "title": "Merge Same Post",
-            "type": "boolean"
+          "name": {
+            "description": "条件名",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
           },
           "price_max": {
             "anyOf": [
@@ -13748,7 +13763,7 @@
                 "type": "null"
               }
             ],
-            "description": "単価の上限（以下）",
+            "description": "単価上限",
             "title": "Price Max"
           },
           "price_min": {
@@ -13761,7 +13776,7 @@
                 "type": "null"
               }
             ],
-            "description": "単価の下限（以上）",
+            "description": "単価下限",
             "title": "Price Min"
           },
           "qty_max": {
@@ -13774,7 +13789,7 @@
                 "type": "null"
               }
             ],
-            "description": "数量の上限（以下）",
+            "description": "数量上限",
             "title": "Qty Max"
           },
           "qty_min": {
@@ -13787,35 +13802,50 @@
                 "type": "null"
               }
             ],
-            "description": "数量の下限（以上）",
+            "description": "数量下限",
             "title": "Qty Min"
           },
-          "show_conditions": {
-            "description": "表示する状態(condition)",
-            "items": {
-              "type": "string"
-            },
-            "title": "Show Conditions",
-            "type": "array"
+          "sort_dir": {
+            "anyOf": [
+              {
+                "pattern": "^(asc|desc)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "並び順",
+            "title": "Sort Dir"
           },
-          "show_offer_types": {
-            "description": "表示する区分(offer_type)",
-            "items": {
-              "type": "string"
-            },
-            "title": "Show Offer Types",
-            "type": "array"
+          "sort_field": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "並び替え列",
+            "title": "Sort Field"
           },
-          "show_units": {
-            "description": "表示する形態(unit)",
+          "supplier_ids": {
+            "description": "提供者",
             "items": {
-              "type": "string"
+              "type": "integer"
             },
-            "title": "Show Units",
+            "maxItems": 200,
+            "title": "Supplier Ids",
             "type": "array"
           }
         },
-        "title": "InventoryFilterPayload",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "InventoryCustomCondition",
         "type": "object"
       },
       "InventoryListResponse": {
@@ -15043,6 +15073,30 @@
           "candidates"
         ],
         "title": "InventorySearchResponse",
+        "type": "object"
+      },
+      "InventorySharedSettings": {
+        "properties": {
+          "custom_conditions": {
+            "description": "保存条件",
+            "items": {
+              "$ref": "#/components/schemas/InventoryCustomCondition"
+            },
+            "maxItems": 6,
+            "title": "Custom Conditions",
+            "type": "array"
+          },
+          "hidden_columns": {
+            "description": "非表示列",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 7,
+            "title": "Hidden Columns",
+            "type": "array"
+          }
+        },
+        "title": "InventorySharedSettings",
         "type": "object"
       },
       "InventorySupplierFacet": {
@@ -25465,19 +25519,15 @@
                 "type": "null"
               }
             ],
+            "description": "古物台帳の id",
             "title": "Antique Ledger Id"
           },
           "condition": {
-            "anyOf": [
-              {
-                "maxLength": 50,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Condition"
+            "description": "状態の名前（状態マスタの canonical）",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Condition",
+            "type": "string"
           },
           "note_en": {
             "anyOf": [
@@ -25489,6 +25539,7 @@
                 "type": "null"
               }
             ],
+            "description": "メモ（英語）",
             "title": "Note En"
           },
           "note_ja": {
@@ -25501,27 +25552,35 @@
                 "type": "null"
               }
             ],
+            "description": "メモ（日本語）",
             "title": "Note Ja"
           },
           "physical_qty": {
             "default": 0,
+            "description": "在庫数",
+            "maximum": 2147483647.0,
             "minimum": 0.0,
             "title": "Physical Qty",
             "type": "integer"
           },
           "product_id": {
+            "description": "商品マスタの id",
+            "maximum": 2147483647.0,
             "minimum": 1.0,
             "title": "Product Id",
             "type": "integer"
           },
           "reserved_qty": {
             "default": 0,
+            "description": "引当済み数",
+            "maximum": 2147483647.0,
             "minimum": 0.0,
             "title": "Reserved Qty",
             "type": "integer"
           },
           "status": {
             "default": "active",
+            "description": "販売の状態",
             "enum": [
               "active",
               "inactive",
@@ -25533,6 +25592,7 @@
           "unit_price": {
             "anyOf": [
               {
+                "maximum": 9999999999999.99,
                 "minimum": 0.0,
                 "type": "number"
               },
@@ -25543,13 +25603,120 @@
                 "type": "null"
               }
             ],
+            "description": "単価",
             "title": "Unit Price"
           }
         },
         "required": [
-          "product_id"
+          "product_id",
+          "condition"
         ],
         "title": "OwnInventoryCreate",
+        "type": "object"
+      },
+      "OwnInventoryImportError": {
+        "properties": {
+          "code": {
+            "description": "誤りのコード",
+            "title": "Code",
+            "type": "string"
+          },
+          "column": {
+            "description": "列の名前",
+            "title": "Column",
+            "type": "string"
+          },
+          "row": {
+            "description": "表計算の行番号（見出しが1）",
+            "title": "Row",
+            "type": "integer"
+          },
+          "value": {
+            "description": "誤りの値（50文字まで）",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "code",
+          "column",
+          "value"
+        ],
+        "title": "OwnInventoryImportError",
+        "type": "object"
+      },
+      "OwnInventoryImportPreview": {
+        "properties": {
+          "digest": {
+            "description": "ファイルの指紋",
+            "title": "Digest",
+            "type": "string"
+          },
+          "errors": {
+            "description": "誤りの一覧",
+            "items": {
+              "$ref": "#/components/schemas/OwnInventoryImportError"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "inserts": {
+            "description": "追加する行数",
+            "title": "Inserts",
+            "type": "integer"
+          },
+          "total": {
+            "description": "データの行数（空の行を除く）",
+            "title": "Total",
+            "type": "integer"
+          },
+          "unchanged": {
+            "description": "変わらない行数",
+            "title": "Unchanged",
+            "type": "integer"
+          },
+          "updates": {
+            "description": "更新する行数",
+            "title": "Updates",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "digest",
+          "total",
+          "inserts",
+          "updates",
+          "unchanged",
+          "errors"
+        ],
+        "title": "OwnInventoryImportPreview",
+        "type": "object"
+      },
+      "OwnInventoryImportResult": {
+        "properties": {
+          "inserted": {
+            "description": "追加した行数",
+            "title": "Inserted",
+            "type": "integer"
+          },
+          "unchanged": {
+            "description": "変わらなかった行数",
+            "title": "Unchanged",
+            "type": "integer"
+          },
+          "updated": {
+            "description": "更新した行数",
+            "title": "Updated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "inserted",
+          "updated",
+          "unchanged"
+        ],
+        "title": "OwnInventoryImportResult",
         "type": "object"
       },
       "OwnInventoryResponse": {
@@ -25563,6 +25730,7 @@
                 "type": "null"
               }
             ],
+            "description": "古物台帳の id",
             "title": "Antique Ledger Id"
           },
           "available_qty": {
@@ -25574,6 +25742,7 @@
                 "type": "null"
               }
             ],
+            "description": "売れる数（在庫数 - 引当済み数）",
             "title": "Available Qty"
           },
           "condition": {
@@ -25585,14 +25754,17 @@
                 "type": "null"
               }
             ],
+            "description": "状態の名前",
             "title": "Condition"
           },
           "created_at": {
+            "description": "登録日時",
             "format": "date-time",
             "title": "Created At",
             "type": "string"
           },
           "id": {
+            "description": "自社在庫の id",
             "title": "Id",
             "type": "integer"
           },
@@ -25605,6 +25777,7 @@
                 "type": "null"
               }
             ],
+            "description": "メモ（英語）",
             "title": "Note En"
           },
           "note_ja": {
@@ -25616,25 +25789,67 @@
                 "type": "null"
               }
             ],
+            "description": "メモ（日本語）",
             "title": "Note Ja"
           },
           "physical_qty": {
+            "description": "在庫数",
             "title": "Physical Qty",
             "type": "integer"
           },
+          "product_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "商品番号",
+            "title": "Product Code"
+          },
           "product_id": {
+            "description": "商品マスタの id",
             "title": "Product Id",
             "type": "integer"
           },
+          "product_name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "商品の英語名",
+            "title": "Product Name En"
+          },
+          "product_name_ja": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "商品名",
+            "title": "Product Name Ja"
+          },
           "reserved_qty": {
+            "description": "引当済み数",
             "title": "Reserved Qty",
             "type": "integer"
           },
           "status": {
+            "description": "販売の状態",
             "title": "Status",
             "type": "string"
           },
           "tenant_id": {
+            "description": "会社の id",
             "title": "Tenant Id",
             "type": "integer"
           },
@@ -25647,9 +25862,11 @@
                 "type": "null"
               }
             ],
+            "description": "単価",
             "title": "Unit Price"
           },
           "updated_at": {
+            "description": "更新日時",
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
@@ -25685,18 +25902,21 @@
                 "type": "null"
               }
             ],
+            "description": "古物台帳の id",
             "title": "Antique Ledger Id"
           },
           "condition": {
             "anyOf": [
               {
                 "maxLength": 50,
+                "minLength": 1,
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
+            "description": "状態の名前",
             "title": "Condition"
           },
           "note_en": {
@@ -25709,6 +25929,7 @@
                 "type": "null"
               }
             ],
+            "description": "メモ（英語）",
             "title": "Note En"
           },
           "note_ja": {
@@ -25721,7 +25942,22 @@
                 "type": "null"
               }
             ],
+            "description": "メモ（日本語）",
             "title": "Note Ja"
+          },
+          "physical_qty": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "在庫数（置き換え）",
+            "title": "Physical Qty"
           },
           "status": {
             "anyOf": [
@@ -25737,11 +25973,13 @@
                 "type": "null"
               }
             ],
+            "description": "販売の状態",
             "title": "Status"
           },
           "unit_price": {
             "anyOf": [
               {
+                "maximum": 9999999999999.99,
                 "minimum": 0.0,
                 "type": "number"
               },
@@ -25752,6 +25990,7 @@
                 "type": "null"
               }
             ],
+            "description": "単価",
             "title": "Unit Price"
           }
         },
@@ -54194,6 +54433,76 @@
         ]
       }
     },
+    "/api/v1/inventory/shared-settings": {
+      "get": {
+        "operationId": "get_settings_api_v1_inventory_shared_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventorySharedSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Settings",
+        "tags": [
+          "inventory"
+        ]
+      },
+      "put": {
+        "operationId": "put_settings_api_v1_inventory_shared_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InventorySharedSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventorySharedSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Settings",
+        "tags": [
+          "inventory"
+        ]
+      }
+    },
     "/api/v1/invoices": {
       "get": {
         "operationId": "list_invoices_api_v1_invoices_get",
@@ -56692,78 +57001,6 @@
         ]
       }
     },
-    "/api/v1/me/inventory-filters": {
-      "get": {
-        "description": "現在ユーザーの在庫表フィルタ設定を返す（未設定はデフォルト）。",
-        "operationId": "get_my_inventory_filters_api_v1_me_inventory_filters_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InventoryFilterPayload"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Get My Inventory Filters",
-        "tags": [
-          "inventory"
-        ]
-      },
-      "patch": {
-        "description": "在庫表フィルタ設定を upsert（再ログイン後も保持）。",
-        "operationId": "update_my_inventory_filters_api_v1_me_inventory_filters_patch",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/InventoryFilterPayload"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InventoryFilterPayload"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Update My Inventory Filters",
-        "tags": [
-          "inventory"
-        ]
-      }
-    },
     "/api/v1/me/permissions": {
       "get": {
         "description": "現在のユーザーの有効権限キー集合を返す（フロントUIのメニュー制御に使用）\n\nspec.md v1.1 F2 (Sprint 2):\n  is_super_admin フラグも返す（フロント側で /super-admin/masters への\n  導線を出すかどうかの判定に使用）。",
@@ -57586,6 +57823,31 @@
           }
         ],
         "summary": "Create Channel",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/notification-channels/room-status": {
+      "get": {
+        "description": "各送り先が Discord の部屋の名前とそろえられるか（K5）。Discord に届かなくても 200 で返す。",
+        "operationId": "get_room_status_api_v1_notification_channels_room_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Room Status",
         "tags": [
           "notifications"
         ]
@@ -60747,6 +61009,23 @@
               ],
               "title": "Status"
             }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
           }
         ],
         "responses": {
@@ -60830,7 +61109,186 @@
         ]
       }
     },
+    "/api/v1/own-inventory/condition-options": {
+      "get": {
+        "operationId": "list_own_inventory_condition_options_api_v1_own_inventory_condition_options_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response List Own Inventory Condition Options Api V1 Own Inventory Condition Options Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Own Inventory Condition Options",
+        "tags": [
+          "own-inventory"
+        ]
+      }
+    },
+    "/api/v1/own-inventory/export": {
+      "get": {
+        "operationId": "export_own_inventory_csv_api_v1_own_inventory_export_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Export Own Inventory Csv",
+        "tags": [
+          "own-inventory"
+        ]
+      }
+    },
+    "/api/v1/own-inventory/import/commit": {
+      "post": {
+        "operationId": "commit_own_inventory_import_api_v1_own_inventory_import_commit_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_commit_own_inventory_import_api_v1_own_inventory_import_commit_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnInventoryImportResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Commit Own Inventory Import",
+        "tags": [
+          "own-inventory"
+        ]
+      }
+    },
+    "/api/v1/own-inventory/import/preview": {
+      "post": {
+        "operationId": "preview_own_inventory_import_api_v1_own_inventory_import_preview_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_preview_own_inventory_import_api_v1_own_inventory_import_preview_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnInventoryImportPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Own Inventory Import",
+        "tags": [
+          "own-inventory"
+        ]
+      }
+    },
     "/api/v1/own-inventory/{own_inventory_id}": {
+      "delete": {
+        "operationId": "delete_own_inventory_api_v1_own_inventory__own_inventory_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "own_inventory_id",
+            "required": true,
+            "schema": {
+              "title": "Own Inventory Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Own Inventory",
+        "tags": [
+          "own-inventory"
+        ]
+      },
       "get": {
         "operationId": "get_own_inventory_api_v1_own_inventory__own_inventory_id__get",
         "parameters": [

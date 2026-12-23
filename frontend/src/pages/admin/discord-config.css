@@ -7,7 +7,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  max-width: calc(var(--space-12) * 14); /* 672px: 読みやすい行長 */
+  max-width: calc(var(--space-12) * 18); /* 864px: 知らせの送り先の表（5列）が横の帯なしで収まる幅 */
 }
 
 .dc-card-head {
@@ -165,4 +165,21 @@
 
 .dc-chevron--open {
   transform: rotate(180deg);
+}
+
+/* 知らせの送り先: 1件ごとのカード（ADR-1095） */
+.dc-dest-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.dc-dest-head {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.dc-dest-name {
+  flex: 1;
 }

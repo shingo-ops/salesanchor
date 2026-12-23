@@ -14,6 +14,7 @@
 - [ideal-state.md](ideal-state.md) — あるべき姿（PO自筆・書き換え禁止）
 - [kgi.md](kgi.md) — KGI 9項目（PO承認済み 2026-07-05）・運用方針・設計送り事項
 - [design.md](design.md) — To-Be設計（recon依存欄は④で実測・2026-07-06）
+- [翻訳を ChatGPT に頼む設計](../../../handoff/inbox-translation-chatgpt/design.md) — テナント001・004だけの試し（PO 設計承認 2026-12-22・便1を作成中・本番は未反映）
 
 ## ステータス
 - 2026-07-05: ideal-state・KGI をPO承認。recon（ADR-110ほか）・design は未着手。

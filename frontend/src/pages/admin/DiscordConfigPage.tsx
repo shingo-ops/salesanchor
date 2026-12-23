@@ -25,6 +25,7 @@ import { TextField } from "../../components/TextField";
 import { Textarea } from "../../components/Textarea";
 import { Tabs } from "../../components/Tabs";
 import { DiscordOwnServerPanel } from "./DiscordOwnServerPanel";
+import { DiscordWebhookChannelsSection } from "./DiscordWebhookChannelsSection";
 import { NAV_ICONS } from "../../constants/icons";
 import "./discord-config.css";
 import { LoadingBlock } from "../../components/loading";
@@ -58,7 +59,6 @@ interface DiscordAutoSetupStep {
 interface DiscordAutoSetupResponse {
   status: "completed" | "partial" | "failed";
   steps: DiscordAutoSetupStep[];
-  role_order_guide_url: string;
   error_hint?: string | null;
 }
 
@@ -303,9 +303,6 @@ export default function DiscordConfigPage() {
           <div className="dc-next">
             <Badge variant="warning" dot>{t("discordAutoSetup.nextStepBadge")}</Badge>
             <span className="dc-next-text">{t("discordAutoSetup.nextStep")}</span>
-            <ButtonLink variant="ghost" size="sm" href={result.role_order_guide_url} target="_blank" rel="noreferrer">
-              {t("discordAutoSetup.guideLink")}
-            </ButtonLink>
           </div>
         )}
       </div>
@@ -354,7 +351,10 @@ export default function DiscordConfigPage() {
         {loadError && <Badge variant="danger">{loadError}</Badge>}
 
         {tab === "own" ? (
-          <DiscordOwnServerPanel />
+          <>
+            <DiscordOwnServerPanel />
+            <DiscordWebhookChannelsSection />
+          </>
         ) : (
           <>
         {/* ① サーバー接続 */}

@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "properties": {
+    "translated_text": { "type": "string" },
+    "confidence": { "type": "number" },
+    "original_language": { "type": "string" },
+    "flagged_terms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": { "term": { "type": "string" }, "reason": { "type": "string" } },
+        "required": ["term", "reason"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["translated_text", "confidence", "original_language", "flagged_terms"],
+  "additionalProperties": false
+}

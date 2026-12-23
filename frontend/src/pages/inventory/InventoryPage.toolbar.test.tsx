@@ -37,10 +37,11 @@ const stubMatchMedia = (matches: boolean) => {
 
 let instance = createInstance();
 const setup = async (filters: Record<string, unknown> = { enabled: false, merge_same_post: false }) => {
+  void filters;
   mock.get.mockImplementation((url: string) => {
     if (url === '/me/permissions') return Promise.resolve({ permissions: [] });
     if (url === '/products/tcg-types') return Promise.resolve([]);
-    if (url === '/me/inventory-filters') return Promise.resolve(filters);
+    if (url === '/inventory/shared-settings') return Promise.resolve({ hidden_columns: [], custom_conditions: [] });
     if (url.startsWith('/inventory?')) return Promise.resolve(list);
     return Promise.reject(new Error(`Unexpected GET ${url}`));
   });
@@ -79,21 +80,21 @@ describe('InventoryPage toolbar (PC)', () => {
     expect(before(price, qty)).toBe(true);
   });
 
-  it('K2: row 2 is sort -> condition -> supplier -> detail filter, right side fresh -> reset', async () => {
+  it('K2: row 2 is sort -> condition -> supplier -> custom conditions, right side fresh -> reset', async () => {
     await setup();
     const rows = document.querySelectorAll('.content-toolbar--two-rows > .content-toolbar__row');
     const bottom = rows[1] as HTMLElement;
     const sort = screen.getByTestId('inventory-sort-menu');
     const cond = screen.getByTestId('inventory-condition-filter-button');
     const sup = screen.getByTestId('inventory-supplier-filter-button');
-    const toggle = screen.getByTestId('inventory-filter-toggle');
+    const custom = screen.getByTestId('inventory-custom-condition');
     const fresh = screen.getByTestId('inventory-fresh-toggle');
     const reset = screen.getByTestId('inventory-reset-sort');
-    for (const el of [sort, cond, sup, toggle, fresh, reset]) expect(bottom.contains(el)).toBe(true);
+    for (const el of [sort, cond, sup, custom, fresh, reset]) expect(bottom.contains(el)).toBe(true);
     expect(before(sort, cond)).toBe(true);
     expect(before(cond, sup)).toBe(true);
-    expect(before(sup, toggle)).toBe(true);
-    expect(before(toggle, fresh)).toBe(true);
+    expect(before(sup, custom)).toBe(true);
+    expect(before(custom, fresh)).toBe(true);
     expect(before(fresh, reset)).toBe(true);
   });
 

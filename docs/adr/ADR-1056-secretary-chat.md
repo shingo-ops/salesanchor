@@ -18,7 +18,7 @@
 - 作成は、利用者が下書きを確かめて「作る」を押したときに、画面が今の `POST /invoices`・`POST /calendar/events` を利用者本人のログインで呼ぶ。AI の側に書き込みの道は無い。請求書・予定の写しを持たない。
 - 容器は本体とは別の compose（プロジェクト `astro-webapp-secretary`）で動かし、frontnet だけに入れる。backnet（データベース・redis のいるネットワーク）には入れない。backend は今の切替で frontnet にもつながっているので、切替の台本は変えずに届く。read_only・cap_drop ALL・no-new-privileges・mem_limit 512m・同時 1 本・80 秒で打ち切り。
 - 月額契約のログイン情報は VPS の専用ファイル（chmod 600）にだけ置き、容器にだけ渡す。`.env` には書かない（`.env` は backend に全部渡るため）。置くのは PO 本人で、AI は値を見ない。
-- 使える人は `tenant_features` の `secretary_chat` の行がある会社で、`is_super_admin` を持ち、`customers.view`・`invoices.create` の権限がある人。画面と backend の両方で同じ条件を見る。第1段で行を入れるのはテナント 4 だけ（2026-11-01 の本番では id 3 の PO 1 人）。テナント 1 の行は、id 1 が PO 本人のものだと PO が答えてから足す。
+- 使える人は `tenant_features` の `secretary_chat` の行がある会社で、`is_super_admin` を持ち、`customers.view`・`invoices.create` の権限がある人。画面と backend の両方で同じ条件を見る。第1段で行を入れるのはテナント 4 だけ（2026-11-01 の本番では id 3 の PO 1 人）。テナント 1 の行は、id 1 が PO 本人のものだと PO が答えてから足す。（2026-12-23 追記: PO がテナント 1 でも使えるように頼んだので、テナント 1 の行を足す。使える人の条件は変えない。根拠: docs/handoff/secretary-chat/tenant1/recon.md §3）
 - 第1段は `llm_usage_events` に書かず、1 回ごとにログへ 1 行（頼みの文は書かない）。
 
 ## Why（なぜ）

@@ -11,7 +11,7 @@ def test_check_reports_differences_without_writing(tmp_path):
                             env={**os.environ, "HOME": str(home)}, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     assert result.returncode == 1
-    assert "差分: 10件" in result.stdout
+    assert "差分: 11件" in result.stdout
     assert list(home.iterdir()) == []
 
 

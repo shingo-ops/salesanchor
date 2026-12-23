@@ -39,6 +39,7 @@ TABLE = [
     ("cxastrago.zsh", HOME / ".codex/shell/cxastrago.zsh", False, None),
     ("salesanchor-sol.md", HOME / ".codex/prompts/salesanchor-sol.md", False, None),
     ("claim_handover.py", HOME / ".codex/salesanchor/claim_handover.py", False, 0o755),
+    ("salesanchor.rules", HOME / ".codex/rules/salesanchor.rules", False, None),
 ]
 
 def converted(name, transform):

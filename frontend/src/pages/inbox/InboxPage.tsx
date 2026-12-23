@@ -21,6 +21,7 @@ import { useIsMobile } from "../../hooks/useIsMobile";
 import { useHideMobileTabbar } from "../../hooks/useMobileTabbarHidden";
 import { SelectControl } from "../../components/Select";
 import { Sheet } from "../../components/Sheet";
+import { Chip } from "../../components/Chip";
 import ConfirmModal from "../../components/ConfirmModal";
 import { ICON } from "../../constants/iconSizes";
 import { useInboxState } from "./useInboxState";
@@ -51,6 +52,7 @@ export default function InboxPage() {
     showConvertModal, convertAssigneeOptions, convertAssigneeLoading, convertAssigneeError,
     convertSaving, convertError, handleCancelConvert, handleConfirmConvert,
     handleLeadMerged,
+    insertRegistrationLink,
     karteTab, setKarteTab,
     selectedConversation, avatarErrors, handleAvatarError,
   } = state;
@@ -248,6 +250,7 @@ export default function InboxPage() {
                 setRecipientLanguage={state.setRecipientLanguage}
                 sendReaction={state.sendReaction}
                 deleteReaction={state.deleteReaction}
+                onOutboundConfirmOpenChange={state.setOutboundConfirmOpen}
                 onOpenSettings={() => setShowSettings(true)}
               />
             </div>
@@ -285,6 +288,7 @@ export default function InboxPage() {
             handleCancelConvert={handleCancelConvert}
             handleConfirmConvert={handleConfirmConvert}
             handleLeadMerged={handleLeadMerged}
+            insertRegistrationLink={insertRegistrationLink}
           />
         </div>
       </PageLayout>
@@ -320,49 +324,44 @@ export default function InboxPage() {
         <div className="inbox-filter-sheet">
           <div className="inbox-filter-sheet-group">
             {STATUS_TABS.map((tab) => (
-              <button
+              <Chip
                 key={tab.key}
-                type="button"
-                className={`inbox-filter-sheet-option${state.statusTab === tab.key ? " active" : ""}`}
-                aria-pressed={state.statusTab === tab.key}
+                active={state.statusTab === tab.key}
                 onClick={() => {
                   state.setStatusTab(tab.key);
                   setMobileFiltersOpen(false);
                 }}
               >
                 {t(tab.labelKey)}
-              </button>
+              </Chip>
             ))}
           </div>
 
           <div className="inbox-filter-sheet-group">
-            <button
-              type="button"
-              className={`inbox-filter-sheet-option${state.unreadOnly ? " active" : ""}`}
-              aria-pressed={state.unreadOnly}
+            <Chip
+              active={state.unreadOnly}
               onClick={() => {
                 state.setUnreadOnly((v) => !v);
                 setMobileFiltersOpen(false);
               }}
             >
               {t("inbox.filterUnread")}
-            </button>
-            <button
-              type="button"
-              className={`inbox-filter-sheet-option${state.followUpOnly ? " active" : ""}`}
-              aria-pressed={state.followUpOnly}
+            </Chip>
+            <Chip
+              active={state.followUpOnly}
               onClick={() => {
                 state.setFollowUpOnly((v) => !v);
                 setMobileFiltersOpen(false);
               }}
             >
               {t("inbox.filterFollowUp")}
-            </button>
+            </Chip>
           </div>
 
           <div className="inbox-filter-sheet-group">
             <SelectControl
               fullWidth
+              variant="filter"
               value={state.platformFilter}
               onChange={(e) => {
                 state.setPlatformFilter(e.target.value as PlatformFilter);

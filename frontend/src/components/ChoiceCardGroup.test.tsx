@@ -49,6 +49,14 @@ describe('ChoiceCardGroup', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it('calls onChange when a pill is chosen', async () => {
+    const onChange = vi.fn();
+    render(<ChoiceCardGroup appearance="pill" legend="Pick one" name="p" options={OPTIONS} value={null} onChange={onChange} />);
+    expect(document.querySelector('.comp-choice-card-group--pill')).toBeTruthy();
+    await userEvent.click(screen.getByRole('radio', { name: /Beta/ }));
+    expect(onChange).toHaveBeenCalledWith('b');
+  });
+
   it('moves to the next card with the arrow key', async () => {
     const onChange = renderGroup('a');
     screen.getByRole('radio', { name: /Alpha/ }).focus();

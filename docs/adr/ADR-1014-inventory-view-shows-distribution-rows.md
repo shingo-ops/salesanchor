@@ -196,3 +196,11 @@ PO 決定（2026-10-21）。①スマホで在庫の原文が見られない問�
 - 反映: 閲覧ページ: PR #4597。GAS: テスト版32・本番版22（2026-10-21）。
 - 戻し方: 閲覧ページは PR #4597 を revert。GAS はテストを版31、本番を版21へ redeploy する。
 - 記録: `docs/handoff/inventory-default-pokemon-tab/`（詳細は design.md §12）。
+
+## 改訂 2026-12-22（同じ投稿をまとめる切り替えと個人用の絞り込み保存をやめる）
+
+PO 決定（2026-12-22）「個人用フィルタAPI・フロント配線を削除」「PCの詳細フィルタを廃止」。前の改訂節の本文は書き換えない。
+
+- `merge_same_post` は常に OFF とし、ユーザー別の切り替え（`/me/inventory-filters`）は削除した。
+- 2026-10-20 改訂の、価格・数量・状態を `/me/inventory-filters` に保存する決定は廃止した。代わりに会社で共有する保存条件（`public.tenant_settings.inventory_custom_conditions`、最大6件）と非表示列（`inventory_hidden_columns`）を `/api/v1/inventory/shared-settings` で読み書きする。書けるのは `inventory.settings.manage` を持つ人だけ。
+- 記録: `docs/handoff/inventory-custom-conditions/`。

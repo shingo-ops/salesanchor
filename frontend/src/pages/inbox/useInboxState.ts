@@ -13,6 +13,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useInboxSSE } from "../../hooks/useInboxSSE";
 import { api, ApiError } from "../../lib/api";
 import { useIsMobile } from "../../hooks/useIsMobile";
+import { useBodyScrollLock } from "../../hooks/useBodyScrollLock";
 import {
   Conversation,
   ConversationsResponse,
@@ -43,6 +44,7 @@ import {
 import type { ConvertAssigneeOption, InboxSettings, LeadDetail, StatusTabKey } from "./inbox.types";
 import { getKarteLayout } from "./karteLayout";
 import { buildReactionCreatePath, buildReactionDeletePath } from "./reactionPaths";
+import { buildRegistrationLinkMessage, type RegistrationLinkType } from "./registrationLinkMessage";
 
 // ---------------------------------------------------------------------------
 // 返却型
@@ -139,6 +141,10 @@ export interface UseInboxStateReturn {
   sendErrorCode: number | null;
   sendDisabled: boolean;
   canSend: boolean;
+  /** カルテで発行したリンクを返信欄へ入れる。入れたら true */
+  insertRegistrationLink: (leadId: number, type: RegistrationLinkType, url: string) => boolean;
+  /** 送信前の確認画面（翻訳・送信の確認）が開いているかを知らせる。開いている間はリンクを返信欄へ入れない */
+  setOutboundConfirmOpen: (open: boolean) => void;
   discordChannelMissing: boolean;
   trimmedDraft: string;
   messagingWindow: MessagingWindow | undefined;
@@ -226,7 +232,7 @@ export interface ExcludeConfirm {
 const NO_CONVERSATIONS: Conversation[] = [];
 
 export function useInboxState(): UseInboxStateReturn {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialLeadIdRaw = searchParams.get("lead_id");
@@ -332,21 +338,20 @@ export function useInboxState(): UseInboxStateReturn {
   const autoSelectRef = useRef(false);
 
   // ---------------------------------------------------------------------------
-  // カルテパネル開閉（iOSスクロール貫通対策）
+  // カルテパネル開閉（開いている間は背面のスクロールを止める）
+  // 2026-12-23: 旧コメントは「iOSスクロール貫通対策」だったが、body の overflow:hidden は
+  // iOS Safari の背面スクロールを止めない。実際に効くのは Android Chrome で
+  // 書類がツールバー分だけ縦に余る件（frontend/src/hooks/useBodyScrollLock.ts の説明が正本）。
   // ---------------------------------------------------------------------------
   const openKartePanel = useCallback(() => {
     setShowKartePanel(true);
-    document.body.style.overflow = "hidden";
   }, []);
   const closeKartePanel = useCallback(() => {
     setShowKartePanel(false);
-    document.body.style.overflow = "";
   }, []);
-
-  // アンマウント時に body.style.overflow を必ずリセット（ページ遷移時のスクロール固着対策）
-  useEffect(() => {
-    return () => { document.body.style.overflow = ""; };
-  }, []);
+  // 背面スクロール固定は共通フックへ寄せる（frontend/src/hooks/useBodyScrollLock.ts。
+  // アンマウント時の解放・他の Sheet との参照カウントもそちらで面倒を見る）
+  useBodyScrollLock(showKartePanel);
 
   // ---------------------------------------------------------------------------
   // アバターエラー
@@ -826,6 +831,33 @@ export function useInboxState(): UseInboxStateReturn {
   const trimmedDraft = draft.trim();
   const sendDisabled = sending || !canSend || (trimmedDraft.length === 0 && !attachedFile) || selectedLeadId === null;
 
+  // カルテで発行したリンクを返信欄へ入れる（docs/handoff/karte-link-to-composer/design.md §3）。
+  // リンクの発行を待つ間に会話や状態が変わるので、判定は ref の最新値で行う。
+  const composerRef = useRef({ leadId: selectedLeadId, ready: false, language: recipientLanguageSetting });
+  useEffect(() => {
+    composerRef.current = {
+      leadId: selectedLeadId,
+      ready: canSend && !sending && !attachedFile && messagesData?.lead?.id === selectedLeadId,
+      language: recipientLanguageSetting,
+    };
+  }, [selectedLeadId, canSend, sending, attachedFile, messagesData, recipientLanguageSetting]);
+
+  // 確認画面を見ている間に返信欄が変わると、確かめていない文が送られるか、送られずに消える（design.md §11）
+  const outboundConfirmOpenRef = useRef(false);
+  const setOutboundConfirmOpen = useCallback((open: boolean) => {
+    outboundConfirmOpenRef.current = open;
+  }, []);
+
+  /** 返信欄に入れたら true。別の人の会話・送れない・送信中・画像あり・確認画面が開いている時は何もせず false。 */
+  const insertRegistrationLink = useCallback((leadId: number, type: RegistrationLinkType, url: string): boolean => {
+    const composer = composerRef.current;
+    if (composer.leadId !== leadId || !composer.ready || outboundConfirmOpenRef.current) return false;
+    const message = buildRegistrationLinkMessage(i18n, type, url, composer.language);
+    setDraft((prev) => (prev.trim() ? `${prev.trimEnd()}\n\n${message}` : message));
+    closeKartePanel();
+    return true;
+  }, [i18n, closeKartePanel]);
+
   // 直近の送信が下書き経由だった場合の draft_id。失敗時だけ保持し、再送で同じ紐付けを使う
   const failedDraftIdRef = useRef<number | undefined>(undefined);
   // 失敗後に入力文を編集したら、下書き（翻訳プレビュー）との対応が崩れるため draft_id を使い回さない
@@ -1274,6 +1306,8 @@ export function useInboxState(): UseInboxStateReturn {
     sendErrorCode,
     sendDisabled,
     canSend,
+    insertRegistrationLink,
+    setOutboundConfirmOpen,
     discordChannelMissing,
     trimmedDraft,
     messagingWindow,

@@ -60,6 +60,7 @@ function renderThread(overrides: Partial<Props>) {
     setRecipientLanguage: vi.fn(),
     sendReaction: vi.fn(),
     deleteReaction: vi.fn(),
+    onOutboundConfirmOpenChange: vi.fn(),
     ...overrides,
   } as unknown as Props;
   render(<InboxMessageThread {...props} />);

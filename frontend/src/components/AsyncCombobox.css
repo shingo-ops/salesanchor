@@ -16,7 +16,7 @@
   width: var(--async-combobox-width);
   max-height: var(--async-combobox-max-h);
   overflow-y: auto;
-  z-index: var(--z-dropdown);
+  z-index: var(--z-modal); /* Modal・Drawer の中で開いても前に出す（後から body に足されるので同じ値で前になる） */
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);

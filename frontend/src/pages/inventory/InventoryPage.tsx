@@ -4,7 +4,7 @@
  * LINE 解析の配信行を表示（ADR-1014）。super admin は行クリックで解析パネル（原文・Gemini 抽出・システム解析）。
  * 列: 型番 / タイトル(日上・英下) / 状態 / 形態 / 在庫・予約 / 数量 / 単価 / 仕入元(掲載時刻)。
  * - 全列で昇順/降順ソート（バックエンド）。左端「リセット」でデフォルト(タイトル昇順)に戻る。
- * - カテゴリー絞り込み（プルダウン）＋検索（Enter で即時）＋提供者（選んだ仕入元だけ・保存しない）＋ユーザー別フィルタ（カテゴリー/列の取捨・永続化）。
+ * - カテゴリー絞り込み（プルダウン）＋検索（Enter で即時）＋提供者（選んだ仕入元だけ・保存しない）＋会社共通の表示列設定。
  * - 編集/削除は持たない（管理者は /super-admin/inventory-offers・商品マスタは /admin/products）。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -15,8 +15,16 @@ import { PageLayout } from "../../components/PageLayout";
 import { HoverCardHost } from "../../components/HoverCard";
 import InventoryFilterPanel from "./InventoryFilterPanel";
 import InventoryToolbar, { SORT_MENU_VALUES, buildSortOptions, buildTypeOptions, inventoryChoiceRow } from "./InventoryToolbar";
-import { Button } from "../../components/Button";
 import { SelectControl } from "../../components/Select";
+import {
+  InventoryConditionFooter,
+  InventoryConditionForm,
+  emptyConditionDraft,
+  toNonNegInt,
+  type ConditionDraft,
+  type InventoryCustomCondition,
+} from "./InventoryConditionForm";
+import { InventorySettingsFooter, InventorySettingsPanel } from "./InventorySettingsPanel";
 import { HeaderButton } from "../../components/HeaderButton";
 import { Drawer } from "../../components/Drawer";
 import { useIsMobile } from "../../hooks/useIsMobile";
@@ -29,6 +37,7 @@ import { fmtOfferedAt } from "../../features/inventory/inventoryFormat";
 import type { InventoryRow } from "../../features/inventory/inventoryColumns";
 import { InventoryRowDrawer } from "../../features/inventory/InventoryRowDrawer";
 import { useSuperAdmin } from "../../hooks/useSuperAdmin";
+import { usePermissions } from "../../hooks/usePermissions";
 import { useExpiryRefresh } from "../../hooks/useExpiryRefresh";
 import { REALTIME_DEBOUNCE_MS, useRealtimeRefresh } from "../../hooks/useRealtimeRefresh";
 import { TOPICS } from "../../lib/realtime/topics";
@@ -52,6 +61,13 @@ interface InventoryListResponse {
   next_expiry_in_seconds?: number | null;
 }
 
+interface InventorySharedSettings {
+  hidden_columns: string[];
+  custom_conditions: InventoryCustomCondition[];
+}
+
+type SettingsMode = "list" | "create" | "edit";
+
 const PER_PAGE = 50;
 
 /** タブに常時出す主な3つ（type_master.code）。それ以外は「その他」プルダウンへ。
@@ -64,43 +80,6 @@ type InventoryChoicePanel = "none" | "series" | "sort";
 
 // 表示条件「在庫・予約」の選択肢（固定 2 値）。
 const OFFER_TYPES = ["in_stock", "pre_order"] as const;
-
-// 数量/単価フィルタ用に、入力文字列を 0 以上の整数へ正規化（小数・不正値は無視）。
-// backend は int(ge=0) のため、小数や負値をそのまま送ると 422 になるのを防ぐ。
-const toNonNegInt = (s: string): number | null => {
-  const n = Number(s);
-  return s.trim() !== "" && Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
-};
-
-// 保存内容（PATCH 本文）を1か所で作る。GET 直後の「同じ内容」判定にも同じ規則を使う。
-type FilterPayloadInput = {
-  enabled: boolean;
-  hiddenSupplierIds: Iterable<number>;
-  hiddenCategories: Iterable<string>;
-  hiddenColumns: Iterable<string>;
-  showConditions: Iterable<string>;
-  showUnits: Iterable<string>;
-  showOfferTypes: Iterable<string>;
-  qtyMin: string;
-  qtyMax: string;
-  priceMin: string;
-  priceMax: string;
-  mergeSamePost: boolean;
-};
-const buildFilterPayload = (v: FilterPayloadInput) => ({
-  enabled: v.enabled,
-  hidden_supplier_ids: Array.from(v.hiddenSupplierIds),
-  hidden_categories: Array.from(v.hiddenCategories),
-  hidden_columns: Array.from(v.hiddenColumns),
-  show_conditions: Array.from(v.showConditions),
-  show_units: Array.from(v.showUnits),
-  show_offer_types: Array.from(v.showOfferTypes),
-  qty_min: toNonNegInt(v.qtyMin),
-  qty_max: toNonNegInt(v.qtyMax),
-  price_min: toNonNegInt(v.priceMin),
-  price_max: toNonNegInt(v.priceMax),
-  merge_same_post: v.mergeSamePost,
-});
 
 // title(タイトル) は識別子のため常時表示。下記は列トグル対象。
 const HIDEABLE_COLUMNS = [
@@ -136,18 +115,15 @@ export default function InventoryPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  // ユーザー別フィルタ（ポップアップ・永続化）
+  // 一時的な表示フィルタ（保存しない）
   const [showFilterPanel, setShowFilterPanel] = useState(false);
   const [filterEnabled, setFilterEnabled] = useState(false);
-  // hiddenSupplierIds は画面では使わない（旧「仕入元を除外」の保存値）。GET で受けて PATCH でそのまま返す。
-  const [hiddenSupplierIds, setHiddenSupplierIds] = useState<Set<number>>(new Set());
   // 提供者（選んだ仕入元だけ表示。保存しない＝開くたびに空＝全員）
   const [selectedSupplierIds, setSelectedSupplierIds] = useState<string[]>([]);
   const isMobile = useIsMobile();
   const { isSuperAdmin } = useSuperAdmin();
   const [drawerRow, setDrawerRow] = useState<InventoryRow | null>(null);
   const [hiddenCategories, setHiddenCategories] = useState<Set<string>>(new Set());
-  const [hiddenColumns, setHiddenColumns] = useState<Set<string>>(new Set());
   const [supplierFacet, setSupplierFacet] = useState<SupplierFacet[]>([]);
   const [categoryFacet, setCategoryFacet] = useState<string[]>([]);
   // ADR-093 表示条件: 状態/形態/区分の複数選択（選択したもののみ表示。未選択なら全件）+ 数量/単価の範囲。
@@ -160,19 +136,24 @@ export default function InventoryPage() {
   const [priceMax, setPriceMax] = useState("");
   const [conditionFacet, setConditionFacet] = useState<string[]>([]);
   const [unitFacet, setUnitFacet] = useState<string[]>([]);
-  const [filtersLoaded, setFiltersLoaded] = useState(false);
-  // 同じ投稿の行をまとめる（既定 OFF）。設定パネルで切り替え、ユーザー別に永続化。
-  const [mergeSamePost, setMergeSamePost] = useState(false);
   // 「24時間以内」だけ出す（既定 ON）。保存しない（開き直すと ON に戻る。GAS と同じ）。
   const [freshOnly, setFreshOnly] = useState(true);
   const [freshWindowHours, setFreshWindowHours] = useState<number | undefined>(undefined);
   const [showSettings, setShowSettings] = useState(false);
+  const [sharedSettings, setSharedSettings] = useState<InventorySharedSettings>({ hidden_columns: [], custom_conditions: [] });
+  const [settingsError, setSettingsError] = useState("");
+  const [editingConditionId, setEditingConditionId] = useState<string | null>(null);
+  const [conditionDraft, setConditionDraft] = useState<ConditionDraft>(emptyConditionDraft);
+  const [settingsMode, setSettingsMode] = useState<SettingsMode>("list");
+  const [settingsNotice, setSettingsNotice] = useState("");
   const [windowHours, setWindowHours] = useState<number | null | undefined>(undefined);
   // 中分類マスタ（type_master.code → 日本語名）。カテゴリー列を日本語表示するために使う。
   const [tcgTypes, setTcgTypes] = useState<{ code: string; name_ja: string }[]>([]);
   // 種別・並び替えのパネル（design.md 4-3。閲覧ページ InventoryView.tsx の choicePanel と同じ作り）。
   // Drawer は InventoryToolbar.tsx ではなくここ（親のページ）が持つ（表示専用部品の契約を守る）
   const [choicePanel, setChoicePanel] = useState<InventoryChoicePanel>("none");
+  const { hasPermission } = usePermissions();
+  const canManageSettings = hasPermission("inventory.settings.manage");
   const openChoicePanel = (p: "series" | "sort") => setChoicePanel(p);
   const closeChoicePanel = () => setChoicePanel("none");
 
@@ -180,8 +161,8 @@ export default function InventoryPage() {
   // カテゴリーは常にコード順（文字コード昇順）で左から並べる（プルダウン・詳細フィルタ共通）。
   const sortedCategories = useMemo(() => [...categoryFacet].sort(), [categoryFacet]);
   const colVisible = useCallback(
-    (c: string) => !filterEnabled || !hiddenColumns.has(c),
-    [filterEnabled, hiddenColumns],
+    (c: string) => !sharedSettings.hidden_columns.includes(c),
+    [sharedSettings.hidden_columns],
   );
   // 種別の選択肢（design.md 4-3・審査 H3）: 「すべて」＋ MAIN_TCG_CODES（定数3件・常に先頭）＋
   // それ以外の tcgTypes。tcgTypes が空（取得失敗）でも主要3件は必ず出る＝今までのタブと同じ保証。
@@ -218,8 +199,6 @@ export default function InventoryPage() {
 
   // 古い応答で新しい応答を上書きしないための要求番号
   const loadSeqRef = useRef<number>(0);
-  // 最後に保存した（または GET で読んだ）保存内容。同じ内容は PATCH しない。
-  const lastSavedRef = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     const seq = ++loadSeqRef.current;
@@ -231,7 +210,7 @@ export default function InventoryPage() {
       params.set("per_page", String(PER_PAGE));
       params.set("sort", sortField);
       params.set("order", sortDir);
-      params.set("merge_same_post", mergeSamePost ? "true" : "false");
+      params.set("merge_same_post", "false");
       params.set("fresh_only", freshOnly ? "true" : "false");
       if (debouncedQ.trim()) params.set("q", debouncedQ.trim());
       if (category) params.set("category", category);
@@ -273,19 +252,18 @@ export default function InventoryPage() {
         setLoadCount((c) => c + 1);
       }
     }
-  }, [page, sortField, sortDir, activeTab, debouncedQ, category, filterEnabled, mergeSamePost, freshOnly, selectedSupplierIds, hiddenCategories, showConditions, showUnits, showOfferTypes, qtyMin, qtyMax, priceMin, priceMax, t]);
+  }, [page, sortField, sortDir, activeTab, debouncedQ, category, filterEnabled, freshOnly, selectedSupplierIds, hiddenCategories, showConditions, showUnits, showOfferTypes, qtyMin, qtyMax, priceMin, priceMax, t]);
 
   useEffect(() => {
-    if (!filtersLoaded) return;
     void load();
-  }, [load, filtersLoaded]);
+  }, [load]);
 
   useRealtimeRefresh(INVENTORY_TOPICS, () => {
-    if (filtersLoaded) void load();
+    void load();
   }, { debounceMs: refreshDebounceMs });
 
   useExpiryRefresh(nextExpirySeconds, () => {
-    if (filtersLoaded) void load();
+    void load();
   }, expiryJitterMs, loadCount);
 
   // 種別マスタを取得（カテゴリー列の日本語表示用）。
@@ -298,92 +276,20 @@ export default function InventoryPage() {
     return () => { cancelled = true; };
   }, []);
 
-  // 保存済みフィルタを初回ロード（再ログイン後も保持）
+  // 会社共通の設定だけを初回ロードする。個人設定は読まない。
   useEffect(() => {
     let cancelled = false;
     api
-      .get<{
-        enabled: boolean;
-        hidden_supplier_ids: number[];
-        hidden_categories: string[];
-        hidden_columns: string[];
-        show_conditions?: string[];
-        show_units?: string[];
-        show_offer_types?: string[];
-        qty_min?: number | null;
-        qty_max?: number | null;
-        price_min?: number | null;
-        price_max?: number | null;
-        merge_same_post?: boolean;
-      }>("/me/inventory-filters")
-      .then((f) => {
-        if (cancelled) return;
-        setFilterEnabled(!!f.enabled);
-        setHiddenSupplierIds(new Set(f.hidden_supplier_ids ?? []));
-        setHiddenCategories(new Set(f.hidden_categories ?? []));
-        setHiddenColumns(new Set(f.hidden_columns ?? []));
-        setShowConditions(new Set(f.show_conditions ?? []));
-        setShowUnits(new Set(f.show_units ?? []));
-        setShowOfferTypes(new Set(f.show_offer_types ?? []));
-        setQtyMin(f.qty_min != null ? String(f.qty_min) : "");
-        setQtyMax(f.qty_max != null ? String(f.qty_max) : "");
-        setPriceMin(f.price_min != null ? String(f.price_min) : "");
-        setPriceMax(f.price_max != null ? String(f.price_max) : "");
-        setMergeSamePost(f.merge_same_post ?? false);
-        lastSavedRef.current = JSON.stringify(
-          buildFilterPayload({
-            enabled: !!f.enabled,
-            hiddenSupplierIds: new Set(f.hidden_supplier_ids ?? []),
-            hiddenCategories: new Set(f.hidden_categories ?? []),
-            hiddenColumns: new Set(f.hidden_columns ?? []),
-            showConditions: new Set(f.show_conditions ?? []),
-            showUnits: new Set(f.show_units ?? []),
-            showOfferTypes: new Set(f.show_offer_types ?? []),
-            qtyMin: f.qty_min != null ? String(f.qty_min) : "",
-            qtyMax: f.qty_max != null ? String(f.qty_max) : "",
-            priceMin: f.price_min != null ? String(f.price_min) : "",
-            priceMax: f.price_max != null ? String(f.price_max) : "",
-            mergeSamePost: f.merge_same_post ?? false,
-          }),
-        );
-      })
-      .catch(() => { /* デフォルト（全表示）のまま */ })
-      .finally(() => { if (!cancelled) setFiltersLoaded(true); });
+      .get<InventorySharedSettings>("/inventory/shared-settings")
+      .then((settings) => { if (!cancelled) setSharedSettings(settings); })
+      .catch(() => { /* 取得失敗時は全列表示・条件なし */ });
     return () => {
       cancelled = true;
     };
   }, []);
 
-  // フィルタ変更を永続化（初回ロード後のみ・250ms デバウンス）
-  useEffect(() => {
-    if (!filtersLoaded) return;
-    const payload = buildFilterPayload({
-      enabled: filterEnabled,
-      hiddenSupplierIds: hiddenSupplierIds,
-      hiddenCategories: hiddenCategories,
-      hiddenColumns: hiddenColumns,
-      showConditions: showConditions,
-      showUnits: showUnits,
-      showOfferTypes: showOfferTypes,
-      qtyMin, qtyMax, priceMin, priceMax, mergeSamePost,
-    });
-    const serialized = JSON.stringify(payload);
-    if (serialized === lastSavedRef.current) return;
-    const timer = setTimeout(() => {
-      // 送信の直前に記録する（応答待ち中に元の値へ戻されても、戻した内容を必ず送るため）
-      lastSavedRef.current = serialized;
-      void api
-        .patch("/me/inventory-filters", payload)
-        .catch(() => {
-          // 保存失敗は致命でない。記録を消し、次の変更で必ず再送する
-          if (lastSavedRef.current === serialized) lastSavedRef.current = null;
-        });
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [filtersLoaded, filterEnabled, hiddenSupplierIds, hiddenCategories, hiddenColumns, showConditions, showUnits, showOfferTypes, qtyMin, qtyMax, priceMin, priceMax, mergeSamePost]);
 
   // リセット: 検索語・カテゴリー絞り込み・ソートを既定（発売日の早い順）に戻す。
-  // ユーザー別の「詳細フィルタ」（仕入元/列の取捨）は意図的な設定なので保持する。
   const resetAll = () => {
     setSearchQ("");
     setDebouncedQ("");
@@ -503,14 +409,103 @@ export default function InventoryPage() {
     });
     setPage(1);
   };
-  const toggleHiddenColumn = (c: string) => {
-    setHiddenColumns((prev) => {
-      const next = new Set(prev);
-      if (next.has(c)) next.delete(c);
-      else next.add(c);
-      return next;
-    });
+  const saveSharedSettings = async (next: InventorySharedSettings): Promise<boolean> => {
+    setSettingsError("");
+    setSettingsNotice("");
+    try {
+      const saved = await api.put<InventorySharedSettings>("/inventory/shared-settings", next);
+      setSharedSettings(saved);
+      return true;
+    } catch {
+      setSettingsError(t("common.saveError"));
+      return false;
+    }
   };
+  const toggleSharedColumn = async (column: string) => {
+    const hidden = sharedSettings.hidden_columns.includes(column)
+      ? sharedSettings.hidden_columns.filter((value) => value !== column)
+      : [...sharedSettings.hidden_columns, column];
+    const ok = await saveSharedSettings({ ...sharedSettings, hidden_columns: hidden });
+    if (ok) setSettingsNotice(t("inventory.settings.autoSaved"));
+  };
+  // 設定パネルの中の画面を一覧へ戻し、下書きを空にする
+  const backToSettingsList = () => {
+    setSettingsMode("list");
+    setEditingConditionId(null);
+    setConditionDraft(emptyConditionDraft());
+    setSettingsError("");
+  };
+  const closeSettings = () => {
+    setShowSettings(false);
+    backToSettingsList();
+    setSettingsNotice("");
+  };
+  const openCreateCondition = () => {
+    backToSettingsList();
+    setSettingsNotice("");
+    setSettingsMode("create");
+  };
+  const openEditCondition = (condition: InventoryCustomCondition) => {
+    const { id, ...draft } = condition;
+    setEditingConditionId(id);
+    setConditionDraft(draft);
+    setSettingsError("");
+    setSettingsNotice("");
+    setSettingsMode("edit");
+  };
+  const deleteCondition = async (condition: InventoryCustomCondition) => {
+    const ok = await saveSharedSettings({ ...sharedSettings, custom_conditions: sharedSettings.custom_conditions.filter((value) => value.id !== condition.id) });
+    if (ok) setSettingsNotice(t("inventory.customConditions.deleted", { name: condition.name }));
+  };
+  const saveCondition = async () => {
+    const name = conditionDraft.name.trim();
+    if (!name) return;
+    const condition: InventoryCustomCondition = {
+      id: crypto.randomUUID(),
+      ...conditionDraft,
+      name,
+    };
+    const customConditions = editingConditionId
+      ? sharedSettings.custom_conditions.map((value) => value.id === editingConditionId ? { ...condition, id: value.id } : value)
+      : [...sharedSettings.custom_conditions, condition];
+    const ok = await saveSharedSettings({ ...sharedSettings, custom_conditions: customConditions });
+    if (!ok) return;
+    backToSettingsList();
+    setSettingsNotice(t("inventory.customConditions.saved", { name }));
+  };
+  const applyCustomCondition = (id: string) => {
+    const condition = sharedSettings.custom_conditions.find((value) => value.id === id);
+    if (!condition) return;
+    if (condition.supplier_ids.length) setSelectedSupplierIds(condition.supplier_ids.map(String));
+    if (condition.conditions.length) setShowConditions(new Set(condition.conditions));
+    if (condition.price_min !== null) setPriceMin(String(condition.price_min));
+    if (condition.price_max !== null) setPriceMax(String(condition.price_max));
+    if (condition.qty_min !== null) setQtyMin(String(condition.qty_min));
+    if (condition.qty_max !== null) setQtyMax(String(condition.qty_max));
+    if (condition.sort_field && condition.sort_dir) {
+      setSortField(condition.sort_field);
+      setSortDir(condition.sort_dir);
+    }
+    setPage(1);
+  };
+  const inConditionForm = canManageSettings && settingsMode !== "list";
+  const settingsTitle = !inConditionForm
+    ? t("inventory.settings.title")
+    : t(settingsMode === "edit" ? "inventory.customConditions.editTitle" : "inventory.customConditions.createTitle");
+  const settingsBack: { onBack: () => void; backLabel: string } | { onBack?: undefined; backLabel?: undefined } =
+    inConditionForm ? { onBack: backToSettingsList, backLabel: t("inventory.customConditions.back") } : {};
+  const settingsFooter =!canManageSettings ? undefined : inConditionForm ? (
+    <InventoryConditionFooter
+      draft={conditionDraft}
+      conditions={sharedSettings.custom_conditions}
+      editingId={editingConditionId}
+      error={settingsError}
+      onCancel={backToSettingsList}
+      onSave={() => void saveCondition()}
+    />
+  ) : settingsNotice || settingsError ? (
+    <InventorySettingsFooter notice={settingsNotice} error={settingsError} />
+  ) : undefined;
 
   return (
     <PageLayout
@@ -527,22 +522,35 @@ export default function InventoryPage() {
         </HeaderButton>
       }
     >
-      <Drawer open={showSettings} onClose={() => setShowSettings(false)} title={t("inventory.settings.title")}>
+      <Drawer
+        open={showSettings}
+        onClose={closeSettings}
+        title={settingsTitle}
+        footer={settingsFooter}
+        {...settingsBack}
+      >
         <div data-testid="inventory-settings-panel">
-          <div>{t("inventory.settings.mergeSamePost")}</div>
-          <p style={{ fontSize: "var(--font-sm)", color: "var(--text-secondary)" }}>
-            {t("inventory.settings.mergeSamePostNote")}
-          </p>
-          <Button
-            variant={mergeSamePost ? "primary" : "secondary"}
-            size="sm"
-            type="button"
-            data-testid="inventory-merge-toggle"
-            aria-pressed={mergeSamePost}
-            onClick={() => { setMergeSamePost((v) => !v); setPage(1); }}
-          >
-            {mergeSamePost ? t("inventory.settings.on") : t("inventory.settings.off")}
-          </Button>
+          {!canManageSettings ? (
+            <p>{t("inventory.settings.sharedDescription")}</p>
+          ) : inConditionForm ? (
+            <InventoryConditionForm
+              draft={conditionDraft}
+              setDraft={setConditionDraft}
+              conditionFacet={conditionFacet}
+              supplierOptions={supplierOptions}
+            />
+          ) : (
+            <InventorySettingsPanel
+              columns={HIDEABLE_COLUMNS}
+              hiddenColumns={sharedSettings.hidden_columns}
+              onToggleColumn={(column) => void toggleSharedColumn(column)}
+              conditions={sharedSettings.custom_conditions}
+              supplierOptions={supplierOptions}
+              onCreate={openCreateCondition}
+              onEdit={openEditCondition}
+              onDelete={(condition) => void deleteCondition(condition)}
+            />
+          )}
         </div>
       </Drawer>
       {error && (
@@ -570,6 +578,8 @@ export default function InventoryPage() {
         supplierOptions={supplierOptions}
         selectedSupplierIds={selectedSupplierIds}
         onSupplierChange={onSupplierChange}
+        customConditions={sharedSettings.custom_conditions}
+        onCustomConditionChange={applyCustomCondition}
         conditionFacet={conditionFacet}
         showConditions={showConditions}
         onConditionChange={onConditionChange}
@@ -587,7 +597,7 @@ export default function InventoryPage() {
         filterActiveCount={filterActiveCount}
       />
 
-      {/* フィルタ ポップアップ（ON/OFF・仕入元・カテゴリー・列の取捨。ユーザー別に永続化） */}
+      {/* フィルタ ポップアップ（モバイルの一時的な絞り込み） */}
       {showFilterPanel && (
         <InventoryFilterPanel
           filterEnabled={filterEnabled}
@@ -600,9 +610,6 @@ export default function InventoryPage() {
           supplierOptions={supplierOptions}
           selectedSupplierIds={selectedSupplierIds}
           onSupplierChange={onSupplierChange}
-          hideableColumns={HIDEABLE_COLUMNS}
-          hiddenColumns={hiddenColumns}
-          toggleHiddenColumn={toggleHiddenColumn}
           conditionFacet={conditionFacet}
           showConditions={showConditions}
           unitFacet={unitFacet}

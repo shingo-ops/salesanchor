@@ -41,6 +41,16 @@ export const API_ERROR_REASON_KEYS: Readonly<Record<string, string>> = {
   invalid_team: "apiError.invalidTeam",
   existing_customer_is_automatic: "apiError.existingCustomerIsAutomatic",
   already_existing_customer: "apiError.alreadyExistingCustomer",
+  "duplicate:own_inventory": "apiError.duplicateOwnInventory",
+  own_inventory_reserved: "apiError.ownInventoryReserved",
+  own_inventory_qty_below_reserved: "apiError.ownInventoryQtyBelowReserved",
+  own_inventory_condition_unknown: "apiError.ownInventoryConditionUnknown",
+  own_inventory_csv_not_csv: "apiError.ownInventoryCsvNotCsv",
+  own_inventory_csv_empty: "apiError.ownInventoryCsvEmpty",
+  own_inventory_csv_too_large: "apiError.ownInventoryCsvTooLarge",
+  own_inventory_csv_not_utf8: "apiError.ownInventoryCsvNotUtf8",
+  own_inventory_csv_changed: "apiError.ownInventoryCsvChanged",
+  own_inventory_csv_has_errors: "apiError.ownInventoryCsvHasErrors",
 };
 
 /** detail が表のコードなら文言キー、そうでなければ null */

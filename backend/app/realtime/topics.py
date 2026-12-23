@@ -19,6 +19,7 @@ TOPIC_TCG_INVENTORY = "tcg.inventory"
 TOPIC_AUTH_LOGIN_REQUEST = "auth.login_request"
 TOPIC_NOTICES = "notices"
 TOPIC_CALENDAR_EVENTS = "calendar.events"
+TOPIC_NOTIFICATION_CHANNELS = "notification.channels"
 
 # 人宛ての話題 → 範囲。人宛ての合図は口の中で publish_user_change により直接送る（書き込みの口の自動合図にはしない）
 USER_TOPICS: dict[str, str] = {
@@ -31,6 +32,9 @@ WRITE_ROUTE_TOPICS: dict[tuple[str, str], tuple[str, str]] = {
     ("POST", "/api/v1/tcg/items/{extraction_item_id}/review-ack"): (TOPIC_TCG_REVIEW, SCOPE_GLOBAL),
     ("POST", "/api/v1/tcg/items/{extraction_item_id}/review-ack/revoke"): (TOPIC_TCG_REVIEW, SCOPE_GLOBAL),
     ("POST", "/api/v1/tcg/items/{extraction_item_id}/value-override"): (TOPIC_TCG_REVIEW, SCOPE_GLOBAL),
+    ("POST", "/api/v1/notification-channels"): (TOPIC_NOTIFICATION_CHANNELS, SCOPE_TENANT),
+    ("DELETE", "/api/v1/notification-channels/{channel_id}"): (TOPIC_NOTIFICATION_CHANNELS, SCOPE_TENANT),
+    ("PATCH", "/api/v1/notification-channels/{channel_id}"): (TOPIC_NOTIFICATION_CHANNELS, SCOPE_TENANT),
 }
 
 # 裏の処理（Celery）が出す topic → 範囲（ADR-1016 決定5）。
@@ -43,6 +47,7 @@ TASK_TOPICS: dict[str, str] = {
 # calendar.events の送り口は services/google_webhook.py の sync_tenant_from_google の 1 か所
 TENANT_TASK_TOPICS: dict[str, str] = {
     TOPIC_CALENDAR_EVENTS: SCOPE_TENANT,
+    TOPIC_NOTIFICATION_CHANNELS: SCOPE_TENANT,  # 送り口は services/notice_room_sync.py の resync_tenant（ADR-1095）
 }
 
 # 在庫表が読む共通の表（public）に書く経路。2xx のとき middleware が tcg.inventory を shared で出す
@@ -285,7 +290,7 @@ NO_SIGNAL_ROUTES: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/leads/{lead_id}/priority-score/recalculate"): _PENDING,
     ("POST", "/api/v1/leads/{master_id}/merge"): _PENDING,
     ("POST", "/api/v1/leads/{master_id}/merge/preview"): _PENDING,
-    ("PATCH", "/api/v1/me/inventory-filters"): _PENDING,
+    ("PUT", "/api/v1/inventory/shared-settings"): _PENDING,
     ("POST", "/api/v1/meta/connect/start"): _PENDING,
     ("DELETE", "/api/v1/meta/connect/{page_id}"): _PENDING,
     ("POST", "/api/v1/meta/data-deletion"): _PENDING,
@@ -294,9 +299,6 @@ NO_SIGNAL_ROUTES: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/note-master/import/preview"): _PENDING,
     ("DELETE", "/api/v1/note-master/{note_id}"): _PENDING,
     ("PATCH", "/api/v1/note-master/{note_id}"): _PENDING,
-    ("POST", "/api/v1/notification-channels"): _PENDING,
-    ("DELETE", "/api/v1/notification-channels/{channel_id}"): _PENDING,
-    ("PATCH", "/api/v1/notification-channels/{channel_id}"): _PENDING,
     ("POST", "/api/v1/orders"): _PENDING,
     ("DELETE", "/api/v1/orders/{order_id}"): _PENDING,
     ("PATCH", "/api/v1/orders/{order_id}"): _PENDING,
@@ -316,6 +318,9 @@ NO_SIGNAL_ROUTES: dict[tuple[str, str], str] = {
     ("PATCH", "/api/v1/orders/{order_id}/shipping"): _PENDING,
     ("POST", "/api/v1/orders/{order_id}/shipping"): _PENDING,
     ("POST", "/api/v1/own-inventory"): _PENDING,
+    ("POST", "/api/v1/own-inventory/import/commit"): _PENDING,
+    ("POST", "/api/v1/own-inventory/import/preview"): _PENDING,
+    ("DELETE", "/api/v1/own-inventory/{own_inventory_id}"): _PENDING,
     ("PATCH", "/api/v1/own-inventory/{own_inventory_id}"): _PENDING,
     ("POST", "/api/v1/own-inventory/{own_inventory_id}/release"): _PENDING,
     ("POST", "/api/v1/own-inventory/{own_inventory_id}/reserve"): _PENDING,

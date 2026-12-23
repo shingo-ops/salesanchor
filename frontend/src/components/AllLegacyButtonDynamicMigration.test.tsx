@@ -13,7 +13,6 @@ const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), del
 vi.mock('../lib/api', () => ({ api }));
 let instance = createInstance();
 const permissions = ['products.update', 'products.create'];
-const filters = (enabled: boolean) => ({ enabled, hidden_supplier_ids: [], hidden_categories: [], hidden_columns: [], show_conditions: [], show_units: [], show_offer_types: [], qty_min: null, qty_max: null, price_min: null, price_max: null });
 function wrap(node: React.ReactNode) { return <I18nextProvider i18n={instance}><MemoryRouter>{node}</MemoryRouter></I18nextProvider>; }
 function expectVariant(node: HTMLElement, variant: 'primary' | 'secondary') { expect(node.classList.contains(`comp-btn--${variant}`)).toBe(true); expect(node.classList.contains('comp-btn--tab')).toBe(false); }
 
@@ -25,17 +24,21 @@ beforeEach(async () => {
 afterEach(() => { cleanup(); queryClient.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('five real-page dynamic Button migrations', () => {
-  it.each([false, true])('Inventory uses enabled=%s independently from expanded state', async (enabled) => {
+  it('Inventory mobile filter button starts off and only changes its expanded state', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: true, media: query, onchange: null,
+      addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn(),
+    }));
     api.get.mockImplementation(async (url: string) => {
       if (url === '/me/permissions') return { permissions };
       if (url === '/products/tcg-types') return [];
-      if (url === '/me/inventory-filters') return filters(enabled);
+      if (url === '/inventory/shared-settings') return { hidden_columns: [], custom_conditions: [] };
       if (url.startsWith('/inventory?')) return { items: [], total: 0, page: 1, per_page: 50 };
       throw new Error(`Unexpected GET ${url}`);
     });
     render(wrap(<InventoryPage />)); const toggle = await screen.findByTestId('inventory-filter-toggle');
-    expectVariant(toggle, enabled ? 'primary' : 'secondary'); expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(toggle); expect(toggle.getAttribute('aria-expanded')).toBe('true'); expectVariant(toggle, enabled ? 'primary' : 'secondary');
+    expect(toggle.classList.contains('comp-btn--ghost')).toBe(true); expect(toggle.getAttribute('aria-pressed')).toBe('false'); expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle); expect(toggle.getAttribute('aria-expanded')).toBe('true'); expect(toggle.getAttribute('aria-pressed')).toBe('false');
   });
 
   it('Products reorder condition changes real-page state and variant', async () => {

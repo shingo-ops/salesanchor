@@ -58,6 +58,8 @@
 - Meta Graph APIのApp購読は`page`と`instagram`だけだった。`whatsapp_business_account`の購読は0件だった。
 - したがって、現在の本番環境にはWhatsApp電話番号、WABA接続、WhatsApp用Webhookのいずれも配線されていない。この確認はGroups APIの利用資格を否定するものではないが、Sales AnchorからGroups APIを呼べる状態ではないことを証明する。
 
+（この節は 2026-12-16 時点の記録。2026-12-22 の状態は §7 が正）
+
 したがって、次は**未確認**であり、Meta認証が済んだ事実から推測してはならない。
 
 1. tenant006の会社番号がOBAかつCloud API番号か。
@@ -69,3 +71,69 @@
 ## 6. 実装開始を止める理由
 
 外部状態が未確認のままDB・API・画面を作ると、グループID、参加者ID、招待失敗、受信Webhookの実データ形式を推測で決めることになる。これは親仕様書の「推測禁止」と、標準ワークフローの不明点プロトコルに反する。Meta側の読取り確認と、下記設計の未決業務ルールを確定するまで実装しない。
+
+## 7. 2026-12-22 の追加確認
+
+### Meta 側の状態（管理用の道具で読み取り）
+
+| 項目 | 結果 |
+|---|---|
+| 会社の専用番号 | PO の承認で1つ登録した。Cloud API への登録まで成功。番号の値はここに書かない |
+| 番号とアカウントのつながり | 一覧では「登録済み」。番号を指定した照会では「送信用のアカウントにつながっていない」と出る。食い違いの原因は未確認。試し送信の前に確かめる |
+| OBA | 未申請。公式の条件に「登録から30日以上」があるため、申請は 2027-01-21 以降 |
+| Webhook | WhatsApp の受け取り先は未設定、購読0件 |
+| アプリ | 開発モード。`whatsapp_business_messaging`・`whatsapp_business_management` は審査未申請 |
+| 支払い方法・システムユーザー | どちらも未設定 |
+
+### 公式資料で確かめたこと
+
+| 事実 | 根拠 |
+|---|---|
+| 招待リンクは作り直すと前のリンクが全部無効になる。作り直さない限り同じリンクを取得できる | Groups API *Group management*「Get and reset group invite link」 |
+| 会社が外した人は、招待リンクではそのグループに入れない | 同「Remove group participants」 |
+| 参加者は1グループ最大8人 | *Groups API*「Quick facts」（Max group participants: 8） |
+| 承認の設定を省くと `auto_approve`（承認なしで参加） | 同「Create group」 |
+| 招待の定型文にはグループの ID を渡す。リンクへは Meta が置き換える | 同「Send group invite link template message」 |
+| 参加・退会・外した時の知らせはある。招待を断った時の知らせは載っていない | *Webhooks for Groups API*（全文を確認） |
+| Meta がグループを止めること・止めを解くことがあり、知らせが来る | 同「group_status_update webhooks」 |
+| グループの文には `group_id` が付く。人は `from_user_id`（BSUID）で見分ける。電話番号は省かれることがある | *Group messaging*「Receive group messages」 |
+
+公式文書: https://developers.facebook.com/documentation/business-messaging/whatsapp/groups/reference ／ https://developers.facebook.com/documentation/business-messaging/whatsapp/groups/webhooks
+
+自分から退会した人が同じリンクで戻れるかは、読んだ範囲に記載が無く未確認。便1の実機で確かめる。
+
+### 今のコード（origin/main `d7171174f`）
+
+- 会話一覧は `meta_messages` をリードごとにまとめて作る（`backend/app/routers/meta_inbox.py:930-985`）。
+- `meta_messages` にグループを表す列は無い（`backend/app/services/tenant.py:1040-1073`）。
+- `lead_channels` は `UNIQUE (platform, external_id)`（`backend/app/services/tenant.py:1076-1085`）。グループの ID をここに入れない（§3 と同じ）。
+- 会話一覧は `messaging.view` の権限だけで開き、担当では絞らない（`backend/app/routers/meta_inbox.py:873`）。`assigned_to` は「新規」の印の判定に使う（同 `:1032`）。
+- 会話一覧の `platform` は `all|messenger|instagram|discord` だけを受け付ける（同 `:876`）。
+- リードには `phone` がある（`backend/app/routers/leads.py:87`）。スタッフにも `phone` がある（`backend/app/schemas/staff.py:132`）。
+
+### 担当が入る道（origin/main `97453a9eb`）
+
+- `leads.assigned_to` に値が入る道は4つ。新規登録（`backend/app/routers/leads.py:429-457`）、更新（同 `:603`、変わったかの判定は `:590-593`）、統合の時の空欄の補い（同 `:3234-3242`）、保管からの復元（`backend/app/routers/archives.py:142-146`。`id` 以外の全列を書き戻すので、新しい id になる。本番で動くかは未確認）。
+- 担当決定の Discord の知らせは、更新の道からだけ呼ばれる（`backend/app/routers/leads.py:770-787`）。新規登録・統合・復元では鳴らない。
+- Discord と Webhook もリードを作るが、`assigned_to` は書かない（`backend/app/discord_gateway/dm_writer.py:140`、`backend/app/discord_gateway/ticket_channel_creator.py:511`、`backend/app/routers/webhook.py:563`・`:664`）。
+- オーナーの判定は `is_tenant_owner`（`backend/app/auth/system_roles.py`）。管理者（admin）は含めない。
+
+## 8. 2026-12-23 の追加確認
+
+### 公式資料で確かめたこと（Meta の WhatsApp 料金とグループ料金の資料）
+
+- 24時間の決まり: グループの誰かが書くと、グループ全体に24時間の窓が開く。閉じている間は定型文だけを送れる。
+- 無料の枠: 会社番号1つにつき月1,000通（定型文以外で、届いた数）。繰り越しは無い。1対1とグループで共用する。グループは届いた人数分だけ減る。定型文は対象外。お客様からの文は無料。
+- 支払い方法が無いと、枠を使い切った後の文は届かない。
+- グループへ送れるのは文字・ファイル・定型文。押しボタン付きの文は送れない。
+- 会社番号へ個別に届いた文は Webhook で受け取れる。スタッフ個人の番号とお客様の個別のやりとりは受け取れない。
+
+公式文書（2026-12-23 に確認）: https://developers.facebook.com/documentation/business-messaging/whatsapp/groups/pricing ／ https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing
+
+### 今のコード（origin/main `159380d66`）
+
+- `leads.assigned_to` は空を許す（`backend/app/services/tenant.py:376`）。新規リードの画面に担当の欄は無い。担当が空のリードの本番件数は未確認。
+- Sales Anchor からの返事は `meta_messages.sent_by_staff_id` に送った人が残る（`backend/app/routers/leads.py:2104`）。今の画面は送った人の名前を出していない。
+- Messenger・Instagram をアプリの外から返した文（`backend/app/routers/webhook.py:765` の `_persist_echo_message`）には、誰が書いたかの記録が無い。
+- 見積書・請求書は PDF を保存するだけで、お客様へ送る機能は無い。`POST /quotes/{id}/send` は状態を変えるだけである（`backend/app/routers/quotes.py:315`）。受信箱に付けられるのは画像だけ（`backend/app/routers/leads.py:2444`）。
+- お客様が開ける請求書の公開ページは無い。PayPal の受け取り用リンクは保存している（`backend/app/routers/invoices.py:1052-1073`）。
