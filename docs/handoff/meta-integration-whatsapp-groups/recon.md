@@ -157,4 +157,5 @@
 - 保管からの復元は `id` 以外を書き戻すので、新しい id になる（`backend/app/routers/archives.py:142-146`）。
 - リードを消すと、`meta_messages.lead_id` は空になり行は残る（`backend/app/services/tenant.py:1043`）。
 - 削除と統合は `leads.delete` の権限が要る（`backend/app/routers/leads.py:798`・`:3261`・`:3281`）。初期の役割ではマネージャーが持ち、営業は持たない（`backend/app/services/tenant.py:69-125`）。
-- スタッフの登録の削除は `staff` の行だけを消し、`leads.assigned_to` を変えない（`backend/app/routers/staff.py:637` の `delete_staff`）。`leads.assigned_to` の列の定義に外部キーは書かれていない（`backend/app/services/tenant.py:376`）。
+- 保管は `archive.manage` の権限が要る（`backend/app/routers/archives.py:74`）。今の画面が使うのは保管の一覧と復元だけで、リードを保管する入口は無い（`frontend/src/pages/archives/ArchivesPage.tsx:17`・`:28`）。
+- スタッフの登録の削除は `staff` の行と副テーブルを消し、`leads.assigned_to` を変えない（`backend/app/routers/staff.py:637` の `delete_staff`）。`leads.assigned_to` の列の定義に外部キーは書かれていない（`backend/app/services/tenant.py:376`）。
