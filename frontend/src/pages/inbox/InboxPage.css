@@ -1910,8 +1910,9 @@ input[type="date"].karte-field-empty:not(:focus)::-webkit-datetime-edit { color:
 
 /* ====== スマホの絞り込みシートの中身（2026-10-13・PO 指定）======
    Sheet 金型（components/Sheet.tsx）の中に入れる選択肢の並び。
-   押す場所は 44px 以上（--size-icon-btn-lg・WCAG 2.5.5）。
-   シート自体はどの画面幅でも同じ見た目なので @media の外に置く
+   選択肢そのもの（押せるピル）は Chip 金型（components/Chip.tsx）へ移管した
+   （PO 決定 2026-12-23・高さ 36px。正本1つ・ADR-144 §4）。ここに残すのは
+   「並び方」だけ。シート自体はどの画面幅でも同じ見た目なので @media の外に置く
    （開くのはスマホだけ＝絞り込みボタンがスマホでしか出ないため）。 */
 .inbox-filter-sheet {
   display: flex;
@@ -1923,29 +1924,6 @@ input[type="date"].karte-field-empty:not(:focus)::-webkit-datetime-edit { color:
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-}
-
-.inbox-filter-sheet-option {
-  min-height: var(--size-icon-btn-lg);
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border);
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  font-size: var(--font-base);
-  font-family: inherit;
-  cursor: pointer;
-  transition: background var(--transition-micro), color var(--transition-micro);
-}
-
-.inbox-filter-sheet-option:hover {
-  background: var(--bg-subtle);
-}
-
-.inbox-filter-sheet-option.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
 }
 
 /* ===== スマホ版・会話一覧ヘッダー新設（第2便・2026-10-13） =====

@@ -21,6 +21,10 @@
   inset: 0;
   background: var(--overlay-bg);
   z-index: var(--z-backdrop);
+  /* 暗幕はタップで閉じるだけで、なぞる操作を受け付ける必要が無い。
+     指でなぞっても背面や自分自身がスクロールしないようにする */
+  touch-action: none;
+  overscroll-behavior: contain;
 }
 
 /* ----------------------------------------------------------------

@@ -14,8 +14,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import "../i18n";
 import { Sheet } from "./Sheet";
+import { __resetBodyScrollLockForTest } from "../hooks/useBodyScrollLock";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  __resetBodyScrollLockForTest();
+});
 
 const panel = () => screen.getByTestId("sheet-panel");
 const overlay = () => document.querySelector(".comp-sheet-overlay");
@@ -109,5 +113,36 @@ describe("Sheet", () => {
     rerender(<Wrapper open={true} />);
     rerender(<Wrapper open={false} />);
     expect(document.activeElement).toBe(outer);
+  });
+
+  it("S10: locks document.body scroll while open and restores it on close", () => {
+    document.body.style.overflow = "";
+    const { rerender } = render(sheet(false, () => undefined));
+    expect(document.body.style.overflow).toBe("");
+
+    rerender(sheet(true, () => undefined));
+    expect(document.body.style.overflow).toBe("hidden");
+
+    rerender(sheet(false, () => undefined));
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  it("S11: two open Sheets share one lock — closing only one keeps the body locked", () => {
+    document.body.style.overflow = "";
+    const resultA = render(sheet(false, () => undefined));
+    resultA.rerender(sheet(true, () => undefined));
+
+    const resultB = render(sheet(false, () => undefined));
+    resultB.rerender(sheet(true, () => undefined));
+
+    expect(document.body.style.overflow).toBe("hidden");
+
+    // 片方だけ閉じてもロックは解けない（参照カウント）
+    resultA.rerender(sheet(false, () => undefined));
+    expect(document.body.style.overflow).toBe("hidden");
+
+    // 2つとも閉じて初めて戻る
+    resultB.rerender(sheet(false, () => undefined));
+    expect(document.body.style.overflow).toBe("");
   });
 });
