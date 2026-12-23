@@ -74,6 +74,7 @@ def test_table_rows_are_read():
         "already_existing_customer",
         # "duplicate:own_inventory" は引用符つきの行なので _ROW に入らない（画面側の突き合わせが確かめる）
         "own_inventory_reserved",
+        "own_inventory_qty_changed",
         "own_inventory_qty_below_reserved",
         "own_inventory_condition_unknown",
         "own_inventory_csv_not_csv",

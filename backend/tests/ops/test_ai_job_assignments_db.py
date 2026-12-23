@@ -397,7 +397,8 @@ def test_h_history_names_fall_back(db):
     from app.services.ai_assignment import change_ai_assignment, list_ai_job_history
 
     c = db.cursor()
-    c.execute(_read(_AI_JOB_SQL))
+    # 変えた記録の一覧は会社の列（便2a で追加）も読むので、本番と同じ順で便2a まで流す
+    _apply_tenant_assignment_chain(db)
     c.execute("INSERT INTO public.users (id, email, full_name) VALUES (1003, 'ai-job-h1@example.test', '担当H')")
     c.execute("INSERT INTO public.users (id, email) VALUES (1004, 'ai-job-h2@example.test')")
     c.execute("INSERT INTO public.users (id, email, full_name) VALUES (1005, 'ai-job-h3@example.test', '担当消える')")
