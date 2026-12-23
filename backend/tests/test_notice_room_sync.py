@@ -563,3 +563,44 @@ def test_blueprint_names_used_only_when_rooms_missing():
     assert _link_rows(build_plan(_tenant_1_blueprint(), _production_roles(), _production_channels(),
                                  _GUILD, [_BOT_ROLE], notice_links=[]))
     assert _TEXT_CAT
+
+
+# ---------------------------------------------------------------- 監査記録に webhook の鍵を入れない
+
+
+@pytest.mark.asyncio
+async def test_patch_url_audit_log_omits_webhook_secret(client, db_session, discord):
+    """URL を変えた監査記録には鍵も URL も入れず、変えたことと webhook の番号だけ残す。DB には新しい URL が入る"""
+    discord.add_room(_HOOK_A, _TOKEN_A, _ROOM_A, _GUILD_OK, "room-a")
+    discord.add_room(_HOOK_B, _TOKEN_B, _ROOM_B, _GUILD_OK, "room-b")
+    await _register_guild(db_session)
+    rid = await _insert(db_session, "room-a", _url(_HOOK_A, _TOKEN_A))
+
+    with patch("app.routers.notifications.record_audit_log", new=AsyncMock()) as audit:
+        resp = await client.patch(f"{_BASE}/{rid}", json={"webhook_url": _url(_HOOK_B, _TOKEN_B)})
+
+    assert resp.status_code == 200, resp.text
+    audit.assert_awaited_once()
+    new_data = audit.await_args.kwargs["new_data"]
+    dumped = json.dumps(new_data)
+    assert _TOKEN_B not in dumped
+    assert "/api/webhooks/" not in dumped
+    assert new_data["webhook_url_changed"] is True
+    assert new_data["webhook_id"] == _HOOK_B
+    assert (await db_session.execute(text("SELECT webhook_url FROM notification_channels WHERE id=:i"),
+                                     {"i": rid})).scalar_one() == _url(_HOOK_B, _TOKEN_B)
+
+
+@pytest.mark.asyncio
+async def test_patch_name_audit_log_shape_is_unchanged(client, db_session, discord):
+    """名前だけの変更の監査記録は今までと同じ形"""
+    discord.add_room(_HOOK_A, _TOKEN_A, _ROOM_A, _GUILD_OK, "old-name")
+    await _register_guild(db_session)
+    rid = await _insert(db_session, "old-name", _url(_HOOK_A, _TOKEN_A))
+
+    with patch("app.routers.notifications.record_audit_log", new=AsyncMock()) as audit:
+        resp = await client.patch(f"{_BASE}/{rid}", json={"channel_name": "new-name"})
+
+    assert resp.status_code == 200, resp.text
+    audit.assert_awaited_once()
+    assert set(audit.await_args.kwargs["new_data"]) == {"channel_name", "id", "tenant_id"}
