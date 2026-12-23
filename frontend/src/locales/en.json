@@ -6843,6 +6843,7 @@
     "alreadyExistingCustomer": "This person is already an existing customer. Please reload the page.",
     "duplicateOwnInventory": "Stock for this product and condition already exists. Open it in the list and change the quantity.",
     "ownInventoryReserved": "This item has reserved stock, so it cannot be deleted. Release the reservation first, then delete it again.",
+    "ownInventoryQtyChanged": "The stock quantity changed while this was open, so nothing was saved. Open it again from the list and check the latest quantity before you edit it.",
     "ownInventoryQtyBelowReserved": "The quantity would be less than the reserved quantity, so it was not saved. Enter at least the reserved quantity, or release the reservation first.",
     "ownInventoryConditionUnknown": "This condition cannot be selected. Reload the page and choose a condition from the list.",
     "ownInventoryCsvNotCsv": "The file could not be read as CSV. Choose a file saved in CSV format.",

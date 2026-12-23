@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../../App";
 import { usePermissions } from "../../hooks/usePermissions";
 import i18n from "../../i18n";
-import { api } from "../../lib/api";
+import { api, ApiError } from "../../lib/api";
 import { queryClient } from "../../lib/query/apiQuery";
 import OwnInventoryPage from "./OwnInventoryPage";
 
@@ -231,7 +231,28 @@ describe("OwnInventoryPage", () => {
     fill("Sales Status", "inactive", drawer);
     fireEvent.click(within(drawer).getByRole("button", { name: "Update" }));
     await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
-    expect(patch).toHaveBeenCalledWith("/own-inventory/5", { physical_qty: 12, status: "inactive" });
+    expect(patch).toHaveBeenCalledWith("/own-inventory/5", {
+      physical_qty: 12, status: "inactive", expected_physical_qty: 10,
+    });
+  });
+
+  it("(5) keeps the drawer and reloads the list when the stock qty changed meanwhile", async () => {
+    const message = i18n.t("apiError.ownInventoryQtyChanged");
+    const get = getSpy();
+    const patch = vi.spyOn(api, "patch").mockRejectedValue(new ApiError(message, 409, "own_inventory_qty_changed"));
+    view();
+    const drawer = await openRow();
+    fill("Physical Qty", "12", drawer);
+    const before = listGets(get);
+    const update = within(drawer).getByRole("button", { name: "Update" });
+    fireEvent.click(update);
+    expect(await within(drawer).findByText(message)).toBeTruthy();
+    await waitFor(() => expect(listGets(get)).toBeGreaterThan(before));
+    expect((within(drawer).getByLabelText("Physical Qty") as HTMLInputElement).value).toBe("12");
+    await waitFor(() => expect((update as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(update);
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
+    expect(patch).toHaveBeenLastCalledWith("/own-inventory/5", { physical_qty: 12, expected_physical_qty: 10 });
   });
 
   it("(6) disables reserve, release and ship while the edit is not saved", async () => {
