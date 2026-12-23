@@ -29,7 +29,7 @@
      省くとブラウザ既定の normal（およそ 1.2）任せになり、高さが 36px ちょうどになるかが
      ブラウザ次第になる。--line-height-tight（1.25）なら
      14.4px × 1.25 ＝ 18px ＋ 上下 padding 16px ＋ 枠 2px ＝ ちょうど 36px に決まる。
-     Button.css:9,16-17 と同じ型。 */
+     Button.css の :9（min-height）と :17（line-height）と同じ型。 */
   line-height: var(--line-height-tight);
   font-family: inherit;
   cursor: pointer;

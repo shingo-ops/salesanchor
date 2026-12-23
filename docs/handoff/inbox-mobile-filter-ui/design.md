@@ -85,7 +85,10 @@ Modal / Drawer にも同じ穴があるが、本便の射程外（別便で PO �
    `.comp-select__control.comp-select--filter` を足す。詳細度 (0,2,0) で、
    モバイルの 44px 床 (0,1,0) に勝たせる。
    `min-height` だけでは 36px にならない（共通ベースの line-height 1.5 で自然な高さが
-   39.6px になり、下限が効かない）ため、`line-height: var(--line-height-tight)` を対で指定する。
+   39.6px になり、下限が効かない）ため、このファイルの他の4種類（karte / header / tabbar / tab）
+   と同じ `min-height: 0` ＋ `height: var(--field-h-md)` ＋ `line-height: normal` の型に揃える。
+   select の高さを数値の line-height で決めた前例がこのリポジトリに無く、
+   Blink が select の line-height を高さに反映しない場合でも確実に 36px になるため。
    この 39.6px という計算は、実機スクショの実測 44.0px（39.6px が 44px の床に
    押し上げられた値）と一致する。独立審査の指摘・2026-12-23。
 

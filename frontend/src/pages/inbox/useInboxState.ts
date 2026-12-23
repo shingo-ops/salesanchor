@@ -338,7 +338,10 @@ export function useInboxState(): UseInboxStateReturn {
   const autoSelectRef = useRef(false);
 
   // ---------------------------------------------------------------------------
-  // カルテパネル開閉（iOSスクロール貫通対策）
+  // カルテパネル開閉（開いている間は背面のスクロールを止める）
+  // 2026-12-23: 旧コメントは「iOSスクロール貫通対策」だったが、body の overflow:hidden は
+  // iOS Safari の背面スクロールを止めない。実際に効くのは Android Chrome で
+  // 書類がツールバー分だけ縦に余る件（frontend/src/hooks/useBodyScrollLock.ts の説明が正本）。
   // ---------------------------------------------------------------------------
   const openKartePanel = useCallback(() => {
     setShowKartePanel(true);
