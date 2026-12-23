@@ -330,6 +330,12 @@ async def update_own_inventory(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="no_fields_to_update",
         )
+    # 行を押さえた後に比べるので、比べてから書くまでに発送は入らない
+    if "physical_qty" in update_data and old_row["physical_qty"] != data.expected_physical_qty:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="own_inventory_qty_changed",
+        )
     if "physical_qty" in update_data and update_data["physical_qty"] < old_row["reserved_qty"]:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

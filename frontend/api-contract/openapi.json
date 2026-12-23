@@ -25919,6 +25919,20 @@
             "description": "状態の名前",
             "title": "Condition"
           },
+          "expected_physical_qty": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "開いた時の在庫数（在庫数を直すときは必須）",
+            "title": "Expected Physical Qty"
+          },
           "note_en": {
             "anyOf": [
               {

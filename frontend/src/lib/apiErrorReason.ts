@@ -43,6 +43,7 @@ export const API_ERROR_REASON_KEYS: Readonly<Record<string, string>> = {
   already_existing_customer: "apiError.alreadyExistingCustomer",
   "duplicate:own_inventory": "apiError.duplicateOwnInventory",
   own_inventory_reserved: "apiError.ownInventoryReserved",
+  own_inventory_qty_changed: "apiError.ownInventoryQtyChanged",
   own_inventory_qty_below_reserved: "apiError.ownInventoryQtyBelowReserved",
   own_inventory_condition_unknown: "apiError.ownInventoryConditionUnknown",
   own_inventory_csv_not_csv: "apiError.ownInventoryCsvNotCsv",

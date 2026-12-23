@@ -274,7 +274,9 @@ async def test_condition_must_be_in_master_options():
 
         # 正本から外れた名前の行は、状態を変えなければ直せる
         await env.sql(f"UPDATE tenant_{_A}.own_inventory SET condition = 'Old name'")
-        kept = await env.client.patch(f"{_URL}/{created['id']}", json={"condition": "Old name", "physical_qty": 8})
+        kept = await env.client.patch(
+            f"{_URL}/{created['id']}", json={"condition": "Old name", "physical_qty": 8, "expected_physical_qty": 5}
+        )
         assert kept.status_code == 200, kept.text
         assert kept.json()["physical_qty"] == 8
 
@@ -287,21 +289,23 @@ async def test_patch_qty_and_delete_respect_reservation():
     async with _env() as env:
         row = (await _create(env)).json()
         url = f"{_URL}/{row['id']}"
-        changed = await env.client.patch(url, json={"physical_qty": 9, "unit_price": "12.50", "status": "sold_out"})
+        changed = await env.client.patch(url, json={
+            "physical_qty": 9, "unit_price": "12.50", "status": "sold_out", "expected_physical_qty": 5,
+        })
         assert changed.status_code == 200, changed.text
         assert (changed.json()["physical_qty"], changed.json()["unit_price"]) == (9, "12.50")
         assert changed.json()["product_name_ja"] == "テスト商品1"
 
-        for body in ({"physical_qty": None}, {"condition": None}, {"status": None}, {"physical_qty": 2147483648}):
+        for body in ({"physical_qty": None}, {"condition": None}, {"status": None}, {"physical_qty": 2147483648, "expected_physical_qty": 9}):
             assert (await env.client.patch(url, json=body)).status_code == 422, body
         assert (await env.client.patch(url, json={"unit_price": "10000000000000"})).status_code == 422
         cleared = await env.client.patch(url, json={"unit_price": None})
         assert cleared.json()["unit_price"] is None
 
         assert (await env.client.post(f"{url}/reserve", json={"qty": 4})).status_code == 204
-        low = await env.client.patch(url, json={"physical_qty": 3})
+        low = await env.client.patch(url, json={"physical_qty": 3, "expected_physical_qty": 9})
         assert (low.status_code, low.json()["detail"]) == (422, "own_inventory_qty_below_reserved")
-        assert (await env.client.patch(url, json={"physical_qty": 4})).status_code == 200
+        assert (await env.client.patch(url, json={"physical_qty": 4, "expected_physical_qty": 9})).status_code == 200
 
         refused = await env.client.delete(url)
         assert (refused.status_code, refused.json()["detail"]) == (409, "own_inventory_reserved")
@@ -459,7 +463,7 @@ async def test_other_tenant_rows_are_invisible():
         exported = _records((await env.client.get(f"{_URL}/export")).content)
         assert [r["product_code"] for r in exported] == ["OI-1"]
         assert (await env.client.get(url)).status_code == 404
-        assert (await env.client.patch(url, json={"physical_qty": 1})).status_code == 404
+        assert (await env.client.patch(url, json={"physical_qty": 1, "expected_physical_qty": 5})).status_code == 404
         assert (await env.client.delete(url)).status_code == 404
         assert await env.rows(_B) == before
 
@@ -533,7 +537,7 @@ async def test_concurrent_reserve_and_edit_keep_reserved_within_stock():
         url = f"{_URL}/{(await _create(env)).json()['id']}"
         reserved, edited = await asyncio.gather(
             env.client.post(f"{url}/reserve", json={"qty": 4}),
-            env.client.patch(url, json={"physical_qty": 3}),
+            env.client.patch(url, json={"physical_qty": 3, "expected_physical_qty": 5}),
         )
         # どちらが先でも、後の方が断られる
         assert (reserved.status_code, edited.status_code) in ((204, 422), (422, 200))
@@ -620,3 +624,79 @@ async def test_concurrent_csv_commits_in_reverse_order_do_not_fail():
         assert sorted(r.status_code for r in responses) == [200, 409], [r.text for r in responses]
         left = await env.sql(f"SELECT product_id, condition FROM tenant_{_A}.own_inventory ORDER BY product_id")
         assert left == [(pid, "Case") for pid in sorted(ids)]
+
+
+async def _create_and_ship_three(env: Env) -> str:
+    """在庫10で作り、3個を引当して発送する（開いた画面は10のまま、実際は7）。"""
+    url = f"{_URL}/{(await _create(env, physical_qty=10)).json()['id']}"
+    assert (await env.client.post(f"{url}/reserve", json={"qty": 3})).status_code == 204
+    assert (await env.client.post(f"{url}/ship", json={"qty": 3})).status_code == 204
+    return url
+
+
+async def _update_audits(env: Env) -> list:
+    return await env.sql(
+        f"SELECT new_data FROM tenant_{_A}.audit_logs "
+        "WHERE table_name = 'own_inventory' AND action = 'update' ORDER BY id"
+    )
+
+
+# (19)
+async def test_stale_qty_edit_is_409_and_writes_nothing():
+    async with _env() as env:
+        url = await _create_and_ship_three(env)
+        before = await _update_audits(env)
+        stale = await env.client.patch(url, json={"physical_qty": 12, "expected_physical_qty": 10})
+        assert (stale.status_code, stale.json().get("detail")) == (409, "own_inventory_qty_changed")
+        assert await _stock(env) == [(7, 0)]
+        assert await _update_audits(env) == before
+
+        fresh = await env.client.patch(url, json={"physical_qty": 12, "expected_physical_qty": 7})
+        assert fresh.status_code == 200, fresh.text
+        assert fresh.json()["physical_qty"] == 12
+        audits = await _update_audits(env)
+        assert len(audits) == len(before) + 1
+        assert "expected_physical_qty" not in str(audits[-1][0])
+
+
+# (20)
+async def test_price_only_edit_after_shipping_keeps_the_shipped_qty():
+    async with _env() as env:
+        url = await _create_and_ship_three(env)
+        priced = await env.client.patch(url, json={"unit_price": "100"})
+        assert priced.status_code == 200, priced.text
+        assert await _stock(env) == [(7, 0)]
+
+
+# (21)
+async def test_qty_edit_requires_expected_qty():
+    async with _env() as env:
+        url = f"{_URL}/{(await _create(env)).json()['id']}"
+        for body in ({"physical_qty": 8}, {"physical_qty": 8, "expected_physical_qty": None}):
+            assert (await env.client.patch(url, json=body)).status_code == 422, body
+        assert await _stock(env) == [(5, 0)]
+        alone = await env.client.patch(url, json={"expected_physical_qty": 5})
+        assert (alone.status_code, alone.json()["detail"]) == (400, "no_fields_to_update")
+
+
+# (22)
+async def test_concurrent_ship_and_stale_edit_never_lose_the_shipment():
+    async with _env() as env:
+        url = f"{_URL}/{(await _create(env)).json()['id']}"
+        assert (await env.client.post(f"{url}/reserve", json={"qty": 2})).status_code == 204
+        shipped, edited = await asyncio.gather(
+            env.client.post(f"{url}/ship", json={"qty": 2}),
+            env.client.patch(url, json={"physical_qty": 8, "expected_physical_qty": 5}),
+        )
+        outcome = (shipped.status_code, edited.status_code, await _stock(env))
+        assert outcome in ((204, 409, [(3, 0)]), (204, 200, [(6, 0)])), outcome
+
+
+# (23)
+async def test_stale_qty_is_reported_before_the_reservation_check():
+    async with _env() as env:
+        url = f"{_URL}/{(await _create(env)).json()['id']}"
+        assert (await env.client.post(f"{url}/reserve", json={"qty": 4})).status_code == 204
+        response = await env.client.patch(url, json={"physical_qty": 3, "expected_physical_qty": 6})
+        assert (response.status_code, response.json().get("detail")) == (409, "own_inventory_qty_changed")
+        assert await _stock(env) == [(5, 4)]
