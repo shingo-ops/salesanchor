@@ -431,6 +431,7 @@ def run_guard(
     event: Mapping[str, Any],
     owner: str,
     timeout: float,
+    extra_args: Sequence[str] = (),
 ) -> None:
     if not path.is_file():
         raise Denied(f"Required shared guard is unavailable: {path}")
@@ -438,7 +439,7 @@ def run_guard(
     environment["TERM_SESSION_ID"] = owner
     try:
         result = subprocess.run(
-            [interpreter, str(path)],
+            [interpreter, str(path), *extra_args],
             input=json.dumps(event),
             text=True,
             stdout=subprocess.PIPE,
@@ -757,6 +758,7 @@ def process_event(
         ensure_started_and_claimed(config, context, owner, mutation=False)
         run_guard(config.worktree_only_guard, "bash", converted, owner, config.timeout_seconds)
         run_guard(config.worktree_access_guard, "bash", converted, owner, config.timeout_seconds)
+        run_guard(config.cw_guard, sys.executable, converted, owner, config.timeout_seconds, ("--only", "CW08"))
         command = converted.get("tool_input", {}).get("command")
         if not isinstance(command, str):
             raise Denied("Bash command must be a string.")

@@ -1,0 +1,75 @@
+CARD-CODEX-CLI-PARITY-IMPL-09
+読んだ節: docs/handoff/design-partner-card-ops/guards/00-common.md の 0.共通（cd始まり・1手順1コマンド・上限付き出力・commit後の git log 確認・プレースホルダなし）を照合済み
+
+受領確認
+  最初の応答で「受領。」と1行返してから開始する。
+
+停止時の報告
+  失敗した手順の番号と、画面に出たエラー出力の全文を Bash の printf で出してから停止する。
+  見張りに止められたら言い換えず、BLOCKED: で始まる1行を printf で出して停止する。
+  設計に書いていないことを決める必要が出たら、NEEDS_DECISION: で始まる1行を printf で出して停止する。
+
+前提
+  承認: PO 2026-12-23「2」（確かめを飛ばす指定も止める。設計から合流まで）。マージ前の審査役の3回目の指摘の直し（ヒアドキュメントの本文）。
+  正本: origin/release/codex-cli-parity-3 の docs/handoff/codex-cli-parity/design.md の §12-6（F18・F19、G1d、K13d・K14d）。書く前に §12-4・§12-5・§12-6 を全部読む。
+  触ってよい場所: tools/codex-cli/pre_tool_use_guard.py、tools/codex-cli/tests/test_guard_skip_checks.py の2つだけ。
+  触らない場所: tools/codex-cli/adapter.py、salesanchor.rules、hooks.global.json、hooks.repo.json、install.sh、permit_bridge.py、ほかの全部。
+  書き込みは Edit と Write の道具だけで行う。Bash では python・sed・awk・tee・heredoc・cat >>・> や >> のリダイレクトでファイルを作ったり足したりしない。
+
+手順0
+  cd /home/user/salesanchor && bash scripts/new-worktree.sh release/codex-cli-parity-3-impl9
+
+手順1
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl9 && git fetch origin release/codex-cli-parity-3
+
+手順2
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl9 && git merge origin/release/codex-cli-parity-3 --no-edit
+
+手順3
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl9 && grep -c "^### 12-6\." docs/handoff/codex-cli-parity/design.md
+
+期待する出力の説明
+  手順3は 1 であること。0 なら停止する。
+
+直す物
+  (1) pre_tool_use_guard.py に定数 HEREDOC_START = re.compile(r"(?<!<)<<(-?)[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2") と関数 strip_heredocs(command: str) -> str を足す。中身は §12-6 G1d のとおり:
+      見つけた所の後ろの最初の改行の位置を eol とする（改行が無ければ残りをそのまま返す）。
+      eol の次の行から1行ずつ見て、行の全体が区切りの語（group(3)）と同じ行を閉じの行とする。group(1) が "-" のときは行頭のタブを外して比べる。
+      閉じの行が見つかったら、command の「eol より前」を残し、閉じの行の末尾（その行の改行の位置、最後の行なら文字の末尾）から後ろへ探しを続ける。eol から閉じの行の末尾までは捨てる。
+      閉じの行が見つからなければ、そこから後ろは何も変えずに返す。
+      見つからなくなるまで前から順に繰り返す。
+  (2) skips_checks の一番先頭（§12-5 G1c の2つの置き換えより前）で command = strip_heredocs(command) とする。ほかの処理は変えない。
+  (3) evaluate・process・main・deny_output・segment_skips_checks・adapter.py は変えない。
+  (4) tests/test_guard_skip_checks.py: K13 の並びの最後に §12-6 K13d の3個を、K14 の並びの最後に K14d の5個を、設計の表に書いた Python の文字のとおりに足す（"\n" と "\t" は Python の文字の中の改行とタブ。K14d の1個目と3個目はバッククォートを含む）。ほかの試験は変えない。
+
+手順4
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl9 && python3 -m pytest -q tools/codex-cli/tests 2>&1 | tail -8
+
+期待する出力の説明
+  手順4は落ちた件数が 0 で、通った件数が前の75件より8件多い83件であること。1件でも落ちたら停止する。
+
+手順5
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl9 && git diff --stat
+
+期待する出力の説明
+  手順5は触ってよい2つだけが出ること。ほかが出たら停止する。
+
+手順6
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl9 && git add tools/codex-cli/pre_tool_use_guard.py tools/codex-cli/tests/test_guard_skip_checks.py
+
+手順7
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl9 && git commit -m "fix: ヒアドキュメントの本文を命令として読まない（設計 12-6）"
+
+手順8
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl9 && git log --oneline -1
+
+手順9
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl9 && git push origin HEAD:release/codex-cli-parity-3
+
+手順10
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl9 && git ls-remote origin release/codex-cli-parity-3
+
+完了の報告
+  pytest の通った件数と落ちた件数、手順8の行、手順10の値を printf で出し、最後の行を DONE: で始める。PR は作らない。
+
+END OF CARD
