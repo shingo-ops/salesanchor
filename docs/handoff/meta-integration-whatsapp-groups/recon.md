@@ -161,4 +161,4 @@
 - スタッフの登録の削除は `staff` の行と副テーブルを消し、`leads.assigned_to` を変えない（`backend/app/routers/staff.py:637` の `delete_staff`）。`leads.assigned_to` の列の定義に外部キーは書かれていない（`backend/app/services/tenant.py:376`）。
 - スタッフの更新（`backend/app/routers/staff.py:549` の `PATCH /staff/{staff_id}`）では、状態（`backend/app/schemas/staff.py:102` の `status`）だけを変えられる。削除とは別の操作である。
 - 担当者に指定できる人の確認は `public.users` を見るだけで、`staff` の行があるかは見ない（`backend/app/services/tenant_users.py:9-18`。呼び出しは `backend/app/routers/leads.py:415`・`:518`）。
-- 初期の役割のうち、オーナーは全権限、システム管理者は `system.manage` 以外の全権限を持つので、どちらも `leads.delete` を含む（`backend/app/services/tenant.py:55`・`:64`）。
+- 初期の役割のうち、オーナーは全権限、システム管理者は `system.manage` 以外の全権限を持つので、どちらも `leads.delete` を含む（`backend/app/services/tenant.py:56`・`:65`）。
