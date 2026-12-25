@@ -255,6 +255,25 @@ describe("AiJobsSection", () => {
     expect(within(tenantRow("Company 2")).getByText(L("usesGlobal", { models }))).toBeTruthy();
   });
 
+  it("warns on both rows when two companies use the same ChatGPT account, and says when it cannot check", async () => {
+    mockGets(undefined, [
+      tenant(1, "codex", { account: "own", account_duplicated: true }),
+      tenant(4, "codex", { account: "own", account_duplicated: true }),
+      tenant(5, "codex", { account: "unknown" }),
+    ]);
+    view();
+    await screen.findByText("Company 1");
+    for (const name of ["Company 1", "Company 4"]) {
+      expect(within(tenantRow(name)).getByText(L("accountDuplicated"))).toBeTruthy();
+    }
+    expect(within(tenantRow("Company 5")).queryByText(L("accountDuplicated"))).toBeNull();
+    expect(within(tenantRow("Company 5")).getByText(L("account.unknown"))).toBeTruthy();
+    for (const lng of ["ja", "en"]) {
+      expect(i18n.exists("analysisRules.dashboard.aiJobs.accountDuplicated", { lng })).toBe(true);
+      expect(i18n.exists("analysisRules.dashboard.aiJobs.account.unknown", { lng })).toBe(true);
+    }
+  });
+
   it.each([
     [new Error("x"), "saveError"],
     [new ApiError("raw", 409, { code: "key_missing" }), "switchRefused"],

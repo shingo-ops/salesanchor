@@ -299,8 +299,9 @@ export const api = {
     request<T>(path, { method: "PUT", body: JSON.stringify(data) }),
   patch: <T>(path: string, data: unknown) =>
     request<T>(path, { method: "PATCH", body: JSON.stringify(data) }),
-  delete: (path: string) =>
-    request<void>(path, { method: "DELETE" }),
+  // 待ち時間は長くかかる口だけ渡す（渡さなければ既定の 25 秒）
+  delete: (path: string, timeoutMs?: number) =>
+    request<void>(path, { method: "DELETE" }, timeoutMs),
   // spec.md v1.1 F2 (Sprint 2)
   getBlob: (path: string) => requestBlob(path),
   postForm: <T>(path: string, body: FormData) => requestForm<T>(path, body),
