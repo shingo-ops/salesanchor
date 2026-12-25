@@ -118,6 +118,10 @@ _REVIEWED: dict[str, tuple[str, str]] = {
         "own_database",
         "db fixture が CREATE DATABASE（:104）。文は拒否の確認で使い捨て DB 内（:638）",
     ),
+    "test_ai_credentials_pg.py::test_company_key_is_the_only_key_across_retry_and_route_switch": (
+        "own_database",
+        "env fixture が CREATE DATABASE した使い捨て DB。行を外すのは env.run（その DB への接続）",
+    ),
     "test_translation_tenant_assignment_pg.py::test_k5_no_assignment_row": (
         "own_database",
         "env fixture が CREATE DATABASE した使い捨て DB。削除は env.run（その DB への接続）",
