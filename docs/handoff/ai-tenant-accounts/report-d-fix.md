@@ -1,23 +1,19 @@
 # 便D の直し（審査の軽い指摘3件）の報告
 
-- 状態: **NEEDS_DECISION**（直し①②③と足す試験は入れた。今ある試験1件が直し③の指示と食い違い、落ちたまま）
-- 枝: `release/ai-tenant-accounts-d-fix`
+- 状態: **DONE**（直し①②③と足す試験を入れた。食い違っていた今ある試験1件は、設計役の決定に従って準備を直し、合格）
+- 枝: `release/ai-tenant-accounts-d-fix2`（`release/ai-tenant-accounts-d-fix` の `bbb669e82` を取り込んだ続き）
 - 起点: `origin/main` = `fcf58dbb0`
 - コードの commit: `60b4f7aad`
 
-## 決めてほしいこと
+## 決定の内容
 
-`frontend/src/pages/integrations/AiAccountsChatgpt.test.tsx` の「開始の失敗 409 login_in_progress は決まった文を出し、生の文は出さない」が落ちる。
+`AiAccountsChatgpt.test.tsx` の「開始の失敗 409 login_in_progress は決まった文を出し、生の文は出さない」が、直し③の指示と食い違って落ちていた。原因は、状態の確かめ（GET）の答えが共通の準備の既定 `{ status: "pending" }` だったこと。
 
-- 原因: この試験は、状態の確かめ（GET）の答えを指定していない。共通の準備の既定は `{ status: "pending" }`。
-- 直し③の指示は「409 で pending なら自社の手続きなので、エラーの文は出さず『取り消す』を出す」。試験は同じ条件で「別のログインの手続きが進行中です」の文が出ることを期待する。両方は満たせない。
-- 指示どおり、今ある試験は直していない。
-- 案（おすすめ）: この試験の 409 の場合だけ、状態の答えを `{ status: "none" }`（他社の手続きの時の答え）にする。確かめる中身（文が出る・生の文が出ない）は変わらない。「409 で pending」の側は、足した試験が見ている。
-- 別の案: 直し③を「409 の時は読まない」に変える。この場合、409 の時は「取り消す」が出ないまま残る。
+設計役の決定: この試験の準備に `statusAnswers = [{ status: "none" }];` を足し、自社の手続きが無い時の答えにする。`expect` の2行と `it.each` の表は変えない。理由のコメントを1行書いた。製品コードとほかの試験は変えていない。準備は `it.each` の共通部分なので、429・502・503 の場合にも同じ答えが使われる。
 
 ## git diff --stat
 
-`git diff --stat=120 origin/main...HEAD` の生出力（この報告の commit の前）。
+`git diff --stat=120 origin/main...HEAD` の生出力（前の回の報告の commit の前。今回は試験ファイルに2行足し、この報告を直した）。
 
 ```
  backend/app/routers/super_admin_ai_jobs.py                 | 16 +++++++++---
@@ -63,11 +59,13 @@
 | 返事が無く pending | 合格 |
 | 返事が無く読めない | 合格 |
 | 状態を読み終わるまで開始のボタンは押せない | 合格 |
-| 開始の失敗 409 login_in_progress は決まった文を出し、生の文は出さない（今ある試験） | **不合格**（上の「決めてほしいこと」） |
+| 開始の失敗 409 login_in_progress は決まった文を出し、生の文は出さない（今ある試験） | 合格（上の「決定の内容」のとおり準備を直した後） |
 
-`npx vitest run src/pages/integrations` の結果: 50 passed, 1 failed（51件）。
+`npx vitest run src/pages/integrations` の結果（今回）: 2ファイル、51 passed（51件）。
 
 ## ほかの確かめ
+
+今回は frontend の `npm ci`・`vitest`・`generate:api-types`・`tsc`・`lint`・`check:all` を流した。backend は変えていないので流していない（ruff・mypy と backend の試験の行は前の回の結果）。
 
 | 確かめ | 結果 |
 |---|---|

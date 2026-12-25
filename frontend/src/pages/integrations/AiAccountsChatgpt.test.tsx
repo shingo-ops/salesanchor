@@ -187,6 +187,8 @@ describe("ChatGPT のカード", () => {
     [502, "login_failed", "aiAccounts.chatgptFailed"],
     [503, "not_ready", "aiAccounts.chatgptNotReady"],
   ])("開始の失敗 %s %s は決まった文を出し、生の文は出さない", async (status, code, key) => {
+    // 開始の失敗の後に状態を1回読むので、自社の手続きが無い時の答えにする
+    statusAnswers = [{ status: "none" }];
     mockApi();
     vi.spyOn(api, "post").mockRejectedValue(new ApiError("raw server text", status, { code }));
     await show();
