@@ -153,7 +153,7 @@ KGI の承認: PO 2026-11-26「1」（5種類すべてを直す設計にする�
 - PR 5992 の1回目の CI でも、同じ形で tenant_964 のぶつかりが出た。
 
 ### 8-2. 両側
-- 読む側: `backend/app/routers/products.py:565-632` の `_check_product_references` は、tenant_数字 のスキーマを全部並べ（:595）、表ごとに有無を調べ（:603）、別の文で SELECT する。調べた後、SELECT の前に別の worker がスキーマを消すと落ちる。
+- 読む側: `backend/app/routers/products.py:565-630` の `_check_product_references` は、tenant_数字 のスキーマを全部並べ（:595）、表ごとに有無を調べ（:603）、別の文で SELECT する。調べた後、SELECT の前に別の worker がスキーマを消すと落ちる。
 - 読む側の試験は `backend/tests/test_products_cross_tenant_fk.py` の2つ。どちらも走査を札なしで呼んでいた。同じファイルの準備と後片付けは `public_bootstrap_lock` の中にある。
 - 消す側: `backend/tests/test_invoice_totals_pg.py:295-302`（tenant_953）と `backend/tests/test_duty_rules_pg.py:147-149`（tenant_964）。どちらも `public_bootstrap_lock` の中で消している。
 - `git grep -n "_check_product_references" -- backend/tests` で、走査を直に呼ぶのはこの2か所だけ。商品の削除の口（API）を通して実 DB で走査する試験が他にあるかは未確認。
