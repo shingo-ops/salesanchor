@@ -27,7 +27,7 @@
 13. `frontend/src/pages/inventory/InventoryPage.tsx`
 14. `frontend/src/features/inventory/inventoryColumns.tsx`・`inventoryFormat.ts`・`InventoryRowDrawer.tsx`
 15. `frontend/src/features/inventory/OwnInventoryRowPane.tsx`（新規）
-16. `frontend/src/locales/ja.json`・`en.json`
+16. `frontend/src/locales/ja.json`・`en.json`・`frontend/scripts/error-text-next-action-baseline.json`（`inventory.distributionOff` の1行を消すだけ）
 17. `frontend/api-contract/openapi.json`（道具で作り直す）
 18. 試験: `backend/tests/test_inventory_distribution_rows.py`・`test_inventory_distribution_rows_pg.py`・`test_own_inventory_pg.py`・`test_realtime_topics.py`・`test_tenant_loop_migration_guard.py`・`backend/tests/ops/test_ai_cloud_views.py`・`backend/tests/test_inventory_sources_pg.py`（新規）、`frontend/src/pages/inventory/` と `frontend/src/features/inventory/` の `*.test.ts(x)`
 
@@ -38,24 +38,57 @@
 ### 2-1. DB
 
 - 移行は `20261223_143700` と同じ形で会社の部屋を回す。`ADD COLUMN IF NOT EXISTS source_kind VARCHAR(10) NOT NULL DEFAULT 'A_own' CONSTRAINT chk_own_inventory_source_kind CHECK (source_kind = 'A_own')`。
-- 続けて design §5 の説明を3つの表に付ける。`obj_description` が同じ文なら飛ばす。`public.analysis_results` と `public.inventory` は無ければ飛ばす。`own_inventory.source_kind` の列にも「在庫の出どころ。A_own=自社在庫。仕入元側は B_feed」と付ける。
-- 戻す移行は列を外すだけ（`DROP COLUMN IF EXISTS`）。先頭に手動だけの注記。
+- 列の追加と説明付けは、別々の DO の塊に分ける（列の追加で取る強い鍵を、説明付けの間も握らないため）。
+- 2つ目の塊で design §5 の説明を3つの表に付ける。`obj_description` が同じ文なら飛ばす。`public.analysis_results` と `public.inventory` は無ければ飛ばす。`own_inventory.source_kind` の列にも「在庫の出どころ。A_own=自社在庫。仕入元側は B_feed」と付ける。
+- 戻す移行は列を外すだけ（`DROP COLUMN IF EXISTS`、CASCADE は使わない）。先頭に手動だけの注記と、流す順を書く: AI 用の窓を外す2本（20261024_100200・20261017_125900）→ この移行 → 窓を作る2本（20261017_130100・20261024_100300）。窓が列を使っているので、順を守らないと止まる。
 - `run_all_migrations.sh` は末尾の並び（`mr_report_summary` の上）に、20261223_143700 と同じ書き方で足す。
-- `tenant.py` は `reserved_qty` などと同じ表の中に、同じ列・同じ制約の名前で足す（`note_en` の後）。
+- `tenant.py` は `reserved_qty` などと同じ表の中に、同じ列・同じ制約の名前で足す（`note_en` の後）。索引の後に、`own_inventory` の表と `source_kind` の列の COMMENT も移行と同じ文で足す。
 - 分類は `('tenant_*','own_inventory',ARRAY['source_kind'],'allow','値の決まり chk_own_inventory_source_kind で値が限られる')`。行数は 1176 → 1177（注記と試験の両方）。tsv も同じ形で足す。
 
 ### 2-2. 自社の行（`inventory_sources.py`）
 
 - 定数 `SOURCE_KIND_OWN = "A_own"`、`SOURCE_KIND_FEED = "B_feed"`、`OWN_SUPPLIER_TOKEN = "own"`。
 - `own_inventory_rows_select()` は、`distribution_final_select_plain()` が出す列と同じ名前・順番・型に、末尾の `source_kind text`・`own_inventory_id integer` を足した SELECT を返す。`FROM own_inventory oi JOIN public.products p` と `LEFT JOIN public.type_master ser`、`WHERE oi.tenant_id = :own_tenant_id AND oi.status = 'active' AND oi.available_qty > 0`。
-- 値: posted_at は ''（元の型に合わせる）、posted_ts は `NULL::timestamptz`、名前は `COALESCE(p.name,'')`・`COALESCE(p.name_en,'')`、condition は oi.condition、数は oi.available_qty、単価は oi.unit_price、note_ja は oi.note_ja、status は `OFFER_TYPE_TO_STATUS["in_stock"]`、provider は ''、ship_ja は ''、supplier_id は NULL、unit_canonical は ''、merged_count は 1、sort_ord は `oi.id`、row_key は `'own-' || oi.id`、extraction_item_ids は空の配列。検索の語は配信行と同じ式。
-- `own_inventory` はスキーマ名を付けずに書く。`source_kind` は列から読む。
+- 列は次の26個をこの順で出す（1〜24 は `_distribution_final_select` と同じ名前と順）。
+
+| 番 | 列 | 式 |
+|---|---|---|
+| 1 | posted_at | `''::text` |
+| 2 | mark | `COALESCE(p.mark, '')` |
+| 3 | japanese_title | `COALESCE(p.name, '')` |
+| 4 | english_title | `COALESCE(p.name_en, '')` |
+| 5 | condition | `oi.condition` |
+| 6 | unit_price | `COALESCE(ROUND(oi.unit_price)::bigint::text, '')` |
+| 7 | quantity | `oi.available_qty::text` |
+| 8 | note_ja | `COALESCE(oi.note_ja, '')` |
+| 9 | status | `OFFER_TYPE_TO_STATUS["in_stock"]` の値を `::text` |
+| 10 | release_date | `COALESCE(p.release_date::text, '')` |
+| 11 | series | `COALESCE(ser.name_ja, '')` |
+| 12 | provider | `''::text` |
+| 13 | search_keywords | 配信行と同じ string_agg の式（`tcg_distribution_svc.py:338`） |
+| 14 | ship_ja | `''::text` |
+| 15 | posted_ts | `NULL::timestamptz` |
+| 16 | row_key | `CONCAT('own-', oi.id)` |
+| 17 | product_id | `oi.product_id` |
+| 18 | supplier_id | `NULL::integer` |
+| 19 | unit_canonical | `''::text` |
+| 20 | price_num | `oi.unit_price` |
+| 21 | qty_num | `oi.available_qty::numeric` |
+| 22 | merged_count | `1` |
+| 23 | sort_ord | `oi.id::bigint` |
+| 24 | extraction_item_ids | `ARRAY[]::text[]` |
+| 25 | source_kind | `'A_own'::text`（定数から作る） |
+| 26 | own_inventory_id | `oi.id` |
+
+- `own_inventory` はスキーマ名を付けずに書く。
+- 一覧の SELECT は `oi.source_kind` を読まない。本番は新しいサーバーへの切替（`.github/workflows/deploy.yml:540`）が移行（同 `:1168`）より先なので、読むと移行が終わるまで全社の在庫表が 500 になる。値は CHECK で1つに決まるので結果は同じ。理由をコードの注記にも1行書く。
 
 ### 2-3. 並びと受け口
 
 - `tcg_result_order.py`: 状態の価値順の式を `condition_rank_sql(column: str) -> str` に切り出し、`result_order_sql()` は `condition_rank_sql("cr.canonical")` を使う。`result_order_sql()` の出力は1文字も変えない（今ある SHA-256 の試験で確かめる）。
 - `_build_inventory_view_sql` に省略できる引数 `own_select: str | None = None` を足す。None のとき、出す SQL は今と同じ。
 - 渡されたとき: `rows_main` を「配信行に `'B_feed'::text`・`NULL::integer` を足したもの UNION ALL own_select」にし、sort_ord を付け直す。順は `pp.release_date DESC NULLS LAST, 商品番号 ASC NULLS LAST, condition_rank_sql(状態の列), 状態の列 COLLATE "C" ASC NULLS LAST, 自社が先, 元の sort_ord`。商品番号は配信行の並びと同じ `products.id`（結合した側）を使う。`rows_plain` にも同じ形で足す（並びの付け直しは要らない）。
+- 自社が先頭になるのは既定の並び（発売日）のとき。単価や数量などの列で並べ替えたときは、同じ商品・同じ状態の中で、自社の行もその列の値の順に入る。`_build_view_order_by` は変えない。
 - 受け口は `tenant_id: int = Depends(get_current_tenant)` を足し、いつも own_select と `own_tenant_id` を渡す。
 - `max_age_hours` が None のとき、即返すのをやめ、配信行を0件にして（age_condition に ` AND FALSE`）自社の行だけ返す。`window_hours` は None のまま。設定が None でも 500 にしない。
 - `_build_view_filters`: `supplier_ids` の CSV に `own` があれば自社の行も通す。`own` だけなら自社だけ。整数も `own` も無ければ今と同じ扱い。`hide_supplier_ids` は `(d.supplier_id IS NULL OR …)` の形にせず、`d.source_kind = 'A_own' OR 今の条件` とする。own_select 無しで `_build_view_filters` を使う今の試験の期待が変わる所は、`own_enabled: bool = False` の引数で分け、受け口だけ True を渡す。
@@ -71,9 +104,9 @@
 
 - 提供者の列: `source_kind === "A_own"` なら `<Badge variant="info" size="sm">` で `t("inventory.ownInventory")`。時刻は出さない。単価が null なら「-」（今ある空の表し方があればそれを使う）。スマホの原文の列は自社の行では何も出さない。
 - 提供者の絞り込み: PC とスマホに渡す選択肢の先頭に `{ value: "own", label: t("inventory.ownInventory") }`。共有の条件を作る2か所には、今までの仕入元だけの選択肢を渡す。
-- `InventoryRowDrawer`: 自社の行なら最初に `OwnInventoryRowPane` を返す（super admin も同じ）。中身は Drawer・Stack・ReadOnlyField・LoadingBlock・Callout だけで組み、値は `useApiQuery` で `GET /own-inventory/{id}` から読む。項目は商品・状態・在庫数・引当済み・利用可能数・単価・備考。ラベルは今ある `ownInventory.*` の鍵を使い、無いものだけ足す。404 は `inventory.rowDrawer.notFound`、ほかの失敗は `inventory.rowDrawer.loadError`。
+- `InventoryRowDrawer`: 自社の行なら最初に `OwnInventoryRowPane` を返す（super admin も同じ）。中身は Drawer・Stack・ReadOnlyField・LoadingBlock・Callout だけで組み、値は `useApiQuery` で `GET /own-inventory/{id}` から読む。項目は商品・状態・在庫数・引当済み・利用可能数・単価・備考。ラベルは今ある `ownInventory.*` の鍵を使い、無いものだけ足す。404 は新しい鍵 `inventory.ownRowNotFound`、ほかの失敗は `inventory.ownRowLoadError`（文は design §5 の表）。
 - 新しい CSS・直書きの色・直書きの文字は使わない。
-- `inventory.ownInventory` と `inventory.distributionOff` は design §5 の表の文にする。
+- 文言は design §5 の表の5つの鍵のとおりにする。`inventory.distributionOff` は失敗の文でなくなるので、`error-text-next-action-baseline.json` からその1行を消す。
 
 ## 3. 試験（今ある試験は消さない・弱めない）
 
@@ -82,12 +115,13 @@
 - (a) active・在庫10・引当3 の行が1行で出て、数は7、`source_kind` は A_own、番号は `own-` に行の id を付けたもの。inactive・sold_out・利用可能0 の行は出ない。
 - (b) `supplier_ids=own` は自社だけ、`own` と仕入元の番号なら両方、仕入元の番号だけなら自社なし。`hide_supplier_ids` に仕入元を入れても自社を残す。
 - (c) 同じ表に会社1と会社2の行を入れ、会社1で読むと会社2の行が0件（superuser の接続で RLS が効かない状態でも0件）。
-- (d) 自社0件のとき、own_select ありと無しで、全部の行の番号の並び・件数・期限・候補が一致。まとめあり・なしの両方。
+- (d) 仕入元の行を、発売日が違う商品2つ・状態2つ・同じ投稿でまとまる組1つを含む6行以上で作る。自社0件で、own_select ありと無しの SQL を流し、行の番号の並び・件数・候補が完全に一致し、期限の秒の差が1以内。まとめあり・なしの両方。
 - (e) 単価 NULL の行で受け口が 200、unit_price は null。最安の印は単価 NULL の行に付かない。
-- (f) 設定 `max_age_hours` が無いとき、自社だけ出て window_hours は null。
+- (f) 自社1行と、いまの時刻に投稿された仕入元1行を入れ、設定 `max_age_hours` を無しにして受け口を呼ぶ。返る行は自社の1行だけ、total は1、window_hours は null。
 - (g) `fresh_only=true` でも自社の行が出る。
-- (h) 同じ商品・同じ状態では自社が先頭。
-- (i) 移行を2回流しても同じ。`source_kind='B_feed'` の挿入は CHECK で落ちる。新しい会社の作り方（bootstrap）と移行の後で、列の型・既定値・制約の名前が一致。3つの表の説明が付く。
+- (h) 既定の並びでは、同じ商品・同じ状態の中で自社が先頭。単価の昇順では単価の値の順に入る。
+- (i) 移行を2回流しても同じ。`source_kind='B_feed'` の挿入は CHECK で落ちる。新しい会社の作り方（bootstrap）と移行の後で、列の型・既定値・制約の名前が一致。3つの表の説明が付き、新しい会社の作り方でも own_inventory の説明が付く。
+- (p) 列 `source_kind` がまだ無い own_inventory でも受け口が 200 を返し、自社の行の source_kind は A_own（切替が移行より先に来る時間の再現）。
 
 ほか
 
@@ -98,12 +132,14 @@
 - (n) 画面: 自社の行を開くと `/own-inventory/{id}` を読み、原文と解析を読まない。
 - (o) 画面: `own.inventory` の合図で一覧を取り直す。
 
-(b)(c)(d)(f) は、条件を一時的に外すと落ちることを1回ずつ確かめ、戻して記録する。
+(b)(c)(d)(f)(p) は、条件を一時的に外すと落ちることを1回ずつ確かめ、戻して記録する。
 
 ## 4. 停止条件と禁止
 
 - このカードに無い変更が要る・行の中身がカードと合わない時は、直さずに `NEEDS_DECISION:` で終える。行番号のずれは記録して続ける。
-- 今ある試験の期待は、行の型に項目が増えた分と、合図の経路の一覧と、分類の行数だけ直してよい。ほかを直さないと通らない時は止まる。
+- 今ある試験の期待は、行の型に項目が増えた分と、合図の経路の一覧と、分類の行数と、次の2つだけ直してよい。ほかを直さないと通らない時は止まる。
+    1. `test_inventory_distribution_rows.py:102` の SHA-256（`_VIEW_SQL_BEFORE`）: 値は変えない。比べる相手を、受け口の SQL から `_build_inventory_view_sql(own_select=None)` が作る SQL に替える（受け口と同じ引数で組み立てる）。加えて、受け口の SQL が fresh_only の指定なしと `fresh_only=False` で同じことも確かめる。`_GOLDEN` は触らない。
+    2. 同 `:235` の「配信設定が無いと空」: 即返しをやめるので、DB の代役が空の結果を返す形にし、`total` 0・`items` 空・`window_hours` null の期待は変えない。
 - PR を作らない。マージしない。本番に接続しない。台帳（active-work.d）を commit しない。
 - Bash に psql の語を書かない。commit 文は Write でファイルに書いて `git commit -F` で流す。git は1命令ずつ流す。
 - 1つの発言は600文字以内にし、長い報告は番号付きに分ける。
@@ -137,7 +173,7 @@
 ## 6. 報告
 
 - 受領確認: 最初に「カード 便1 を受領」と1行書く。
-- 完了報告に手順2〜5 の結果の行と、(a)〜(o) と試験の名前の対応を書く。
+- 完了報告に手順2〜5 の結果の行と、(a)〜(p) と試験の名前の対応を書く。
 - 止まった時は、手順の番号・最後のコマンド・止まった理由の原文を書く。
 - 最後の行は `DONE`、`BLOCKED: 理由`、`NEEDS_DECISION: 内容` のどれか。
 
