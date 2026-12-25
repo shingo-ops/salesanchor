@@ -100,20 +100,35 @@ DOM の形が Sheet・Drawer と Modal で違う。
 
 ## §3 やらないこと
 
-- 金型を通さない独自の暗幕のうち、「もっと」シート（§2-7）以外。実測で9か所ある
-  （`var(--overlay-bg)` を持つ `position: fixed; inset: 0` を数えた。金型3つを除く）:
+- 金型を通さない独自の暗幕のうち、「もっと」シート（§2-7）以外。実測で12か所ある。
+  数え方は `position: fixed` ＋ `inset: 0` を持つ CSS 規則の機械的な列挙（全19件）から、
+  金型3つ（`.comp-modal-overlay` / `.comp-drawer-overlay` / `.comp-sheet-overlay`）、
+  指を通す `pointer-events: none` の `.comp-popover-overlay`・`.sa-modal-wrap`、
+  暗幕ではない `.comp-editor-page`（画面そのもの）・`.sa-splash`（起動画面）を除いたもの:
   `frontend/src/components.css:316 .modal-overlay` /
-  `frontend/src/loading-animations.css:344 .sa-overlay` /
+  `frontend/src/loading-animations.css:344 .sa-overlay`（`pointer-events: none` だが暗幕として数える） /
   `frontend/src/mobile-shell.css:30 .mobile-more-backdrop`（§2-7 で中身側だけ手当て） /
   `frontend/src/topbar.css:138 .user-drawer-backdrop` /
   `frontend/src/features/tcg-analysis-review/supplier-detail-view.css:117 .pmd-backdrop` /
   `frontend/src/features/tcg-distribution/distribution.css:190 .dist-drawer-backdrop` /
   同 `:342 .dist-dialog-backdrop` /
-  `frontend/src/pages/inbox/InboxPage.css:1619 .outbound-translation-overlay` /
-  同 `:1778 .send-guard-overlay`。
-  このうち `role="dialog" aria-modal="true"` の全画面ダイアログで金型を通っていないのは
-  `InboxProfileModal.tsx:73`・`InboxMessageThread.tsx:720`（送信ガード・ADR-143）・同 `:895`・
-  `OutboundTranslationPreview.tsx:84` の4つ。受信箱はスマホの主戦場なので、次の便で扱う（§5 G2）。
+  `frontend/src/pages/inbox/InboxPage.css:936 .karte-overlay` /
+  同 `:1619 .outbound-translation-overlay` /
+  同 `:1778 .send-guard-overlay` /
+  `frontend/src/pages/schedule.css:333 .schedule-popover-backdrop` /
+  同 `:963 .schedule-dialog__backdrop`。
+  前の版は「`var(--overlay-bg)` を持つもの」で数えて9か所としていたが、
+  予定表の2つは `var(--schedule-overlay-scrim)` を使うため原理的に見つからず、
+  受信箱の `.karte-overlay`（`var(--overlay-bg)` を持つ）も数え落としていた
+  （独立審査の指摘・2026-12-25。数え方をトークン名に依存しない形へ直した）。
+  この数え方にも穴がある: CSS を持たず `style` 属性で全画面を覆うものは入らない。
+  実測で1件ある（`frontend/src/pages/inbox/InboxMessageThread.tsx:895-898` の画像ライトボックス）。
+  12か所のうち `.karte-overlay` は `frontend/src/pages/inbox/useInboxState.ts:354` が
+  既に共通フックを直接呼んでおり、背面は止まっている（金型を通っていないだけ）。
+  `role="dialog" aria-modal="true"` の全画面ダイアログで金型にも共通フックにも通っていないのは
+  `InboxProfileModal.tsx:73`（`.modal-overlay`）・`InboxMessageThread.tsx:720`（送信ガード・ADR-143）・
+  同 `:895`（ライトボックス・`style` 属性）・`OutboundTranslationPreview.tsx:84` の4つ。
+  受信箱はスマホの主戦場なので、次の便で扱う（§5 G2）。
 - `frontend/src/components/EditorPage.tsx`（`position: fixed; inset: 0`）。
   これは画面そのものであり、背面に別の画面が無い。
 - 実機での目視確認（ADB が使えないため PO にお願いする）。
@@ -136,10 +151,15 @@ DOM の形が Sheet・Drawer と Modal で違う。
   （`frontend/package.json` の lint-staged）、日本語の文字列リテラルは警告1件で**コミットが止まる**
   （ADR-027 の `local/no-japanese-literal`）。このファイルの既存のテスト名も全て英語。
   日本語名で書いて警告4件で止まることを実測した（2026-12-24）。
-- 各テストの後始末で `__resetBodyScrollLockForTest()` を `cleanup()` の**後**に呼ぶ
-  （`Sheet.test.tsx:19-22` と同じ `afterEach`。モジュール変数の持ち越しを断つ。
-  順番が逆だと、アンマウントによる解放が参照カウントを負に回す）。
-- 退行の確認: Modal / Drawer を使うページの単体テスト（90ファイル）。
+- 各テストの後始末は、**同じ `afterEach` の中で `cleanup()` → `__resetBodyScrollLockForTest()` の順**に
+  呼ぶ（`Sheet.test.tsx:19-22` と同じ形。モジュール変数の持ち越しを断つ）。
+  RTL の自動 cleanup との前後に寄りかからないこと。vitest の既定は `sequence.hooks: "parallel"` で
+  （`node_modules/vitest/dist/chunks/cac.*.js` の既定値。`vitest.unit.config.ts` に指定なし）、
+  hook 同士の前後は保証されないため。なお逆順でも実害は出ない
+  （`useBodyScrollLock.ts:56` の `Math.max(0, lockCount - 1)` が負を防ぐ）が、
+  保証されていない順番を前提にした説明を残さない。
+- 退行の確認: Modal / Drawer を使うページの単体テスト（呼び出し側は重複を除き103ファイル。
+  数え方は `*.test.*` を除いた import 行の grep＝Modal/ConfirmModal 90・Drawer 38）。
   本体ロックはモジュール変数を使うため、アンマウントし損ねたテストが
   `document.body.style.overflow` を hidden のまま次のテストへ持ち越す恐れがある。
   単体テスト全体を流して確かめる。
@@ -169,7 +189,10 @@ DOM の形が Sheet・Drawer と Modal で違う。
   - `scrollbar-gutter` はリポジトリ全体で0件＝横ずれの保険は無い。
   応用として、設計の主張を「PC では何も起きない」で済ませず、`useBodyScrollLock.ts` 側に
   **スクロールバーの幅ぶんの隙間を補う処理**（`window.innerWidth - documentElement.clientWidth` を
-  `body` の右余白に当て、解放時に元へ戻す）を入れて、構造として横ずれを起こさないようにした。
+  `body` の右余白に当て、解放時に元へ戻す）を入れて、**`body` の中身については**構造として
+  横ずれを起こさないようにした。`position: fixed` の要素（暗幕・ドロワーのパネル）は初期包含ブロック
+  基準なので対象外＝スクロールバーが消えたぶん実際に広がる。隙間が出るのは `/login` と `/viewer/` だけで、
+  そこで固定配置なのは「開いた瞬間に出てくる暗幕とパネル」だが、体感上の影響はこの端末では測れていない。
   スマホ・`app-shell` の内側では差が0なので何も起きない。
   スマホで書類がスクロールする理由は `.mobile-shell { min-height: 100dvh }`（`frontend/src/mobile-shell.css:9-13`）
   そのものではなく、高さが決まっていない縦 flex の中で `.mobile-content { flex: 1; overflow-y: auto }`
@@ -197,7 +220,7 @@ DOM の形が Sheet・Drawer と Modal で違う。
 | # | 内容 |
 |---|---|
 | G1 | 金型の暗幕 CSS（`touch-action` / `overscroll-behavior`）に機械の守り手が無い。Sheet・Drawer・Modal の3つとも。画面検査（Playwright）で「暗幕をなぞっても背面の scrollY が変わらない」を測る便を立てる |
-| G2 | 金型を通さない全画面ダイアログ4つ（`InboxProfileModal.tsx:73`・`InboxMessageThread.tsx:720`・同 `:895`・`OutboundTranslationPreview.tsx:84`）に背面固定を広げる。受信箱はスマホの主戦場なので優先。残る暗幕5か所（§3 の一覧）は金型へ寄せる |
+| G2 | 金型を通さない全画面ダイアログ4つ（`InboxProfileModal.tsx:73`・`InboxMessageThread.tsx:720`・同 `:895`・`OutboundTranslationPreview.tsx:84`）に背面固定を広げる。受信箱はスマホの主戦場なので優先。残る暗幕7か所（§3 の12か所から、本便で手当てした「もっと」・既に共通フックを呼んでいる `.karte-overlay`・上のダイアログ3つ分の暗幕を除いたもの）は金型へ寄せる |
 | G4 | iOS Safari は `body { overflow: hidden }` だけでは背面が動く場合があると広く知られている（この端末では実測不能）。Sheet・Drawer は暗幕の `touch-action` が二の矢になるが、**Modal は暗幕に何も入れない判断のため本体ロック一本**。iPhone での実機確認が取れたら、赤なら `position: fixed` 方式を別便で検討する |
 | G3 | 前便からの持ち越し: PO による実機での目視確認（絞り込みシートの背面固定と 36px） |
 

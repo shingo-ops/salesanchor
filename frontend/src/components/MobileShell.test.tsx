@@ -12,7 +12,7 @@
  * 参照: docs/handoff/mobile-responsive/design.md §B-2
  */
 
-import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, act, waitFor, cleanup } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import type { ReactNode } from "react";
@@ -158,8 +158,10 @@ describe("MobileShell", () => {
   });
 
   afterEach(() => {
-    // RTL の自動 cleanup（@testing-library/react の import 時に afterEach 登録済み）の後に呼ぶ。
-    // 順番が逆だと、アンマウントによる解放が参照カウントを負に回す（Sheet.test.tsx と同じ理由）。
+    // 同じ hook の中で cleanup → reset の順に呼ぶ（Modal.test.tsx / Sheet.test.tsx と同じ形）。
+    // hook 同士の前後は vitest の既定（sequence.hooks: "parallel"）では保証されないため、
+    // RTL の自動 cleanup との順番に寄りかからない。
+    cleanup();
     outletState.child = null;
     __resetBodyScrollLockForTest();
   });
