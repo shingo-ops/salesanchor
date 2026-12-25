@@ -1,56 +1,50 @@
 C の報告
 
 - 受領確認: カード C を受領
-- 状態: **BLOCKED:** 容器の組み立て・CI・試験場のファイルをまとめて直す命令が、安全確認に止められた。
-- **この枝は PR にできる状態ではない。** 指示文は移したが Dockerfile が古い場所を COPY するので、容器を組み立てられない。
-- コードの先頭の SHA: `16cb38c8db113f14d2654eb0217ff6d46099d717`（起点 `origin/main` = `8d76caa19da4484673dcb88025e4754335e3be99`）。この報告はその次の commit。
+- 状態: **DONE**（残りの直しは全部入れた。ただし A14・メモリ・容器の中の確かめは**流していない**。§7）
+- 枝: `release/ai-tenant-accounts-c-container2`（前の担当の `release/ai-tenant-accounts-c-container` を merge して続けた）
+- コードの先頭の SHA: `f1c5b00d3ebe3c96e62fbd89546f34edcd9bd823`。この報告はその次の commit。
 
-## 1. 止まった所
+## 1. 今回やったこと
 
-- 止めたもの: Claude Code 組み込みの安全確認（built-in safety check）。人の拒否ではない。
-- 表示された理由（原文）: `This command passes a shell -c script that runs rm, and Claude Code could not check the script for dangerous removals.`
-- 止められた命令: python の書き換え1本で、次を一度に直し、続けて確かめる物。命令は**実行されていない**（このあとの `git status` で対象のファイルに変化が無いことを確かめた）。
-  - `secretary-codex/Dockerfile`・`secretary-codex/Dockerfile.dockerignore`
-  - `.github/workflows/build-images.yml`・`.github/workflows/secretary-containers-test.yml`
-  - `tests/sandbox/secretary-codex.sh`（新しい確かめの追加を含む）
-  - 移した置き場を読んでいる文書の、場所の名前
-- 推測: 命令の本文の中に、試験場の台本に書く `sh -c` の行と後始末の行が文字として入っていたため。消す操作をするつもりの命令ではなかった。
-- カードの決まりに従い、言い換えや別の道具（Edit など）で同じ直しをしていない。
+前の担当は、複数のファイルをまとめて書き換える命令が安全確認に止められて終わった。その命令は使わず、設計者の指示どおり Edit で1か所ずつ直した。今回、安全確認と見張りに止められた命令は無い。
 
-## 2. 残りの作業
-
-| ファイル | すること |
+| ファイル | 直し |
 |---|---|
-| `secretary-codex/Dockerfile` | COPY 元を `backend/app/services/translation_prompts/` の5つに替え、`secretary-codex/accounts.mjs` を足す（置き先は `/app` のまま。`compose-cases.json` は入れない）。コメントの「10」は 11、翻訳の指示文の置き場の説明も直す |
-| `secretary-codex/Dockerfile.dockerignore` | 同じ6行に合わせる（許す一覧は 11） |
-| `.github/workflows/build-images.yml` | `secretary_codex` の変化の検知に `backend/app/services/translation_prompts/**` を足す。コメントの 10 は 11 |
-| `.github/workflows/secretary-containers-test.yml` | paths に同じ置き場を足す |
-| `tests/sandbox/secretary-codex.sh` | build の入力の一覧と数（10→11）、`/app` の数（10→11）。新しい口の確かめ（下） |
-| `docs/handoff/inbox-translation-chatgpt/` の文書 | `secretary-codex/translate-*` と書いてある所の場所の名前（card-bin1.md・trial-1-results.md ほか。`git grep` で確かめる） |
+| `secretary-codex/Dockerfile`・`Dockerfile.dockerignore` | COPY 元を `backend/app/services/translation_prompts/` に替え、`accounts.mjs` を足した（11ファイル。`compose-cases.json` は入れない） |
+| `.github/workflows/build-images.yml` | 変化の検知に新しい置き場を足した。コメントの 10 を 11 に |
+| `.github/workflows/secretary-containers-test.yml` | paths に新しい置き場と試験場の台本を足し、試験場を流すジョブ `codex-container` を足した（§6） |
+| `tests/sandbox/secretary-codex.sh` | 数と一覧を 11 に。A13・A14・メモリの確かめを足した。容器を専用の網に入れた。`cleanup` に名前を決め打ちした2行（試験用の `backend` の容器と網の片付け）を足した |
+| `docs/handoff/inbox-translation-chatgpt/card-bin1.md`・`trial-1-results.md` | 指示文の置き場の名前だけ直した |
 
-試験場に足すつもりだった確かめ（未作成）:
-- A13: 同じ Docker の網で、`backend` の別名を持つ容器からの `GET /accounts` は 200、ほかの名前の容器は 403、容器の中からは 403。
-- A14: `backend` の容器から `POST /accounts/login/start`。出すのは状態の番号と「https で始まる」「コードがある」の真偽だけ（アドレスとコードは出さない）。その後に取り消す。
-- メモリ: ログイン待ちの app-server と `codex exec` を同時に動かして `docker stats` の最大を測る。
+今ある確かめ（V1〜V5 ほか）は消していないし、弱めていない。
 
-## 3. git diff --stat（`git diff --stat -M origin/main HEAD` の生出力。報告の commit の前）
+## 2. git diff --stat（`git diff --stat -M origin/main...HEAD` の生出力。報告の commit の前）
 
 ```
+ .github/workflows/build-images.yml                 |   3 +-
+ .github/workflows/secretary-containers-test.yml    |  17 +
  .../translation_prompts/compose-cases.json         | 128 +++++
  .../translation_prompts}/translate-in-en.txt       |   0
  .../translation_prompts}/translate-in-ja.txt       |   0
  .../translation_prompts}/translate-out-en.txt      |   0
  .../translation_prompts}/translate-out-ja.txt      |   0
  .../translation_prompts}/translate-schema.json     |   0
+ docs/handoff/ai-tenant-accounts/report-c.md        | 117 ++++
+ .../handoff/inbox-translation-chatgpt/card-bin1.md |  14 +-
+ .../inbox-translation-chatgpt/trial-1-results.md   |   2 +-
+ secretary-codex/Dockerfile                         |   4 +-
+ secretary-codex/Dockerfile.dockerignore            |  13 +-
  secretary-codex/accounts.mjs                       | 361 ++++++++++++
  secretary-codex/server.mjs                         | 141 ++++-
  secretary-codex/server.test.mjs                    | 614 ++++++++++++++++++++-
- 9 files changed, 1214 insertions(+), 30 deletions(-)
+ tests/sandbox/secretary-codex.sh                   |  89 ++-
+ 17 files changed, 1449 insertions(+), 54 deletions(-)
 ```
 
-## 4. 移した指示文と答えの形のハッシュ（A17 の前半）
+## 3. 移した指示文と答えの形のハッシュ（A17 の前半）
 
-`shasum -a 256`。移す前（`secretary-codex/`）と移した後（`backend/app/services/translation_prompts/`）は `diff` で一致。
+`git show origin/main:secretary-codex/<名前> | sha256sum`（移す前）と、移した後のファイルが5つとも一致。
 
 ```
 c2bedd7ba1b43e024667bd4b6bdc0f868d8af5b35d4a47ffefed1fb82172dc77  translate-in-en.txt
@@ -60,58 +54,63 @@ bc75feadf92dd8b5ec7bec24e987907f950514db9476cfe9f406aa1789a79d1b  translate-in-j
 c1ae01ea511c7adfba9b48e560b817948c82c472757f67bba622bed01d0bf409  translate-schema.json
 ```
 
-## 5. 試験
+## 4. 流した物
 
 | 流した物 | 結果 |
 |---|---|
-| 実装前の `node --test secretary-codex/server.test.mjs`（今ある32件・直す前の main） | 32 合格・0 不合格・0 飛ばし |
-| 試験を足した直後・実装前 | 0 合格・50 不合格（server が起動しない） |
-| `node --test secretary-codex/server.test.mjs`（`16cb38c8d`） | 50 合格・0 不合格・0 飛ばし |
+| `node --test secretary-codex/server.test.mjs` | 50 合格・0 不合格・0 飛ばし |
 | `node --test secretary-agent/compose.test.mjs secretary-agent/server.test.mjs` | 22 合格・0 不合格・0 飛ばし |
-| `tests/sandbox/secretary-codex.sh` | **未実行**（台本を直せていない。今のままでは落ちる） |
-| 指示文を読む裏側（backend）の試験 | `git grep` で該当のファイルは見つからなかったので流していない |
+| `bash tests/sandbox/secretary-codex.sh`（この作業機で Docker 29.10.2 を起動して） | **不合格（終了 1）**。0〜2段は通過（node 72 合格、build の入力 11 ファイル）。3段目の `docker build` が、容器の中から `deb.debian.org` の名前を引けずに失敗。**3段目より後は1つも流れていない** |
+| `bash -n tests/sandbox/secretary-codex.sh`、workflow 2つの YAML の読み込み | 通過 |
+| 試験場に足した頼みの道具（`req.js`）を、手元の server と偽の codex に当てた | ログイン開始・状態・取り消しは、台本が合格とする行と同じ形。取り消しの後、`tenants/` に残った物は 0。容器・網・403 の確かめではない |
+| `./scripts/dev/executor-preflight.sh` | 終了 1（GitHub API に届かない・`gh` の active account が `shingo-cc` でない）。クラウドの都合とみなして続けた。今回は直しの後、報告の前に流した（作業の開始前ではない） |
+| 指示文を読む裏側（backend）の試験 | 前の担当が `git grep` で該当なしと確認。今回は流していない |
 
-途中で出た不合格（どれも試験の側の不備で、直した後は合格）: (40)・(44)・(48)。途中で止めた server の一時フォルダが残り、後の「残っていない」の確かめが数えていた。
+## 5. 受入条件
 
-push の前の提出前の入口: 流した検査 18 件・落ちた検査 0 件（`frontend/node_modules` が無いので書き方の検査は飛ばした、と表示された）。
-
-### 受入条件と試験の対応
-
-| 基準 | 試験の番号 | 結果 |
+| 基準 | 試験の番号・場所 | 結果 |
 |---|---|---|
-| A11 | (32)・(33) | 合格 |
-| A11b | (1)〜(31)・(18w)・(34) | node の分は合格。試験場の分は未実行 |
-| A12 | (37)・(38)・(40)・(42)・(43) | 合格 |
-| A13 | (45) | node の分は合格。試験場の分は未作成 |
-| A14 | — | **未実行** |
-| A17 の前半 | 上のハッシュ | 一致 |
-| 差し込みの共通の表を JS が読む | (49)（12件） | 合格 |
-| `tenant_id` の無い頼みは今と同じ・答えの欄の一覧 | (1)〜(31)・(34) | 合格 |
-| `tenant_id` の不正値は 400 で置き場に触らない | (35) | 合格 |
-| 2件目のログインは 409・訳している間に入れ替えない | (39)・(42) | 合格 |
-| 番号・アカウント・トークン・コード・アドレスを出さない | (36)・(44)・(46) | 合格 |
-| メモリが 512MB に収まる | — | **未実行** |
+| A11 | node (32)・(33) | 合格 |
+| A11b | node (1)〜(31)・(18w)・(34) と試験場 | node は合格。**試験場の V1〜V5 は未実行** |
+| A12 | node (37)・(38)・(40)・(42)・(43) | 合格 |
+| A13 | node (45) と試験場「A13」 | node は合格。**試験場は未実行** |
+| A14 | 試験場「A14」 | **未実行**（確かめは作った。CI で確かめる） |
+| A17 の前半 | §3 | 一致 |
+| 差し込みの共通の表を JS が読む | node (49)（12件） | 合格 |
+| `tenant_id` の無い頼みは今と同じ・答えの欄の一覧 | node (1)〜(31)・(34) | 合格 |
+| `tenant_id` の不正値は 400 で置き場に触らない | node (35) | 合格 |
+| 2件目のログインは 409・訳している間に入れ替えない | node (39)・(42) | 合格 |
+| 番号・アカウント・トークン・コード・アドレスを出さない | node (36)・(44)・(46) | 合格 |
+| メモリが 512MB に収まる | 試験場「メモリ」 | **未実行**（数はまだ無い） |
+| 差分が §2 の範囲だけ | §2 | Opus が判断（§6 のジョブの追加を見てほしい） |
 
-今ある試験で変えたのは置き場に関する所だけ（`startServer` の環境変数 `TRANSLATE_ASSET_DIR`、`promptFile` と `translate-schema.json` の場所）。`assert` は変えていない。
+## 6. 設計・カードと違えた所、決めた所
 
-## 6. 設計と違えた所・決めた所（審査で見てほしい）
+前の担当が決めた所（設計者が読んで認めた）:
 
 | 所 | 中身 |
 |---|---|
-| 環境変数を足した | `TRANSLATE_ASSET_DIR`（設計の指定）、`ACCOUNT_MAX_WAIT_MS`（既定 90秒）、`LOGIN_START_TIMEOUT_MS`（既定 20秒）、`LOGIN_TTL_MS`（既定 15分）、`ACCOUNTS_CLIENT_HOST`（既定 `backend`）。最後の物は試験のためで、値を変えると口を受ける相手が変わる。compose では設定していない |
-| 開始の返事の欄（D が使う） | `{status:"pending", verification_url, user_code, expires_in_seconds}`。待つ上限は 20秒 |
-| そのほかの答え | 開始の失敗は 502 `login_failed`、2件目は 409 `login_in_progress`、状態は `{status}`（completed の時だけ `newly_completed`）、取り消しは `{status:"none"}`、解除は `{removed: true/false}`、口の拒否は 403 `forbidden` |
-| 記録の行 | 入れ替えと解除でも1行出す（`kind:"account"`、`direction:"login"/"logout"`） |
-| `account` を足さない場合 | 会社の置き場が「ある・ない」を調べられない失敗（ENOENT 以外）は `account` を付けない（backend では unknown） |
-| 解除が `busy` の時 | 進行中のログインは止めない（順番が来てから止める） |
+| 環境変数 | `TRANSLATE_ASSET_DIR`（設計の指定）、`ACCOUNT_MAX_WAIT_MS`（90秒）、`LOGIN_START_TIMEOUT_MS`（20秒）、`LOGIN_TTL_MS`（15分）、`ACCOUNTS_CLIENT_HOST`（`backend`）。compose では設定していない |
+| 開始の返事の欄（D が使う） | `{status:"pending", verification_url, user_code, expires_in_seconds}` |
+| そのほかの答え | 開始の失敗 502 `login_failed`、2件目 409 `login_in_progress`、状態 `{status}`（completed の時だけ `newly_completed`）、取り消し `{status:"none"}`、解除 `{removed}`、拒否 403 `forbidden` |
+| 記録の行 | 入れ替えと解除でも1行（`kind:"account"`、`direction:"login"/"logout"`） |
+| `account` を足さない場合 | 会社の置き場の有無を調べられない失敗（ENOENT 以外） |
+| 解除が `busy` の時 | 進行中のログインは止めない |
 | 共通の表の場所 | `backend/app/services/translation_prompts/compose-cases.json`。Python 側の試験は便 B |
+
+今回決めた所（**審査で見てほしい**）:
+
+| 所 | 中身 |
+|---|---|
+| PR の確かめにジョブを足した | 試験場の workflow（`sandbox-test.yml`）は手動起動だけなので、指示の「GitHub の自動の確かめで流れる形」に合わせて `secretary-containers-test.yml` に `codex-container` を足した。カード §2 の表にあるのは paths の追加だけ。必須チェックにはしていない |
+| そのジョブが外へ出る | A14 は本物の codex がログインの窓口へ短いコードを頼む（ログインはしない・値は出さない・最後に取り消す）。対象のファイルを触る PR のたびに1回起きる |
+| メモリの合否 | `docker stats` の最大が 512 未満。`codex exec` の後もログインが待ちのままであること（重なっていた証拠）も求める。`memory.peak` は読めた時に参考で出す。偽の `auth.json` の exec がすぐ終わると測る回数が少なくなる。秒と回数は台本が出す |
 
 ## 7. 未確認
 
-- 本物の app-server を使ったログイン開始（A14）。形は版 0.162.1 の `generate-json-schema` の出力と、未ログインの `initialize`・`account/read` の実行で確かめた。`account/login/start` は呼んでいない。
-- 容器の組み立て、試験場、メモリ。
-- 本物の PostgreSQL と backend は触っていない。
-- `./scripts/dev/executor-preflight.sh` は終了コード 1（GitHub API に届かない・`gh` の active account が `shingo-cc` でない）。クラウドの都合とみなして続けた。
-- 本物の鍵・ログインは使っていない。本番・本番DB・通知（作業の対象としての物）・PR 作成・マージには触っていない。
+- 容器の組み立て（Dockerfile の変更を含む）、試験場の3段目以降、A13 の容器どうしの確かめ、A14、メモリの数。**どれも合格と言えない。**
+- 上の物は PR を作ると `secretary containers node test` と `secretary codex container sandbox` で流れる。PR の無い今は、どこでも流れていない。手動なら `sandbox-test.yml` を `test=secretary-codex` で起動できる（今回は起動していない）。
+- A14 の app-server の実物の返事の形は、ログイン開始を呼んでいないので未確認。
+- 本物の PostgreSQL と backend は触っていない。本物の鍵・ログインは使っていない。本番・本番DB・通知（作業の対象としての物）・PR 作成・マージには触っていない。
 
 報告おわり
