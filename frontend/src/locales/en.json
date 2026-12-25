@@ -1636,6 +1636,10 @@
     "subtitle": "Manage deal stages and probabilities."
   },
   "inventory": {
+    "ownInventory": "Own stock",
+    "ownRowOpenButton": "View own stock details",
+    "ownRowNotFound": "This own stock item was not found. Reload the inventory table.",
+    "ownRowLoadError": "Could not load your own stock. Please try again.",
     "rowDrawer": {
       "title": "Analysis details",
       "loadError": "Failed to load the analysis result",
@@ -1647,7 +1651,7 @@
       "openButton": "View original text"
     },
     "view": {
-      "subtitle": "Shows suppliers' current offers.",
+      "subtitle": "Shows supplier offers and your own stock together.",
       "searchPlaceholder": "Search by TCG series, mark, title, or supplier",
       "freshOnly": "Last {{hours}} h",
       "searchNameCode": "Search by name or code"
@@ -1807,7 +1811,7 @@
     },
     "mergedCount": "{{count}} rows",
     "windowUnlimited": "Showing offers with no posting time limit.",
-    "distributionOff": "Distribution is turned off, so nothing is shown.",
+    "distributionOff": "Distribution is turned off, so supplier stock is not shown.",
     "noResults": "No matching inventory",
     "pageOf": "Page {{page}} / {{total}} ({{count}} items)",
     "sortAsc": "▲",
