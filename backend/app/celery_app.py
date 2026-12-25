@@ -11,6 +11,11 @@ import os
 from celery import Celery
 from celery.schedules import crontab
 
+from app.log_redaction import install_webhook_log_redaction
+
+# Webhook の URL の鍵を記録に出さない（celery は送り手を import しないので、ここで必ず入れる）
+install_webhook_log_redaction()
+
 CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", "redis://redis:6379/1")
 CELERY_RESULT_BACKEND = os.getenv("CELERY_RESULT_BACKEND", "redis://redis:6379/2")
 
