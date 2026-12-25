@@ -19,7 +19,6 @@ import asyncio
 import json
 import logging
 import os
-import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -28,48 +27,13 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import reset_tenant_context, tenant_table_ref
+from app.log_redaction import install_webhook_log_redaction
 from app.services import encryption
 from app.services.discord_guild_identity import GuildIdentity
 
 logger = logging.getLogger(__name__)
 
-
-_WEBHOOK_URL_TOKEN = re.compile(r"(/webhooks/[^/\s]+/)[^/?\s\"]+")
-_REDACTED_LOGGER_PREFIXES = ("httpx", "httpcore")
-
-
-def _redact_webhook_token(message: str) -> str:
-    return _WEBHOOK_URL_TOKEN.sub(r"\1***", message)
-
-
-def _install_log_redaction() -> None:
-    """httpx / httpcore（子 logger を含む）の記録に出る webhook 実行 URL の token を伏せる。
-
-    logger に付けた Filter は子 logger の記録に効かないため、記録の生成時（LogRecordFactory）に処理する。
-    二重に装着しないよう目印属性で判定する。
-    """
-    previous = logging.getLogRecordFactory()
-    if getattr(previous, "_redacts_webhook_token", False):
-        return
-
-    def factory(*args: Any, **kwargs: Any) -> logging.LogRecord:
-        record = previous(*args, **kwargs)
-        if record.name.startswith(_REDACTED_LOGGER_PREFIXES):
-            # 不正な log 呼び出し（引数の個数違い等）で呼び出し元に例外を投げない。失敗時は記録を変えない
-            try:
-                message = record.getMessage()
-                if "/webhooks/" in message:
-                    record.msg = _redact_webhook_token(message)
-                    record.args = ()
-            except Exception:
-                pass
-        return record
-
-    factory._redacts_webhook_token = True  # type: ignore[attr-defined]
-    logging.setLogRecordFactory(factory)
-
-
-_install_log_redaction()
+install_webhook_log_redaction()
 
 _DISCORD_API_BASE = "https://discord.com/api/v10"
 _TIMEOUT_SEC = 10.0

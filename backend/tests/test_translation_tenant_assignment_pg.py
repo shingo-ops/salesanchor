@@ -25,6 +25,7 @@ from google.genai import types as _genai_types  # noqa: F401
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from app.auth.dependencies import set_tenant_context
 from app.routers import leads as leads_router
 from app.routers import translation as translation_router
 from app.services import codex_agent
@@ -58,6 +59,8 @@ _AFTER_BOOTSTRAP = (
     "20261111_120000_add_codex_secretary_choices.sql",
     "20261117_100100_add_llm_usage_tts_characters.sql",
     "20261223_100000_create_ai_job_tenant_assignments.sql",
+    "20261225_100000_create_tenant_ai_credentials.sql",
+    "20261225_100100_add_llm_usage_billed_to.sql",
 )
 _GEMINI_MODEL = "gemini-3.5-flash-lite"
 _CODEX_MODEL = "gpt-5.6-terra"
@@ -227,6 +230,7 @@ def gemini(monkeypatch):
 
 async def _translate_button(env: _Env, agent: _Agent | None, message_id: str = "in-1", language: str = "ja"):
     s = env.session()
+    await set_tenant_context(s, 1)
     if agent is not None:
         agent.session = s
     return await leads_router.translate_message_endpoint(
@@ -241,6 +245,7 @@ async def _translate_button(env: _Env, agent: _Agent | None, message_id: str = "
 
 async def _preview(env: _Env, agent: _Agent | None, draft: str = "在庫はあります", language: str = "en", lead_id=1):
     s = env.session()
+    await set_tenant_context(s, 1)
     if agent is not None:
         agent.session = s
     return await translation_router.outbound_preview(

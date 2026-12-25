@@ -1,0 +1,29 @@
+実装カード — celery の記録から Webhook の鍵を伏せる（design.md §3・§7）
+
+場所: bash scripts/new-worktree.sh release/httpx-webhook-log-redact で作った場所へ cd し、git switch -C release/httpx-webhook-log-redact origin/release/httpx-webhook-log-redact（cloud/rules.md の決まり）。
+
+触るファイル（この6つだけ）:
+1. backend/app/log_redaction.py（新規）
+   - design.md §3-1 のとおり。中身は backend/app/services/discord_webhook_sender.py:37-69 をそのまま移す。公開名は redact_webhook_token と install_webhook_log_redaction。説明の文は design.md §3-1 の docstring をそのまま使う。
+2. backend/app/services/discord_webhook_sender.py
+   - 37-72 行（_WEBHOOK_URL_TOKEN・_REDACTED_LOGGER_PREFIXES・_redact_webhook_token・_install_log_redaction・72 行の呼び出し）を消す。
+   - import の並びに from app.log_redaction import install_webhook_log_redaction を足し、import のあと（logger = ... の下）に install_webhook_log_redaction() を 1 行置く。
+   - re を使う所が無くなったら import re を消す。ほかの行は触らない。
+3. backend/app/celery_app.py
+   - from celery.schedules import crontab（12 行）の次に from app.log_redaction import install_webhook_log_redaction を足す。
+   - その下に design.md §3-3 のコメントと install_webhook_log_redaction() を足す。ほかは触らない。
+4. backend/app/main.py
+   - _logger = logging.getLogger(__name__)（10 行）の直後に同じ import と呼び出しを足す（E402 が出る場合は、既存の import の並びに置き、呼び出しだけを 10 行の直後に置く）。
+5. backend/app/discord_gateway/main.py
+   - 7-9 行の import の並びに from app.log_redaction import install_webhook_log_redaction を足す。
+   - _setup_logging() の logging.basicConfig(...) の直後に install_webhook_log_redaction() を足す。
+6. backend/tests/test_log_redaction.py（新規）
+   - K1: subprocess.run([sys.executable, "-c", 台本], cwd=backend の絶対パス, env=os.environ のコピー, capture_output=True, text=True)。台本は logging.basicConfig(stream=sys.stdout, level=logging.INFO, format="%(message)s") → import app.celery_app → assert "app.services.discord_webhook_sender" not in sys.modules → logging.getLogger("httpx").info("HTTP Request: POST %s", "https://discord.com/api/webhooks/123/" + 鍵) 。返り値 0・出力に鍵が無い・"/webhooks/123/***" がある。鍵は試験用の作り物の文字列（例 "fake-token-abcdefghijklmnopqrstuvwxyz0123"）。
+   - K2: redact_webhook_token が "https://discord.com/api/webhooks/123/鍵" と "https://discord.com/api/v10/webhooks/123/鍵?wait=true" の両方で鍵を消し、"?wait=true" は残す。
+   - K3: install_webhook_log_redaction() を 2 回呼び、2 回目の前後で logging.getLogRecordFactory() が同じもの。
+
+確かめ: cd backend && python -m pytest tests/test_log_redaction.py tests/test_discord_webhook_sender.py -q --no-cov が全部合格。ruff check を 6 ファイルにかける。
+
+止まる条件: 行番号の中身がカードと違う／既存の試験が落ちる／6ファイル以外を触る必要が出た／celery_app の import で循環 import が起きる → 直さずに BLOCKED: と理由を書いて終わる。
+
+commit 後: git -C <作業場所の絶対パス> push -u origin release/httpx-webhook-log-redact。PR は作らない。最後に DONE と HEAD の番号を書く。

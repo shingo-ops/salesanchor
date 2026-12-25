@@ -15,6 +15,8 @@ export const TRANSLATION_ERROR_CODES = [
   "translation_too_long",
   "translation_failed",
   "translation_budget_exceeded",
+  "translation_key_rejected",
+  "translation_quota",
 ] as const;
 
 /** 表が返し得る文言キーの全部 */
@@ -25,6 +27,8 @@ export const TRANSLATION_ERROR_KEYS = [
   "inbox.translationTooLong",
   "inbox.translationError",
   "inbox.translationBudgetExceeded",
+  "inbox.translationKeyRejected",
+  "inbox.translationQuota",
 ] as const;
 
 export type TranslationErrorKey = (typeof TRANSLATION_ERROR_KEYS)[number];
@@ -45,6 +49,10 @@ export function getTranslationErrorKeyForCode(code: string | null): TranslationE
       return "inbox.translationTooLong";
     case "translation_budget_exceeded":
       return "inbox.translationBudgetExceeded";
+    case "translation_key_rejected":
+      return "inbox.translationKeyRejected";
+    case "translation_quota":
+      return "inbox.translationQuota";
     default:
       return "inbox.translationError";
   }

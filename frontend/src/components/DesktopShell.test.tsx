@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import DesktopShell from "./DesktopShell";
@@ -158,5 +158,30 @@ describe("DesktopShell", () => {
       expect(container.querySelector(".sidebar-expanded")).toBeTruthy();
     });
     expect(sidebar?.classList.contains("sidebar-hover-suppressed")).toBe(false);
+  });
+
+  it("puts the secretary entry under the nav and calls onOpenSecretary once, collapsing the sidebar", () => {
+    const onOpenSecretary = vi.fn();
+    const { container } = render(
+      <MemoryRouter initialEntries={["/"]}>
+        <DesktopShell onOpenSecretary={onOpenSecretary} />
+      </MemoryRouter>,
+    );
+    const footer = container.querySelector(".sidebar-footer");
+    expect(footer).not.toBeNull();
+    const buttons = within(footer as HTMLElement).getAllByRole("button", { name: "secretary.open" });
+    expect(buttons).toHaveLength(1);
+    expect(container.querySelector("nav")!.contains(buttons[0])).toBe(false);
+
+    fireEvent.mouseEnter(container.querySelector("#sidebar-panel")!);
+    expect(container.querySelector(".sidebar-expanded")).toBeTruthy();
+    fireEvent.click(buttons[0]);
+    expect(onOpenSecretary).toHaveBeenCalledTimes(1);
+    expect(container.querySelector(".sidebar-expanded")).toBeNull();
+  });
+
+  it("has no sidebar footer without onOpenSecretary", () => {
+    const { container } = renderDesktopShell();
+    expect(container.querySelector(".sidebar-footer")).toBeNull();
   });
 });

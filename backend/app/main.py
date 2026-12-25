@@ -8,6 +8,9 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 _logger = logging.getLogger(__name__)
+from app.log_redaction import install_webhook_log_redaction
+
+install_webhook_log_redaction()
 
 from app.auth import self_tokens
 from app.auth.dependencies import get_current_tenant, require_super_admin
@@ -26,6 +29,7 @@ from app.middleware.session_guard import SessionGuardMiddleware
 # spec.md v1.2 F9 (Sprint 9): スプレッドシート並走 Phase 切替 admin UI
 from app.routers import (
     admin,
+    ai_accounts,  # ADR-1096 便A: 会社ごとの AI の鍵
     analysis_error_reports,  # ADR-1025 便1: 解析の誤り報告
     analytics,
     archives,
@@ -568,6 +572,11 @@ app.include_router(
 app.include_router(integrations.public_router, prefix="/api/v1", tags=["integrations"])
 app.include_router(
     integrations.router, prefix="/api/v1", tags=["integrations"],
+    dependencies=[Depends(get_current_tenant)],
+)
+# ADR-1096 便A: 会社ごとの AI の鍵（連携の画面「AI アカウント」）
+app.include_router(
+    ai_accounts.router, prefix="/api/v1", tags=["integrations"],
     dependencies=[Depends(get_current_tenant)],
 )
 # ADR-1068: スタッフ招待の管理。/staff/{staff_id} より前に登録する（/staff/join-invites を取り違えないため）
