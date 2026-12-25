@@ -1,6 +1,7 @@
 # design: Modal と Drawer にも背面スクロール固定を入れる
 
 起点 origin/main SHA: eec265fba（前便 PR #5969 のマージコミット）。
+recon: docs/handoff/modal-drawer-scroll-lock/recon.md
 前便の設計: docs/handoff/inbox-mobile-filter-ui/design.md（§5 で「Modal / Drawer への展開」を
 本便送りにしたもの）。
 
@@ -11,10 +12,16 @@ Modal・Drawer を開いている間、スマホで背面（ページ全体）�
 
 ## §1 区分と根拠
 
-区分: B-1（不具合修正）。触るのは `frontend/src/components/` の金型4ファイルとその単体テストのみ。
+区分: B-1（不具合修正）。触る製品コードは8ファイル（`frontend/src/components/` の
+`Modal.tsx` / `Modal.css` / `Drawer.tsx` / `Drawer.css` / `Sheet.css` / `MobileShell.tsx`、
+`frontend/src/hooks/useBodyScrollLock.ts`、`frontend/src/mobile-shell.css`）とその単体テスト4つ。
 危険パス・.sql・正本文書に当たらず、ファイル名に auth/session/permission/payment を含まない。
 画面・API・表・金型を新設しない（前便で作った共通フックを呼ぶだけ）。
 ADR-1015 により、B 区分は KGI・設計の PO 承認なしで PR まで進める。
+
+CSS を触るため ADR-067（デザイントークン強制・ダークモード色規約）の対象でもある。本便で足すのは
+`overscroll-behavior` と `touch-action` の2つのみで、色・px/hex の生の値は追加していない。
+検査は CI の必須チェック「Lint & Dark Mode Check (ADR-067)」が緑であること（この便の CI 実測で緑）。
 
 ### B-1 に必要な「期待値」と「実際の挙動」
 
@@ -228,10 +235,14 @@ DOM の形が Sheet・Drawer と Modal で違う。
 
 PO の作業は2つまで・声でできること。
 
-1. スマホで `app.salesanchor.jp` を開き、次の3つをその場で見る。
-   - 下のタブバーの「もっと」を開いて、**後ろの一覧を指でなぞる** → 後ろが動かない
-   - 会社詳細などで右から出るパネル（Drawer）か確認のポップアップ（Modal）を開いて、同じくなぞる → 動かない
-   - そのまま**2本指で広げる**（拡大できること。前の便で拡大できなくなっていたのを戻したため）
-2. 合否を声で伝える。
+| 基準 | 検証方法 |
+|---|---|
+| 「もっと」シートを開いている間、後ろの一覧を指でなぞっても背面が動かない | PO がスマホで `app.salesanchor.jp` を開いて実機確認（声で合否） |
+| Drawer（右から出るパネル）・Modal（確認のポップアップ）を開いている間も同じく背面が動かない | PO が実機確認（声で合否） |
+| 暗幕の上で2本指で広げると拡大できる（前便で拡大を禁止していたのを戻した） | PO が実機確認（声で合否） |
+| 金型から `useBodyScrollLock` の呼び出しが消えたら赤くなる | `frontend/src/components/Modal.test.tsx`（M14）・`frontend/src/components/Drawer.test.tsx` の1本目。`npm run test:unit` と pre-commit で毎回流れる |
+| 参照カウントを使わない素朴な書き戻しに退行したら赤くなる | `Modal.test.tsx`（M15）・`Drawer.test.tsx` の2本目 |
+| 隙間の補正が「hidden の前に測る」順を保つ | `frontend/src/hooks/useBodyScrollLock.test.tsx` の4本（`clientWidth` を偽装して筋道を測る。実寸は jsdom では測れない） |
+| CI の必須チェックが全部緑 | GitHub Actions（process-artifacts gate ほか） |
 
-機械で測れること（PO の作業は不要）: 上記「維持の仕組み」の単体テスト4本と、CI の必須チェック。
+PO への頼み方: 上の表の実機確認3件をその場で見てもらい、合否を声で伝えてもらう。
