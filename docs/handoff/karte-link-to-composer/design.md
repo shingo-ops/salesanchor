@@ -189,7 +189,7 @@
 
 - 文に「7日」と書かない。期限を決めているのは backend で、Discord の部屋が無い時も同じ文になるため。
 - 触らない範囲は §3-3 と同じ。知らせの部品と CSS も変えない。
-- 画面点検を1件足す。`frontend/AGENTS.md` の「E2E テスト更新ルール」が、`InboxKartePanel.tsx` を変えたら同じ PR で `karte-visual-gate.spec.ts` を更新するよう求めているため（最初の設計では入れ忘れ、審査で見つかった）。
+- 画面点検を1件足す。`frontend/AGENTS.md` の「E2E テスト更新ルール」が、`frontend/src/pages/inbox/InboxKartePanel.tsx` を変えたら同じ PR で `frontend/tests-e2e/karte-visual-gate.spec.ts` を更新するよう求めているため（最初の設計では入れ忘れ、審査で見つかった）。
 
 ### 12-4. 代わりの案
 
