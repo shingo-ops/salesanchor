@@ -271,7 +271,7 @@
 | [ADR-1093](./ADR-1093-ai-dev-tenant001-writer.md) | ADR-1093: AI 用「試験用テナント（tenant_001）だけに書き込める道」— 本物のお客さまの行には DB の権限で届かない書き込み専用の鍵を作る | Proposed | — | — |
 | [ADR-1094](./ADR-1094-phone-secretary-vps-reception.md) | ADR-1094: 電話秘書の受付は本番VPSの容器に置いて固定の住所で受け、端末は「取りに行く」向きだけにし、鍵は端末で「許可」を押すまで出さない | Accepted | — | 2026-11-29 |
 | [ADR-1095](./ADR-1095-notice-room-name-sync.md) | ADR-1095: 知らせの送り先の名前の正本は DB の1か所にし、部屋は Webhook から毎回引いて Discord と両方向ですぐそろえる | Accepted | — | 2026-12-23 |
-| [ADR-1096](./ADR-1096-tenant-ai-accounts.md) | ADR-1096: AI のアカウントは会社ごとに登録でき、登録があればそれだけを使う（API の鍵の正本は DB の1表・月額 ChatGPT のログインは容器の会社ごとの置き場） | Proposed | — | 2026-12-25 |
+| [ADR-1096](./ADR-1096-tenant-ai-accounts.md) | ADR-1096: AI のアカウントは会社ごとに登録でき、登録があればそれだけを使う（API の鍵の正本は DB の1表・月額 ChatGPT のログインは容器の会社ごとの置き場） | Accepted | — | 2026-12-25 |
 
 ## ステータス凡例
 

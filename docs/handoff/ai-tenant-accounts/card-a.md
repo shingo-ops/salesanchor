@@ -58,7 +58,7 @@ mode: handoff
 | `frontend/api-contract/openapi.json`・`frontend/src/api/generated/schema.d.ts` | 道具で作り直す。手で書かない |
 | 表の一覧を持つ試験（`backend/tests/ops/test_ops_case_db.py`・`backend/tests/conftest.py`）と、関係する試験 | 新しい表・列を足す |
 
-触らないもの: `secretary-codex/`・`.github/workflows/build-images.yml`・`backend/app/ops/`・LINE解析・読み上げ・担当の切り替え・`ai_job_choices`。
+触らないもの: `secretary-codex/`・`.github/workflows/build-images.yml`・`backend/app/ops/`・LINE解析・読み上げ・`ai_job_choices`・担当の切り替え（§2 の、全社の行の集計に条件を足す所だけは触る）。
 
 ## 3. 作るものの決まり
 

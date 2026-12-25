@@ -152,7 +152,6 @@ backend/app/services/ai_credentials.py（新設）だけが表に触る。
 ### 4-5. 担当の切り替え（スーパー管理者）
 
 - **全社の行の集計から会社の鍵の行を外す**（`billed_to <> 'tenant'`。便 A）。外さないと、1社の鍵が断られただけで、全社の担当に「ログイン切れ」が付く。`unknown` は容器の不達を見落とさないために残す。会社ごとの集計は変えない。
-
 - **運営の文脈を張る**: `require_super_admin` は会社も運営も文脈を張らない。`tenant_features` と `tenant_ai_credentials` は FORCE RLS なので、そのままだと全社が「印なし・鍵なし」に見える。一覧と切り替えの口は、読む前に `set_operator_context` を張る。切り替えは確定の前に `reset_operator_context`、確定の後の読み直しでもう一度張り、返す前に外す。失敗の時は rollback の後に外す（前例 `backend/app/routers/super_admin_llm_budget.py`）。
 - 全社の担当に openai は選べない（共通の鍵が無い）。全社の切り替えの口は 422 `choice_mismatch` で断り、選択肢の一覧にも出さない。
 - `AiTenantTranslationChangeIn.provider` に `openai` を足す。
