@@ -110,6 +110,8 @@ A の報告
 - 試験: `ops/test_ai_cloud_views.py`（広げた）、`test_translation_tenant_assignment_pg.py`（migration の一覧と会社の文脈の準備）、`test_message_translator.py`・`test_message_translator_usage_ledger.py`（「会社の鍵は未登録」の fixture だけ）、`test_ai_credentials_pg.py`（下の違い参照）、見張りの2ファイル（分類の行を足しただけ）。
 - 画面: `AiAccountsPage.tsx` と試験、`App.tsx`（道 `integrations/ai`）、`ManagementCenterPage.tsx`、`menuPermissions.ts`、`translationError.ts`（合図2つ）、`ja.json`・`en.json`。
 
+- **カード §2 に無いファイル（審査で見てください）**: `scripts/migration-guard/reference-allowlist.tsv`。分類の SQL を変えると、この一覧の sha256 が古くなり push の前の点検（確認 8・全件走査）が落ちます。一覧の決まりどおり sha256 を今の中身に直し、理由の欄に「分類2行追加」を足しました。差分が分類2行と先頭の行数だけであることを読んで確かめています。承認の欄は変えていません。
+
 `.github/workflows/migration-test.yml` は変えていません（CI の土台に `public.tenants`・`public.users`・`llm_usage_events` があるのを読んで判断。CI は流していません）。`models.py`・`conftest.py`・`test_ops_case_db.py` も変更なし（試験は合格）。
 
 ## 設計と違えた所・決めた所
