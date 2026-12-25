@@ -39,8 +39,22 @@ interface AiJob {
   switchable: boolean;
 }
 
+interface AiTenantTranslation {
+  tenant_id: number;
+  tenant_name: string;
+  provider: string;
+  models: AiProviderModel[];
+  login_ok: boolean | null;
+  login_reason: string | null;
+  login_refreshed_at: string | null;
+  last_ok_at: string | null;
+  last_error_code: string | null;
+  last_error_at: string | null;
+}
+
 interface AiJobsResponse {
   jobs: AiJob[];
+  tenants: AiTenantTranslation[];
 }
 
 interface AiProviderModel {
@@ -50,6 +64,8 @@ interface AiProviderModel {
 
 interface AiJobHistoryItem {
   job_key: string;
+  tenant_id: number | null;
+  tenant_name: string | null;
   old: AiProviderModel | null;
   new: AiProviderModel;
   changed_by_name: string | null;
@@ -92,6 +108,16 @@ function formatAt(iso: string | null, t: TFn): string {
   return iso ? formatFetchedAtJst(iso, i18n.language) : t("analysisRules.dashboard.aiJobs.none");
 }
 
+function companyLabel(item: AiJobHistoryItem, t: TFn): string {
+  if (item.tenant_id == null) return t("analysisRules.dashboard.aiJobs.allCompanies");
+  return item.tenant_name ?? t("analysisRules.dashboard.aiJobs.companyId", { id: item.tenant_id });
+}
+
+/** 切り替え先は今の担当の反対（ChatGPT と Gemini の2つだけ） */
+function switchTarget(provider: string): "codex" | "gemini" {
+  return provider === "codex" ? "gemini" : "codex";
+}
+
 function changedByLabel(item: AiJobHistoryItem, t: TFn): string {
   if (item.changed_by_name) return item.changed_by_name;
   if (item.changed_by_id != null) return t("analysisRules.dashboard.aiJobs.userId", { id: item.changed_by_id });
@@ -108,6 +134,8 @@ export function AiJobsSection({ t }: AiJobsSectionProps) {
   const [selected, setSelected] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [tenants, setTenants] = useState<AiTenantTranslation[]>([]);
+  const [switching, setSwitching] = useState<AiTenantTranslation | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -118,6 +146,7 @@ export function AiJobsSection({ t }: AiJobsSectionProps) {
     ])
       .then(([jobsRes, historyRes]) => {
         setJobs(jobsRes.jobs);
+        setTenants(jobsRes.tenants ?? []);
         setHistory(historyRes.items);
       })
       .catch(() => setError(t("analysisRules.dashboard.fetchError")))
@@ -148,6 +177,32 @@ export function AiJobsSection({ t }: AiJobsSectionProps) {
       .put<AiJob>(`/super-admin/ai-jobs/${editing.job_key}`, { choice_id: Number(selected) })
       .then(() => {
         setEditing(null);
+        load();
+      })
+      .catch(() => setSaveError(t("analysisRules.dashboard.aiJobs.saveError")))
+      .finally(() => setSaving(false));
+  };
+
+  const openSwitch = (tenant: AiTenantTranslation) => {
+    setSwitching(tenant);
+    setSaveError(null);
+  };
+
+  const closeSwitch = () => {
+    if (saving) return;
+    setSwitching(null);
+  };
+
+  const saveSwitch = () => {
+    if (!switching) return;
+    setSaving(true);
+    setSaveError(null);
+    api
+      .put<AiTenantTranslation>(`/super-admin/ai-jobs/tenants/${switching.tenant_id}`, {
+        provider: switchTarget(switching.provider),
+      })
+      .then(() => {
+        setSwitching(null);
         load();
       })
       .catch(() => setSaveError(t("analysisRules.dashboard.aiJobs.saveError")))
@@ -219,8 +274,68 @@ export function AiJobsSection({ t }: AiJobsSectionProps) {
     },
   ];
 
+  const tenantColumns: DataTableColumn<AiTenantTranslation>[] = [
+    { key: "tenant_name", header: t("analysisRules.dashboard.aiJobs.colCompany"), ellipsis: true, renderCell: (row) => row.tenant_name },
+    {
+      key: "provider",
+      header: t("analysisRules.dashboard.aiJobs.colTenantAi"),
+      ellipsis: true,
+      renderCell: (row) => row.models.map((m) => choiceLabel(m, t)).join(" / "),
+    },
+    {
+      key: "login_ok",
+      header: t("analysisRules.dashboard.aiJobs.colLogin"),
+      ellipsis: true,
+      renderCell: (row) => {
+        // 容器のログインは ChatGPT の会社だけに出す
+        if (row.login_ok == null) return t("analysisRules.dashboard.aiJobs.none");
+        return row.login_ok ? (
+          <Badge variant="success" size="sm">{t("analysisRules.dashboard.aiJobs.loginOk")}</Badge>
+        ) : (
+          <Badge variant="danger" size="sm">
+            {row.login_reason ? loginReasonLabel(row.login_reason, t) : t("analysisRules.dashboard.aiJobs.loginNg")}
+          </Badge>
+        );
+      },
+    },
+    {
+      key: "action",
+      header: t("analysisRules.dashboard.aiJobs.colAction"),
+      ellipsis: true,
+      renderCell: (row) => (
+        <Button variant="secondary" size="sm" onClick={() => openSwitch(row)}>
+          {t(
+            switchTarget(row.provider) === "codex"
+              ? "analysisRules.dashboard.aiJobs.switchToCodex"
+              : "analysisRules.dashboard.aiJobs.switchToGemini",
+          )}
+        </Button>
+      ),
+    },
+    { key: "last_ok_at", header: t("analysisRules.dashboard.aiJobs.colLastOk"), ellipsis: true, renderCell: (row) => formatAt(row.last_ok_at, t) },
+    {
+      key: "last_error_code",
+      header: t("analysisRules.dashboard.aiJobs.colLastError"),
+      ellipsis: true,
+      renderCell: (row) =>
+        row.last_error_code
+          ? t("analysisRules.dashboard.aiJobs.lastErrorWithAt", {
+              reason: errorCodeLabel(row.last_error_code, t),
+              at: formatAt(row.last_error_at, t),
+            })
+          : t("analysisRules.dashboard.aiJobs.none"),
+    },
+    {
+      key: "login_refreshed_at",
+      header: t("analysisRules.dashboard.aiJobs.colLoginRefreshed"),
+      ellipsis: true,
+      renderCell: (row) => formatAt(row.login_refreshed_at, t),
+    },
+  ];
+
   const historyColumns: DataTableColumn<AiJobHistoryItem>[] = [
     { key: "changed_at", header: t("analysisRules.dashboard.aiJobs.colChangedAt"), renderCell: (row) => formatAt(row.changed_at, t) },
+    { key: "tenant_id", header: t("analysisRules.dashboard.aiJobs.colCompany"), renderCell: (row) => companyLabel(row, t) },
     { key: "job_key", header: t("analysisRules.dashboard.aiJobs.colJob"), renderCell: (row) => jobLabel(row.job_key, t) },
     {
       key: "new",
@@ -244,11 +359,20 @@ export function AiJobsSection({ t }: AiJobsSectionProps) {
         <DataTable columns={jobColumns} data={jobs} rowKey={(row) => row.job_key} emptyState={t("analysisRules.dashboard.aiJobs.none")} />
       </Card>
       <Card variant="container">
+        <div className="analysis-dashboard-section-title">{t("analysisRules.dashboard.aiJobs.tenantTitle")}</div>
+        <DataTable
+          columns={tenantColumns}
+          data={tenants}
+          rowKey={(row) => String(row.tenant_id)}
+          emptyState={t("analysisRules.dashboard.aiJobs.tenantNone")}
+        />
+      </Card>
+      <Card variant="container">
         <div className="analysis-dashboard-section-title">{t("analysisRules.dashboard.aiJobs.historyTitle")}</div>
         <DataTable
           columns={historyColumns}
           data={history}
-          rowKey={(row) => `${row.job_key}:${row.changed_at}`}
+          rowKey={(row) => `${row.tenant_id ?? ""}:${row.job_key}:${row.changed_at}`}
           emptyState={t("analysisRules.dashboard.aiJobs.noHistory")}
         />
       </Card>
@@ -293,6 +417,32 @@ export function AiJobsSection({ t }: AiJobsSectionProps) {
               job: jobLabel(editing.job_key, t),
               from: choiceLabel(current, t),
               to: choiceLabel(target, t),
+            })}
+          </p>
+        )}
+        {saveError && <p className="analysis-dashboard-error">{saveError}</p>}
+      </Modal>
+      <Modal
+        open={switching !== null}
+        onClose={closeSwitch}
+        title={switching ? t("analysisRules.dashboard.aiJobs.tenantModalTitle", { company: switching.tenant_name }) : ""}
+        footer={
+          <>
+            <Button variant="secondary" onClick={closeSwitch} disabled={saving}>
+              {t("analysisRules.dashboard.aiJobs.cancel")}
+            </Button>
+            <Button variant="primary" onClick={saveSwitch} loading={saving}>
+              {t("analysisRules.dashboard.aiJobs.change")}
+            </Button>
+          </>
+        }
+      >
+        {switching && (
+          <p>
+            {t("analysisRules.dashboard.aiJobs.tenantConfirmText", {
+              company: switching.tenant_name,
+              from: providerLabel(switching.provider, t),
+              to: providerLabel(switchTarget(switching.provider), t),
             })}
           </p>
         )}

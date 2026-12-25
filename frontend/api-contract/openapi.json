@@ -467,10 +467,34 @@
                 "type": "null"
               }
             ]
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Id"
+          },
+          "tenant_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Name"
           }
         },
         "required": [
           "job_key",
+          "tenant_id",
+          "tenant_name",
           "old",
           "new",
           "changed_by_name",
@@ -623,10 +647,18 @@
             },
             "title": "Jobs",
             "type": "array"
+          },
+          "tenants": {
+            "items": {
+              "$ref": "#/components/schemas/AiTenantTranslationOut"
+            },
+            "title": "Tenants",
+            "type": "array"
           }
         },
         "required": [
-          "jobs"
+          "jobs",
+          "tenants"
         ],
         "title": "AiJobsOut",
         "type": "object"
@@ -647,6 +679,129 @@
           "model"
         ],
         "title": "AiProviderModel",
+        "type": "object"
+      },
+      "AiTenantTranslationChangeIn": {
+        "properties": {
+          "provider": {
+            "enum": [
+              "codex",
+              "gemini"
+            ],
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider"
+        ],
+        "title": "AiTenantTranslationChangeIn",
+        "type": "object"
+      },
+      "AiTenantTranslationOut": {
+        "properties": {
+          "last_error_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error At"
+          },
+          "last_error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error Code"
+          },
+          "last_ok_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Ok At"
+          },
+          "login_ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Login Ok"
+          },
+          "login_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Login Reason"
+          },
+          "login_refreshed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Login Refreshed At"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/AiProviderModel"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "integer"
+          },
+          "tenant_name": {
+            "title": "Tenant Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "tenant_name",
+          "provider",
+          "models",
+          "login_ok",
+          "login_reason",
+          "login_refreshed_at",
+          "last_ok_at",
+          "last_error_code",
+          "last_error_at"
+        ],
+        "title": "AiTenantTranslationOut",
         "type": "object"
       },
       "AlertRuleCreate": {
@@ -25918,6 +26073,20 @@
             ],
             "description": "状態の名前",
             "title": "Condition"
+          },
+          "expected_physical_qty": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "開いた時の在庫数（在庫数を直すときは必須）",
+            "title": "Expected Physical Qty"
           },
           "note_en": {
             "anyOf": [
@@ -56545,7 +56714,7 @@
     },
     "/api/v1/leads/{lead_id}/messages/{message_id}/translate": {
       "post": {
-        "description": "指定メッセージを AI 翻訳する（ADR-088）。\n\nキャッシュヒット時は Gemini 未呼び出しで即返却。\n予算超過時は 429 を返す。",
+        "description": "指定メッセージを AI 翻訳する（ADR-088）。\n\nキャッシュヒット時は AI 未呼び出しで即返却。\n失敗は detail.code の合図で返す（番号との対応は services/translation_errors.py）。",
         "operationId": "translate_message_endpoint_api_v1_leads__lead_id__messages__message_id__translate_post",
         "parameters": [
           {
@@ -66743,6 +66912,64 @@
           }
         ],
         "summary": "Get Ai Job History",
+        "tags": [
+          "super-admin"
+        ]
+      }
+    },
+    "/api/v1/super-admin/ai-jobs/tenants/{tenant_id}": {
+      "put": {
+        "description": "1社の翻訳の3つをまとめて切り替える。1つでも失敗したら確定せず、全部戻る。",
+        "operationId": "put_ai_tenant_translation_api_v1_super_admin_ai_jobs_tenants__tenant_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiTenantTranslationChangeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTenantTranslationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Ai Tenant Translation",
         "tags": [
           "super-admin"
         ]

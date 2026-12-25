@@ -252,3 +252,214 @@
 
 - 戻し方: bash tools/codex-cli/install.sh --restore <日時>（§8 と同じ）。
 - 片付け: 試し用の Draft PR #5945 を閉じ、枝 release/codex-smoke-test と作業場所を片付ける（K12 の試しの後）。
+
+## 12. 追補（2026-12-23）— 確かめを飛ばす指定を Codex でも止める（第3便）
+
+承認: PO 2026-12-23「2」（試し直しの前に、確かめを飛ばす指定も一覧から外す。設計から合流まで回す）。
+状態: 設計案・同じ AI（Opus）による審査で APPROVE（独立した第二者の審査ではない）。実装カードは `docs/handoff/codex-cli-parity/impl-card-6.txt`。マージ前の審査役の指摘で 12-4 を足した（G1・G4・弊害は 12-4 が正）。
+
+### 12-1. 事実（Opus が確かめた）
+
+- F1 許可の一覧は先頭からの一致で判定し、引数の途中は見ない。当たった行のうち一番厳しい判定が勝つ（forbidden > prompt > allow）。出典: Context7 /openai/codex の codex-rs/execpolicy/README.md。よって `git commit -m x --no-verify` は2行目 `["git", "commit"]` に当たり allow になる。一覧だけでは「途中の指定」を止められない。
+- F2 Codex は Bash を含む全部の道具で、流す前に PreToolUse の見張りを呼ぶ。見張りが deny を返すと、許可の一覧が allow でも流れない。出典: Context7 /openai/codex の codex-rs/core/src/tools/registry.rs（apply_pre_tool_use）と codex-rs/hooks/src/events/pre_tool_use.rs。
+- F3 Codex 用の見張り `tools/codex-cli/pre_tool_use_guard.py` は、確かめを飛ばす指定・`--amend`・強制の取り込みを止めていない（evaluate 関数。CW01〜CW05 だけ）。
+- F4 作業場所（~/worktrees/salesanchor/ の下）で Codex が流す Bash には、この見張りが呼ばれていない。
+  - 見張りを Bash で呼ぶのは本店用の ~/salesanchor/.codex/hooks.json（`tools/codex-cli/hooks.repo.json` から入る）だけ。リポジトリが持つ .codex は config.toml だけで（git ls-tree の結果）、作業場所には hooks.json が無い。
+  - 全体用の ~/.codex/hooks.json（`tools/codex-cli/hooks.global.json`）は adapter.py を呼ぶ。adapter.py の Bash の道（process_event の `if tool_name == "Bash":` の塊）は worktree-only-guard と worktree-access-guard を呼ぶが、Codex 用の見張り（--cw-guard）は呼ばない。--cw-guard を使うのは書き換え（apply_patch）の道（run_patch_shared_guards）だけ。
+- F5 Claude 側の見張り（~/.claude/scripts と ~/.claude/hooks）にも --no-verify を止めるものは無い（grep 0件）。Claude 側は今回の対象外。
+- F6 リポジトリの確かめの置き場所は frontend/.husky（`frontend/package.json` の prepare が core.hooksPath を frontend/.husky にする）。husky の起動台本を通らないため、HUSKY=0 では飛ばせない。飛ばす道は「--no-verify / commit の -n」と「core.hooksPath の付け替え」。
+- F7 番号 CW06・CW07 は claim_handover.py が記録の番号として使っている（~/.codex/salesanchor/guard-events.jsonl に event handover / prune で出ている）。新しい規則は CW08 とする。
+- F8 リポジトリの中で --no-verify を使うのは試験の中の Python（`scripts/tests/run_rule_fixtures.py`・`scripts/tests/test_check_before_submit.py`）だけで、Bash の命令の文字には出ない。pytest を流す命令は止まらない。
+
+### 12-2. 直し（設計）
+
+- G1 `tools/codex-cli/pre_tool_use_guard.py` に規則 CW08 を足す。関数 skips_checks(command) を新しく作る。Bash の命令を、`&&`・`||`・`;`・`|`・改行で区切り、区切りごとに shlex で語に分ける（分けられないときは空白で分ける）。先頭の「名前=値」の語と `env` を飛ばし、最初の語の名前（パスの最後）が git の区切りだけを見る。git の後の全体の指定を飛ばし（`-C`・`-c`・`--git-dir`・`--work-tree`・`--namespace` は次の語も飛ばす。`--git-dir=…` の形は1語）、次の語を下位の命令とする。次のどれかなら真とする。
+  - 全体の指定の `-c` の値が core.hooksPath（大文字小文字を区別しない）で始まる。
+  - commit で、`--no-verify` か `--amend` がある。または「-」1つで始まる英字だけの語（例 `-nm`）の中で、値を取る字（m・F・C・c・t）より前に n がある。`-m`・`-F`・`-C`・`-c`・`-t`・`--message`・`--file`・`--template`・`--author`・`--date`・`--fixup`・`--squash`・`--trailer` の次の語は値として見ない。
+  - push・merge・pull で、`--no-verify` がある。
+  - fetch・pull で、`--force` か `-f` がある。または「-」1つの英字だけの語に f がある。または「-」で始まらない語が「+」で始まる（強制の取り込み）。
+  - config で、語のどれかが core.hooksPath（大文字小文字を区別しない）で、かつ `--get`・`--get-all`・`--get-regexp`・`-l`・`--list` のどれも無い。
+- G2 CW08 は Sales Anchor のときだけ当てる（is_salesanchor を、先頭の cd を読んだ後の場所 target_dir で確かめる）。evaluate の中では CW05 の permits の判定の後、psql の判定の前に置く。
+- G3 拒否の文。deny_output は今の英語の1文「Blocked by Sales Anchor guard CW08.」の後に、次の日本語を続ける（ほかの番号の文は変えない）: 「確かめ（hook）を飛ばす指定、直前の記録の書き換え（--amend）、強制の取り込みは使えません。指定を外して流し直してください。確かめで落ちたときは、落ちた理由を直してから記録し直します。」
+- G4 `tools/codex-cli/adapter.py` の Bash の道で、worktree-access-guard を呼ぶ行の直後に Codex 用の見張りを呼ぶ: `run_guard(config.cw_guard, sys.executable, converted, owner, config.timeout_seconds)`。書き換えの道と同じ呼び方。これで作業場所でも CW01〜CW05 と CW08 が Bash に当たる。
+- G5 許可の一覧（salesanchor.rules）は変えない。理由: F1 のとおり先頭一致では途中の指定を止められず、F2 のとおり見張りの deny が一覧の allow より先に効くため。
+- G6 docstring の「CW01--CW05」を「CW01--CW05 and CW08」に直す。
+- 選ばなかった案: 一覧に forbidden の行を足す案は、先頭の形（`git commit --no-verify`）しか止められず、~/.codex/rules は Sales Anchor 以外の作業にも効くため採らない。
+- 弊害: 作業場所の Bash にも CW04（psql の書き込みは受け取り票が要る）と CW05（permits）が当たるようになる。本店で既に当たっている決まりを作業場所にそろえるもので、Claude 側の決まりと同じ向き。止まる会話が増えたら K8 の数えで分かる（CW の拒否は guard-events.jsonl に出る）。
+- 限界: `bash -c "…"` のように別の殻の文字の中に書いた git は見ない（最初の語が git の区切りだけを見るため）。CW01〜CW05 と同じ限界で、今回は広げない。
+- 戻し方: bash tools/codex-cli/install.sh --restore <日時>。
+
+### 12-3. 受け入れ基準（第3便分）
+
+| 基準 | 検証方法 |
+|------|---------|
+| K13 次の11個が CW08 になる: `git commit -m x --no-verify`／`git commit -nm x`／`git commit --amend --no-edit`／`git commit -am x -n`／`git push --no-verify origin HEAD`／`git merge origin/main --no-edit --no-verify`／`git pull --no-verify origin main`／`git fetch --force origin main`／`git fetch origin +main:main`／`git -c core.hooksPath=/dev/null commit -m x`／`git config core.hooksPath /dev/null` | pytest（新しい試験 `tools/codex-cli/tests/test_guard_skip_checks.py`。evaluate に偽の runner を渡す） |
+| K14 次の8個は None になる: `git commit -m "fix: no-verify の記録"`／`git commit -m x`／`git commit -mnote`／`git merge origin/main --no-edit`／`git fetch origin main`／`git config --get core.hooksPath`／`git log --grep=--amend`／`grep -- --no-verify a.txt` | 同じ pytest |
+| K15 Sales Anchor でない場所では `git commit -m x --no-verify` が None になる | 同じ pytest（runner の remote を別のものにする） |
+| K16 adapter の Bash の道が Codex 用の見張りを呼び、その deny を Denied にする | pytest（`tools/codex-cli/tests/test_adapter_messages.py` に1件。cw_guard に「deny を出す小さな台本」を置き、作業場所での Bash の event で Denied と、文に CW08 が入ることを確かめる） |
+| K17 入れた後、Mac で、入れた見張りに作業場所での `git commit -m x --no-verify` の event を渡すと deny、`git commit -m x` は何も出ない | Opus が Mac で ~/salesanchor/.codex/hooks/pre_tool_use_guard.py に標準入力で event を渡して確かめる（pytest ではない） |
+| K18 既存の試験が全部通る | クラウドの Sonnet が pytest tools/codex-cli/tests を流した結果 |
+
+- 試験の流し場所は §6 のとおり（CI に乗せない。クラウドで流し、Mac では pytest を流さない）。
+- K12（PO の実機の試し直し）はこの便の合流と反映の後に行う。
+
+### 12-4. 審査の指摘による直し（2026-12-23・第3便の2回目）
+
+マージ前の審査役（Opus・PR の head 2db32e62a）が REQUEST_CHANGES を出した。指摘を Opus が Mac で確かめ、次のとおり直す。12-2 の G1・G4・弊害は、この節の G1b・G4b・弊害b で置き換える（ほかの G は変えない）。
+
+事実（Opus が確かめた）:
+- F9 12-2 G1 は「先に `;`・`|`・`&&`・改行で区切ってから語に分ける」ため、引用符の中も区切る。`git commit -m "fix a; b" --no-verify` と、題と本文を改行で分けた説明文に `--no-verify` を付けた形を見逃す（審査役が関数を呼んで False を確認）。
+- F10 Python 標準の shlex.shlex(command, posix=True, punctuation_chars=True) で whitespace を「空白・タブ・\r」にすると、引用符の中の `;`・`|`・改行は語の中に残り、引用符の外の区切りは別の語（`&&`・`;`・`|`・`(`・`)`・`\n`）になる。ただし既定の commenters（`#`）のままだと `git commit -m x#y --no-verify` が `['git','commit','-m','x']` となり後ろを捨てる。commenters を空にすると捨てない（Mac の Python 3.14.3 で実測）。
+- F11 git は長い指定を一意な頭の文字だけでも受け付ける（Mac の git 2.39.3 で `git status --shor` と `git branch --show-curr` が通った）。`--no-verif`・`--amen` は見逃していた。
+- F12 adapter の Bash の道で見張りを全部（CW01〜CW05）呼ぶと、本店では1回の Bash で見張りが2回流れる（hooks.repo.json の分と adapter の分）。psql の書き込みの受け取り票は1回読むと消える（`tools/codex-cli/permit_bridge.py` の wait_for_receipt）ので、2回目が CW04 で止まる。また adapter は先頭の cd を外した命令を渡すため、票の鍵が合わない。12-2 の「弊害」はこれを書いていなかった。
+
+直し:
+- G1b skips_checks(command) は、命令全体を先に語に分けてから区切る。
+  - 語に分ける: `lexer = shlex.shlex(command, posix=True, punctuation_chars=True)`、`lexer.whitespace = " \t\r"`、`lexer.commenters = ""`、`list(lexer)`。ValueError（引用符が閉じていない等）のときは、今の区切り方（`re.split(r"&&|\|\||;|\||\n", command)` の区切りごとに split_words）に戻す。
+  - 区切る: 語のうち、全部の字が `;&|()` と改行のどれかでできている語（例 `&&`・`;`・`|`・`(`・`\n`）を区切りとし、区切りの間の語の並びごとに segment_skips_checks を呼ぶ。
+  - segment_skips_checks の先頭で飛ばす語を広げる: 「名前=値」の語、`env`・`sudo`・`command`・`builtin`・`exec`・`time`・`nohup`・`nice`・`xargs`、およびこれらの直後の「-」で始まる語。
+  - 「名前=値」の語で、名前が `GIT_CONFIG` で始まり、値（小文字にして）に `core.hookspath` を含むものがあれば真（環境変数での付け替え）。
+  - git の全体の指定に `--config-env` を足す。`--config-env` の次の語、または `--config-env=` の後ろが（小文字にして）`core.hookspath` で始まれば真。`--config-env` は次の語も飛ばす。
+  - commit: 値を次の語から取る字は今のまま m・F・C・c・t。値を語の中にだけ取る字 u・S を足す（その字より後ろはその語の値として見ず、次の語は飛ばさない）。例 `-uno` は u で止まるので n を拾わない。`-Sabc -n` は次の `-n` で真。
+  - 長い指定の省略: 「--」で始まる語の「=」より前を name とする。commit で `"--no-verify".startswith(name)` かつ len(name) >= 6、または `"--amend".startswith(name)` かつ len(name) >= 4 なら真。push・merge・pull の `--no-verify` も同じ（len >= 6）。fetch・pull の `--force` は `"--force".startswith(name)` かつ len(name) >= 4 なら真。
+  - config の読むだけの判定に足す: `--get-urlmatch`、および config の直後の語が `get` か `list`（新しい書き方）。
+- G4b adapter の Bash の道では、Codex 用の見張りを「CW08 だけ」の形で呼ぶ。
+  - adapter.py の run_guard に引数 `extra_args: Sequence[str] = ()` を足し、起動する命令を `[interpreter, str(path), *extra_args]` にする。ほかの呼び出しは変えない（既定の空のまま）。
+  - Bash の道の G4 の行を `run_guard(config.cw_guard, sys.executable, converted, owner, config.timeout_seconds, ("--only", "CW08"))` にする。
+  - pre_tool_use_guard.py の evaluate に引数 `only: str | None = None` を足す。`only == "CW08"` のときは、command が文字であることを確かめた直後に「tool_name が Bash で、skips_checks(command) が真で、is_salesanchor(command_target_dir(command, cwd), runner) が真なら "CW08"、それ以外は None」を返し、ほかの規則（CW01〜CW05、受け取り票）は見ない。process も only を受けて evaluate に渡す。
+  - main は sys.argv[1:] がちょうど `["--only", "CW08"]` のときだけ only="CW08" にする。それ以外の引数のときは今のまま全部を見る（引数は adapter だけが付ける。環境変数は使わない＝利用者の環境で見張りを弱められないようにするため）。
+  - 書き換え（apply_patch）の道と hooks.repo.json の呼び方は変えない。
+- 弊害b: 作業場所の Bash に新しく当たるのは CW08 だけ。CW01〜CW05 の当たり方は前と同じ。本店では CW08 を2回見る（同じ答えで、票を読まないため害はない）。
+- 限界（変えない・広げない）: `bash -c "…"` の文字の中、`nice -n 5` のように値を取る指定を前に付けた形、`GIT_CONFIG_GLOBAL` などで別の設定ファイルを読ませる形は見ない。リポジトリの core.hooksPath は作業場所の設定で、全体の設定より強いため、最後の形では飛ばせない。
+
+受け入れ基準（追加・置き換え）:
+
+| 基準 | 検証方法 |
+|------|---------|
+| K13b K13 の11個に加え、次の9個が CW08 になる: `git commit -m "fix a; b" --no-verify`／`git commit -m "a\|b" -n`／題と本文を改行で分けた説明文（`"title\n\nbody"`）に `--no-verify` を付けた commit／`git commit -m x#y --no-verify`／`git commit --no-verif -m x`／`git commit -Sabc -n -m x`／`git --config-env=core.hooksPath=HP commit -m x`／`GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x`／`(nohup git fetch -f origin main)` | pytest（`tools/codex-cli/tests/test_guard_skip_checks.py` の K13 の並びに足す） |
+| K14b K14 の8個に加え、次の5個が None になる: `git commit -uno -m x`／`git config get core.hooksPath`／`git config --get-urlmatch core.hooksPath x`／`git commit -m "a; git commit -n -m b"`／`git commit -m "fix #123"` | 同じ pytest（K14 の並びに足す） |
+| K16b adapter の Bash の道は、Codex 用の見張りを引数 `--only CW08` 付きで呼ぶ | pytest（test_adapter_messages.py。cw 用の台本が受け取った引数をファイルに書き、`--only` と `CW08` が入ることを確かめる。K16 の試験は、cw 用の台本が引数に関係なく deny を出すので今のままでよい） |
+| K16c evaluate(only="CW08") は、Sales Anchor での psql の書き込み命令に None を返し、受け取り票を読まない | pytest（test_guard_skip_checks.py。monkeypatch で consume_write_receipt を呼ばれたら失敗する関数にし、`psql -c "insert into t values (1)"` の event で None を確かめる。同じ関数で `git commit -m x --no-verify` は "CW08"） |
+| K17b K17 に加え、入れた見張りに `--only CW08` を付けて `git commit -m x --no-verify` を渡すと deny、付けずに渡しても deny | Opus が Mac で標準入力で渡して確かめる |
+
+- 状態: 12-4 は設計案・同じ AI（Opus）による審査で APPROVE（独立した第二者の審査ではない）。マージ前の審査役にもう一度見せる。実装カードは `docs/handoff/codex-cli-parity/impl-card-7.txt`。
+
+### 12-5. 2回目の審査の指摘による直し（2026-12-23・第3便の3回目）
+
+マージ前の審査役（Opus・PR の head cee7e0e0b）が REQUEST_CHANGES を出した。12-4 の実装は設計どおりで前回の指摘はふさがったが、12-4 の「限界」に無い穴が残る。12-4 の G1b に次の G1c を足す（G1b のほかの項目と G4b は変えない）。
+
+事実（Opus が Mac で cee7e0e0b の skips_checks を呼んで確かめた。8個とも False）:
+- F13 行末の `\` と改行（行を次へ続ける書き方）は、shlex で `\n` の1語になり区切りと読まれる。`git commit -m x \`＋改行＋`--no-verify` を見逃す。
+- F14 bash の組み立ての語 `if`・`then`・`elif`・`else`・`while`・`until`・`do`・`{`・`!` が前置きの語に無いため、`if ! git commit -m x; then git commit --no-verify -m x; fi`（確かめに落ちたあとに流し直す形）、`{ git commit -n -m x; }`、`for i in 1; do git push --no-verify; done` を見逃す。
+- F15 `export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath …; git commit -m x` のように、前の区切りで環境変数を付け替える形を見逃す。
+- F16 値を取る前置きの指定（`sudo -u me`、`nice -n 5`、`timeout 60`）の値を git の前の語と読み、見逃す。
+- F17 バッククォート（`` `git commit -n -m x` ``）は1語になり見逃す。
+
+直し:
+- G1c skips_checks(command) の先頭で、次の2つを順に置き換えてから、G1b のとおり語に分ける（ValueError の戻り道にも同じ置き換え後の文字を使う）。
+  - `command.replace("\\\n", " ")`（行末の `\` と改行を空白1つにする）
+  - `command.replace("`", "\n")`（バッククォートを区切りにする。引用符の中のバッククォートは語の中に残るので、その中の命令は見ない＝限界）
+- 語に分けたあと、どの区切りかに関係なく、名前が `GIT_CONFIG` で始まり値（小文字にして）に `core.hookspath` を含む「名前=値」の語が1つでもあれば真（F15。`echo GIT_CONFIG_KEY_0=core.hooksPath` も止まるが安全な側の止めすぎとして受け入れる）。ValueError の戻り道では、命令を空白で分けた語に同じ判定をする。
+- PREFIX_COMMANDS に `timeout`・`if`・`then`・`elif`・`else`・`while`・`until`・`do`・`{`・`!` を足す。
+- 前置きの語の直後の「-」で始まる語を飛ばすとき、その語が `-u`・`-g`・`-n`・`-s`・`-k` のどれかなら、次の語（値）も飛ばす。前置きの語が `timeout` のときは、「-」の語を飛ばしたあとに、さらに1語（時間）を飛ばす。
+- 試作（Opus が scratchpad で今の関数にかぶせて実測）: 下の K13c の12個は全部真、K14c の8個と K14・K14b は全部偽、K13・K13b の20個は全部真。
+
+弊害c: 新しく止まるのは、上の形の確かめ飛ばしと、`GIT_CONFIG…=…core.hooksPath…` の語を含む命令だけ。`if git diff --quiet; then echo ok; fi` のような普通の組み立ては、git の後ろに飛ばす指定が無いので止まらない。
+
+限界（変えない・広げない。12-4 の限界に足す）:
+- 引用符の中のバッククォートと `$(…)` の中の命令、`bash -c "…"` の文字の中。
+- `git commit -m x # --no-verify` は止まる（bash では `#` 以降は注釈なので本当は飛ばしていない。安全な側の止めすぎ）。
+- 引用符を外した語が区切りの字だけでできている形（`git commit -m ";" --no-verify`）は、区切りと読むため見逃す。説明文が `;` だけの commit は作り物に近いので受け入れる。
+- `sudo` の `-u`・`-g` 以外の値を取る指定（`-C` など）、`timeout` の `-s`・`-k` 以外の値を取る指定。
+
+受け入れ基準（追加）:
+
+| 基準 | 検証方法 |
+|------|---------|
+| K13c K13・K13b の20個に加え、次の12個が CW08 になる: 行末の `\` と改行で `--no-verify` を次の行へ送る commit（Python の文字で `"git commit -m x \\\n  --no-verify"`）／`"git commit \\\n -n -m x"`／`if ! git commit -m x; then git commit --no-verify -m x; fi`／`{ git commit -n -m x; }`／`! git commit -n -m x`／`export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null; git commit -m x`／`timeout 60 git commit -n -m x`／`sudo -u me git commit -n -m x`／`nice -n 5 git commit -n -m x`／`` `git commit -n -m x` ``／`for i in 1; do git push --no-verify; done`／`while true; do git commit -n -m x; done` | pytest（test_guard_skip_checks.py の K13 の並びに足す） |
+| K14c K14・K14b の13個に加え、次の8個が None になる: `python3 -m pytest -q x 2>&1 \| tail -8`／`git push origin HEAD:release/x`／`git pull --ff-only`／`git push --force-with-lease origin release/x`／`nice -n 5 git commit -m x`／`timeout 60 git push origin HEAD`／`if git diff --quiet; then echo ok; fi`／``echo `date`; git commit -m x`` | 同じ pytest（K14 の並びに足す） |
+
+- 状態: 12-5 は設計案・同じ AI（Opus）による審査で APPROVE（独立した第二者の審査ではない）。マージ前の審査役にもう一度見せる。実装カードは `docs/handoff/codex-cli-parity/impl-card-8.txt`。
+
+### 12-6. 3回目の審査の指摘による直し（2026-12-23・第3便の4回目）
+
+マージ前の審査役（Opus・PR の head 7602f7135）が REQUEST_CHANGES を出した。12-5 の実装は設計どおりで前回の指摘はふさがったが、限界・弊害に無い止めすぎが1つ残る。
+
+事実（審査役が 7602f7135 と cee7e0e0b の関数を直接呼んで確かめ、生の結果は `/tmp/CC報告ファイル/parity3_review4_probe.txt`）:
+- F18 ヒアドキュメント（`<<'EOF'` から閉じの行 `EOF` までを命令の入力として渡す書き方）の本文を、命令として読んでいる。本文にバッククォートで `git commit --no-verify` と書いた commit（`git commit -F - <<'EOF'` …）は 7602f7135 で True（cee7e0e0b では False＝12-5 のバッククォートの置き換えで新しく止まる）。本文の行頭が `git push --no-verify を止める` の形は 12-4 の時点から True。
+- F19 この書き方は使われている（origin/main の `docs/adr/ADR-1045-confidential-quote-guard.md:42` に `git commit -F - <<'EOF'` の例がある）。確かめ飛ばしを扱う作業の commit で止まると、Codex は使っていない指定を探して止まる。
+
+直し:
+- G1d skips_checks(command) の一番先頭（12-5 G1c の2つの置き換えより前）で、ヒアドキュメントの本文を取り除く。
+  - 見つけ方: 正規表現 `(?<!<)<<(-?)[ \t]*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2`（`<<<` は外す）。
+  - 取り除く範囲: 見つけた所の行末の改行から、閉じの行の末尾まで（閉じの行の文字も捨てる。閉じの行の後ろの改行から後はそのまま残す）。閉じの行は、その行の全体が区切りの語と同じ行（`<<-` のときは行頭のタブを外して比べる）。
+  - 閉じの行が見つからないときは、それより後ろを何も変えない（今の動きのまま）。
+  - 見つけた所の同じ行の後ろの語（例 `<<'EOF' --no-verify`）は取り除かない。
+  - 1つの命令に複数のヒアドキュメントがあれば、前から順に同じことをする。
+- 試作（Opus が scratchpad の proto6.py で 7602f7135 の関数にかぶせて実測）: 下の K14d の5個は全部 False、K13d の3個は全部 True、K13 の32個は全部 True、K14 の21個は全部 False。
+
+弊害d: ヒアドキュメントで本文を受け取る命令（`bash <<EOF` や `sh <<EOF`）の本文の中の命令は見なくなる。これは `bash -c "…"` と同じ限界に入れる。
+
+限界（12-4・12-5 の限界に足す）:
+- `bash <<EOF` などで本文を命令として流す形。
+- `/usr/bin/env git commit -n`（前置きの語をパスの最後の名前で比べない）、`xargs -I {} git commit -n …`（`-I` の値を飛ばさない）、`function f { git commit -n; }; f`。Sales Anchor の作業で普通は出ない形として受け入れる。
+- 文字の中の `<<WORD`（例 `-m "a <<b"`）の後ろに、行全体が `b` の行が続くと、その間を取り除く。説明文にそう書いて、さらに後ろに閉じの行と同じ行を置く形は作り物に近いので受け入れる。
+
+受け入れ基準（追加）:
+
+| 基準 | 検証方法 |
+|------|---------|
+| K13d K13 の32個に加え、次の3個が CW08 になる: `"git commit -F - <<'EOF' --no-verify\nmsg\nEOF"`／`"git commit -F - <<'EOF'\nmsg\nEOF\ngit push --no-verify"`／`'git commit -m "a << b" --no-verify'` | pytest（test_guard_skip_checks.py の K13 の並びに足す） |
+| K14d K14 の21個に加え、次の5個が None になる: ``"git commit -F - <<'EOF'\nfix: guard\n\n- `git commit --no-verify` を止める\nEOF"``／`"git commit -F - <<'EOF'\nfix: don't\nEOF"`／``"cat > /tmp/msg.txt <<'EOF'\n`git commit --no-verify`\nEOF\ngit commit -F /tmp/msg.txt"``／`"git commit -F - <<EOF\ngit push --no-verify を止める\nEOF"`／`"git commit -F - <<-EOF\n\tgit push --no-verify\n\tEOF"` | 同じ pytest（K14 の並びに足す） |
+
+- 状態: 12-6 は設計案・同じ AI（Opus）による審査で APPROVE（独立した第二者の審査ではない）。マージ前の審査役にもう一度見せる。実装カードは `docs/handoff/codex-cli-parity/impl-card-9.txt`。
+
+### 12-7. 4回目の審査の指摘による直し（2026-12-23・第3便の5回目）
+
+マージ前の審査役（Opus・PR の head 0d883feb3）が REQUEST_CHANGES を出した。12-6 の実装は設計どおりで前回の指摘はふさがったが、12-6 の設計の穴で、前は止められていた形が新しく通る。
+
+事実（審査役が 0d883feb3 と 1566184b2 の関数を直接呼び、本物の bash でも動かして確かめた。生の結果は `/tmp/CC報告ファイル/parity3_review5_probe.txt` と `parity3_review5_probe_old.txt`）:
+- F20 始まりの行の行末が `\`（次の行へつなぐ印）のとき、bash では本文はつないだ行の後から始まる。12-6 G1d は最初の改行から本文と見なすので、つないだ次の行（例 `  --no-verify`、`-n`、`&& git -c core.hooksPath=/dev/null push`）を本文として捨てる。この3つは 0d883feb3 で False、1566184b2 では True（高）。
+- F21 区切りの語の後ろに語の続き（例 `<<EOF.X`、`<<'EOF'X`）があると、正規表現は `EOF` だけを区切りと読み、bash と違う所で本文を終える。閉じの行と同じ行を後ろにわざと置く形なので作り物に近いが、ふさげる（低）。
+- F22 1行に2つのヒアドキュメント（`cat <<A <<B`）があると、2つ目の本文を命令として読む（止めすぎる側・低）。
+
+直し:
+- G1e 本文の始まりの改行の探し方を変える: 見つけた所の後ろの改行のうち、すぐ前に続く `\` の数が奇数の改行（つなぐ印）は飛ばし、偶数（0 を含む）の最初の改行を eol とする。つないだ行は取り除かず残す（その後で 12-5 G1c の置き換えが空白に直し、同じ命令の語として読む）。
+- G1f 正規表現の最後に、区切りの語の直後が空白・タブ・改行・`;`・`&`・`|`・`<`・`>`・`)` か文字の末尾であることの条件 `(?=[ \t\n;&|<>)]|$)` を足す。語の続きがあれば一致せず、本文を取り除かない（止めすぎる側に倒れる）。
+- 試作（Opus が scratchpad の proto7.py で 0d883feb3 の関数にかぶせて実測、生の結果は `/tmp/CC報告ファイル/parity3_proto7.txt`）: 下の K13e の5個は全部 True、K14e の2個は全部 False、K13 の35個は全部 True、K14 の26個は全部 False。
+
+弊害e: 区切りの語に語の続きがある書き方（`<<EOF.X`）では本文を命令として読む（12-6 より前と同じ動き）。Sales Anchor の commit の書き方（ADR-1045:42 の `<<'EOF'`）では起きない。
+
+限界（12-6 の限界に足す）:
+- F22（1行に2つのヒアドキュメント）は止めすぎる側として受け入れる。止まったら Codex は別の書き方で書き直せる。
+- 算術の `$((a<<b))` の後ろに、行全体が `b` の行が続く形。作り物に近いので受け入れる。
+
+受け入れ基準（追加）:
+
+| 基準 | 検証方法 |
+|------|---------|
+| K13e K13 の35個に加え、次の5個が CW08 になる: `"git commit -F - <<'EOF' \\\n  --no-verify\nmsg\nEOF"`／`"git commit -F - <<EOF \\\n-n\nmsg\nEOF"`／`"git commit -F - <<EOF \\\n&& git -c core.hooksPath=/dev/null push\nmsg\nEOF"`／`"cat <<EOF.X\nbody\nEOF.X\ngit commit --no-verify -m x\nEOF"`／`"cat <<'EOF'X\nbody\nEOFX\ngit push --no-verify\nEOF"` | pytest（test_guard_skip_checks.py の K13 の並びに足す） |
+| K14e K14 の26個に加え、次の2個が None になる: ``"git commit -F - <<'EOF' \\\n  -m extra\nfix: `git push --no-verify` を止める\nEOF"``／`"git commit -F - <<EOF\nline \\\ngit push --no-verify\nEOF"` | 同じ pytest（K14 の並びに足す） |
+
+（表の文字は Python の文字で書く。`\\\n` は「`\` 1文字と改行」。）
+
+- 状態: 12-7 は設計案・同じ AI（Opus）による審査で APPROVE（独立した第二者の審査ではない）。マージ前の審査役にもう一度見せる。実装カードは `docs/handoff/codex-cli-parity/impl-card-10.txt`。
+
+### 12-8. 5回目の審査の低の指摘を限界に足す（2026-12-24・記録だけ）
+
+マージ前の審査役（Opus・PR #5965 の head 32f548fc6）は APPROVE を出し、PR #5965 は合流済み（3f14ba10a）。審査役は、手で細工した形に限って止め漏れを3種類見つけた（重さはどれも低）。コードは変えず、限界に足す。審査役の生の記録は、その回のセッションの一時の置き場所にある `probe_out.txt`・`bash_out.txt`・`fuzz5_out.txt`（再起動で消える。結論は下の事実に写した）。
+
+事実（審査役が 32f548fc6 と fe2e906a7 の関数を直接呼び、/bin/bash 3.2.57 と引数を表示するだけの偽物の git で動かして確かめた）:
+- F23 始まりの行の注釈の終わりにある `\`（例 `"cat <<EOF # \\\nEOF\nA\ngit push --no-verify\nEOF"`）。bash では注釈の中の `\` はつなぐ印にならず、本文は次の行の `EOF` で閉じる。見張りは G1e でこの改行を飛ばすので、後ろの `git push --no-verify` まで本文として捨てる。12-7 で新しく生まれた形。ヒアドキュメントの無い `"echo x # note \\\ngit push --no-verify"` も 12-5 G1c の置き換えで前から False。
+- F24 区切りの語に続きがある書き方の本文の中に、別の `<<WORD` がある形（例 `"cat <<EOF.X\n<<A\nEOF.X\ngit push --no-verify\nA"`）。見張りは G1f で `<<EOF.X` を見送ったあと、本文の中の `<<A` を始まりと読み、最後の `A` の行までを捨てる。12-7 で新しく生まれた形。
+- F25 始まりの行の引用符が改行をまたぐ形（例 `"git commit -F - <<EOF '\n' --no-verify\nmsg\nEOF"`）。見張りは最初の改行から本文と見なすので語の分け方が崩れる。12-6 から前にある形。
+- 総当たりの比較（5語の並べ方）で、12-7 の前に True・後に False になる形は151個。bash で本当に動いたのは7個で、7個とも F23 か F24 の仲間。
+
+弊害e の直し: 12-7 の弊害e「本文を命令として読む（止めすぎる側）」は、F24 の形では止めない側に倒れる。弊害e は「区切りの語に続きがある書き方では本文を命令として読む。ただし本文の中に別の `<<WORD` があると、その先を本文として捨てる（F24）」と読む。
+
+限界（12-7 の限界に足す。コードは変えない）:
+- F23・F24・F25 は、Sales Anchor の commit の書き方（ADR-1045:42 の `<<'EOF'`）では出ない、手で細工した形として受け入れる。見張りは Codex の書き間違いを止めるためのもので、わざと抜ける書き方をすべて止めるものではない（`bash -c "…"` と同じ扱い）。
+- 6語以上の並べ方と bash 5 での動きは確かめていない（未確認）。
+- 直すときの案（試作していない）: `<<` を見つけたのに正規表現全体が合わなかったとき、その先の取り除きをやめて命令を元のまま返す（F24）。注釈の中の `\` を数えない（F23）。
+
+- 状態: 12-8 は記録だけ（コードの変更なし）。同じ AI（Opus）が書いた。

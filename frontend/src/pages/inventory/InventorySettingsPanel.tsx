@@ -4,7 +4,6 @@
  */
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/Button";
-import { Callout } from "../../components/Callout";
 import { Card } from "../../components/Card";
 import type { MultiSelectOption } from "../../components/MultiSelect";
 import { Toggle } from "../../components/Toggle";
@@ -39,8 +38,6 @@ export function InventorySettingsPanel({
 
   return (
     <div className="inventory-settings">
-      <Callout variant="warning" title={t("inventory.settings.sharedWarning")} />
-
       <section className="inventory-settings__section">
         <div className="inventory-settings__heading">
           <span>{t("inventory.settings.columns")}</span>

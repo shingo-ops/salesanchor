@@ -1419,9 +1419,12 @@ async def translate_message_endpoint(
 ):
     """指定メッセージを AI 翻訳する（ADR-088）。
 
-    キャッシュヒット時は Gemini 未呼び出しで即返却。
-    予算超過時は 429 を返す。
+    キャッシュヒット時は AI 未呼び出しで即返却。
+    失敗は detail.code の合図で返す（番号との対応は services/translation_errors.py）。
     """
+    from app.services import translation_errors
+    from app.services.ai_assignment import AiAssignmentMissing
+    from app.services.llm_budget import BudgetStatus
     from app.services.llm_errors import LLMConfigError, LLMParseError
     from app.services.message_translator import (
         BudgetExceededError,
@@ -1450,7 +1453,7 @@ async def translate_message_endpoint(
     meta_messages_t = tenant_table_ref(db, tenant_id, "meta_messages")
     msg_q = await db.execute(
         text(
-            f"SELECT message_text FROM {meta_messages_t} "
+            f"SELECT message_text, direction FROM {meta_messages_t} "
             "WHERE message_id = :message_id AND lead_id = :lead_id AND tenant_id = :tenant_id"
         ),
         {"message_id": message_id, "lead_id": lead_id, "tenant_id": tenant_id},
@@ -1479,22 +1482,23 @@ async def translate_message_endpoint(
             message_id=message_id,
             message_text=message_text,
             target_language=body.target_language,
+            direction=msg_row[1],
         )
-    except BudgetExceededError:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="LLM budget exceeded for this month",
-        )
-    except LLMConfigError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(exc),
-        )
-    except LLMParseError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=str(exc),
-        )
+    except BudgetExceededError as exc:
+        # 予算の行が無い会社は「上限」ではなく「使えない」
+        raise translation_errors.http_error(
+            translation_errors.NOT_READY
+            if exc.status == BudgetStatus.NO_BUDGET_ROW
+            else translation_errors.BUDGET_EXCEEDED
+        ) from None
+    except translation_errors.TranslationFailure as exc:
+        raise translation_errors.http_error(exc.code) from None
+    except translation_errors.UnsupportedLanguage:
+        raise translation_errors.unsupported_language_error() from None
+    except (LLMConfigError, AiAssignmentMissing):
+        raise translation_errors.http_error(translation_errors.NOT_READY) from None
+    except LLMParseError:
+        raise translation_errors.http_error(translation_errors.FAILED) from None
 
     # ADR-110: translate_message() は LegacyTranslationResult を返す（ADR-088 互換）
     # translate_inbound() に委譲しているため confidence/flagged_terms は別途取得

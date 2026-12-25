@@ -87,6 +87,15 @@ def _channel_response(row) -> ChannelResponse:
     return ChannelResponse(**data)
 
 
+def _audit_new_data(update_data: dict) -> dict:
+    """監査記録用。Webhook の URL は鍵を含むので入れず、変えたことと webhook の番号だけ残す（ADR-129・ADR-1095）。"""
+    data = {k: v for k, v in update_data.items() if k != "webhook_url"}
+    if "webhook_url" in update_data:
+        data["webhook_url_changed"] = True
+        data["webhook_id"] = parse_webhook_id(update_data["webhook_url"])
+    return data
+
+
 def _bot_token() -> str | None:
     """Bot の鍵。自社サーバーの画面（discord_own_server._load_own_context）と同じ読み方。"""
     return os.environ.get("DISCORD_BOT_TOKEN") or None
@@ -241,7 +250,7 @@ async def update_channel(channel_id: int, data: ChannelUpdate, db: AsyncSession 
         raise HTTPException(status_code=404, detail="not_found:notification_channel")
     await record_audit_log(db=db, tenant_id=tenant_id, user_id=current_user.id,
                            action="update", table_name="notification_channels",
-                           record_id=channel_id, new_data=update_data)
+                           record_id=channel_id, new_data=_audit_new_data(update_data))
     await db.commit()
     await reset_tenant_context(db, tenant_id)   # ADR-072 Phase 2.5
     return _channel_response(row)

@@ -1,0 +1,72 @@
+CARD-CODEX-CLI-PARITY-IMPL-08
+読んだ節: docs/handoff/design-partner-card-ops/guards/00-common.md の 0.共通（cd始まり・1手順1コマンド・上限付き出力・commit後の git log 確認・プレースホルダなし）を照合済み
+
+受領確認
+  最初の応答で「受領。」と1行返してから開始する。
+
+停止時の報告
+  失敗した手順の番号と、画面に出たエラー出力の全文を Bash の printf で出してから停止する。
+  見張りに止められたら言い換えず、BLOCKED: で始まる1行を printf で出して停止する。
+  設計に書いていないことを決める必要が出たら、NEEDS_DECISION: で始まる1行を printf で出して停止する。
+
+前提
+  承認: PO 2026-12-23「2」（確かめを飛ばす指定も止める。設計から合流まで）。マージ前の審査役の2回目の指摘の直し。
+  正本: origin/release/codex-cli-parity-3 の docs/handoff/codex-cli-parity/design.md の §12-5（F13〜F17、G1c、K13c・K14c）。書く前に §12-4 と §12-5 を全部読む。
+  触ってよい場所: tools/codex-cli/pre_tool_use_guard.py、tools/codex-cli/tests/test_guard_skip_checks.py の2つだけ。
+  触らない場所: tools/codex-cli/adapter.py、salesanchor.rules、hooks.global.json、hooks.repo.json、install.sh、permit_bridge.py、ほかの全部。
+  書き込みは Edit と Write の道具だけで行う。Bash では python・sed・awk・tee・heredoc・cat >>・> や >> のリダイレクトでファイルを作ったり足したりしない。
+
+手順0
+  cd /home/user/salesanchor && bash scripts/new-worktree.sh release/codex-cli-parity-3-impl8
+
+手順1
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl8 && git fetch origin release/codex-cli-parity-3
+
+手順2
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl8 && git merge origin/release/codex-cli-parity-3 --no-edit
+
+手順3
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl8 && grep -c "^### 12-5\." docs/handoff/codex-cli-parity/design.md
+
+期待する出力の説明
+  手順3は 1 であること。0 なら停止する。
+
+直す物
+  (1) pre_tool_use_guard.py の skips_checks の先頭で、§12-5 G1c の2つの置き換えをこの順に行い、置き換えた後の文字を語に分ける道と ValueError の戻り道の両方で使う。
+  (2) 語に分けたあと（区切りで分ける前）に、名前が GIT_CONFIG で始まり値を小文字にして core.hookspath を含む「名前=値」の語が1つでもあれば True を返す。ValueError の戻り道では command.split() の語に同じ判定をしてから今の区切り方へ進む。判定は新しい関数1つにまとめ、segment_skips_checks の中の今の同じ判定は残してよい。
+  (3) PREFIX_COMMANDS に "timeout", "if", "then", "elif", "else", "while", "until", "do", "{", "!" を足す。
+  (4) segment_skips_checks の前置きの語の処理: 直後の「-」で始まる語を飛ばすとき、その語が -u・-g・-n・-s・-k のどれか（定数 PREFIX_VALUE_OPTIONS にする）なら次の語も飛ばす。前置きの語が timeout のときは、「-」の語を飛ばし終えたあと、語が残っていればさらに1語飛ばす。
+  (5) evaluate・process・main・deny_output・adapter.py は変えない。
+  (6) tests/test_guard_skip_checks.py: K13 の並びの最後に §12-5 K13c の12個を足す（1個目は Python の文字で "git commit -m x \\\n  --no-verify"、2個目は "git commit \\\n -n -m x"、10個目は "`git commit -n -m x`"）。K14 の並びの最後に K14c の8個を足す（8個目は "echo `date`; git commit -m x"）。ほかの試験は変えない。
+
+手順4
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl8 && python3 -m pytest -q tools/codex-cli/tests 2>&1 | tail -8
+
+期待する出力の説明
+  手順4は落ちた件数が 0 で、通った件数が前の55件より20件多い75件であること。1件でも落ちたら停止する。
+
+手順5
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl8 && git diff --stat
+
+期待する出力の説明
+  手順5は触ってよい2つだけが出ること。ほかが出たら停止する。
+
+手順6
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl8 && git add tools/codex-cli/pre_tool_use_guard.py tools/codex-cli/tests/test_guard_skip_checks.py
+
+手順7
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl8 && git commit -m "fix: 行の続き・if や do の組み立て・前置きの値・バッククォートでも確かめ飛ばしを止める（設計 12-5）"
+
+手順8
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl8 && git log --oneline -1
+
+手順9
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl8 && git push origin HEAD:release/codex-cli-parity-3
+
+手順10
+  cd /root/worktrees/salesanchor/release-codex-cli-parity-3-impl8 && git ls-remote origin release/codex-cli-parity-3
+
+完了の報告
+  pytest の通った件数と落ちた件数、手順8の行、手順10の値を printf で出し、最後の行を DONE: で始める。PR は作らない。
+
+END OF CARD
