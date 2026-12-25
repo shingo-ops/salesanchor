@@ -93,6 +93,9 @@ class _OpenAI:
         fake = self
 
         async def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.host == "secretary-codex":
+                # 連携の画面が ChatGPT の容器の状態を読む分は、OpenAI の頼みに数えない
+                raise httpx.ConnectError("no container in test")
             fake.requests.append(request)
             watched = fake.session or (fake.sessions[-1] if fake.sessions else None)
             if watched is not None:

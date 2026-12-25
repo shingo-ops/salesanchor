@@ -30,6 +30,7 @@ from app.services import ai_credentials, codex_agent, gemini_route, openai_trans
 from app.services.ai_assignment import AiAssignment, get_ai_assignment
 from app.services.gemini_extraction_svc import _safe_error_message
 from app.services.llm_budget import (
+    BILLED_TO_PLATFORM,
     BILLED_TO_TENANT,
     BudgetStatus,
     UsageCounts,
@@ -625,8 +626,9 @@ def _parse_agent_translation(body: object) -> tuple[str, float, str | None, list
 
 
 async def _request_agent(
-    assignment: AiAssignment, payload: dict, *, background: bool
+    assignment: AiAssignment, payload: dict, *, background: bool, billed: dict[str, str]
 ) -> tuple[str, float, str | None, list[FlaggedTerm], UsageCounts]:
+    """容器に頼む。billed["to"] に、この1回を誰のアカウントで動かしたかを入れる（頼む前は platform のまま）。"""
     max_wait_seconds, timeout_seconds = _BACKGROUND_WAIT if background else _SCREEN_WAIT
     body = json.dumps({**payload, "max_wait_seconds": max_wait_seconds}, ensure_ascii=False).encode("utf-8")
     if len(body) > _MAX_AGENT_BODY_BYTES:
@@ -637,7 +639,13 @@ async def _request_agent(
     try:
         answer = await codex_agent.post_to_agent(url, "/translate", body, timeout_seconds)
     except codex_agent.AgentCallError as exc:
+        billed["to"] = codex_agent.billed_to_for(exc.account)
         raise TranslationFailure(exc.reason) from None
+    account = codex_agent.account_of(answer)
+    billed["to"] = codex_agent.billed_to_for(account)
+    if account is None:
+        # 会社の番号を付けて頼んだのに、どのアカウントで動いたか分からない答えは使わない
+        raise TranslationFailure("not_ready")
     return _parse_agent_translation(answer)
 
 
@@ -714,11 +722,15 @@ async def _external_translate(
         "glossary": format_glossary_for_prompt(glossary),
         "customer_messages": customer_messages,
     }
+    if api_key is None:
+        # 会社の番号はログイン中の会社（呼び手が受け取った tenant_id）だけ。容器が会社のログインか共通かを選ぶ
+        payload["tenant_id"] = tenant_id
     await db.commit()
     failure: TranslationFailure | None = None
+    billed = {"to": BILLED_TO_PLATFORM if api_key is None else BILLED_TO_TENANT}
     try:
         if api_key is None:
-            answer = await _request_agent(assignment, payload, background=background)
+            answer = await _request_agent(assignment, payload, background=background, billed=billed)
         else:
             answer = await _request_openai(api_key, assignment.model, payload)
         translated_text, confidence, original_language, flagged_terms, counts = answer
@@ -733,7 +745,7 @@ async def _external_translate(
         error_code=None if failure is None else failure.ledger_code,
         tenant_id=tenant_id,
         source_ref=source_ref,
-        **({} if api_key is None else {"billed_to": BILLED_TO_TENANT}),
+        billed_to=billed["to"],
     )
     await reset_tenant_context(db, tenant_id)
     if failure is not None:
