@@ -5,7 +5,7 @@
 **日付**: 2026-12-25
 **担当**: Planner
 
-状態: 設計案（第3版。審査1回目と2回目の REVISE を反映。3回目の審査前）。求めの原文は recon §1。
+状態: 設計審査済み（第4版。3回目の審査 APPROVE（review-3.md）の軽い指摘7件を反映）。求めの原文は recon §1。
 
 ## 1. 目的と範囲
 
@@ -92,7 +92,8 @@ backend/app/services/ai_credentials.py（新設）だけが表に触る。
 - `list_status(db, tenant_id)`: 登録の有無・末尾4字・確かめた時刻・更新日時。値は返さない。
 - `save_key`・`delete_key`・`verify_key(provider, key)`。
 - 鍵は前後の空白と改行を除いてから、空白を含まない印字可の ASCII（0x21〜0x7E）20〜512字だけを通す。保存する時と読む時の両方で同じ確かめをする。合わない値を HTTP の見出しに入れると、道具（h11）の例外の文に鍵がそのまま出るため。
-- 確かめは全部で20秒まで（画面の待ち25秒より短くする）。超えたら「届かない」。
+- 確かめは全部で20秒まで（画面の待ち25秒より短くする）。1つの道は8秒まで。超えたら「届かない」。
+- Gemini で確かめるモデルは1つだけ: その会社の `translation_inbound` の今のモデル（`get_ai_assignment`）。会社の担当が gemini でない時は、全社の担当の Gemini のモデル。全部のモデルを確かめると、使っていないモデルのせいで正しい鍵を断るため。
 - 外を呼ぶ所の例外は、種類だけを見て決まった理由に置き換える（`from None`）。例外の文をログ・応答・記録に渡さない。
 - 確かめ方: OpenAI は `GET https://api.openai.com/v1/models/{model}`、Gemini は今の Client の `models.get`。どちらも文を作らないので費用も使用の記録も出ない。モデル名は `ai_job_choices` と全社の担当から読む（書き写さない）。
 - 結果は4つ:
@@ -114,6 +115,8 @@ backend/app/services/ai_credentials.py（新設）だけが表に触る。
 - `translate_inbound`・`generate_outbound_draft` は、会社の鍵を1回だけ読み、予算・費用・記録を §3-2 のとおり分ける。取り直しも同じ鍵。
 - 会社の鍵が断られた時（Gemini の 400 API_KEY_INVALID・401・403）は新しい理由 `key_rejected`。暗号が解けない・形が違う時も `key_rejected`（直し方が同じ「登録し直し」のため）。429 は新しい理由 `quota`。共通の鍵の時は今のまま。
 - 会社の鍵の Gemini が失敗した時は、`record_usage_isolated` で失敗の行を1つ書く（billed_to=tenant）。管理画面の「最後の失敗」はこの行を読む。共通の鍵の失敗は今と同じで書かない。
+- 会社の鍵の「そのほかの失敗」の error_code: 時間切れは `timeout`、つながらない・5xx・そのほかの 4xx は `http_error`、空の答え・読めない答えは `unreadable`。画面への合図は今と同じ `failed`。
+- 会社の鍵の時は、道の切り替えのログも翻訳の失敗のログも、例外の種類と状態の番号だけにする（応答の文は書かない）。共通の鍵の時は今のまま。
 
 ### 4-3. OpenAI API
 
@@ -148,6 +151,8 @@ backend/app/services/ai_credentials.py（新設）だけが表に触る。
 
 ### 4-5. 担当の切り替え（スーパー管理者）
 
+- **全社の行の集計から会社の鍵の行を外す**（`billed_to <> 'tenant'`。便 A）。外さないと、1社の鍵が断られただけで、全社の担当に「ログイン切れ」が付く。`unknown` は容器の不達を見落とさないために残す。会社ごとの集計は変えない。
+
 - **運営の文脈を張る**: `require_super_admin` は会社も運営も文脈を張らない。`tenant_features` と `tenant_ai_credentials` は FORCE RLS なので、そのままだと全社が「印なし・鍵なし」に見える。一覧と切り替えの口は、読む前に `set_operator_context` を張る。切り替えは確定の前に `reset_operator_context`、確定の後の読み直しでもう一度張り、返す前に外す。失敗の時は rollback の後に外す（前例 `backend/app/routers/super_admin_llm_budget.py`）。
 - 全社の担当に openai は選べない（共通の鍵が無い）。全社の切り替えの口は 422 `choice_mismatch` で断り、選択肢の一覧にも出さない。
 - `AiTenantTranslationChangeIn.provider` に `openai` を足す。
@@ -179,10 +184,10 @@ backend/app/services/ai_credentials.py（新設）だけが表に触る。
 - 会社: /home/node/.codex/tenants/<会社の番号>/auth.json。会社の番号は 1〜2147483647 の整数だけ（文字列は断る）。
 - `/translate`・`/intent` は `tenant_id` を任意で受ける。会社の置き場があればそれを CODEX_HOME にし、無ければ共通。**`tenant_id` があった頼みの時だけ**、答えに `account: "tenant" | "shared"` を足す（今の backend の秘書は知らない欄を断るので、番号の無い答えは1文字も変えない）。backend はこれで `billed_to` を書く。順番を取った後の失敗の答えにも足す。欄が無い答えは unknown。
 - **登録済みの目印は、置き場のフォルダ `tenants/<番号>/` そのもの**。フォルダがあるのに auth.json が無い・読めない時は 503 `not_ready` にし、共通に替えない。フォルダの有無は `fs.statSync` で見て、「無い」（ENOENT）の時だけ未登録とする。権限などほかの失敗は 503。`existsSync` は権限の失敗も false にするので使わない。
-- **どの置き場を使うかは、順番を取った後に決める**。並ぶ前に決めると、待つ間の解除や入れ替えで古い置き場を使う。`tenant_id` が無い頼みは、今の先頭の確かめ（共通のログインの有無）を残し、順番を取った後にもう一度見る。
+- **どの置き場を使うかは、順番を取った後に決める**。並ぶ前に決めると、待つ間の解除や入れ替えで古い置き場を使う。`tenant_id` が無い頼みは、今の先頭の確かめ（共通のログインの有無）だけにし、見直しは足さない。
 - `tenant_id` が無い頼みは今と同じ。古い backend と新しい容器の組で壊れない。
 - 同時に1本は変えない。記録の欄の `account` も `tenant_id` があった頼みの時だけ足す。会社の番号は出さない。
-- 時間切れの時、応答は先に返してよいが、順番を返すのは codex の `close` の後にする。強制終了から5秒たっても来ない時は、順番を返して次へ進む。
+- 時間切れの時は、codex の `close` を待ってから応答を返し、順番を返す。強制終了から3秒たっても来ない時は、待つのをやめて応答と順番を返す。応答を先に返すと、直後の頼みが `busy` になりうる。3秒は、秘書の80秒と足しても backend の待ち85秒に収まる長さ。
 - 翻訳の指示文の置き場も、秘書の指示文と同じ形の環境変数で替えられるようにする（容器の外の試験で読むため）。既定は今と同じ自分の隣。
 
 ### 5-2. ログインの登録
@@ -266,7 +271,7 @@ backend/app/routers/ai_accounts.py（新設）。会社の番号は必ずログ�
 | A9 鍵の値が応答・ログ・監査ログ・検証エラーに出る回数が0 | 目印の鍵を入れて全部の出力を調べる試験。前後や途中に空白・改行・日本語を含む鍵と、道具が例外を出す場合も入れる |
 | A10 一般の利用者は登録・削除・ログイン開始ができず 403 | 口の試験 |
 | A11 会社1の頼みは会社1の置き場、会社4は会社4、登録なしは共通で codex が起きる。フォルダがあって auth.json が無い・読めない時は 503 で、共通で起きる回数が0 | `node --test`（偽の codex が受け取った CODEX_HOME を記録） |
-| A11b `tenant_id` の無い `/intent`・`/translate` の答えの欄、`/health` の答え、記録の欄が今と同じ | 今ある `node --test` と `tests/sandbox/secretary-codex.sh` を1つも変えずに合格 |
+| A11b `tenant_id` の無い `/intent`・`/translate` の答えの欄、`/health` の答え、記録の欄が今と同じ | 今ある `node --test` と `tests/sandbox/secretary-codex.sh` が合格。変えてよいのは指示文の置き場に関する所だけ（環境変数・ファイルの場所・一覧と数）。確かめの中身は変えない |
 | A12 ログインの失敗・期限切れ・取り消し・途中の停止で、前の auth.json が1バイトも変わらない。実行中に解除や入れ替えを頼むと終わるまで待ち、待っていた次の頼みは新しい状態で動く。実行中の codex が書き戻しても、解除の後に置き場が残らない | `node --test` |
 | A13 backend 以外からの /accounts と /accounts/… は 403 | `node --test` と `tests/sandbox/secretary-codex.sh` |
 | A14 版の固定した本物の codex で、ログイン開始がアドレスとコードを返す | 容器の試験場（ログインはしない） |
