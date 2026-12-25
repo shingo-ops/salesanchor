@@ -22,8 +22,9 @@
 6. `frontend/src/components/DesktopShell.tsx`
 7. `frontend/src/components/DesktopShell.test.tsx`
 8. `frontend/src/sidebar.css`
-9. `frontend/tests-e2e/desktop-shell.spec.ts`
-10. `frontend/tests-e2e/mobile-shell.spec.ts`
+9. `frontend/tests-e2e/visual-language/secretary-entry.spec.ts`（新規。§7 の直しで追加）
+
+`desktop-shell.spec.ts` と `mobile-shell.spec.ts` は §7 で変更前の中身に戻す。
 
 ## 2. 変更
 
@@ -179,5 +180,24 @@ mobile-shell.spec.ts（実ブラウザ）。同じ条件の模擬で
 - 完了報告に手順2〜4 の結果の行、直す前・直した後の試験の結果、(a)〜(i) と試験の名前の対応を書く。
 - 止まった時は、手順の番号・最後のコマンド・止まった理由の原文を書く。
 - 最後の行は `DONE`、`BLOCKED: 理由`、`NEEDS_DECISION: 内容` のどれか。
+
+## 7. 追補（2026-12-25）実ブラウザの試験を CI で流れる場所へ移す
+
+§3 の (f)〜(i) と §5 の手順3・手順4 は、この節で置き換える。画面のコードは変えない。
+
+理由: `desktop-shell.spec.ts` と `mobile-shell.spec.ts` を流す job は止まっている（`.github/workflows/e2e.yml:298`）。PR で流れるのは `visual-language/` の3幅だけ。
+
+1. 次の2つを設計 commit の中身に戻す。
+   `git checkout 11c088c9c1e1b057185adc4dd4b74834996275df -- frontend/tests-e2e/desktop-shell.spec.ts frontend/tests-e2e/mobile-shell.spec.ts`
+2. `frontend/tests-e2e/visual-language/secretary-entry.spec.ts` を新しく作る。模擬は `../utils/` の今ある部品を使い、(f)〜(i) と同じ秘書の条件を足す。
+3. 幅は project のものを使う（`page.viewportSize()` で読む）。768 以上を PC、767 以下をスマホとして `test.skip` で分ける。`playwright.config.ts` は変えない。
+   - (f) PC: 高さ 800 と 400。幅は project のまま高さだけ `setViewportSize` で変える。見る中身は §3 の (f) と同じ。
+   - (g)(h) PC: §3 と同じ。
+   - (i) スマホ: §3 と同じ。
+4. 流す: `npx playwright test visual-language/secretary-entry.spec.ts --project=vl-mobile-390 --project=vl-tablet-768 --project=vl-desktop-1280`
+   期待する出力: exit 0、failed 0。
+5. `npx tsc --noEmit` と `npm run check:all` が exit 0。
+6. commit する（1行目 `test: move secretary entry browser tests to the CI screen check`、末尾は手順4 と同じ）。push する。
+7. 直したファイルは上の3つだけ。
 
 END OF CARD

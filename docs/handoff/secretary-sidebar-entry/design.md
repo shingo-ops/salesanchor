@@ -48,8 +48,8 @@
 
 | 基準 | 検証方法 |
 |---|---|
-| K1 PC で右下の印が 0 個 | 実ブラウザの試験（1280×800、`.comp-fab` 0 個）＋本番の画面 |
-| K2 左下にある。背の低い画面でメニューが巻いても見える | 実ブラウザの試験（1280×800 と 1280×400 で項目の位置を測る）＋本番の画面 |
+| K1 PC で右下の印が 0 個 | 実ブラウザの試験（幅768と1280、`.comp-fab` 0 個）＋本番の画面 |
+| K2 左下にある。背の低い画面でメニューが巻いても見える | 実ブラウザの試験（幅768と1280、高さ800と400で項目の位置を測る）＋本番の画面 |
 | K3 押すと窓が開き、メニューがたたまれる。閉じると選択が左下の項目へ戻る | 実ブラウザの試験＋本番の画面 |
 | K4 条件が欠けた時・403 の後に出ない | SecretaryChat と useSecretaryWindow の試験＋実ブラウザの試験（秘書の条件なしで 0 個） |
 | K5 スマホは右下の印が 1 個で、押すと窓が開く | 実ブラウザの試験（390×844） |
@@ -76,7 +76,8 @@
 
 守り手: `.github/workflows/e2e.yml`
 
-- 対象: `frontend/tests-e2e/desktop-shell.spec.ts` と `frontend/tests-e2e/mobile-shell.spec.ts`。PC の右下の印 0 個・左下の位置・スマホの印 1 個を PR のたびに確かめる。
+- 対象: `frontend/tests-e2e/visual-language/secretary-entry.spec.ts`。PC の右下の印 0 個・左下の位置・スマホの印 1 個を、frontend を変えた PR のたびに「画面検査（内部）」（3幅）で確かめる。
+- `desktop-shell.spec.ts` と `mobile-shell.spec.ts` には置かない。それを流す job は 2026-06-01 から `if: false` で止まっている（`.github/workflows/e2e.yml:298`）。
 
 ## 10. 設計審査
 
