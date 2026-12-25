@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import re
 from datetime import datetime
-from typing import Literal
+from typing import Literal, NamedTuple
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -18,9 +18,10 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.dependencies import require_super_admin
+from app.auth.dependencies import require_super_admin, reset_operator_context, set_operator_context
 from app.database import get_db
 from app.models import User
+from app.services import ai_credentials
 from app.services.ai_assignment import (
     SWITCHABLE_JOB_KEYS,
     TENANT_TRANSLATION_JOB_KEYS,
@@ -28,9 +29,11 @@ from app.services.ai_assignment import (
     AiJobNotFound,
     AiJobNotWired,
     AiJobRow,
+    AiSwitchNotAllowed,
     TenantTranslationRow,
     change_ai_assignment,
     change_tenant_translation,
+    codex_allowed_tenants,
     list_ai_job_history,
     list_ai_jobs,
     list_tenant_translations,
@@ -114,10 +117,21 @@ class AiProviderModel(BaseModel):
     model: str
 
 
+class AiTenantChoiceOut(BaseModel):
+    provider: str
+    # 選べない理由の合図（選べる時は None）
+    reason: Literal["key_missing", "codex_not_allowed"] | None
+
+
 class AiTenantTranslationOut(BaseModel):
     tenant_id: int
     tenant_name: str
     provider: str
+    # 会社の担当の行が無く、全社の担当を使用中
+    uses_global: bool
+    # 今の担当を動かす鍵・アカウントの種類（自社／共通／未登録）。月額の ChatGPT は全社共通のログイン
+    account: Literal["own", "shared", "none"]
+    choices: list[AiTenantChoiceOut]
     models: list[AiProviderModel]
     # 容器のログインは ChatGPT の会社だけ（Gemini の会社は None）
     login_ok: bool | None
@@ -138,7 +152,7 @@ class AiJobChangeIn(BaseModel):
 
 
 class AiTenantTranslationChangeIn(BaseModel):
-    provider: Literal["codex", "gemini"]
+    provider: Literal["codex", "gemini", "openai"]
 
 
 class AiJobHistoryItem(BaseModel):
@@ -250,8 +264,41 @@ async def _tenant_usage_stats(db: AsyncSession, tenant_id: int, provider: str) -
     return dict(row)
 
 
+class _TenantAccess(NamedTuple):
+    """会社ごとの、登録がある鍵の AI の名前と、月額の ChatGPT を使ってよい会社。"""
+
+    keys: dict[int, frozenset[str]]
+    codex_tenants: frozenset[int]
+
+
+async def _load_tenant_access(db: AsyncSession) -> _TenantAccess:
+    """運営の文脈を張ってから呼ぶ（2つの表は FORCE RLS）。"""
+    return _TenantAccess(await ai_credentials.credential_tenants(db), await codex_allowed_tenants(db))
+
+
+def _account(provider: str, registered: frozenset[str]) -> Literal["own", "shared", "none"]:
+    if provider in registered:
+        return "own"
+    return "none" if provider == "openai" else "shared"
+
+
+def _tenant_choices(tenant_id: int, access: _TenantAccess) -> list[AiTenantChoiceOut]:
+    registered = access.keys.get(tenant_id, frozenset())
+    return [
+        AiTenantChoiceOut(provider="gemini", reason=None),
+        AiTenantChoiceOut(
+            provider="codex", reason=None if tenant_id in access.codex_tenants else "codex_not_allowed"
+        ),
+        AiTenantChoiceOut(provider="openai", reason=None if "openai" in registered else "key_missing"),
+    ]
+
+
 async def _tenant_out(
-    db: AsyncSession, row: TenantTranslationRow, gemini_key_present: bool, seen: dict[str, dict | None]
+    db: AsyncSession,
+    row: TenantTranslationRow,
+    access: _TenantAccess,
+    gemini_key_present: bool,
+    seen: dict[str, dict | None],
 ) -> AiTenantTranslationOut:
     provider = row.provider
     stats = await _tenant_usage_stats(db, row.tenant_id, provider)
@@ -266,6 +313,9 @@ async def _tenant_out(
         tenant_id=row.tenant_id,
         tenant_name=row.tenant_name,
         provider=provider,
+        uses_global=row.uses_global,
+        account=_account(provider, access.keys.get(row.tenant_id, frozenset())),
+        choices=_tenant_choices(row.tenant_id, access),
         models=[AiProviderModel(provider=p, model=m) for p, m in models],
         login_ok=login_ok,
         login_reason=login_reason,
@@ -308,12 +358,18 @@ async def get_ai_jobs(
 ) -> AiJobsOut:
     gemini_key_present = _gemini_key_present()
     seen: dict[str, dict | None] = {}
-    jobs = await list_ai_jobs(db)
-    tenants = await list_tenant_translations(db)
-    return AiJobsOut(
-        jobs=[await _job_out(db, job, gemini_key_present, seen) for job in jobs],
-        tenants=[await _tenant_out(db, row, gemini_key_present, seen) for row in tenants],
-    )
+    # require_super_admin は文脈を張らない。印と鍵の表は FORCE RLS なので、読む前に運営の文脈を張る
+    await set_operator_context(db)
+    try:
+        jobs = await list_ai_jobs(db)
+        tenants = await list_tenant_translations(db)
+        access = await _load_tenant_access(db)
+        return AiJobsOut(
+            jobs=[await _job_out(db, job, gemini_key_present, seen) for job in jobs],
+            tenants=[await _tenant_out(db, row, access, gemini_key_present, seen) for row in tenants],
+        )
+    finally:
+        await reset_operator_context(db)
 
 
 @router.get("/super-admin/ai-jobs/history", response_model=AiJobHistoryOut)
@@ -344,6 +400,12 @@ async def get_ai_job_history(
     )
 
 
+async def _discard_switch(db: AsyncSession) -> None:
+    """切り替えに失敗した時の後始末。先に取引を戻し、次に運営の文脈を外す。"""
+    await db.rollback()
+    await reset_operator_context(db)
+
+
 @router.put("/super-admin/ai-jobs/tenants/{tenant_id}", response_model=AiTenantTranslationOut)
 async def put_ai_tenant_translation(
     tenant_id: int,
@@ -352,19 +414,34 @@ async def put_ai_tenant_translation(
     db: AsyncSession = Depends(get_db),
 ) -> AiTenantTranslationOut:
     """1社の翻訳の3つをまとめて切り替える。1つでも失敗したら確定せず、全部戻る。"""
+    user_id = int(current_user.id)
     try:
-        await change_tenant_translation(db, tenant_id, body.provider, int(current_user.id))
+        await set_operator_context(db)
+        await change_tenant_translation(db, tenant_id, body.provider, user_id)
+        # 運営の文脈は確定の前に外す（確定の後は同じ接続が来るとは限らない）
+        await reset_operator_context(db)
+        await db.commit()
     except AiJobNotFound:
-        await db.rollback()
+        await _discard_switch(db)
         raise HTTPException(status_code=404, detail={"code": "not_found"}) from None
     except AiChoiceMismatch:
-        await db.rollback()
+        await _discard_switch(db)
         raise HTTPException(status_code=422, detail={"code": "choice_mismatch"}) from None
-    await db.commit()
-    for row in await list_tenant_translations(db):
-        if row.tenant_id == tenant_id:
-            return await _tenant_out(db, row, _gemini_key_present(), {})
-    raise HTTPException(status_code=404, detail={"code": "not_found"})
+    except AiSwitchNotAllowed as exc:
+        await _discard_switch(db)
+        raise HTTPException(status_code=409, detail={"code": exc.code}) from None
+    except Exception:
+        await _discard_switch(db)
+        raise
+    await set_operator_context(db)
+    try:
+        access = await _load_tenant_access(db)
+        for row in await list_tenant_translations(db):
+            if row.tenant_id == tenant_id:
+                return await _tenant_out(db, row, access, _gemini_key_present(), {})
+        raise HTTPException(status_code=404, detail={"code": "not_found"})
+    finally:
+        await reset_operator_context(db)
 
 
 @router.put("/super-admin/ai-jobs/{job_key}", response_model=AiJobOut)

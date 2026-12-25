@@ -172,7 +172,7 @@ USAGE_PURPOSES: frozenset[str] = frozenset(
 
 # sdk: どの SDK の usage_metadata から読んだか（design.md §3-1 CHECK 制約と同一の集合）
 USAGE_SDKS: frozenset[str] = frozenset(
-    {"google-genai", "google-generativeai", "codex-cli", "claude-code", "google-tts-rest"}
+    {"google-genai", "google-generativeai", "codex-cli", "claude-code", "google-tts-rest", "openai-rest"}
 )
 
 # その1回を誰のアカウントで動かしたか（値の一覧の正本は DB の CHECK。migrations/20261225_100100_add_llm_usage_billed_to.sql）
@@ -187,6 +187,7 @@ USAGE_SDKS_BY_PROVIDER: dict[str, frozenset[str]] = {
     "codex": frozenset({"codex-cli"}),
     "claude": frozenset({"claude-code"}),
     "google_tts": frozenset({"google-tts-rest"}),
+    "openai": frozenset({"openai-rest"}),
 }
 
 

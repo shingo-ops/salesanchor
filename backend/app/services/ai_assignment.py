@@ -84,7 +84,7 @@ _LOCK_ASSIGNMENT_SQL = """
 """
 
 _CHOICE_OF_JOB_SQL = """
-    SELECT 1
+    SELECT provider
     FROM public.ai_job_choices
     WHERE id = :choice_id AND job_key = :job_key
 """
@@ -123,14 +123,45 @@ TENANT_TRANSLATION_JOB_KEYS: tuple[str, ...] = (
     "translation_inbound_escalation",
     "translation_outbound",
 )
-TENANT_TRANSLATION_PROVIDERS: frozenset[str] = frozenset({"codex", "gemini"})
+TENANT_TRANSLATION_PROVIDERS: frozenset[str] = frozenset({"codex", "gemini", "openai"})
 
+# 会社の鍵でだけ動く AI。全社の担当には選べない（共通の鍵が無い）
+_COMPANY_ONLY_PROVIDER = "openai"
+# 月額の ChatGPT を使ってよい会社の印（tenant_features）
+_CODEX_FEATURE_KEY = "codex_subscription"
+# 切り替えと鍵の削除を会社ごとに1本ずつにする勧告ロックの1つ目の数（ADR-1096）
+_TENANT_AI_LOCK_CLASS = 1096
+_TENANT_AI_LOCK_SQL = "SELECT pg_advisory_xact_lock(CAST(:lock_class AS integer), CAST(:tenant_id AS integer))"
+
+# 動いている会社を全部。担当の行が無い会社は job の欄が NULL の1行
 _LIST_TENANT_ASSIGNMENTS_SQL = """
-    SELECT a.tenant_id, t.tenant_name, a.job_key, c.provider, c.model
-    FROM public.ai_job_tenant_assignments a
-    JOIN public.tenants t ON t.id = a.tenant_id
+    SELECT t.id, t.tenant_name, a.job_key, c.provider, c.model
+    FROM public.tenants t
+    LEFT JOIN public.ai_job_tenant_assignments a ON a.tenant_id = t.id
+    LEFT JOIN public.ai_job_choices c ON c.id = a.choice_id AND c.job_key = a.job_key
+    WHERE t.is_active IS NOT FALSE
+    ORDER BY t.id, a.job_key
+"""
+
+_ACTIVE_TENANT_SQL = "SELECT 1 FROM public.tenants WHERE id = :tenant_id AND is_active IS NOT FALSE"
+
+_GLOBAL_TRANSLATION_SQL = """
+    SELECT a.job_key, a.choice_id, c.provider, c.model
+    FROM public.ai_job_assignments a
     JOIN public.ai_job_choices c ON c.id = a.choice_id AND c.job_key = a.job_key
-    ORDER BY a.tenant_id, a.job_key
+    WHERE a.job_key = ANY(:job_keys)
+"""
+
+_TENANT_USES_PROVIDER_SQL = """
+    SELECT 1
+    FROM public.ai_job_tenant_assignments a
+    JOIN public.ai_job_choices c ON c.id = a.choice_id AND c.job_key = a.job_key
+    WHERE a.tenant_id = :tenant_id AND c.provider = :provider
+    LIMIT 1
+"""
+
+_CODEX_TENANTS_SQL = """
+    SELECT tenant_id FROM public.tenant_features WHERE feature_key = :feature_key AND enabled
 """
 
 _LOCK_TENANT_ASSIGNMENTS_SQL = """
@@ -149,12 +180,17 @@ _GLOBAL_GEMINI_CHOICE_SQL = """
     WHERE a.job_key = :job_key AND c.provider = 'gemini'
 """
 
-_CODEX_CHOICE_SQL = """
+_PROVIDER_CHOICE_SQL = """
     SELECT id
     FROM public.ai_job_choices
-    WHERE job_key = :job_key AND provider = 'codex'
+    WHERE job_key = :job_key AND provider = :provider
     ORDER BY id DESC
     LIMIT 1
+"""
+
+_INSERT_TENANT_ASSIGNMENT_SQL = """
+    INSERT INTO public.ai_job_tenant_assignments (tenant_id, job_key, choice_id, updated_by)
+    VALUES (:tenant_id, :job_key, :choice_id, :user_id)
 """
 
 _UPDATE_TENANT_ASSIGNMENT_SQL = """
@@ -206,6 +242,7 @@ class TenantTranslationRow(NamedTuple):
     tenant_id: int
     tenant_name: str
     jobs: tuple[TenantJobAssignment, ...]
+    uses_global: bool = False  # 会社の行が無い（全社の担当を使用中）
 
     @property
     def provider(self) -> str:
@@ -226,10 +263,42 @@ class AiChoiceMismatch(ValueError):
     """choice_id がその job_key の選択肢ではない。画面の API は 422 choice_mismatch。"""
 
 
+class AiSwitchNotAllowed(Exception):
+    """会社の切り替えの条件を満たさない。code は key_missing か codex_not_allowed。画面の API は 409。"""
+
+    def __init__(self, code: str) -> None:
+        self.code = code
+        super().__init__(code)
+
+
+async def lock_tenant_ai(db: AsyncSession, tenant_id: int) -> None:
+    """会社ごとの勧告ロック（取引の終わりまで）。切り替えと鍵の削除が最初に取る。"""
+    await db.execute(
+        text(_TENANT_AI_LOCK_SQL), {"lock_class": _TENANT_AI_LOCK_CLASS, "tenant_id": int(tenant_id)}
+    )
+
+
+async def tenant_uses_provider(db: AsyncSession, tenant_id: int, provider: str) -> bool:
+    """会社の担当の行のどれかが provider か（会社の行だけを見る。openai は全社の担当にならない）。"""
+    params = {"tenant_id": int(tenant_id), "provider": provider}
+    return (await db.execute(text(_TENANT_USES_PROVIDER_SQL), params)).first() is not None
+
+
+async def codex_allowed_tenants(db: AsyncSession) -> frozenset[int]:
+    """月額の ChatGPT を使ってよい会社。tenant_features は FORCE RLS なので運営の文脈で読む。"""
+    rows = (await db.execute(text(_CODEX_TENANTS_SQL), {"feature_key": _CODEX_FEATURE_KEY})).all()
+    return frozenset(row[0] for row in rows)
+
+
 async def list_ai_jobs(db: AsyncSession) -> list[AiJobRow]:
-    """担当表の全行（今の担当と、その仕事の選択肢）を job_key の順に返す。仕事の一覧はここから作る。"""
+    """担当表の全行（今の担当と、その仕事の選択肢）を job_key の順に返す。仕事の一覧はここから作る。
+
+    会社の鍵でだけ動く openai は全社の担当に選べないので、選択肢に出さない。
+    """
     choices: dict[str, list[AiChoice]] = {}
     for row in (await db.execute(text(_LIST_CHOICES_SQL))).all():
+        if row[2] == _COMPANY_ONLY_PROVIDER:
+            continue
         choices.setdefault(row[1], []).append(AiChoice(choice_id=row[0], provider=row[2], model=row[3]))
     return [
         AiJobRow(
@@ -252,9 +321,12 @@ async def change_ai_assignment(db: AsyncSession, job_key: str, choice_id: int, u
     current = (await db.execute(text(_LOCK_ASSIGNMENT_SQL), {"job_key": job_key})).first()
     if current is None:
         raise AiJobNotFound(job_key)
+    found = (await db.execute(text(_CHOICE_OF_JOB_SQL), {"choice_id": choice_id, "job_key": job_key})).first()
+    # openai は共通の鍵が無いので、切り替えられる仕事かどうかより先に断る（ADR-1096）
+    if found is not None and found[0] == _COMPANY_ONLY_PROVIDER:
+        raise AiChoiceMismatch(choice_id)
     if job_key not in SWITCHABLE_JOB_KEYS:
         raise AiJobNotWired(job_key)
-    found = (await db.execute(text(_CHOICE_OF_JOB_SQL), {"choice_id": choice_id, "job_key": job_key})).first()
     if found is None:
         raise AiChoiceMismatch(choice_id)
     old_choice_id = current[0]
@@ -275,39 +347,85 @@ async def list_ai_job_history(db: AsyncSession, limit: int) -> list[AiJobHistory
     return [AiJobHistoryRow(*row) for row in rows]
 
 
+async def _global_translation(db: AsyncSession) -> dict[str, tuple[int, str, str]]:
+    """翻訳の3つの全社の担当（job_key → 選択肢の番号・provider・model）。"""
+    params = {"job_keys": list(TENANT_TRANSLATION_JOB_KEYS)}
+    rows = (await db.execute(text(_GLOBAL_TRANSLATION_SQL), params)).all()
+    return {row[0]: (row[1], row[2], row[3]) for row in rows}
+
+
 async def list_tenant_translations(db: AsyncSession) -> list[TenantTranslationRow]:
-    """会社の行がある会社だけを、会社の番号の順に返す。"""
+    """動いている会社を全部、会社の番号の順に返す。行が無い会社は全社の担当を使用中として返す。"""
     grouped: dict[int, tuple[str, list[TenantJobAssignment]]] = {}
     for row in (await db.execute(text(_LIST_TENANT_ASSIGNMENTS_SQL))).all():
-        grouped.setdefault(row[0], (row[1], []))[1].append(TenantJobAssignment(row[2], row[3], row[4]))
-    return [TenantTranslationRow(tid, name, tuple(jobs)) for tid, (name, jobs) in grouped.items()]
+        jobs = grouped.setdefault(row[0], (row[1], []))[1]
+        if row[2] is not None:
+            jobs.append(TenantJobAssignment(row[2], row[3], row[4]))
+    fallback = tuple(
+        TenantJobAssignment(job_key, found[1], found[2])
+        for job_key, found in sorted((await _global_translation(db)).items())
+    )
+    out: list[TenantTranslationRow] = []
+    for tenant_id, (name, jobs) in grouped.items():
+        if jobs:
+            out.append(TenantTranslationRow(tenant_id, name, tuple(jobs)))
+        elif fallback:
+            out.append(TenantTranslationRow(tenant_id, name, fallback, uses_global=True))
+    return out
 
 
 async def change_tenant_translation(db: AsyncSession, tenant_id: int, provider: str, user_id: int | None) -> bool:
     """1社の翻訳の3つをまとめて provider へ変え、変えた仕事の数だけ履歴を書く（同じ取引。確定は呼び手）。
 
     どれか1つでも失敗したら例外を出す（呼び手は確定しないので全部戻る）。1つでも変えた時 True。
-    会社の行が3つそろっていない会社は AiJobNotFound（画面から会社は増やせない）。
+    呼び手は運営の文脈を張っておく（印と鍵の表は FORCE RLS）。
+    会社の行が無い会社は3行を作る。ただし選んだ物が今の全社の担当と3つとも同じなら何も書かない。
     """
+    from app.services import ai_credentials  # noqa: PLC0415  (ai_credentials がこのモジュールを読むため)
+
     if provider not in TENANT_TRANSLATION_PROVIDERS:
         raise AiChoiceMismatch(provider)
+    await lock_tenant_ai(db, tenant_id)
+    if (await db.execute(text(_ACTIVE_TENANT_SQL), {"tenant_id": tenant_id})).first() is None:
+        raise AiJobNotFound(tenant_id)
+    if provider == "codex" and tenant_id not in await codex_allowed_tenants(db):
+        raise AiSwitchNotAllowed("codex_not_allowed")
+    if provider == _COMPANY_ONLY_PROVIDER:
+        registered = await ai_credentials.credential_tenants(db)
+        if _COMPANY_ONLY_PROVIDER not in registered.get(tenant_id, frozenset()):
+            raise AiSwitchNotAllowed("key_missing")
+
     rows = (await db.execute(text(_LOCK_TENANT_ASSIGNMENTS_SQL), {"tenant_id": tenant_id})).all()
     current = {row[0]: row[1] for row in rows}
-    if any(job_key not in current for job_key in TENANT_TRANSLATION_JOB_KEYS):
-        raise AiJobNotFound(tenant_id)
-    choice_sql = _CODEX_CHOICE_SQL if provider == "codex" else _GLOBAL_GEMINI_CHOICE_SQL
-    changed = False
+    fallback = await _global_translation(db)
+
+    targets: dict[str, int] = {}
     for job_key in TENANT_TRANSLATION_JOB_KEYS:
-        found = (await db.execute(text(choice_sql), {"job_key": job_key})).first()
+        if provider == "gemini":
+            found = (await db.execute(text(_GLOBAL_GEMINI_CHOICE_SQL), {"job_key": job_key})).first()
+        else:
+            params = {"job_key": job_key, "provider": provider}
+            found = (await db.execute(text(_PROVIDER_CHOICE_SQL), params)).first()
         if found is None:
             raise AiChoiceMismatch(job_key)
-        if found[0] == current[job_key]:
+        targets[job_key] = found[0]
+
+    if not current and all(targets[k] == fallback.get(k, (None,))[0] for k in TENANT_TRANSLATION_JOB_KEYS):
+        return False
+
+    changed = False
+    for job_key, choice_id in targets.items():
+        old_choice_id = current.get(job_key)
+        if old_choice_id == choice_id:
             continue
         params = {"tenant_id": tenant_id, "job_key": job_key, "user_id": user_id}
-        await db.execute(text(_UPDATE_TENANT_ASSIGNMENT_SQL), {**params, "choice_id": found[0]})
+        sql = _INSERT_TENANT_ASSIGNMENT_SQL if old_choice_id is None else _UPDATE_TENANT_ASSIGNMENT_SQL
+        await db.execute(text(sql), {**params, "choice_id": choice_id})
+        if old_choice_id is None:
+            old_choice_id = fallback.get(job_key, (None,))[0]  # 記録の「前」は全社の担当
         await db.execute(
             text(_INSERT_TENANT_HISTORY_SQL),
-            {**params, "old_choice_id": current[job_key], "new_choice_id": found[0]},
+            {**params, "old_choice_id": old_choice_id, "new_choice_id": choice_id},
         )
         changed = True
     return changed
@@ -321,6 +439,10 @@ __all__ = [
     "TenantTranslationRow",
     "change_tenant_translation",
     "list_tenant_translations",
+    "AiSwitchNotAllowed",
+    "codex_allowed_tenants",
+    "lock_tenant_ai",
+    "tenant_uses_provider",
     "AiAssignment",
     "AiAssignmentMissing",
     "AiChoice",
