@@ -679,6 +679,7 @@ async def api(env, monkeypatch):
     from app.auth import dependencies as deps
     from app.database import get_db
     from app.main import app
+    from app.routers import ai_accounts
 
     await env.run(
         "INSERT INTO public.users (id, tenant_id, username, email, full_name, role)"
@@ -703,6 +704,8 @@ async def api(env, monkeypatch):
         return {"erp.view"}
 
     monkeypatch.setattr(deps, "get_user_system_keys", _system_keys)
+    # 画面向けの can_manage は router が名前で取り込んだ参照を使うので、そちらも差し替える
+    monkeypatch.setattr(ai_accounts, "get_user_system_keys", _system_keys)
     monkeypatch.setattr(deps, "load_user_permissions", _perms)
     saved = dict(app.dependency_overrides)
     app.dependency_overrides[get_db] = _db
