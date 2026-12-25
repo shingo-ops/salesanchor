@@ -141,7 +141,7 @@ export interface UseInboxStateReturn {
   sendErrorCode: number | null;
   sendDisabled: boolean;
   canSend: boolean;
-  /** カルテで発行したリンクを返信欄へ入れる。入れたら true */
+  /** カルテで発行したリンクを返信欄へ入れる。結果を返す（RegistrationLinkInsertResult） */
   insertRegistrationLink: (leadId: number, type: RegistrationLinkType, url: string) => RegistrationLinkInsertResult;
   /** 送信前の確認画面（翻訳・送信の確認）が開いているかを知らせる。開いている間はリンクを返信欄へ入れない */
   setOutboundConfirmOpen: (open: boolean) => void;
