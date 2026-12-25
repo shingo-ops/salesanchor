@@ -61,6 +61,8 @@ _AFTER_BOOTSTRAP = (
     "20261223_100000_create_ai_job_tenant_assignments.sql",
     "20261225_100000_create_tenant_ai_credentials.sql",
     "20261225_100100_add_llm_usage_billed_to.sql",
+    "20260627_120000_add_tenant_features_table.sql",
+    "20261226_100000_add_openai_api_choices.sql",
 )
 _GEMINI_MODEL = "gemini-3.5-flash-lite"
 _CODEX_MODEL = "gpt-5.6-terra"
@@ -597,18 +599,23 @@ async def test_switch_rolls_back_everything_when_one_job_fails(env):
 async def test_switch_unknown_tenant(env):
     async with env.factory() as s:
         with pytest.raises(AiJobNotFound):
-            await change_tenant_translation(s, 999, "codex", 999)
+            # 999 は土台が作る会社（行が無い会社は切り替えられる。ADR-1096）なので、無い番号を使う
+            await change_tenant_translation(s, 424242, "codex", 999)
 
 
 async def test_list_and_history_show_company(env):
     async with env.factory() as s:
         rows = await list_tenant_translations(s)
-    assert [(r.tenant_id, r.tenant_name, r.provider, len(r.jobs)) for r in rows] == [(1, "tenant_001", "gemini", 3)]
+    # 動いている会社は全部出る。担当の行が無い会社は全社の担当を使用中
+    assert [(r.tenant_id, r.tenant_name, r.provider, len(r.jobs), r.uses_global) for r in rows] == [
+        (1, "tenant_001", "gemini", 3, False),
+        (999, "Test Tenant", "gemini", 3, True),
+    ]
 
     gemini_id, codex_id = (
         await env.run(
             "SELECT id FROM public.ai_job_choices WHERE job_key = 'translation_outbound'"
-            " AND model IN (:g, :c) ORDER BY provider DESC",
+            " AND model IN (:g, :c) AND provider <> 'openai' ORDER BY provider DESC",
             {"g": _GEMINI_MODEL, "c": _CODEX_MODEL},
         )
     )

@@ -1,4 +1,4 @@
-"""連携の画面「AI アカウント」の API（docs/handoff/ai-tenant-accounts/design.md §5-3・便 A は Gemini の鍵だけ）。
+"""連携の画面「AI アカウント」の API（docs/handoff/ai-tenant-accounts/design.md §5-3・鍵は Gemini と OpenAI）。
 
 会社の番号は必ずログイン中の会社から取る（画面から受け取らない）。鍵の値は返さない・ログに書かない・監査ログに書かない。
 鍵の欄は pydantic で受けない（FastAPI の既定の 422 は入力値を返すため、本文を自分で読んで決まった合図を返す）。
@@ -62,8 +62,8 @@ class AiTranslationNowOut(BaseModel):
 
 
 class AiKeyStatusOut(BaseModel):
-    # own=自社の鍵を使う・shared=登録が無いので全社共通を使う
-    source: Literal["own", "shared"]
+    # own=自社の鍵を使う・shared=登録が無いので全社共通を使う・none=登録が無く、共通の鍵も無い（openai）
+    source: Literal["own", "shared", "none"]
     hint: str | None
     verified_at: datetime | None
     updated_at: datetime | None
@@ -72,6 +72,7 @@ class AiKeyStatusOut(BaseModel):
 class AiAccountsOut(BaseModel):
     translation: AiTranslationNowOut
     gemini: AiKeyStatusOut
+    openai: AiKeyStatusOut
     can_manage: bool
 
 
@@ -79,8 +80,8 @@ def _error(status_code: int, code: str) -> HTTPException:
     return HTTPException(status_code=status_code, detail={"code": code}, headers=dict(_NO_STORE))
 
 
-def _require_gemini(provider: str) -> None:
-    if provider != ai_credentials.PROVIDER_GEMINI:
+def _require_provider(provider: str) -> None:
+    if provider not in ai_credentials.PROVIDERS:
         raise _error(404, "not_found")
 
 
@@ -110,24 +111,28 @@ async def _read_key(request: Request) -> str:
 
 async def _status(db: AsyncSession, tenant_id: int, user_id: int) -> AiAccountsOut:
     assignment = await get_ai_assignment(db, "translation_inbound", tenant_id)
-    own = (await ai_credentials.list_status(db, tenant_id)).get(ai_credentials.PROVIDER_GEMINI)
+    statuses = await ai_credentials.list_status(db, tenant_id)
     return AiAccountsOut(
         translation=AiTranslationNowOut(provider=assignment.provider, model=assignment.model),
-        gemini=AiKeyStatusOut(
-            source="shared" if own is None else "own",
-            hint=None if own is None else own.hint,
-            verified_at=None if own is None else own.verified_at,
-            updated_at=None if own is None else own.updated_at,
-        ),
+        gemini=_key_status(statuses.get(ai_credentials.PROVIDER_GEMINI), "shared"),
+        openai=_key_status(statuses.get(ai_credentials.PROVIDER_OPENAI), "none"),
         can_manage=is_tenant_admin(await get_user_system_keys(db, user_id)),
     )
 
 
-async def _verify_outside_transaction(db: AsyncSession, tenant_id: int, key: str) -> None:
+def _key_status(
+    own: ai_credentials.AiCredentialStatus | None, without: Literal["shared", "none"]
+) -> AiKeyStatusOut:
+    if own is None:
+        return AiKeyStatusOut(source=without, hint=None, verified_at=None, updated_at=None)
+    return AiKeyStatusOut(source="own", hint=own.hint, verified_at=own.verified_at, updated_at=own.updated_at)
+
+
+async def _verify_outside_transaction(db: AsyncSession, tenant_id: int, provider: str, key: str) -> None:
     """取引を閉じてから外へ確かめ、会社の文脈を張り直して返す。通らなければ例外。"""
-    model = await ai_credentials.gemini_verify_model(db, tenant_id)
+    model = await ai_credentials.verify_model(db, tenant_id, provider)
     await db.commit()
-    result = await ai_credentials.verify_key(ai_credentials.PROVIDER_GEMINI, key, model)
+    result = await ai_credentials.verify_key(provider, key, model)
     await reset_tenant_context(db, tenant_id)
     if result == ai_credentials.VERIFY_OK:
         return
@@ -175,11 +180,11 @@ async def save_ai_key(
 ) -> AiAccountsOut:
     """鍵を確かめてから保存する。確かめが通らなければ保存しない（前の鍵が残る）。"""
     response.headers.update(_NO_STORE)
-    _require_gemini(provider)
+    _require_provider(provider)
     key = await _read_key(request)
     user_id = user.id
     await _limit(tenant_id)
-    await _verify_outside_transaction(db, tenant_id, key)
+    await _verify_outside_transaction(db, tenant_id, provider, key)
     existed = provider in await ai_credentials.list_status(db, tenant_id)
     await ai_credentials.save_key(db, tenant_id, provider, key, user_id)
     await _audit(db, tenant_id, user_id, "update" if existed else "create", provider)
@@ -197,9 +202,14 @@ async def delete_ai_key(
     db: AsyncSession = Depends(get_db),
 ) -> AiAccountsOut:
     response.headers.update(_NO_STORE)
-    _require_gemini(provider)
+    _require_provider(provider)
     user_id = user.id
-    if await ai_credentials.delete_key(db, tenant_id, provider):
+    try:
+        deleted = await ai_credentials.delete_key(db, tenant_id, provider)
+    except ai_credentials.AiCredentialInUse:
+        await db.rollback()
+        raise _error(409, "key_in_use") from None
+    if deleted:
         await _audit(db, tenant_id, user_id, "delete", provider)
     await db.commit()
     await reset_tenant_context(db, tenant_id)
@@ -216,7 +226,7 @@ async def test_ai_key(
 ) -> AiAccountsOut:
     """保存してある鍵で、もう一度確かめる。"""
     response.headers.update(_NO_STORE)
-    _require_gemini(provider)
+    _require_provider(provider)
     user_id = user.id
     await _limit(tenant_id)
     try:
@@ -225,8 +235,8 @@ async def test_ai_key(
         raise _error(422, "key_rejected") from None
     if key is None:
         raise _error(404, "key_missing")
-    await _verify_outside_transaction(db, tenant_id, key)
-    await ai_credentials.mark_verified(db, tenant_id, provider)
+    await _verify_outside_transaction(db, tenant_id, provider, key)
+    await ai_credentials.mark_verified(db, tenant_id, provider, key)
     await db.commit()
     await reset_tenant_context(db, tenant_id)
     return await _status(db, tenant_id, user_id)

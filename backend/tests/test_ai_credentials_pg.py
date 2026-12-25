@@ -680,6 +680,7 @@ async def test_api_register_read_test_delete(api, env, monkeypatch, caplog):
         assert got.json() == {
             "translation": {"provider": "gemini", "model": _MODEL},
             "gemini": {"source": "shared", "hint": None, "verified_at": None, "updated_at": None},
+            "openai": {"source": "none", "hint": None, "verified_at": None, "updated_at": None},
             "can_manage": True,
         }
         assert got.headers["cache-control"] == "no-store"
@@ -791,8 +792,9 @@ async def test_api_test_without_or_with_broken_saved_key(api, env, monkeypatch):
     assert (await api.call("DELETE", _PUT)).status_code == 200
 
 
-@pytest.mark.parametrize("provider", ["openai", "claude", "codex"])
-async def test_api_only_gemini_in_this_step(api, monkeypatch, provider):
+@pytest.mark.parametrize("provider", ["claude", "codex"])
+async def test_api_only_key_providers(api, monkeypatch, provider):
+    """鍵の口があるのは gemini と openai だけ（openai の口の試験は test_openai_translation_pg.py）。"""
     google = _Google(monkeypatch)
     for method, suffix, kwargs in (
         ("PUT", "", {"json": {"api_key": _KEY_1}}),

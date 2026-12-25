@@ -130,6 +130,9 @@ def wired(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", _FAKE_GEMINI_KEY)
     monkeypatch.setattr(mod, "list_ai_jobs", AsyncMock(return_value=_jobs()))
     monkeypatch.setattr(mod, "list_tenant_translations", AsyncMock(return_value=[]))
+    monkeypatch.setattr(
+        mod, "_load_tenant_access", AsyncMock(return_value=mod._TenantAccess({}, frozenset({1, 4})))
+    )
     monkeypatch.setattr(mod, "_tenant_usage_stats", AsyncMock(return_value=_tenant_stats()))
     monkeypatch.setattr(mod, "_usage_stats", AsyncMock(return_value=_stats()))
     monkeypatch.setattr(mod, "_secretary_health", AsyncMock(return_value={"ready": True, "last_refresh": None}))
@@ -297,7 +300,7 @@ def test_usage_sdks_belong_to_exactly_one_provider():
         owners = [p for p, sdks in USAGE_SDKS_BY_PROVIDER.items() if sdk in sdks]
         assert len(owners) == 1, (sdk, owners)
     assert set().union(*USAGE_SDKS_BY_PROVIDER.values()) == set(USAGE_SDKS)
-    assert set(USAGE_SDKS_BY_PROVIDER) == {"gemini", "codex", "claude", "google_tts"}
+    assert set(USAGE_SDKS_BY_PROVIDER) == {"gemini", "codex", "claude", "google_tts", "openai"}
 
 
 # --- 履歴 -------------------------------------------------------------------------------

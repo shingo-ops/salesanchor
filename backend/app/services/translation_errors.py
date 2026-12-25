@@ -66,6 +66,26 @@ class TranslationFailure(Exception):
         return self.reason in RETRYABLE_REASONS
 
 
+# 会社の鍵の OpenAI の API の失敗（docs/handoff/ai-tenant-accounts/design.md §4-3 の表）
+# 起きたこと: (理由, 使用の記録の error_code)
+_OPENAI_FAILURES: dict[str, tuple[str, str]] = {
+    "no_key": ("not_ready", "not_ready"),
+    "unusable_key": ("key_rejected", "auth_failed"),
+    "auth": ("key_rejected", "auth_failed"),  # 401・403
+    "insufficient_quota": ("quota", "rate_limited"),  # 429（残高不足）
+    "rate_limited": ("busy", "rate_limited"),  # 429（それ以外）
+    "timeout": ("timeout", "timeout"),
+    "unreachable": ("not_ready", "http_error"),  # つながらない・5xx
+    "unreadable": ("failed", "unreadable"),  # 断り・途切れ・読めない答え
+    "client_error": ("failed", "http_error"),  # そのほかの 4xx
+}
+
+
+def openai_failure(kind: str) -> TranslationFailure:
+    reason, ledger_code = _OPENAI_FAILURES[kind]
+    return TranslationFailure(reason, ledger_code=ledger_code)
+
+
 class UnsupportedLanguage(ValueError):
     """担当が ChatGPT の会社で、日本語・英語以外の訳す先が来た。容器を呼ばずに 400。"""
 
@@ -99,5 +119,6 @@ __all__ = [
     "UnsupportedLanguage",
     "http_error",
     "ledger_error_code",
+    "openai_failure",
     "unsupported_language_error",
 ]

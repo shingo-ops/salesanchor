@@ -6,7 +6,8 @@ ADR-110: 会話ログ翻訳サブシステム — コアサービス。
 ADR-088 基盤を拡張:
   - グロッサリ適用（専門用語・商品名・スラング の正確な訳 / 原語保持）
   - 確信度スコアリング（0–1）
-  - AI の担当（ADR-1058）: 担当の表を会社の番号で読み、Gemini の会社は Gemini、ChatGPT の会社は容器に頼む
+  - AI の担当（ADR-1058）: 担当の表を会社の番号で読み、Gemini の会社は Gemini、ChatGPT の会社は容器に頼み、
+    OpenAI の会社は会社の鍵で OpenAI の API に頼む（ADR-1096）
       受信の和訳 = translation_inbound
                    低確信度 / 長文 → translation_inbound_escalation の担当が違えば取り直す（Gemini の会社だけ）
       送信の英訳 = translation_outbound
@@ -18,13 +19,14 @@ import json
 import logging
 import os
 import re
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Sequence
+from typing import AsyncIterator, Sequence
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services import ai_credentials, codex_agent, gemini_route
+from app.services import ai_credentials, codex_agent, gemini_route, openai_translate
 from app.services.ai_assignment import AiAssignment, get_ai_assignment
 from app.services.gemini_extraction_svc import _safe_error_message
 from app.services.llm_budget import (
@@ -42,8 +44,14 @@ from app.services.llm_errors import (
     LLMConfigError,
     LLMParseError,
 )
-from app.services.translation_errors import TranslationFailure, UnsupportedLanguage, ledger_error_code
+from app.services.translation_errors import (
+    TranslationFailure,
+    UnsupportedLanguage,
+    ledger_error_code,
+    openai_failure,
+)
 from app.services.translation_glossary import GlossaryEntry, format_glossary_for_prompt, load_glossary
+from app.services.translation_prompts import compose
 
 logger = logging.getLogger(__name__)
 
@@ -498,6 +506,27 @@ async def _load_company_key(
     raise failure
 
 
+@asynccontextmanager
+async def _outside_transaction(db: AsyncSession, tenant_id: int) -> AsyncIterator[None]:
+    """取引を閉じてから外を呼ぶ。出る時は（失敗でも）会社の文脈を張り直す。"""
+    from app.auth.dependencies import reset_tenant_context  # noqa: PLC0415
+
+    await db.commit()
+    try:
+        yield
+    finally:
+        await reset_tenant_context(db, tenant_id)
+
+
+def _should_escalate(message_text: str, confidence: float, escalation: AiAssignment, model: str) -> bool:
+    """受信の和訳を取り直すか（低確信度か長文で、取り直しの担当が別の Gemini のモデル）。"""
+    return (
+        (confidence < CONF_THRESHOLD_RECEIVE or len(message_text) > _LONG_TEXT_CHARS)
+        and escalation.provider == _GEMINI
+        and escalation.model != model
+    )
+
+
 async def _company_translate(
     tenant_id: int,
     api_key: str,
@@ -529,12 +558,14 @@ async def _company_translate(
 
 
 # ---------------------------------------------------------------------------
-# ChatGPT の容器（design.md §3-3）
+# 外の AI に頼む道: ChatGPT の容器（design.md §3-3）と、会社の鍵の OpenAI の API（ai-tenant-accounts §4-3）
 # ---------------------------------------------------------------------------
 
 _GEMINI = "gemini"
 _CODEX = "codex"
+_OPENAI = "openai"
 _CODEX_SDK = "codex-cli"
+_OPENAI_SDK = "openai-rest"
 # 容器に渡す順番待ちの上限（秒）と、こちらの待ち（秒）。画面からと裏の和訳で違う。
 _SCREEN_WAIT = (20, 70.0)
 _BACKGROUND_WAIT = (5, 55.0)
@@ -553,7 +584,7 @@ def _codex_language(target_language: str) -> str:
 
 
 def _require_known_provider(assignment: AiAssignment) -> None:
-    if assignment.provider not in (_GEMINI, _CODEX):
+    if assignment.provider not in (_GEMINI, _CODEX, _OPENAI):
         raise TranslationFailure("not_ready")
 
 
@@ -610,7 +641,47 @@ async def _request_agent(
     return _parse_agent_translation(answer)
 
 
-async def _codex_translate(
+async def _request_openai(
+    api_key: str, model: str, payload: dict
+) -> tuple[str, float, str | None, list[FlaggedTerm], UsageCounts]:
+    if len(json.dumps(payload, ensure_ascii=False).encode("utf-8")) > _MAX_AGENT_BODY_BYTES:
+        raise TranslationFailure("too_long")
+    prompt = compose.compose_translation(
+        direction=payload["direction"],
+        target_language=payload["target_language"],
+        text=payload["text"],
+        glossary=payload["glossary"],
+        customer_messages=payload["customer_messages"],
+    )
+    answer = await openai_translate.translate(api_key, model, prompt)
+    try:
+        return _parse_agent_translation(answer)
+    except TranslationFailure:
+        pass
+    # except の外で上げる（例外の連なりに答えを残さない）
+    raise openai_failure("unreadable")
+
+
+async def _load_openai_key(
+    db: AsyncSession, tenant_id: int, *, purpose: str, model: str, source_ref: str | None
+) -> str:
+    """会社の OpenAI の鍵を commit の前に1回だけ読む。無い・使えない時は記録して失敗（共通の鍵は無い）。"""
+    try:
+        key = await ai_credentials.get_tenant_api_key(db, tenant_id, ai_credentials.PROVIDER_OPENAI)
+        failure = openai_failure("no_key") if key is None else None
+    except ai_credentials.AiCredentialUnusable:
+        key, failure = None, openai_failure("unusable_key")
+    if failure is None:
+        return key
+    await record_usage_isolated(
+        purpose=purpose, model=model, sdk=_OPENAI_SDK, counts=UsageCounts(), outcome="failed",
+        error_code=failure.ledger_code, tenant_id=tenant_id, source_ref=source_ref,
+        billed_to=BILLED_TO_TENANT,
+    )
+    raise failure
+
+
+async def _external_translate(
     db: AsyncSession,
     tenant_id: int,
     assignment: AiAssignment,
@@ -624,12 +695,17 @@ async def _codex_translate(
     customer_messages: list[str],
     background: bool,
 ) -> tuple[str, float, str | None, list[FlaggedTerm]]:
-    """容器に1回頼む。読むものは呼び手が先に全部読んでおく（ここで取引を閉じ、待つ間は開かない）。
+    """容器（codex）か OpenAI の API に1回頼む。読むものは呼び手が先に全部読んでおく（ここで取引を閉じ、待つ間は開かない）。
 
     成功も失敗も使用の記録に1行（別の取引・費用は空）。返る時は会社の文脈を張り直してある。
     """
     from app.auth.dependencies import reset_tenant_context  # noqa: PLC0415
 
+    api_key: str | None = None
+    if assignment.provider == _OPENAI:
+        api_key = await _load_openai_key(
+            db, tenant_id, purpose=purpose, model=assignment.model, source_ref=source_ref
+        )
     payload = {
         "text": text_in,
         "target_language": target_language,
@@ -641,20 +717,23 @@ async def _codex_translate(
     await db.commit()
     failure: TranslationFailure | None = None
     try:
-        translated_text, confidence, original_language, flagged_terms, counts = await _request_agent(
-            assignment, payload, background=background
-        )
+        if api_key is None:
+            answer = await _request_agent(assignment, payload, background=background)
+        else:
+            answer = await _request_openai(api_key, assignment.model, payload)
+        translated_text, confidence, original_language, flagged_terms, counts = answer
     except TranslationFailure as exc:
         failure, counts = exc, UsageCounts()
     await record_usage_isolated(
         purpose=purpose,
         model=assignment.model,
-        sdk=_CODEX_SDK,
+        sdk=_CODEX_SDK if api_key is None else _OPENAI_SDK,
         counts=counts,
         outcome="ok" if failure is None else "failed",
-        error_code=None if failure is None else ledger_error_code(failure.reason),
+        error_code=None if failure is None else failure.ledger_code,
         tenant_id=tenant_id,
         source_ref=source_ref,
+        **({} if api_key is None else {"billed_to": BILLED_TO_TENANT}),
     )
     await reset_tenant_context(db, tenant_id)
     if failure is not None:
@@ -739,8 +818,8 @@ async def translate_inbound(
     assignment = await get_ai_assignment(db, "translation_inbound", tenant_id)
     _require_known_provider(assignment)
 
-    if assignment.provider == _CODEX:
-        return await _translate_inbound_codex(
+    if assignment.provider in (_CODEX, _OPENAI):
+        return await _translate_inbound_external(
             db, tenant_id, assignment, table_ref, message_id, message_text, target_language,
             original_language_override, direction=direction, background=background,
         )
@@ -757,9 +836,24 @@ async def translate_inbound(
     )
     prompt = _build_inbound_prompt(message_text, target_language, glossary)
     if company_key is not None:
-        translated_text, confidence, original_language, flagged_terms = await _company_translate(
-            tenant_id, company_key, prompt, model, purpose="translation_inbound", source_ref=message_id
-        )
+        # 読むものは全部読んだ。取引を閉じてから呼び、返ったら会社の文脈を張り直す（取り直しも同じ）
+        async with _outside_transaction(db, tenant_id):
+            translated_text, confidence, original_language, flagged_terms = await _company_translate(
+                tenant_id, company_key, prompt, model, purpose="translation_inbound", source_ref=message_id
+            )
+            if _should_escalate(message_text, confidence, escalation, model):
+                logger.info(
+                    "[translator] escalate to %s (conf=%.2f): message_id=%s",
+                    escalation.model, confidence, message_id,
+                )
+                t2, c2, ol2, ft2 = await _company_translate(
+                    tenant_id, company_key,
+                    _build_inbound_prompt(message_text, target_language, glossary), escalation.model,
+                    purpose="translation_inbound_escalation", source_ref=message_id,
+                )
+                if c2 > confidence:
+                    translated_text, confidence, original_language, flagged_terms = t2, c2, ol2, ft2
+                    model = escalation.model
     else:
         await reset_monthly_if_needed(db, tenant_id)
         budget_status = await check_budget(db, tenant_id)
@@ -777,27 +871,13 @@ async def translate_inbound(
             response_text
         )
 
-    # 4. エスカレート: 低確信度 or 長文
-    is_long = len(message_text) > _LONG_TEXT_CHARS
-    if (
-        (confidence < CONF_THRESHOLD_RECEIVE or is_long)
-        and escalation.provider == _GEMINI
-        and escalation.model != model
-    ):
+    # 4. エスカレート: 低確信度 or 長文（会社の鍵の取り直しは上で済んでいる）
+    if company_key is None and _should_escalate(message_text, confidence, escalation, model):
         logger.info(
-            "[translator] escalate to %s (conf=%.2f, long=%s): message_id=%s",
-            escalation.model, confidence, is_long, message_id,
+            "[translator] escalate to %s (conf=%.2f): message_id=%s",
+            escalation.model, confidence, message_id,
         )
-        if company_key is not None:
-            t2, c2, ol2, ft2 = await _company_translate(
-                tenant_id, company_key,
-                _build_inbound_prompt(message_text, target_language, glossary), escalation.model,
-                purpose="translation_inbound_escalation", source_ref=message_id,
-            )
-            if c2 > confidence:
-                translated_text, confidence, original_language, flagged_terms = t2, c2, ol2, ft2
-                model = escalation.model
-        elif await check_budget(db, tenant_id) not in (BudgetStatus.HARD_STOP, BudgetStatus.NO_BUDGET_ROW):
+        if await check_budget(db, tenant_id) not in (BudgetStatus.HARD_STOP, BudgetStatus.NO_BUDGET_ROW):
             prompt2 = _build_inbound_prompt(message_text, target_language, glossary)
             resp2, in2, out2, counts2 = await _call_gemini(prompt2, escalation.model)
             await record_cost(db, tenant_id, in2, out2, model=escalation.model)
@@ -835,7 +915,7 @@ async def translate_inbound(
     )
 
 
-async def _translate_inbound_codex(
+async def _translate_inbound_external(
     db: AsyncSession,
     tenant_id: int,
     assignment: AiAssignment,
@@ -854,7 +934,7 @@ async def _translate_inbound_codex(
         if cached is not None:
             return _cached_result(cached, original_language_override)
     glossary = await load_glossary(db, tenant_id, language_pair="en->ja")
-    translated_text, confidence, original_language, flagged_terms = await _codex_translate(
+    translated_text, confidence, original_language, flagged_terms = await _external_translate(
         db,
         tenant_id,
         assignment,
@@ -961,14 +1041,14 @@ async def generate_outbound_draft(
     model = assignment.model
     source_ref = str(lead_id) if lead_id is not None else None
 
-    if assignment.provider == _CODEX:
+    if assignment.provider in (_CODEX, _OPENAI):
         language = _codex_language(target_language)
         glossary = await load_glossary(db, tenant_id, language_pair="ja->en")
         # 相手の文を渡すのは英訳の時だけ。読むものは commit の前に全部読む
         customer_messages: list[str] = []
         if language == "en" and lead_id is not None:
             customer_messages = await _recent_customer_messages(db, tenant_id, lead_id)
-        translated_text, confidence, _, flagged_terms = await _codex_translate(
+        translated_text, confidence, _, flagged_terms = await _external_translate(
             db,
             tenant_id,
             assignment,
@@ -988,9 +1068,11 @@ async def generate_outbound_draft(
         )
         prompt = _build_outbound_prompt(draft_text, target_language, glossary)
         if company_key is not None:
-            translated_text, confidence, _, flagged_terms = await _company_translate(
-                tenant_id, company_key, prompt, model, purpose="translation_outbound", source_ref=source_ref
-            )
+            async with _outside_transaction(db, tenant_id):
+                translated_text, confidence, _, flagged_terms = await _company_translate(
+                    tenant_id, company_key, prompt, model,
+                    purpose="translation_outbound", source_ref=source_ref,
+                )
         else:
             await reset_monthly_if_needed(db, tenant_id)
             budget_status = await check_budget(db, tenant_id)
