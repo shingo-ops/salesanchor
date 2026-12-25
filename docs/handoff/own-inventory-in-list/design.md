@@ -81,7 +81,7 @@
 
 - 移行: 全会社の `own_inventory` に列と CHECK を足し、COMMENT を付ける。表の無い部屋は飛ばす。何度流しても同じ。列の追加と説明付けは別の塊に分け、強い鍵を長く握らない。
 - 戻す移行: 列を外す（手動だけ）。AI 用の窓が列を使うので、窓を外す2本→この移行→窓を作る2本の順で流す。列は全行同じ値なので、失う情報は無い。
-- `tenant.py` の新しい会社の作り方も同じ列・同じ制約の名前・同じ説明にする。
+- `backend/app/services/tenant.py` の新しい会社の作り方も同じ列・同じ制約の名前・同じ説明にする。
 - AI 用の伏せた窓の分類に `source_kind` を足す（値が1つに限られるので allow）。
 
 | 表 | 説明の文 |
@@ -94,7 +94,7 @@
 
 - 新しい `backend/app/services/inventory_sources.py` に、出どころの値2つと、自社の行の SELECT を置く。列と型は配信行に合わせる。
 - 自社の行: 名前は商品マスタ、区分は `OFFER_TYPE_TO_STATUS["in_stock"]`、形態は空、投稿時刻と仕入元は NULL、行の番号は `own-<id>`。必ず `tenant_id` で絞る（ADR-072）。
-- 状態の価値順は `tcg_result_order.py` の式を、列名を受け取る関数に切り出して共用する。`result_order_sql()` の出力は変えない。
+- 状態の価値順は `backend/app/services/tcg_result_order.py` の式を、列名を受け取る関数に切り出して共用する。`result_order_sql()` の出力は変えない。
 - 在庫表の受け口は、配信行に `B_feed` を付け、自社の行と合わせる。並びは「発売日の新しい順→商品→状態の価値順→状態名→自社が先→今の順番」で付け直す。
 - `supplier_ids` に `own` を認める。`own` だけなら自社の行だけ。
 - 仕入元の候補（suppliers）には自社を混ぜない。
@@ -154,10 +154,10 @@
 
 PR をまるごと取り消さない。戻すのは画面と受け口（`frontend/`・`backend/app/routers/inventory_offers.py`・`backend/app/schemas/inventory_offers.py`・`backend/app/services/inventory_sources.py`・`backend/app/realtime/topics.py`）だけにし、新しい PR で出す。
 
-- 残す物: 移行2本、`run_all_migrations.sh` の登録行、`tenant.py`、AI 用の列の分類。
-- 残す理由: 流し終えた移行の削除と登録行の削除は `scripts/check_migration_freeze.py` が止める。通しても、記録にあるのに対象に無い移行が1件でもあると `scripts/run_all_migrations.sh` の `mr_plan` が止まり、以後の移行も流れない。`tenant.py` だけ戻すのも `scripts/check_template_needs_migration.py` が止める。
+- 残す物: 移行2本、`scripts/run_all_migrations.sh` の登録行、`backend/app/services/tenant.py`、AI 用の列の分類。
+- 残す理由: 流し終えた移行の削除と登録行の削除は `scripts/check_migration_freeze.py` が止める。通しても、記録にあるのに対象に無い移行が1件でもあると `scripts/run_all_migrations.sh` の `mr_plan` が止まり、以後の移行も流れない。`backend/app/services/tenant.py` だけ戻すのも `scripts/check_template_needs_migration.py` が止める。
 - 列は残っても害は無い（既定値が付き、読む側が無くなるだけ）。
-- 列まで外すときは、戻す移行を手で流す（列を消すので PO の確認が要る）。流した記録は残るので、外した列は自動では足し直されない。もう一度足すときは新しい移行が要る。`tenant.py` と分類は、列を外す新しい移行と同じ PR で直す。
+- 列まで外すときは、戻す移行を手で流す（列を消すので PO の確認が要る）。流した記録は残るので、外した列は自動では足し直されない。もう一度足すときは新しい移行が要る。`backend/app/services/tenant.py` と分類は、列を外す新しい移行と同じ PR で直す。
 
 ## 9. 外部・過去事例の参照と我々への応用
 
