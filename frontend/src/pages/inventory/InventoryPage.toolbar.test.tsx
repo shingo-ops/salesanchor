@@ -80,21 +80,22 @@ describe('InventoryPage toolbar (PC)', () => {
     expect(before(price, qty)).toBe(true);
   });
 
-  it('K2: row 2 is sort -> condition -> supplier -> custom conditions, right side fresh -> reset', async () => {
+  it('K2: row 2 is sort -> custom conditions -> condition -> supplier, right side fresh -> reset', async () => {
     await setup();
     const rows = document.querySelectorAll('.content-toolbar--two-rows > .content-toolbar__row');
     const bottom = rows[1] as HTMLElement;
     const sort = screen.getByTestId('inventory-sort-menu');
     const cond = screen.getByTestId('inventory-condition-filter-button');
     const sup = screen.getByTestId('inventory-supplier-filter-button');
-    const custom = screen.getByTestId('inventory-custom-condition-button');
+    const custom = screen.getByTestId('inventory-custom-condition');
     const fresh = screen.getByTestId('inventory-fresh-toggle');
     const reset = screen.getByTestId('inventory-reset-sort');
     for (const el of [sort, cond, sup, custom, fresh, reset]) expect(bottom.contains(el)).toBe(true);
-    expect(before(sort, cond)).toBe(true);
+    expect(custom.tagName).toBe('SELECT');
+    expect(before(sort, custom)).toBe(true);
+    expect(before(custom, cond)).toBe(true);
     expect(before(cond, sup)).toBe(true);
-    expect(before(sup, custom)).toBe(true);
-    expect(before(custom, fresh)).toBe(true);
+    expect(before(sup, fresh)).toBe(true);
     expect(before(fresh, reset)).toBe(true);
   });
 

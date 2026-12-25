@@ -1763,7 +1763,7 @@
       "stepFilter": "2 Filter",
       "stepFilterHint": "Only rows matching your choices are shown.",
       "stepSort": "3 Sort order",
-      "stepSortHint": "If none, the sort order stays as it is.",
+      "stepSortHint": "If none, the sort order goes back to the default (newest release date).",
       "multiHint": " (multiple)",
       "priceUnit": "yen",
       "qtyUnit": "pcs",

@@ -1763,7 +1763,7 @@
       "stepFilter": "2 しぼりこむ",
       "stepFilterHint": "えらんだ条件に合うものだけを出します。",
       "stepSort": "3 並べる順番",
-      "stepSortHint": "指定しないときは、並び順を変えません。",
+      "stepSortHint": "指定しないときは、並び替えが最初の状態（発売日が新しい順）に戻ります。",
       "multiHint": "（複数選択可）",
       "priceUnit": "円",
       "qtyUnit": "個",
