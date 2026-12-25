@@ -180,7 +180,7 @@ PR を1本で入れ、問題があれば合流の取り消し（revert）1回で
 
 ### 12-2. 作るもの: 金型 `SingleSelectMenu`（新設）
 
-- 置き場所: `frontend/src/components/SingleSelectMenu.tsx`・`.css`・`.stories.tsx`・`.test.tsx`。`docs/CC_UI_GOVERNANCE.md` の金型の目録に1行足す。
+- 置き場所: `frontend/src/components/SingleSelectMenu.tsx`・`frontend/src/components/SingleSelectMenu.css`・`frontend/src/components/SingleSelectMenu.stories.tsx`・`frontend/src/components/SingleSelectMenu.test.tsx`。`docs/CC_UI_GOVERNANCE.md` の金型の目録に1行足す。
 - 形: 開くボタンは `MultiSelect` と同じ `Button variant="secondary" size="sm"`（同じ部品なので形が必ず同じになる）。一覧は `Popover`。
 - 受け取る値: `label`（ボタンの文字）、`options: {value,label}[]`、`onSelect(value)`、`emptyLabel`（一覧が空のときの文字）、`testId`。文字はすべて呼び出し側が `t()` で渡す。
 - 動き: ボタンを押すと一覧が開く。1件押すと `onSelect(value)` を呼び、一覧を閉じる。ボタンの文字は変えない（今の欄も選んだあと「カスタム条件」に戻る）。外側を押すと閉じる（Popover の既定）。
@@ -190,7 +190,7 @@ PR を1本で入れ、問題があれば合流の取り消し（revert）1回で
 
 ### 12-3. 在庫表の変更
 
-- `InventoryToolbar.tsx:170-181` の `SelectControl` を `SingleSelectMenu` に置き換える。`testId="inventory-custom-condition"`、`label={t("inventory.customConditions.select")}`、`emptyLabel={t("inventory.customConditions.empty")}`、`onSelect={(id) => p.onCustomConditionChange?.(id)}`。
+- `frontend/src/pages/inventory/InventoryToolbar.tsx:170-181` の `SelectControl` を `SingleSelectMenu` に置き換える。`testId="inventory-custom-condition"`、`label={t("inventory.customConditions.select")}`、`emptyLabel={t("inventory.customConditions.empty")}`、`onSelect={(id) => p.onCustomConditionChange?.(id)}`。
 - 翻訳キーを1つ足す: `inventory.customConditions.empty` ＝ ja「保存した条件はありません」／en「No saved conditions」。
 - 試験3つの書き方を新しい部品に合わせる（ボタンを押してから行を押す。並び順の確認はボタンの testid `inventory-custom-condition-button` で）。
 
@@ -209,16 +209,16 @@ PR を1本で入れ、問題があれば合流の取り消し（revert）1回で
 | 基準 | 検証方法 |
 |---|---|
 | C1 在庫表の上の「カスタム条件」が、コンディション・提供者と同じ枠・同じ字の大きさ・同じ色になる | 本番の画面の拡大写真で3つを並べて比べる（Opus が Chrome で確認）＋ PO の目視 |
-| C2 押すと保存した条件の名前が一覧で開き、1つ押すとその条件が効いて一覧が閉じる | frontend 試験（`InventoryPage.settings.test.tsx` の条件の試験が緑）＋本番で1回押して確認 |
-| C3 条件が0件なら一覧に「保存した条件はありません」と出る | `SingleSelectMenu.test.tsx` |
-| C4 並び順は 並び替え→コンディション→提供者→カスタム条件 のまま | `InventoryPage.toolbar.test.tsx` の K2 が緑 |
+| C2 押すと保存した条件の名前が一覧で開き、1つ押すとその条件が効いて一覧が閉じる | frontend 試験（`frontend/src/pages/inventory/InventoryPage.settings.test.tsx` の条件の試験が緑）＋本番で1回押して確認 |
+| C3 条件が0件なら一覧に「保存した条件はありません」と出る | `frontend/src/components/SingleSelectMenu.test.tsx` |
+| C4 並び順は 並び替え→コンディション→提供者→カスタム条件 のまま | `frontend/src/pages/inventory/InventoryPage.toolbar.test.tsx` の K2 が緑 |
 | C5 文字・色・寸法の直書き0件、ja/en のキー数が同じ | CI の UI 規則の検査と i18n の検査が緑 |
 | C6 金型に Storybook の見本と試験があり、目録に載っている | ファイルの有無と `docs/CC_UI_GOVERNANCE.md` の行 |
 | C7 backend・migrations の変更0件 | PR の変更一覧 |
 
 ### 12-7. リスクと戻し方
 
-- 一覧が画面の端で切れる: Popover が画面内に収める作り（`Popover.tsx` の calcPosition）をそのまま使う。
+- 一覧が画面の端で切れる: Popover が画面内に収める作り（`frontend/src/components/Popover.tsx` の calcPosition）をそのまま使う。
 - 条件が多いとき: 高さ上限で中だけ動かせる。
 - 戻し方: PR 1本を取り消し（revert）1回。DB・API は変えない。
 
