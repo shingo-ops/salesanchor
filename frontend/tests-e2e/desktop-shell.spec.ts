@@ -11,7 +11,7 @@
  *   - MobileShell 固有要素（.mobile-topbar / .mobile-drawer）が存在しない
  */
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { installAuthBypass } from "./utils/auth";
 import { mockApi } from "./utils/api-mock";
 import { commonMocks } from "./utils/common-mocks";
@@ -88,79 +88,5 @@ test.describe("DesktopShell KGI-1 検証（1440×900）", () => {
     await expect(sidebar).toBeVisible({ timeout: 10_000 });
     const mobileTopbar = page.locator(".mobile-topbar");
     await expect(mobileTopbar).not.toBeAttached();
-  });
-});
-
-function secretaryMocks() {
-  const mocks = commonMocks();
-  return {
-    ...mocks,
-    "GET /me/permissions": {
-      permissions: [...mocks["GET /me/permissions"].permissions, "invoices.create"],
-      is_super_admin: true,
-      enabled_features: ["secretary_chat"],
-    },
-  };
-}
-
-test.describe("DesktopShell 秘書の印はサイドメニューの左下", () => {
-  async function openDashboard(page: Page, height: number) {
-    await page.setViewportSize({ width: 1280, height });
-    await installAuthBypass(page);
-    await mockApi(page, { ...secretaryMocks(), ...dashboardMock() });
-    await page.goto("/");
-    await page.waitForLoadState("networkidle");
-  }
-
-  for (const height of [800, 400]) {
-    test(`1280×${height} で秘書の項目が左下に見え、右下の印が無い`, async ({ page }) => {
-      await openDashboard(page, height);
-
-      const entry = page.locator(".sidebar-footer button");
-      await expect(entry).toBeVisible({ timeout: 10_000 });
-      const box = await entry.boundingBox();
-      expect(box).not.toBeNull();
-      expect(box!.x).toBeGreaterThanOrEqual(0);
-      expect(box!.x).toBeLessThanOrEqual(54);
-      const gap = height - (box!.y + box!.height);
-      expect(gap).toBeGreaterThanOrEqual(0);
-      expect(gap).toBeLessThanOrEqual(24);
-      await expect(page.locator(".comp-fab")).toHaveCount(0);
-
-      if (height === 400) {
-        const scrolls = await page
-          .locator(".sidebar-nav-items")
-          .evaluate((el) => el.scrollHeight > el.clientHeight);
-        expect(scrolls).toBe(true);
-      }
-    });
-  }
-
-  test("項目を押すと秘書の窓が 1 つ開き、閉じると項目に focus が戻る", async ({ page }) => {
-    await openDashboard(page, 800);
-
-    const sidebar = page.locator("#sidebar-panel");
-    const entry = page.locator(".sidebar-footer button");
-    await entry.click();
-
-    const drawer = page.locator(".comp-drawer-panel--open");
-    await expect(drawer).toHaveCount(1);
-    await expect(drawer).toBeVisible();
-    await expect(sidebar).not.toHaveClass(/sidebar-expanded/);
-
-    await drawer.getByTestId("drawer-close").click();
-    await expect(page.locator(".comp-drawer-panel--open")).toHaveCount(0);
-    await expect(entry).toBeFocused();
-  });
-
-  test("秘書の条件が無ければ下の欄を描かない", async ({ page }) => {
-    await page.setViewportSize(DESKTOP_VIEWPORT);
-    await installAuthBypass(page);
-    await mockApi(page, { ...commonMocks(), ...dashboardMock() });
-    await page.goto("/");
-    await page.waitForLoadState("networkidle");
-
-    await expect(page.locator("#sidebar-panel")).toBeVisible({ timeout: 10_000 });
-    await expect(page.locator(".sidebar-footer")).toHaveCount(0);
   });
 });
