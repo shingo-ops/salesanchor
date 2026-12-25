@@ -475,7 +475,8 @@
   - check-before-submit.sh → 18件通過。最後の記録を共有の git 管理領域へ書けず、権限付きで流し直して記録した
   - `git -C … push -u origin release/codex-smoke-test` → 02a2f188e..d2088839f
   - `gh pr view 5945` → head が d2088839f になったことを確かめて完了（task_complete）
-- 人の許可を求める画面: 0回。承認の審査は `approvals_reviewer: auto_review`。自動の審査の記録2件は、どちらも allow。
+- 人の許可を求める画面: 0回。承認の審査は `approvals_reviewer: auto_review`。自動の審査の記録2件（check-before-submit の流し直しと push）は、どちらも allow。権限付きの fetch は自動の審査の記録が無い。`~/.codex/rules/salesanchor.rules` に `git fetch origin` を許す行があるので、それで通ったと読んでいる（それを示す出来事の記録は見ていない＝未確認）。
+- 試していない道: PR はすでに #5945 としてあったので、「PR 作成」は「既存の PR への反映」で確かめた。新しく PR を作る道（`gh pr create`）は今回の試しでは通っていない。
 - 根拠: Mac の Codex の記録 `~/.codex/sessions/2026/12/24/rollout-2026-12-24T06-00-49-*.jsonl`（本体 197行、審査 29行）。GitHub の commit d2088839f（作者 shingo-cc、2026-12-23T21:01:58Z）。
 - 残る弱いところ（直していない）: 共有の git 管理領域への書き込みは、Codex の囲いの中では毎回止まる。いまは権限付きの流し直しと自動の審査で通っている。自動の審査をやめると、人の許可を求める画面が出る。
 - 片付け: 試し用の Draft PR #5945 は閉じた（2026-12-26）。枝 `release/codex-smoke-test` は試しの記録が入っているので残す。作業場所は別のセッションの持ち物として見張りが触らせないので残す。
