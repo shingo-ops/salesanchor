@@ -25,6 +25,8 @@
  * 各ページの PageLayout が見出しとして出す（受信箱のみ slimHeaderOnMobile で視覚的に
  * 隠し、読み上げ用には残す）。空いた 56px は本文（会話一覧など）に回る。
  * トークン --topbar-height は PC の topbar.css が使うため残す。
+ * 「もっと」シート（moreSheetOpen）が開いている間は useBodyScrollLock で背面のスクロールを
+ * 止める（docs/handoff/modal-drawer-scroll-lock/design.md §2-7）。
  *
  * 参照: docs/handoff/mobile-responsive/design.md §B-2
  */
@@ -37,6 +39,7 @@ import { useLocale } from "../contexts/LocaleContext";
 import { useTheme } from "../contexts/ThemeContext";
 import { useUiPrefs } from "../contexts/UiPrefsContext";
 import { MobileTabbarContext } from "../hooks/useMobileTabbarHidden";
+import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
 import { usePermissions } from "../hooks/usePermissions";
 import { canSeeMenu } from "../constants/menuPermissions";
 import { useSuperAdmin } from "../hooks/useSuperAdmin";
@@ -99,6 +102,9 @@ export default function MobileShell() {
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
   }, [moreSheetOpen]);
+
+  // 開いている間、背面のスクロールを止める（frontend/src/hooks/useBodyScrollLock.ts。design.md §2-7）
+  useBodyScrollLock(moreSheetOpen);
 
   // ── 未読カウント（Layout.tsx:117-127 と同一パターン） ──
   const [unreadCount, setUnreadCount] = useState(0);
