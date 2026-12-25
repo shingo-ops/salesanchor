@@ -172,6 +172,19 @@ def test_runs_twice_with_same_result(db):
     assert _snapshot(db) == first
 
 
+def test_rerun_of_earlier_migrations_keeps_new_values(db):
+    """本番は配備のたびに移行を最初から流し直す。openai の行がある状態で古い移行が流れても、失敗せず値が残る。"""
+    _run(db, _MIGRATION)
+    db.cursor().execute(
+        "INSERT INTO public.llm_usage_events (purpose, model, sdk)"
+        " VALUES ('translation_inbound', 'gpt-5.6-terra', 'openai-rest')"
+    )
+    first = _snapshot(db)
+    for fname in (*_AFTER_BOOTSTRAP, _MIGRATION):
+        _run(db, fname)
+    assert _snapshot(db) == first
+
+
 def test_check_values_keep_old_and_add_only_new(db):
     assert _sdk_values(db) == _SDKS_BEFORE
     assert _provider_values(db) == _PROVIDERS_BEFORE
