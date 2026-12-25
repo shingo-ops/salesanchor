@@ -395,6 +395,9 @@
           "gemini": {
             "$ref": "#/components/schemas/AiKeyStatusOut"
           },
+          "openai": {
+            "$ref": "#/components/schemas/AiKeyStatusOut"
+          },
           "translation": {
             "$ref": "#/components/schemas/AiTranslationNowOut"
           }
@@ -402,6 +405,7 @@
         "required": [
           "translation",
           "gemini",
+          "openai",
           "can_manage"
         ],
         "title": "AiAccountsOut",
@@ -700,7 +704,8 @@
           "source": {
             "enum": [
               "own",
-              "shared"
+              "shared",
+              "none"
             ],
             "title": "Source",
             "type": "string"
@@ -757,12 +762,42 @@
         "title": "AiProviderModel",
         "type": "object"
       },
+      "AiTenantChoiceOut": {
+        "properties": {
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "key_missing",
+                  "codex_not_allowed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "provider",
+          "reason"
+        ],
+        "title": "AiTenantChoiceOut",
+        "type": "object"
+      },
       "AiTenantTranslationChangeIn": {
         "properties": {
           "provider": {
             "enum": [
               "codex",
-              "gemini"
+              "gemini",
+              "openai"
             ],
             "title": "Provider",
             "type": "string"
@@ -776,6 +811,22 @@
       },
       "AiTenantTranslationOut": {
         "properties": {
+          "account": {
+            "enum": [
+              "own",
+              "shared",
+              "none"
+            ],
+            "title": "Account",
+            "type": "string"
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/AiTenantChoiceOut"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
           "last_error_at": {
             "anyOf": [
               {
@@ -863,12 +914,19 @@
           "tenant_name": {
             "title": "Tenant Name",
             "type": "string"
+          },
+          "uses_global": {
+            "title": "Uses Global",
+            "type": "boolean"
           }
         },
         "required": [
           "tenant_id",
           "tenant_name",
           "provider",
+          "uses_global",
+          "account",
+          "choices",
           "models",
           "login_ok",
           "login_reason",

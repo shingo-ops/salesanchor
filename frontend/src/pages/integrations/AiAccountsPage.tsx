@@ -1,7 +1,7 @@
 /**
- * API連携 > AI アカウント（ADR-1096・docs/handoff/ai-tenant-accounts/design.md §6-1。便 A は Gemini のカードだけ）。
+ * API連携 > AI アカウント（ADR-1096・docs/handoff/ai-tenant-accounts/design.md §6-1。鍵のカードは Gemini と OpenAI API）。
  *
- * 会社の Gemini の鍵を登録・確かめ・削除する。鍵が無い会社は全社共通の鍵で動く。
+ * 会社の鍵を登録・確かめ・削除する。Gemini は鍵が無い会社は全社共通の鍵で動く。OpenAI API に共通の鍵は無い。
  * 鍵の値はサーバーから返らない（末尾4字だけ）。権限の無い人には読むだけで出す。
  */
 
@@ -18,10 +18,10 @@ import { TextFieldControl } from "../../components/TextField";
 import { LoadingBlock } from "../../components/loading";
 
 type AiAccounts = components["schemas"]["AiAccountsOut"];
+type KeyStatus = components["schemas"]["AiKeyStatusOut"];
 type Action = "save" | "test" | "delete";
 
 const PATH = "/integrations/ai";
-const KEY_PATH = `${PATH}/keys/gemini`;
 
 /** 翻訳の担当の provider → 表示名の文言キー */
 const PROVIDER_LABEL_KEYS: Record<string, string> = {
@@ -38,7 +38,30 @@ const ERROR_KEYS: Record<string, string> = {
   invalid_key_format: "aiAccounts.errorKeyFormat",
   rate_limited: "aiAccounts.errorRateLimited",
   key_missing: "aiAccounts.errorKeyMissing",
+  key_in_use: "aiAccounts.errorKeyInUse",
 };
+
+/** AI ごとのカードの違い（文言キーと id） */
+const CARDS = {
+  gemini: {
+    titleKey: "aiAccounts.geminiTitle",
+    hintKey: "aiAccounts.hint",
+    keyLabelKey: "aiAccounts.keyLabel",
+    inputId: "ai-gemini-key",
+    deleteTitleKey: "aiAccounts.deleteTitle",
+    deleteMessageKey: "aiAccounts.deleteMessage",
+    deletedKey: "aiAccounts.deleted",
+  },
+  openai: {
+    titleKey: "aiAccounts.openaiTitle",
+    hintKey: "aiAccounts.openaiHint",
+    keyLabelKey: "aiAccounts.openaiKeyLabel",
+    inputId: "ai-openai-key",
+    deleteTitleKey: "aiAccounts.openaiDeleteTitle",
+    deleteMessageKey: "aiAccounts.openaiDeleteMessage",
+    deletedKey: "aiAccounts.openaiDeleted",
+  },
+} as const;
 
 function errorKeyOf(err: unknown): string {
   if (err instanceof Error && err.name === "AbortError") return "aiAccounts.errorUnreachable";
@@ -49,15 +72,25 @@ function errorKeyOf(err: unknown): string {
   return "common.operationError";
 }
 
-export default function AiAccountsPage() {
+function KeyCard({
+  provider,
+  status,
+  canManage,
+}: {
+  provider: keyof typeof CARDS;
+  status: KeyStatus;
+  canManage: boolean;
+}) {
   const { t } = useTranslation();
-  const query = useApiQuery<AiAccounts>(PATH);
   const invalidate = useInvalidateApi();
   const [apiKey, setApiKey] = useState("");
   const [busy, setBusy] = useState<Action | null>(null);
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [noticeKey, setNoticeKey] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const card = CARDS[provider];
+  const keyPath = `${PATH}/keys/${provider}`;
+  const own = status.source === "own";
 
   const run = async (action: Action, call: () => Promise<unknown>, doneKey: string) => {
     setBusy(action);
@@ -76,16 +109,97 @@ export default function AiAccountsPage() {
     }
   };
 
+  return (
+    <section className="card">
+      <h3>{t(card.titleKey)}</h3>
+      <p>
+        <Badge variant={own ? (status.hint ? "success" : "warning") : "neutral"}>
+          {own
+            ? status.hint
+              ? t("aiAccounts.statusOwn", { hint: status.hint })
+              : t("aiAccounts.statusOwnUnreadable")
+            : status.source === "none"
+              ? t("aiAccounts.statusNone")
+              : t("aiAccounts.statusShared")}
+        </Badge>
+      </p>
+      <p className="form-hint">{t(card.hintKey)}</p>
+      <p className="form-hint">{t("aiAccounts.dataHandling")}</p>
+
+      {canManage ? (
+        <>
+          <div className="form-group">
+            <label htmlFor={card.inputId}>{t(card.keyLabelKey)}</label>
+            <TextFieldControl
+              id={card.inputId}
+              type="password"
+              value={apiKey}
+              autoComplete="new-password"
+              onChange={(e) => setApiKey(e.target.value)}
+            />
+          </div>
+          <div className="form-actions">
+            {own && (
+              <>
+                <Button variant="secondary" size="md" disabled={busy !== null} onClick={() => setConfirming(true)}>
+                  {t("aiAccounts.delete")}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="md"
+                  loading={busy === "test"}
+                  disabled={busy !== null}
+                  onClick={() => run("test", () => api.post(`${keyPath}/test`, {}), "aiAccounts.tested")}
+                >
+                  {t("aiAccounts.test")}
+                </Button>
+              </>
+            )}
+            <Button
+              variant="primary"
+              size="md"
+              loading={busy === "save"}
+              disabled={busy !== null || apiKey.trim() === ""}
+              onClick={() => run("save", () => api.put(keyPath, { api_key: apiKey }), "aiAccounts.saved")}
+            >
+              {t("aiAccounts.save")}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <p className="form-hint">{t("aiAccounts.readOnly")}</p>
+      )}
+
+      {noticeKey && <p className="success-message">{t(noticeKey)}</p>}
+      {errorKey && <p className="error-message">{t(errorKey)}</p>}
+
+      <ConfirmModal
+        open={confirming}
+        title={t(card.deleteTitleKey)}
+        message={t(card.deleteMessageKey)}
+        confirmLabel={t("aiAccounts.delete")}
+        danger
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => {
+          setConfirming(false);
+          void run("delete", () => api.delete(keyPath), card.deletedKey);
+        }}
+      />
+    </section>
+  );
+}
+
+export default function AiAccountsPage() {
+  const { t } = useTranslation();
+  const query = useApiQuery<AiAccounts>(PATH);
   const data = query.data;
-  const gemini = data?.gemini;
-  const own = gemini?.source === "own";
 
   return (
     <PageLayout navKey="nav.integrationAi" subtitleKey="aiAccounts.subtitle">
       {query.isError && !data && <p className="error-message">{t("aiAccounts.loadError")}</p>}
       {query.isPending && !query.isError && <LoadingBlock />}
 
-      {data && gemini && (
+      {data && data.gemini && (
         <>
           <section className="card">
             <p>
@@ -98,82 +212,11 @@ export default function AiAccountsPage() {
             </p>
           </section>
 
-          <section className="card">
-            <h3>{t("aiAccounts.geminiTitle")}</h3>
-            <p>
-              <Badge variant={own ? (gemini.hint ? "success" : "warning") : "neutral"}>
-                {own
-                  ? gemini.hint
-                    ? t("aiAccounts.statusOwn", { hint: gemini.hint })
-                    : t("aiAccounts.statusOwnUnreadable")
-                  : t("aiAccounts.statusShared")}
-              </Badge>
-            </p>
-            <p className="form-hint">{t("aiAccounts.hint")}</p>
-            <p className="form-hint">{t("aiAccounts.dataHandling")}</p>
-
-            {data.can_manage ? (
-              <>
-                <div className="form-group">
-                  <label htmlFor="ai-gemini-key">{t("aiAccounts.keyLabel")}</label>
-                  <TextFieldControl
-                    id="ai-gemini-key"
-                    type="password"
-                    value={apiKey}
-                    autoComplete="new-password"
-                    onChange={(e) => setApiKey(e.target.value)}
-                  />
-                </div>
-                <div className="form-actions">
-                  {own && (
-                    <>
-                      <Button variant="secondary" size="md" disabled={busy !== null} onClick={() => setConfirming(true)}>
-                        {t("aiAccounts.delete")}
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        size="md"
-                        loading={busy === "test"}
-                        disabled={busy !== null}
-                        onClick={() => run("test", () => api.post(`${KEY_PATH}/test`, {}), "aiAccounts.tested")}
-                      >
-                        {t("aiAccounts.test")}
-                      </Button>
-                    </>
-                  )}
-                  <Button
-                    variant="primary"
-                    size="md"
-                    loading={busy === "save"}
-                    disabled={busy !== null || apiKey.trim() === ""}
-                    onClick={() => run("save", () => api.put(KEY_PATH, { api_key: apiKey }), "aiAccounts.saved")}
-                  >
-                    {t("aiAccounts.save")}
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <p className="form-hint">{t("aiAccounts.readOnly")}</p>
-            )}
-
-            {noticeKey && <p className="success-message">{t(noticeKey)}</p>}
-            {errorKey && <p className="error-message">{t(errorKey)}</p>}
-          </section>
+          <KeyCard provider="gemini" status={data.gemini} canManage={data.can_manage} />
+          {/* 古いサーバーの答えには openai の欄が無い（配備の途中） */}
+          {data.openai && <KeyCard provider="openai" status={data.openai} canManage={data.can_manage} />}
         </>
       )}
-
-      <ConfirmModal
-        open={confirming}
-        title={t("aiAccounts.deleteTitle")}
-        message={t("aiAccounts.deleteMessage")}
-        confirmLabel={t("aiAccounts.delete")}
-        danger
-        onCancel={() => setConfirming(false)}
-        onConfirm={() => {
-          setConfirming(false);
-          void run("delete", () => api.delete(KEY_PATH), "aiAccounts.deleted");
-        }}
-      />
     </PageLayout>
   );
 }

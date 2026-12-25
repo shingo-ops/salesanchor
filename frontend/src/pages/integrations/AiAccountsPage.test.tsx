@@ -114,6 +114,40 @@ describe("AiAccountsPage", () => {
     expect(screen.queryByText("raw server text")).toBeNull();
   });
 
+  const card = async (titleKey: string) =>
+    (await screen.findByText(titleKey)).closest("section") as HTMLElement;
+  const NONE = { source: "none", hint: null, verified_at: null, updated_at: null };
+  const WITH_OPENAI = { ...SHARED, openai: NONE };
+
+  it("OpenAI API のカード: 未登録を出し、登録は openai の口へ送る", async () => {
+    vi.spyOn(api, "get").mockResolvedValue(WITH_OPENAI);
+    const put = vi.spyOn(api, "put").mockResolvedValue(WITH_OPENAI);
+    show();
+    const openai = await card("aiAccounts.openaiTitle");
+    expect(within(openai).getByText("aiAccounts.statusNone")).toBeTruthy();
+    expect(within(openai).queryByRole("button", { name: "aiAccounts.delete" })).toBeNull();
+    const field = within(openai).getByLabelText("aiAccounts.openaiKeyLabel") as HTMLInputElement;
+    expect(field.type).toBe("password");
+    fireEvent.change(field, { target: { value: KEY } });
+    fireEvent.click(within(openai).getByRole("button", { name: "aiAccounts.save" }));
+    expect(await within(openai).findByText("aiAccounts.saved")).toBeTruthy();
+    expect(put).toHaveBeenCalledWith("/integrations/ai/keys/openai", { api_key: KEY });
+    expect(field.value).toBe("");
+  });
+
+  it("OpenAI API の鍵を使っている間の削除は、決まった文を出す", async () => {
+    vi.spyOn(api, "get").mockResolvedValue({ ...SHARED, openai: { ...NONE, source: "own", hint: "abcd" } });
+    const del = vi.spyOn(api, "delete").mockRejectedValue(new ApiError("raw", 409, { code: "key_in_use" }));
+    show();
+    const openai = await card("aiAccounts.openaiTitle");
+    fireEvent.click(within(openai).getByRole("button", { name: "aiAccounts.delete" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("aiAccounts.openaiDeleteMessage")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "aiAccounts.delete" }));
+    await waitFor(() => expect(del).toHaveBeenCalledWith("/integrations/ai/keys/openai"));
+    expect(await within(openai).findByText("aiAccounts.errorKeyInUse")).toBeTruthy();
+  });
+
   it("状態を読めない時は読み込みの失敗を出す", async () => {
     vi.spyOn(api, "get").mockRejectedValue(new ApiError("raw", 500, "raw"));
     show();

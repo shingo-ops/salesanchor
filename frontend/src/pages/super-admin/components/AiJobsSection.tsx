@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import i18n from "../../../i18n";
-import { api } from "../../../lib/api";
+import { api, ApiError } from "../../../lib/api";
 import { Badge } from "../../../components/Badge";
 import { Button } from "../../../components/Button";
 import { Card } from "../../../components/Card";
@@ -39,10 +39,18 @@ interface AiJob {
   switchable: boolean;
 }
 
+interface AiTenantChoice {
+  provider: string;
+  reason: string | null;
+}
+
 interface AiTenantTranslation {
   tenant_id: number;
   tenant_name: string;
   provider: string;
+  uses_global: boolean;
+  account: string;
+  choices: AiTenantChoice[];
   models: AiProviderModel[];
   login_ok: boolean | null;
   login_reason: string | null;
@@ -113,9 +121,35 @@ function companyLabel(item: AiJobHistoryItem, t: TFn): string {
   return item.tenant_name ?? t("analysisRules.dashboard.aiJobs.companyId", { id: item.tenant_id });
 }
 
-/** 切り替え先は今の担当の反対（ChatGPT と Gemini の2つだけ） */
-function switchTarget(provider: string): "codex" | "gemini" {
-  return provider === "codex" ? "gemini" : "codex";
+/** 選べない AI は理由つきで選べなくする */
+function tenantChoiceOption(c: AiTenantChoice, t: TFn) {
+  return {
+    value: c.provider,
+    label: c.reason
+      ? t("analysisRules.dashboard.aiJobs.choiceDisabled", {
+          provider: providerLabel(c.provider, t),
+          reason: disabledReasonLabel(c.reason, t),
+        })
+      : providerLabel(c.provider, t),
+    disabled: c.reason !== null,
+  };
+}
+
+export function disabledReasonLabel(reason: string, t: TFn): string {
+  return t(`analysisRules.dashboard.aiJobs.disabledReason.${reason}`, { defaultValue: reason });
+}
+
+export function accountLabel(account: string, t: TFn): string {
+  return t(`analysisRules.dashboard.aiJobs.account.${account}`, { defaultValue: account });
+}
+
+/** 切り替えの失敗の文。条件の合図は理由を出し、ほかは決まった文 */
+function switchErrorText(err: unknown, t: TFn): string {
+  const code = err instanceof ApiError ? (err.responseDetail as { code?: unknown } | null | undefined)?.code : null;
+  if (code === "key_missing" || code === "codex_not_allowed") {
+    return t("analysisRules.dashboard.aiJobs.switchRefused", { reason: disabledReasonLabel(code, t) });
+  }
+  return t("analysisRules.dashboard.aiJobs.saveError");
 }
 
 function changedByLabel(item: AiJobHistoryItem, t: TFn): string {
@@ -136,6 +170,7 @@ export function AiJobsSection({ t }: AiJobsSectionProps) {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [tenants, setTenants] = useState<AiTenantTranslation[]>([]);
   const [switching, setSwitching] = useState<AiTenantTranslation | null>(null);
+  const [switchTo, setSwitchTo] = useState("");
 
   const load = useCallback(() => {
     setLoading(true);
@@ -185,6 +220,7 @@ export function AiJobsSection({ t }: AiJobsSectionProps) {
 
   const openSwitch = (tenant: AiTenantTranslation) => {
     setSwitching(tenant);
+    setSwitchTo(tenant.provider);
     setSaveError(null);
   };
 
@@ -199,13 +235,13 @@ export function AiJobsSection({ t }: AiJobsSectionProps) {
     setSaveError(null);
     api
       .put<AiTenantTranslation>(`/super-admin/ai-jobs/tenants/${switching.tenant_id}`, {
-        provider: switchTarget(switching.provider),
+        provider: switchTo,
       })
       .then(() => {
         setSwitching(null);
         load();
       })
-      .catch(() => setSaveError(t("analysisRules.dashboard.aiJobs.saveError")))
+      .catch((err: unknown) => setSaveError(switchErrorText(err, t)))
       .finally(() => setSaving(false));
   };
 
@@ -280,7 +316,16 @@ export function AiJobsSection({ t }: AiJobsSectionProps) {
       key: "provider",
       header: t("analysisRules.dashboard.aiJobs.colTenantAi"),
       ellipsis: true,
-      renderCell: (row) => row.models.map((m) => choiceLabel(m, t)).join(" / "),
+      renderCell: (row) => {
+        const models = row.models.map((m) => choiceLabel(m, t)).join(" / ");
+        return row.uses_global ? t("analysisRules.dashboard.aiJobs.usesGlobal", { models }) : models;
+      },
+    },
+    {
+      key: "account",
+      header: t("analysisRules.dashboard.aiJobs.colAccount"),
+      ellipsis: true,
+      renderCell: (row) => accountLabel(row.account, t),
     },
     {
       key: "login_ok",
@@ -304,11 +349,7 @@ export function AiJobsSection({ t }: AiJobsSectionProps) {
       ellipsis: true,
       renderCell: (row) => (
         <Button variant="secondary" size="sm" onClick={() => openSwitch(row)}>
-          {t(
-            switchTarget(row.provider) === "codex"
-              ? "analysisRules.dashboard.aiJobs.switchToCodex"
-              : "analysisRules.dashboard.aiJobs.switchToGemini",
-          )}
+          {t("analysisRules.dashboard.aiJobs.changeTenantAi")}
         </Button>
       ),
     },
@@ -431,18 +472,32 @@ export function AiJobsSection({ t }: AiJobsSectionProps) {
             <Button variant="secondary" onClick={closeSwitch} disabled={saving}>
               {t("analysisRules.dashboard.aiJobs.cancel")}
             </Button>
-            <Button variant="primary" onClick={saveSwitch} loading={saving}>
+            <Button
+              variant="primary"
+              onClick={saveSwitch}
+              loading={saving}
+              disabled={switching !== null && switchTo === switching.provider}
+            >
               {t("analysisRules.dashboard.aiJobs.change")}
             </Button>
           </>
         }
       >
         {switching && (
+          <Select
+            label={t("analysisRules.dashboard.aiJobs.selectTenantAi")}
+            options={switching.choices.map((c) => tenantChoiceOption(c, t))}
+            value={switchTo}
+            onChange={(e) => setSwitchTo(e.target.value)}
+            fullWidth
+          />
+        )}
+        {switching && switchTo !== switching.provider && (
           <p>
             {t("analysisRules.dashboard.aiJobs.tenantConfirmText", {
               company: switching.tenant_name,
               from: providerLabel(switching.provider, t),
-              to: providerLabel(switchTarget(switching.provider), t),
+              to: providerLabel(switchTo, t),
             })}
           </p>
         )}

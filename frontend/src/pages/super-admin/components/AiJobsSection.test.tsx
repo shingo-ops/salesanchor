@@ -1,12 +1,20 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../../i18n";
-import { api } from "../../../lib/api";
+import { api, ApiError } from "../../../lib/api";
 import { AiJobsSection } from "./AiJobsSection";
 
 vi.mock("../../../lib/api", () => ({
   api: { get: vi.fn(), post: vi.fn(), put: vi.fn() },
-  ApiError: class extends Error {},
+  ApiError: class extends Error {
+    constructor(
+      message: string,
+      readonly status?: number,
+      readonly responseDetail?: unknown,
+    ) {
+      super(message);
+    }
+  },
 }));
 
 const JOB_KEYS = [
@@ -17,7 +25,7 @@ const JOB_KEYS = [
   "translation_outbound",
 ];
 const ERROR_CODES = ["auth_failed", "timeout", "rate_limited", "http_error", "unreadable", "tool_used", "not_ready", "busy", "other"];
-const PROVIDERS = ["gemini", "codex", "claude"];
+const PROVIDERS = ["gemini", "codex", "claude", "openai"];
 const LOGIN_REASONS = ["auth_failed", "key_missing", "not_ready"];
 
 function job(jobKey: string, over: Record<string, unknown> = {}) {
@@ -60,6 +68,13 @@ function tenant(id: number, provider: string, over: Record<string, unknown> = {}
     tenant_id: id,
     tenant_name: `Company ${id}`,
     provider,
+    uses_global: false,
+    account: "shared",
+    choices: [
+      { provider: "gemini", reason: null },
+      { provider: "codex", reason: null },
+      { provider: "openai", reason: null },
+    ],
     models: [{ provider, model: codex ? "gpt-5.6-terra" : "gemini-3.5-flash-lite" }],
     login_ok: codex ? true : null,
     login_reason: null,
@@ -183,28 +198,75 @@ describe("AiJobsSection", () => {
     expect(within(tenantRow("Company 4")).getByText(L("loginReason.not_ready"))).toBeTruthy();
   });
 
+  const openTenantDialog = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: L("changeTenantAi") }));
+    return screen.findByRole("dialog");
+  };
+  const choose = (dialog: HTMLElement, provider: string) =>
+    fireEvent.change(within(dialog).getByLabelText(L("selectTenantAi")), { target: { value: provider } });
+
   it.each([
-    ["gemini", "switchToCodex", "codex"],
-    ["codex", "switchToGemini", "gemini"],
-  ])("switches a %s company only after confirming", async (provider, button, target) => {
+    ["gemini", "codex"],
+    ["codex", "gemini"],
+    ["gemini", "openai"],
+  ])("switches a %s company to %s only after choosing and confirming", async (provider, target) => {
     mockGets(undefined, [tenant(4, provider)]);
     vi.mocked(api.put).mockResolvedValue(tenant(4, target) as never);
     view();
-    fireEvent.click(await screen.findByRole("button", { name: L(button) }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await openTenantDialog();
+    const change = within(dialog).getByRole("button", { name: L("change") }) as HTMLButtonElement;
+    expect(change.disabled).toBe(true); // 今の担当のままは変えられない
+    choose(dialog, target);
     expect(api.put).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole("button", { name: L("change") }));
+    fireEvent.click(change);
     await waitFor(() => expect(api.put).toHaveBeenCalledWith("/super-admin/ai-jobs/tenants/4", { provider: target }));
   });
 
-  it("keeps the dialog open with a message when switching fails", async () => {
-    mockGets(undefined, [tenant(1, "gemini")]);
-    vi.mocked(api.put).mockRejectedValue(new Error("x"));
+  it("disables the AI that cannot be chosen and says why", async () => {
+    mockGets(undefined, [
+      tenant(4, "gemini", {
+        choices: [
+          { provider: "gemini", reason: null },
+          { provider: "codex", reason: "codex_not_allowed" },
+          { provider: "openai", reason: "key_missing" },
+        ],
+      }),
+    ]);
     view();
-    fireEvent.click(await screen.findByRole("button", { name: L("switchToCodex") }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await openTenantDialog();
+    const options = within(dialog).getAllByRole("option") as HTMLOptionElement[];
+    expect(options.map((o) => [o.value, o.disabled])).toEqual([["gemini", false], ["codex", true], ["openai", true]]);
+    expect(options[1].textContent).toContain(L("disabledReason.codex_not_allowed"));
+    expect(options[2].textContent).toContain(L("disabledReason.key_missing"));
+  });
+
+  it("shows the key kind and the company-wide setting for a company without its own rows", async () => {
+    mockGets(undefined, [
+      tenant(1, "openai", { account: "own" }),
+      tenant(2, "gemini", { account: "shared", uses_global: true }),
+      tenant(3, "openai", { account: "none" }),
+    ]);
+    view();
+    await screen.findByText("Company 1");
+    expect(within(tenantRow("Company 1")).getByText(L("account.own"))).toBeTruthy();
+    expect(within(tenantRow("Company 2")).getByText(L("account.shared"))).toBeTruthy();
+    expect(within(tenantRow("Company 3")).getByText(L("account.none"))).toBeTruthy();
+    const models = L("choiceLabel", { provider: "Gemini", model: "gemini-3.5-flash-lite" });
+    expect(within(tenantRow("Company 2")).getByText(L("usesGlobal", { models }))).toBeTruthy();
+  });
+
+  it.each([
+    [new Error("x"), "saveError"],
+    [new ApiError("raw", 409, { code: "key_missing" }), "switchRefused"],
+  ])("keeps the dialog open with a message when switching fails (%#)", async (error, key) => {
+    mockGets(undefined, [tenant(1, "gemini")]);
+    vi.mocked(api.put).mockRejectedValue(error);
+    view();
+    const dialog = await openTenantDialog();
+    choose(dialog, "openai");
     fireEvent.click(within(dialog).getByRole("button", { name: L("change") }));
-    expect(await within(dialog).findByText(L("saveError"))).toBeTruthy();
+    const reason = L("disabledReason.key_missing");
+    expect(await within(dialog).findByText(L(key, { reason }))).toBeTruthy();
   });
 
   it("shows the company of each history row: all, a company, a deleted company", async () => {
