@@ -77,7 +77,7 @@
 守り手: `.github/workflows/e2e.yml`
 
 - 対象: `frontend/tests-e2e/visual-language/secretary-entry.spec.ts`。PC の右下の印 0 個・左下の位置・スマホの印 1 個を、frontend を変えた PR のたびに「画面検査（内部）」（3幅）で確かめる。
-- `desktop-shell.spec.ts` と `mobile-shell.spec.ts` には置かない。それを流す job は 2026-06-01 から `if: false` で止まっている（`.github/workflows/e2e.yml:298`）。
+- `frontend/tests-e2e/desktop-shell.spec.ts` と `frontend/tests-e2e/mobile-shell.spec.ts` には置かない。それを流す job は 2026-06-01 から `if: false` で止まっている（`.github/workflows/e2e.yml:298`）。
 
 ## 10. 設計審査
 

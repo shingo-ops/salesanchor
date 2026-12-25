@@ -37,7 +37,7 @@
 | `frontend/src/components/AppUpdateNotice.css:7` | 新しい版の知らせは右上。左下とは重ならない |
 | `frontend/src/locales/ja.json:6596` | 印の名前「秘書に頼む」。en.json にも同じ鍵がある |
 | `frontend/tests-e2e/utils/common-mocks.ts:42` | 画面の試験の共通の模擬は秘書の条件を満たさない。今ある基準画像に秘書は出ない |
-| `.github/workflows/e2e.yml:298` | 全体の実ブラウザ試験の job は 2026-06-01 から `if: false` で止まっている。`desktop-shell.spec.ts` と `mobile-shell.spec.ts` は PR で流れない（初めは「流れる」と書いていた誤りを 2026-12-25 に直した） |
+| `.github/workflows/e2e.yml:298` | 全体の実ブラウザ試験の job は 2026-06-01 から `if: false` で止まっている。`frontend/tests-e2e/desktop-shell.spec.ts` と `frontend/tests-e2e/mobile-shell.spec.ts` は PR で流れない（初めは「流れる」と書いていた誤りを 2026-12-25 に直した） |
 | `.github/workflows/e2e.yml:179` | PR で流れる実ブラウザの試験は `visual-language/` の3幅だけ |
 
 ## 分かったこと

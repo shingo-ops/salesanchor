@@ -24,7 +24,7 @@
 8. `frontend/src/sidebar.css`
 9. `frontend/tests-e2e/visual-language/secretary-entry.spec.ts`（新規。§7 の直しで追加）
 
-`desktop-shell.spec.ts` と `mobile-shell.spec.ts` は §7 で変更前の中身に戻す。
+`frontend/tests-e2e/desktop-shell.spec.ts` と `frontend/tests-e2e/mobile-shell.spec.ts` は §7 で変更前の中身に戻す。
 
 ## 2. 変更
 
@@ -185,7 +185,7 @@ mobile-shell.spec.ts（実ブラウザ）。同じ条件の模擬で
 
 §3 の (f)〜(i) と §5 の手順3・手順4 は、この節で置き換える。画面のコードは変えない。
 
-理由: `desktop-shell.spec.ts` と `mobile-shell.spec.ts` を流す job は止まっている（`.github/workflows/e2e.yml:298`）。PR で流れるのは `visual-language/` の3幅だけ。
+理由: `frontend/tests-e2e/desktop-shell.spec.ts` と `frontend/tests-e2e/mobile-shell.spec.ts` を流す job は止まっている（`.github/workflows/e2e.yml:298`）。PR で流れるのは `visual-language/` の3幅だけ。
 
 1. 次の2つを設計 commit の中身に戻す。
    `git checkout 11c088c9c1e1b057185adc4dd4b74834996275df -- frontend/tests-e2e/desktop-shell.spec.ts frontend/tests-e2e/mobile-shell.spec.ts`
