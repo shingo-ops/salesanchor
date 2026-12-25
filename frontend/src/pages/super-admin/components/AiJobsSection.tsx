@@ -50,8 +50,9 @@ interface AiTenantTranslation {
   tenant_name: string;
   provider: string;
   uses_global: boolean;
-  /** account・choices は古い backend の答えには無いことがある */
+  /** account・account_duplicated・choices は古い backend の答えには無いことがある */
   account?: string;
+  account_duplicated?: boolean;
   choices?: AiTenantChoice[];
   models: AiProviderModel[];
   login_ok: boolean | null;
@@ -327,7 +328,14 @@ export function AiJobsSection({ t }: AiJobsSectionProps) {
       key: "account",
       header: t("analysisRules.dashboard.aiJobs.colAccount"),
       ellipsis: true,
-      renderCell: (row) => (row.account ? accountLabel(row.account, t) : t("analysisRules.dashboard.aiJobs.none")),
+      renderCell: (row) => (
+        <>
+          {row.account ? accountLabel(row.account, t) : t("analysisRules.dashboard.aiJobs.none")}
+          {row.account_duplicated && (
+            <Badge variant="warning" size="sm">{t("analysisRules.dashboard.aiJobs.accountDuplicated")}</Badge>
+          )}
+        </>
+      ),
     },
     {
       key: "login_ok",

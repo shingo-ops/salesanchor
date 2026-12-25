@@ -189,6 +189,8 @@ def _answer(translated: str = "訳した文") -> dict:
         },
         "usage": {"input_tokens": 10, "cached_input_tokens": 0, "output_tokens": 5, "reasoning_output_tokens": 1},
         "error_events": 0,
+        # ADR-1096: 会社の番号を付けた頼みの答えには account が要る
+        "account": "shared",
     }
 
 
@@ -316,6 +318,7 @@ async def test_codex_button_inbound(env, monkeypatch, gemini):
         "glossary": "",
         "customer_messages": [],
         "max_wait_seconds": 20,
+        "tenant_id": 1,
     }
     assert agent.timeouts == [70.0]
     assert agent.in_transaction == [False]  # 容器を待つ間、取引は開いていない
@@ -437,7 +440,10 @@ _FAILURES = {
     "auth_failed": (_status(502, {"code": "auth_failed"}), 503, "translation_not_ready", "auth_failed"),
     "unreachable": (_raise(httpx.ConnectError("x")), 503, "translation_not_ready", "not_ready"),
     "not_ready": (_status(503, {"code": "not_ready"}), 503, "translation_not_ready", "not_ready"),
-    "unreadable": (_status(200, {"translation": {"translated_text": ""}}), 502, "translation_failed", "unreadable"),
+    "unreadable": (
+        _status(200, {"translation": {"translated_text": ""}, "account": "shared"}),
+        502, "translation_failed", "unreadable",
+    ),
     "not_json": (lambda request: httpx.Response(200, content=b"raw answer"), 502, "translation_failed", "unreadable"),
     "tool_used": (_status(502, {"code": "tool_used"}), 502, "translation_failed", "tool_used"),
     "cli_failed": (_status(502, {"code": "cli_failed"}), 502, "translation_failed", "other"),
