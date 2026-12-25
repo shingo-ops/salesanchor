@@ -106,7 +106,7 @@ function SidebarAccordion({
 /* DesktopShell                                                         */
 /* ------------------------------------------------------------------ */
 
-export default function DesktopShell() {
+export default function DesktopShell({ onOpenSecretary }: { onOpenSecretary?: () => void }) {
   const { t } = useTranslation();
   const { locale, changeLanguage } = useLocale();
   const { theme, changeTheme } = useTheme();
@@ -396,6 +396,24 @@ export default function DesktopShell() {
             </>
           )}
         </nav>
+
+        {/* 下の欄: 項目が多くて nav が巻いても、いつも左下に見える */}
+        {onOpenSecretary && (
+          <div className="sidebar-footer">
+            <div className="sidebar-divider" />
+            <button
+              type="button"
+              className="sidebar-item"
+              onClick={() => {
+                handleSidebarNavClick();
+                onOpenSecretary();
+              }}
+            >
+              <span className="sidebar-icon"><LeadChatIcon size={ICON.base} /></span>
+              <span className="sidebar-label">{t("secretary.open")}</span>
+            </button>
+          </div>
+        )}
       </aside>
 
       {/* ============ Main body ============ */}
