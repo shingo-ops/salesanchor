@@ -32,6 +32,7 @@ vi.mock("../../components/loading/Toast", async (importOriginal) => {
 import { toast } from "../../components/loading/Toast";
 import { api } from "../../lib/api";
 import { ActionBar } from "./InboxKartePanel";
+import type { RegistrationLinkInsertResult } from "./registrationLinkMessage";
 
 const CONVERT = lookup("inbox.actionConvert");
 const INVOICE = lookup("inbox.actionCreateInvoice");
@@ -39,7 +40,7 @@ const REGISTER = lookup("registration.generateLink");
 const ADD_ADDRESS = lookup("registration.generateAddressLink");
 const CHANGE_BILLING = lookup("registration.generateChangeBillingLink");
 
-function renderBar(status: string, registrationCompleted: boolean, onInsertLink = vi.fn(() => true)) {
+function renderBar(status: string, registrationCompleted: boolean, onInsertLink = vi.fn((): RegistrationLinkInsertResult => "inserted")) {
   return render(
     <ActionBar
       status={status}
@@ -116,7 +117,7 @@ describe("Karte action bar registration link", () => {
   }
 
   it("closes the menu and notifies when the link goes into the reply box", async () => {
-    const onInsertLink = vi.fn(() => true);
+    const onInsertLink = vi.fn((): RegistrationLinkInsertResult => "inserted");
     renderBar("lead", false, onInsertLink);
     await clickRegister();
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
@@ -126,7 +127,7 @@ describe("Karte action bar registration link", () => {
   });
 
   it("shows the link and the copy button when it cannot be inserted", async () => {
-    renderBar("lead", false, vi.fn(() => false));
+    renderBar("lead", false, vi.fn((): RegistrationLinkInsertResult => "not_now"));
     await clickRegister();
     expect(screen.getByText(URL)).toBeTruthy();
     expect(screen.getByText(lookup("registration.copyLink"))).toBeTruthy();
@@ -135,7 +136,7 @@ describe("Karte action bar registration link", () => {
 
   it("notifies the failure and keeps the menu open", async () => {
     vi.mocked(api.post).mockRejectedValue(new Error("boom"));
-    const onInsertLink = vi.fn(() => true);
+    const onInsertLink = vi.fn((): RegistrationLinkInsertResult => "inserted");
     renderBar("lead", false, onInsertLink);
     await clickRegister();
     expect(toast.error).toHaveBeenCalledTimes(1);
@@ -146,7 +147,7 @@ describe("Karte action bar registration link", () => {
   it("does nothing when the bar is gone before the link arrives", async () => {
     let resolve: (v: unknown) => void = () => undefined;
     vi.mocked(api.post).mockReturnValue(new Promise((r) => { resolve = r; }));
-    const onInsertLink = vi.fn(() => true);
+    const onInsertLink = vi.fn((): RegistrationLinkInsertResult => "inserted");
     const view = renderBar("lead", false, onInsertLink);
     await clickRegister();
     view.unmount();
@@ -159,7 +160,7 @@ describe("Karte action bar registration link", () => {
   it("opens the closed menu again and tells where the link is", async () => {
     let resolve: (v: unknown) => void = () => undefined;
     vi.mocked(api.post).mockReturnValue(new Promise((r) => { resolve = r; }));
-    renderBar("lead", false, vi.fn(() => false));
+    renderBar("lead", false, vi.fn((): RegistrationLinkInsertResult => "not_now"));
     await clickRegister();
     fireEvent.mouseDown(document.body);
     expect(screen.queryByRole("menu")).toBeNull();
@@ -167,13 +168,27 @@ describe("Karte action bar registration link", () => {
     expect(screen.getByText(URL)).toBeTruthy();
     expect(screen.getByText(lookup("registration.copyLink"))).toBeTruthy();
     expect(toast.info).toHaveBeenCalledTimes(1);
+    expect(toast.info).toHaveBeenCalledWith(lookup("registration.linkReady"));
+  });
+
+  it("tells why the link is not in the reply box when the conversation cannot be sent to", async () => {
+    renderBar("lead", false, vi.fn((): RegistrationLinkInsertResult => "cannot_send"));
+    await clickRegister();
+    expect(screen.getByText(URL)).toBeTruthy();
+    expect(screen.getByText(lookup("registration.copyLink"))).toBeTruthy();
+    expect(toast.info).toHaveBeenCalledTimes(1);
+    expect(toast.info).toHaveBeenCalledWith(lookup("registration.linkNotInserted"), {
+      description: lookup("registration.linkReady"),
+      duration: 8000,
+    });
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it.each([
     [ADD_ADDRESS, "add_address"],
     [CHANGE_BILLING, "change_billing"],
   ])("passes the link type for each menu item: %s", async (label, type) => {
-    const onInsertLink = vi.fn(() => true);
+    const onInsertLink = vi.fn((): RegistrationLinkInsertResult => "inserted");
     renderBar("lead", true, onInsertLink);
     fireEvent.click(screen.getByTestId("karte-action-overflow"));
     await act(async () => { fireEvent.click(screen.getByText(label)); });

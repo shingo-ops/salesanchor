@@ -162,6 +162,54 @@ test.describe("Karte Visual Gate -- ADR-108/110", () => {
     expect(sendCount).toBe(0);
   });
 
+  test("[karte-link] Tells why the link is not in the reply box when the conversation cannot be sent to", async ({ page }) => {
+    const leadId = leadShinkiNoDeal.id as number;
+    const registrationUrl = "https://app.salesanchor.jp/register/e2e-token";
+    let sendCount = 0;
+    page.on("request", (req) => {
+      if (req.method() === "POST" && new URL(req.url()).pathname === `/api/v1/leads/${leadId}/messages`) {
+        sendCount += 1;
+      }
+    });
+
+    await renderKarte(page, leadShinkiNoDeal, leadStatsEmpty, {
+      [`GET /leads/${leadId}/messages`]: {
+        messages: [],
+        lead: {
+          id: leadId,
+          lead_code: leadShinkiNoDeal.lead_code,
+          customer_name: leadShinkiNoDeal.customer_name,
+          platform: "messenger",
+        },
+        messaging_window: {
+          last_inbound_at: null,
+          expires_at: null,
+          can_send_response: false,
+          requires_human_agent_tag: false,
+          can_send_at_all: false,
+        },
+      },
+      "POST /registration-tokens": { registration_url: registrationUrl },
+    });
+
+    await page.locator('[data-testid="karte-action-overflow"]').click();
+    await page.getByRole("menuitem").first().click();
+
+    const toast = page.locator(".sa-toast");
+    await expect(toast).toHaveCount(1);
+    // eslint-disable-next-line local/no-japanese-literal -- asserting i18n output
+    await expect(toast.locator(".sa-toast__title")).toHaveText("この会話には今は送れないため、返信欄には入れていません。");
+    // eslint-disable-next-line local/no-japanese-literal -- asserting i18n output
+    await expect(toast.locator(".sa-toast__desc")).toHaveText("リンクを作りました。カルテの「⋯」を開くとコピーできます。");
+
+    const linkBox = page.locator(".karte-overflow-link");
+    await expect(linkBox.getByRole("link", { name: registrationUrl })).toBeVisible();
+    await expect(linkBox.getByRole("button")).toBeVisible();
+    await expect(page.locator(".inbox-textarea")).toHaveValue("");
+    await page.waitForLoadState("networkidle");
+    expect(sendCount).toBe(0);
+  });
+
   test.describe("Tab structure (all stages)", () => {
 
     test("[ADR-1089-1] Lead shows tabs deal / contact", async ({ page }) => {
