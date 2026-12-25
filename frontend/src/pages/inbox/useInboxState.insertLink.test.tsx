@@ -157,6 +157,29 @@ describe("useInboxState - insert registration link", () => {
     expect(sendMessageMock).not.toHaveBeenCalled();
   });
 
+  it("returns cannot_send for Discord without a channel", async () => {
+    getMessagesMock.mockImplementation((leadId: number) =>
+      Promise.resolve({
+        messages: [],
+        lead: { id: leadId, lead_code: `LD-0000${leadId}`, customer_name: `Name${leadId}`, platform: "discord" },
+        messaging_window: {
+          last_inbound_at: null,
+          expires_at: null,
+          can_send_response: true,
+          requires_human_agent_tag: false,
+          can_send_at_all: true,
+        },
+      }),
+    );
+    const view = await setup();
+    await waitFor(() => expect(view.result.current.leadDetail?.id).toBe(1));
+    expect(view.result.current.discordChannelMissing).toBe(true);
+    expect(insert(view, 1)).toBe("cannot_send");
+    expect(view.result.current.draft).toBe("");
+    expect(sendMessageMock).not.toHaveBeenCalled();
+    expect(sendImageMessageMock).not.toHaveBeenCalled();
+  });
+
   it("returns not_now while an image is attached", async () => {
     const view = await setup();
     act(() => view.result.current.setAttachedFile(new File(["x"], "a.png", { type: "image/png" })));
