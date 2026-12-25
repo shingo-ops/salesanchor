@@ -4,7 +4,8 @@
 - 設計: `docs/handoff/own-inventory-in-list/design.md`（先に全部読む。§3・§4・§5 が正）
 - 目的: 在庫表の1つの表で自社と仕入元の在庫を見られ、DB を見てもどちらか分かるようにする
 - 状態: PO 実装承認済み（2026-12-25 チャット「2」「PRマージ、デプロイまで完走させてくれ」）
-- 担当: クラウドの Sonnet（実装）。Opus は審査・PR 作成・マージ判断
+- 担当: クラウドの Sonnet（実装）。Opus は審査・PR 作成
+- マージ: PO 本人の「GO #PR番号」が要る（戻す移行に列を消す文があるため。design §8）。実装役は push で終わる
 
 読んだ節（docs/handoff/design-partner-card-ops/guards/）: 00-common.md・04-worktree.md・10-executor.md。
 照合結果: 命令は cd で始める・1手順の命令は1つずつ流す・作業場所は公式の道具で作る・push は -u を付ける。どれもこのカードと依頼文に入れた。
@@ -29,7 +30,7 @@
 15. `frontend/src/features/inventory/OwnInventoryRowPane.tsx`（新規）
 16. `frontend/src/locales/ja.json`・`en.json`・`frontend/scripts/error-text-next-action-baseline.json`（`inventory.distributionOff` の1行を消すだけ）
 17. `frontend/api-contract/openapi.json`（道具で作り直す）
-18. 試験: `backend/tests/test_inventory_distribution_rows.py`・`test_inventory_distribution_rows_pg.py`・`test_own_inventory_pg.py`・`test_realtime_topics.py`・`test_tenant_loop_migration_guard.py`・`backend/tests/ops/test_ai_cloud_views.py`・`backend/tests/test_inventory_sources_pg.py`（新規）、`frontend/src/pages/inventory/` と `frontend/src/features/inventory/` の `*.test.ts(x)`
+18. 試験: `backend/tests/test_inventory_distribution_rows.py`・`test_inventory_distribution_rows_pg.py`・`test_own_inventory_pg.py`・`test_realtime_topics.py`・`test_tenant_loop_migration_guard.py`・`test_read_probe_tables.py`（関数の一覧に2行足すだけ）・`backend/tests/ops/test_ai_cloud_views.py`・`backend/tests/test_inventory_sources_pg.py`（新規）、`frontend/src/pages/inventory/` と `frontend/src/features/inventory/` の `*.test.ts(x)`
 
 `tcg_distribution_svc.py`・`viewer.py`・GAS は1文字も触らない。
 
@@ -106,7 +107,7 @@
 
 - 提供者の列: `source_kind === "A_own"` なら `<Badge variant="info" size="sm">` で `t("inventory.ownInventory")`。時刻は出さない。単価が null なら「-」（今ある空の表し方があればそれを使う）。スマホのボタンの列（`buildInventoryRawTextColumn`）は自社の行でも同じボタンを出し、押すと同じ `onOpen` で開く。自社の行の `aria-label` は `t("inventory.ownRowOpenButton")`、絵は今ある `PAGE_ICONS.inventory`。仕入元の行は今のまま。
 - 提供者の絞り込み: PC とスマホに渡す選択肢の先頭に `{ value: "own", label: t("inventory.ownInventory") }`。共有の条件を作る2か所には、今までの仕入元だけの選択肢を渡す。
-- `InventoryRowDrawer`: 自社の行なら最初に `OwnInventoryRowPane` を返す（super admin も同じ）。中身は Drawer・Stack・ReadOnlyField・LoadingBlock・Callout だけで組み、値は `useApiQuery` で `GET /own-inventory/{id}` から読む。Drawer の `title` は `t("inventory.ownInventory")`。項目とラベルの鍵は順に、商品 `ownInventory.col.product`、状態 `ownInventory.col.condition`、在庫数 `ownInventory.physicalQty`、引当済み `ownInventory.reservedQty`、利用可能数 `ownInventory.availableQty`、単価 `ownInventory.col.unitPrice`、備考 `ownInventory.noteJa`。どれも今ある鍵で、ラベルの鍵は新しく足さない。404 は新しい鍵 `inventory.ownRowNotFound`、ほかの失敗は `inventory.ownRowLoadError`（文は design §5 の表）。
+- `InventoryRowDrawer`: 自社の行なら最初に `OwnInventoryRowPane` を返す（super admin も同じ）。中身は Drawer・Stack・ReadOnlyField・LoadingBlock・Callout だけで組み、値は `useApiQuery` で `GET /own-inventory/{id}` から読む。Drawer の `title` は `t("inventory.ownInventory")`。項目とラベルの鍵は順に、商品 `ownInventory.col.product`、状態 `ownInventory.col.condition`、在庫数 `ownInventory.physicalQty`、引当済み `ownInventory.reservedQty`、利用可能数 `ownInventory.availableQty`、単価 `ownInventory.col.unitPrice`、備考 `ownInventory.noteJa`。どれも今ある鍵で、ラベルの鍵は新しく足さない。商品名は `OwnInventoryPage.tsx:123-126` と同じ出し方（英語表示なら英語名、無ければ日本語名、商品コード、番号の順）。単価は同 `:320` と同じで、空なら文字の「-」を渡す（`ReadOnlyField` は値が空だと「未登録」と出し、一覧の「-」と食い違うため）。404 は新しい鍵 `inventory.ownRowNotFound`、ほかの失敗は `inventory.ownRowLoadError`（文は design §5 の表）。
 - 新しい CSS・直書きの色・直書きの文字は使わない。
 - 文言は design §5 の表の6つの鍵のとおりにする。`inventory.distributionOff` は失敗の文でなくなるので、`error-text-next-action-baseline.json` からその1行を消す。
 
@@ -133,6 +134,8 @@
 - (m) 画面: 「自社在庫」を選ぶと `supplier_ids=own` を送る。共有の条件の選択肢には出ない。
 - (n) 画面: 自社の行を開くと `/own-inventory/{id}` を読み、原文と解析を読まない。スマホ幅でも、自社の行のボタンを押すと同じ中身が開く。
 - (o) 画面: `own.inventory` の合図で一覧を取り直す。
+
+- 今ある `test_read_probe_tables.py` の `INVENTORY_FUNCTIONS` に、`backend/app/services/inventory_sources.py` の `own_inventory_rows_select` と、`backend/app/services/tcg_result_order.py` の `condition_rank_sql` を足す。`READ_PROBE_TABLES` は変えない（会社ごとの表は計測の対象外。スキーマ名なしの `own_inventory` はこの試験の拾い出しに当たらない）。試験は関数の原文から `public.表名` を拾うので、この2つの関数の説明文に、読まない表の名前を `public.` 付きで書かない。
 
 (b)(c)(d)(f)(p) は、条件を一時的に外すと落ちることを1回ずつ確かめ、戻して記録する。
 
