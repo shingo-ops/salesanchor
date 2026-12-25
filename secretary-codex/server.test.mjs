@@ -7,11 +7,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { compose } from "../secretary-agent/compose.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS = path.join(HERE, "..", "secretary-agent");
+const TR_ASSETS = path.join(HERE, "..", "backend", "app", "services", "translation_prompts");
 const NOW = "2026-11-11T10:00:00+09:00";
 const TEXT = "ひみつの依頼文ZZZ請求書をお願い";
 const INTENT = { kind: "unknown", invoice: null, event: null, reply: "もう少し詳しく教えてください" };
@@ -84,6 +86,7 @@ async function startServer(env = {}, { captureStdout = false } = {}) {
       TMPDIR: work,
       CODEX_HOME: home,
       SECRETARY_ASSET_DIR: ASSETS,
+      TRANSLATE_ASSET_DIR: TR_ASSETS,
       PARENT_SECRET: "should-not-leak",
       ...env,
     },
@@ -481,7 +484,7 @@ const TR = { translated_text: "訳した文QQQ", confidence: 0.9, original_langu
 const trBody = (over = {}) => ({ text: "hello-ZZZ", target_language: "ja", direction: "inbound", model: "gpt-x", max_wait_seconds: 20, ...over });
 const tr = (port, over) => request(port, "POST", "/translate", trBody(over));
 const okTr = () => okEvents([JSON.stringify(TR)]);
-const promptFile = (name) => fs.readFileSync(path.join(HERE, name), "utf8");
+const promptFile = (name) => fs.readFileSync(path.join(TR_ASSETS, name), "utf8");
 const expected = (name, text, messages = "[]") =>
   promptFile(name).replace("{{glossary}}\n", "").replace("{{customer_messages}}", () => messages) + text;
 const readStdin = () => fs.readFileSync(stdinLog, "utf8");
@@ -531,7 +534,7 @@ test("(18) 翻訳: 返す形と、4つの組それぞれの指示文", async () 
       assert.deepEqual(r.json, { translation: TR, usage: USAGE_OUT, error_events: 1 });
       assert.equal(readStdin(), expected(file, "hello-ZZZ"), file);
       const a = args();
-      assert.equal(a[a.indexOf("--output-schema") + 1], path.join(HERE, "translate-schema.json"));
+      assert.equal(a[a.indexOf("--output-schema") + 1], path.join(TR_ASSETS, "translate-schema.json"));
       assert.equal(a.filter((x) => x === "-c").length, 19);
     }
   });
@@ -796,4 +799,611 @@ test("(31) 記録: 翻訳の成功・busy・canceled が6欄だけで、文・�
     },
     { captureStdout: true },
   );
+});
+
+// ---- ここから会社ごとのログイン（ADR-1096 便 C・design.md §5-1・§5-2）----
+
+const tenantsDir = () => path.join(home, "tenants");
+const tenantDir = (id) => path.join(tenantsDir(), String(id));
+const tenantAuth = (id) => path.join(tenantDir(id), "auth.json");
+const authBody = (mark) => JSON.stringify({ auth_mode: "chatgpt", last_refresh: "2026-12-01T00:00:00Z", tokens: { access_token: mark, account_id: `acct-${mark}` } });
+function tenantLogin(id, mark = `T${id}`) {
+  fs.mkdirSync(tenantDir(id), { recursive: true });
+  fs.writeFileSync(tenantAuth(id), authBody(mark));
+}
+const resetTenants = () => fs.rmSync(tenantsDir(), { recursive: true, force: true });
+const leftovers = () => (fs.existsSync(tenantsDir()) ? fs.readdirSync(tenantsDir()).filter((n) => n.startsWith(".")) : []);
+const homesLog = () => path.join(work, "homes.log");
+const homes = () => (fs.existsSync(homesLog()) ? fs.readFileSync(homesLog(), "utf8").split("\n").filter(Boolean) : []);
+const ctl = (name) => path.join(work, `app-${name}`);
+const rpcLog = () => fs.readFileSync(ctl("rpc.log"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+const ACC = { ACCOUNTS_CLIENT_HOST: "localhost" }; // 試験の相手は 127.0.0.1
+
+// 偽の app-server。app-mode の中身で start の返事を変え、app-complete に書いた言葉で完了の合図を出す。
+const FAKE_APP_SERVER = `
+import fs from "node:fs";
+import path from "node:path";
+import readline from "node:readline";
+import { spawn } from "node:child_process";
+const dir = path.dirname(new URL(import.meta.url).pathname);
+const f = (n) => path.join(dir, "app-" + n);
+const read = (n) => { try { return fs.readFileSync(f(n), "utf8").trim(); } catch { return ""; } };
+const out = (v) => process.stdout.write(JSON.stringify(v) + "\\n");
+const h = process.env.CODEX_HOME;
+fs.writeFileSync(f("home"), h);
+fs.writeFileSync(f("mode-of-home"), (fs.statSync(h).mode & 0o777).toString(8));
+if (read("grandchild")) spawn("sh", ["-c", "sleep 1.5; touch '" + f("marker") + "'"], { stdio: "ignore" });
+let timer;
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  fs.appendFileSync(f("rpc.log"), line + "\\n");
+  const m = JSON.parse(line);
+  const mode = read("mode") || "ok";
+  if (m.method === "initialize") return out({ id: m.id, result: { userAgent: "fake" } });
+  if (m.method !== "account/login/start") return;
+  if (mode === "hang") return;
+  if (mode === "error") return out({ id: m.id, error: { code: -1, message: "RAWERRORZZZ" } });
+  if (mode === "bad_shape") return out({ id: m.id, result: { type: "chatgpt", authUrl: "RAWSHAPEZZZ" } });
+  if (mode === "exit") process.exit(1);
+  out({ method: "configWarning", params: { summary: "noise" } });
+  out({ id: m.id, result: { type: "chatgptDeviceCode", loginId: "login-1", userCode: "CODE-ZZZZ", verificationUrl: "https://auth.example.invalid/device-ZZZ" } });
+  timer = setInterval(() => {
+    const word = read("complete");
+    if (!word) return;
+    clearInterval(timer);
+    fs.rmSync(f("complete"), { force: true });
+    if (word === "exit") process.exit(1);
+    if (word === "success") {
+      fs.writeFileSync(path.join(h, "auth.json"), JSON.stringify({ last_refresh: "2026-12-25T00:00:00Z", tokens: { access_token: "TOKENZZZ", account_id: "ACCTZZZ", id_token: "mail-zzz@example.invalid" } }), { mode: 0o644 });
+      fs.writeFileSync(path.join(h, "state.sqlite"), "x");
+    }
+    out({ method: "account/login/completed", params: { loginId: "login-1", success: word === "success", error: word === "success" ? null : "RAWFAILZZZ" } });
+  }, 20);
+});
+process.stdin.on("end", () => process.exit(0));
+`;
+
+// writeFake の偽の codex に app-server の分かれ道と「どの置き場で起きたか」の記録を足す
+function writeFakeAccounts(opts = {}) {
+  writeFake({ events: okEvents(), ...opts });
+  for (const n of ["rpc.log", "home", "mode", "complete", "grandchild", "marker", "mode-of-home"]) fs.rmSync(ctl(n), { force: true });
+  fs.rmSync(homesLog(), { force: true });
+  addAppServer(`printf '%s\\n' "$CODEX_HOME" >> '${homesLog()}'\n`);
+}
+// いま置いてある偽の codex の先頭に app-server の分かれ道を足す
+function addAppServer(extra = "") {
+  const fake = path.join(work, "fake-app-server.mjs");
+  fs.writeFileSync(fake, FAKE_APP_SERVER);
+  const script = path.join(work, "codex");
+  const head = `#!/bin/sh\nif [ "$1" = app-server ]; then exec node '${fake}'; fi\n${extra}`;
+  fs.writeFileSync(script, fs.readFileSync(script, "utf8").replace("#!/bin/sh\n", () => head), { mode: 0o755 });
+}
+
+const start = (port, tenant_id) => request(port, "POST", "/accounts/login/start", { tenant_id });
+const statusOf = async (port, id) => (await request(port, "GET", `/accounts/login/status?tenant_id=${id}`)).json;
+const cancel = (port, tenant_id) => request(port, "POST", "/accounts/login/cancel", { tenant_id });
+const remove = (port, tenant_id) => request(port, "POST", "/accounts/logout", { tenant_id });
+const complete = (word) => fs.writeFileSync(ctl("complete"), word);
+async function until(fn, what) {
+  for (let i = 0; i < 200; i++) {
+    if (await fn()) return;
+    await pause(30);
+  }
+  assert.fail(`待ち切れない: ${what}`);
+}
+const settled = async (port, id) => {
+  let s;
+  await until(async () => (s = await statusOf(port, id)).status !== "pending", "login");
+  return s;
+};
+
+test("(32) 会社ごと: 会社1は1の置き場・会社4は4の置き場・登録なしは共通で codex が起きる（A11）", async () => {
+  login();
+  resetTenants();
+  tenantLogin(1);
+  tenantLogin(4);
+  writeFakeAccounts();
+  await withServer({}, async ({ port }) => {
+    for (const [id, account] of [[1, "tenant"], [4, "tenant"], [7, "shared"]]) {
+      const r = await post(port, { text: TEXT, now: NOW, model: "gpt-x", tenant_id: id });
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.json, { intent: INTENT, usage: USAGE_OUT, error_events: 1, account });
+    }
+    writeFakeAccounts({ events: okTr() });
+    for (const [id, account] of [[1, "tenant"], [4, "tenant"], [7, "shared"]]) {
+      const r = await tr(port, { tenant_id: id });
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.json, { translation: TR, usage: USAGE_OUT, error_events: 1, account });
+    }
+  });
+  assert.deepEqual(homes(), [tenantDir(1), tenantDir(4), home]);
+  // 共通のログインが無くても会社のログインがあれば動く。会社の登録が無ければ 503
+  logout();
+  writeFakeAccounts();
+  await withServer({}, async ({ port }) => {
+    assert.equal((await post(port, { text: TEXT, now: NOW, model: "gpt-x", tenant_id: 1 })).status, 200);
+    const r = await post(port, { text: TEXT, now: NOW, model: "gpt-x", tenant_id: 7 });
+    assert.equal(r.status, 503);
+    assert.deepEqual(r.json, { code: "not_ready", account: "shared" });
+  });
+  assert.deepEqual(homes(), [tenantDir(1)]);
+  resetTenants();
+});
+
+test("(33) 会社の置き場があって auth.json が無い・読めない・調べられない時は 503 で、共通で起きない（A11）", async () => {
+  login();
+  resetTenants();
+  writeFakeAccounts();
+  fs.mkdirSync(tenantDir(1), { recursive: true }); // auth.json が無い
+  fs.mkdirSync(path.join(tenantDir(2), "auth.json"), { recursive: true }); // 読めない（root でも）
+  fs.writeFileSync(tenantDir(3), "not a directory");
+  fs.symlinkSync("8", tenantDir(8)); // stat が ENOENT でない失敗（ELOOP）
+  await withServer({}, async ({ port }) => {
+    for (const [id, body] of [[1, { code: "not_ready", account: "tenant" }], [2, { code: "not_ready", account: "tenant" }], [3, { code: "not_ready", account: "tenant" }], [8, { code: "not_ready" }]]) {
+      for (const r of [await post(port, { text: TEXT, now: NOW, model: "gpt-x", tenant_id: id }), await tr(port, { tenant_id: id })]) {
+        assert.equal(r.status, 503, String(id));
+        assert.deepEqual(r.json, body, String(id));
+      }
+    }
+  });
+  assert.deepEqual(homes(), []);
+  resetTenants();
+});
+
+test("(34) tenant_id の無い頼み: 答えの欄・/health・記録の欄が今のまま（A11b）", async () => {
+  login();
+  resetTenants();
+  tenantLogin(1);
+  writeFakeAccounts();
+  await withServer(
+    {},
+    async ({ port, stdout }) => {
+      assert.equal((await request(port, "GET", "/health")).raw, '{"ready":true,"last_refresh":"2026-11-11T00:00:00Z"}');
+      assert.deepEqual(Object.keys((await post(port)).json), ["intent", "usage", "error_events"]);
+      writeFakeAccounts({ events: okTr() });
+      assert.deepEqual(Object.keys((await tr(port)).json), ["translation", "usage", "error_events"]);
+      writeFakeAccounts({ events: [], exit: 1 });
+      assert.deepEqual((await post(port)).json, { code: "cli_failed" });
+      assert.deepEqual((await tr(port)).json, { code: "cli_failed" });
+      await pause(200);
+      for (const l of logLines(stdout)) assert.deepEqual(Object.keys(l), ["kind", "direction", "wait_seconds", "seconds", "code", "blocked_by"]);
+    },
+    { captureStdout: true },
+  );
+  assert.deepEqual(homes(), [home, home]);
+  resetTenants();
+});
+
+test("(35) tenant_id が整数の 1〜2147483647 でなければ 400 で、置き場に触らない", async () => {
+  login();
+  resetTenants();
+  writeFakeAccounts();
+  const bad = ["1", "..", "../..", "1/..", 0, -1, 1.5, 2147483648, 1e21, null, true, [1], {}];
+  await withServer(ACC, async ({ port }) => {
+    for (const tenant_id of bad) {
+      const label = JSON.stringify(tenant_id);
+      for (const r of [
+        await post(port, { text: TEXT, now: NOW, model: "gpt-x", tenant_id }),
+        await tr(port, { tenant_id }),
+        await start(port, tenant_id),
+        await cancel(port, tenant_id),
+        await remove(port, tenant_id),
+      ]) {
+        assert.equal(r.status, 400, label);
+        assert.deepEqual(r.json, { code: "bad_request" }, label);
+      }
+    }
+    for (const q of ["", "tenant_id=", "tenant_id=..", "tenant_id=0", "tenant_id=01", "tenant_id=-1", "tenant_id=1.5", "tenant_id=2147483648", "tenant_id=1&tenant_id=2", "tenant_id=1e3"]) {
+      assert.equal((await request(port, "GET", `/accounts/login/status?${q}`)).status, 400, q);
+    }
+    for (const body of [null, [], "x", {}]) assert.equal((await request(port, "POST", "/accounts/logout", body)).status, 400);
+  });
+  assert.equal(fs.existsSync(tenantsDir()), false);
+  assert.deepEqual(homes(), []);
+});
+
+test("(36) account: 順番を取った後の失敗の答えにも足す・busy には足さない・記録は account だけで番号を出さない", async () => {
+  login();
+  resetTenants();
+  tenantLogin(987654321);
+  writeFakeAccounts({ events: [], exit: 1, stderr: "401 Unauthorized" });
+  await withServer(
+    {},
+    async ({ port, stdout }) => {
+      assert.deepEqual((await tr(port, { tenant_id: 987654321 })).json, { code: "auth_failed", account: "tenant" });
+      writeGated();
+      const first = tr(port);
+      await waitRunning();
+      const busy = await tr(port, { tenant_id: 987654321, max_wait_seconds: 0 });
+      assert.equal(busy.status, 429);
+      assert.deepEqual(busy.json, { code: "busy" });
+      openGate();
+      await first;
+      await pause(200);
+      const lines = logLines(stdout);
+      assert.deepEqual(lines.map((l) => [l.code, l.account]), [["auth_failed", "tenant"], ["busy", undefined], ["ok", undefined]]);
+      assert.equal(stdout.text.includes("987654321"), false);
+    },
+    { captureStdout: true },
+  );
+  resetTenants();
+});
+
+test("(37) 解除は実行中の頼みを待ち、待っていた次の頼みは解除の後の状態で動く・codex が書き戻しても置き場が残らない（A12）", async () => {
+  login();
+  resetTenants();
+  tenantLogin(1);
+  writeFakeAccounts({
+    events: okTr(),
+    before: `echo writeback > "$CODEX_HOME/auth.json"; while [ ! -f '${gate()}' ]; do sleep 0.05; done; echo writeback2 > "$CODEX_HOME/auth.json"`,
+  });
+  fs.rmSync(gate(), { force: true });
+  await withServer(ACC, async ({ port }) => {
+    const first = tr(port, { tenant_id: 1 });
+    await until(() => homes().length === 1, "1本目");
+    const next = tr(port, { tenant_id: 1 });
+    await pause(200);
+    let done = false;
+    const gone = remove(port, 1).then((r) => ((done = true), r));
+    await pause(300);
+    assert.equal(done, false);
+    assert.ok(fs.existsSync(tenantDir(1)));
+    openGate();
+    assert.equal((await first).json.account, "tenant");
+    const r = await gone;
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json, { removed: true });
+    assert.equal((await next).json.account, "shared");
+    assert.deepEqual((await remove(port, 1)).json, { removed: false });
+  });
+  assert.deepEqual(homes(), [tenantDir(1), home]);
+  assert.equal(fs.existsSync(tenantDir(1)), false);
+  assert.deepEqual(leftovers(), []);
+  resetTenants();
+});
+
+test("(38) 解除: 待ちの上限を超えたら 429 busy で前のまま・列は2件まで・頼んだ側が切れても最後まで行う", async () => {
+  login();
+  resetTenants();
+  for (const id of [1, 2, 3]) tenantLogin(id);
+  writeGated();
+  await withServer({ ...ACC, ACCOUNT_MAX_WAIT_MS: "400" }, async ({ port }) => {
+    const first = tr(port, { text: "A-first" });
+    await waitRunning();
+    const waiting = [remove(port, 1), remove(port, 2)];
+    await pause(100);
+    const started = Date.now();
+    const third = await remove(port, 3);
+    assert.equal(third.status, 429);
+    assert.deepEqual(third.json, { code: "busy" });
+    assert.ok(Date.now() - started < 200);
+    for (const r of await Promise.all(waiting)) assert.equal(r.status, 429);
+    for (const id of [1, 2, 3]) assert.equal(fs.readFileSync(tenantAuth(id), "utf8"), authBody(`T${id}`));
+    openGate();
+    await first;
+  });
+  writeGated();
+  await withServer(ACC, async ({ port }) => {
+    const first = tr(port, { text: "A-first" });
+    await waitRunning();
+    const req = abortable(port, "/accounts/logout", { tenant_id: 1 });
+    await pause(200);
+    req.destroy();
+    await pause(100);
+    openGate();
+    await first;
+    await until(() => !fs.existsSync(tenantDir(1)), "切れた後の解除");
+  });
+  resetTenants();
+});
+
+test("(39) ログインの登録: アドレスと短いコードを返し、終わったら auth.json だけが会社の置き場に入る・2件目は 409", async () => {
+  logout();
+  resetTenants();
+  writeFakeAccounts();
+  await withServer(ACC, async ({ port }) => {
+    assert.deepEqual(await statusOf(port, 1), { status: "none" });
+    const r = await start(port, 1);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json, { status: "pending", verification_url: "https://auth.example.invalid/device-ZZZ", user_code: "CODE-ZZZZ", expires_in_seconds: 900 });
+    const pending = fs.readFileSync(ctl("home"), "utf8");
+    assert.equal(path.dirname(pending), tenantsDir());
+    assert.match(path.basename(pending), /^\.pending-1-/);
+    assert.equal(fs.readFileSync(ctl("mode-of-home"), "utf8"), "700");
+    for (const id of [1, 4]) {
+      const second = await start(port, id);
+      assert.equal(second.status, 409);
+      assert.deepEqual(second.json, { code: "login_in_progress" });
+    }
+    assert.deepEqual(await statusOf(port, 1), { status: "pending" });
+    assert.deepEqual(await statusOf(port, 4), { status: "none" });
+    assert.equal(fs.existsSync(tenantDir(1)), false);
+    complete("success");
+    assert.deepEqual(await settled(port, 1), { status: "completed", newly_completed: true });
+    assert.deepEqual(await statusOf(port, 1), { status: "completed", newly_completed: false });
+    assert.deepEqual(fs.readdirSync(tenantDir(1)), ["auth.json"]);
+    assert.equal(fs.statSync(tenantDir(1)).mode & 0o777, 0o700);
+    assert.equal(fs.statSync(tenantAuth(1)).mode & 0o777, 0o600);
+    await until(() => leftovers().length === 0, "一時の置き場の後始末");
+    assert.deepEqual(
+      rpcLog().map((m) => [m.method, m.params?.type]),
+      [["initialize", undefined], ["initialized", undefined], ["account/login/start", "chatgptDeviceCode"]],
+    );
+    // 2回目は auth.json だけを上書きする（置き場のほかの物は残る）
+    fs.writeFileSync(tenantAuth(1), authBody("OLD"));
+    fs.writeFileSync(path.join(tenantDir(1), "keep.sqlite"), "k");
+    assert.equal((await start(port, 1)).status, 200);
+    complete("success");
+    assert.equal((await settled(port, 1)).status, "completed");
+    assert.ok(fs.readFileSync(tenantAuth(1), "utf8").includes("TOKENZZZ"));
+    assert.equal(fs.statSync(tenantAuth(1)).mode & 0o777, 0o600);
+    assert.ok(fs.existsSync(path.join(tenantDir(1), "keep.sqlite")));
+  });
+  assert.deepEqual(sec(), []);
+  resetTenants();
+});
+
+test("(40) ログインの失敗・期限切れ・取り消し・途中の停止で、前の auth.json が変わらない・孫の処理ごと止まる（A12）", async () => {
+  login();
+  resetTenants();
+  tenantLogin(1);
+  const before = fs.readFileSync(tenantAuth(1));
+  const unchanged = async (what) => {
+    await until(() => leftovers().length === 0 && sec().length === 0, `後始末 ${what}`);
+    assert.ok(fs.readFileSync(tenantAuth(1)).equals(before), what);
+  };
+  writeFakeAccounts();
+  await withServer(ACC, async ({ port }) => {
+    for (const word of ["fail", "exit"]) {
+      assert.equal((await start(port, 1)).status, 200);
+      complete(word);
+      assert.deepEqual(await settled(port, 1), { status: "failed" }, word);
+      await unchanged(word);
+    }
+    fs.writeFileSync(ctl("grandchild"), "1");
+    assert.equal((await start(port, 1)).status, 200);
+    const c = await cancel(port, 1);
+    assert.equal(c.status, 200);
+    assert.deepEqual(c.json, { status: "none" });
+    assert.deepEqual(await statusOf(port, 1), { status: "none" });
+    await unchanged("cancel");
+    await pause(2000);
+    assert.equal(fs.existsSync(ctl("marker")), false);
+    // ほかの会社の取り消しは、進行中のログインを止めない
+    fs.rmSync(ctl("grandchild"), { force: true });
+    assert.equal((await start(port, 1)).status, 200);
+    assert.equal((await cancel(port, 4)).status, 200);
+    assert.deepEqual(await statusOf(port, 1), { status: "pending" });
+  }); // ここで途中のまま容器が止まる
+  for (const n of sec()) fs.rmSync(path.join(work, n), { recursive: true, force: true }); // 止まった server の一時フォルダ（容器では tmpfs）
+  assert.ok(fs.readFileSync(tenantAuth(1)).equals(before));
+  writeFakeAccounts();
+  await withServer({ ...ACC, LOGIN_TTL_MS: "300" }, async ({ port }) => {
+    assert.equal((await start(port, 1)).status, 200);
+    assert.deepEqual(await settled(port, 1), { status: "expired" });
+    await unchanged("expired");
+    assert.equal((await start(port, 1)).status, 200); // 次が始められる
+    assert.equal((await cancel(port, 1)).status, 200);
+  });
+  resetTenants();
+});
+
+test("(41) 起動の時に一時の置き場（.pending-・.removed-）だけを消す", async () => {
+  login();
+  resetTenants();
+  tenantLogin(1);
+  for (const n of [".pending-1-abc", ".removed-4-def", ".other"]) fs.mkdirSync(path.join(tenantsDir(), n), { recursive: true });
+  writeFakeAccounts();
+  await withServer({}, async () => {
+    assert.deepEqual(fs.readdirSync(tenantsDir()).sort(), [".other", "1"]);
+  });
+  resetTenants();
+});
+
+test("(42) 入れ替えは訳している間は待ち、待っていた次の頼みは新しいログインで動く・待ち切れなければ failed で前のまま（A12）", async () => {
+  login();
+  resetTenants();
+  tenantLogin(1, "OLD");
+  const seen = path.join(work, "seen.log");
+  const gated = () => {
+    fs.rmSync(seen, { force: true });
+    fs.rmSync(gate(), { force: true });
+    writeFakeAccounts({ events: okTr(), before: `cat "$CODEX_HOME/auth.json" >> '${seen}'; echo >> '${seen}'; while [ ! -f '${gate()}' ]; do sleep 0.05; done` });
+  };
+  const seenLines = () => (fs.existsSync(seen) ? fs.readFileSync(seen, "utf8").split("\n").filter(Boolean) : []);
+  gated();
+  await withServer({ ...ACC, ACCOUNT_MAX_WAIT_MS: "300" }, async ({ port }) => {
+    const first = tr(port, { tenant_id: 1 });
+    await until(() => seenLines().length === 1, "1本目");
+    assert.equal((await start(port, 1)).status, 200);
+    complete("success");
+    assert.deepEqual(await settled(port, 1), { status: "failed" });
+    assert.equal(fs.readFileSync(tenantAuth(1), "utf8"), authBody("OLD"));
+    openGate();
+    await first;
+  });
+  gated();
+  await withServer(ACC, async ({ port }) => {
+    const first = tr(port, { tenant_id: 1 });
+    await until(() => seenLines().length === 1, "1本目");
+    const next = tr(port, { tenant_id: 1 });
+    await pause(200);
+    assert.equal((await start(port, 1)).status, 200);
+    complete("success");
+    await pause(500);
+    assert.deepEqual(await statusOf(port, 1), { status: "pending" }); // 順番待ちの間は pending
+    assert.equal(fs.readFileSync(tenantAuth(1), "utf8"), authBody("OLD"));
+    openGate();
+    assert.equal((await first).status, 200);
+    assert.equal((await next).status, 200);
+    assert.equal((await settled(port, 1)).status, "completed");
+  });
+  assert.ok(seenLines()[0].includes("OLD"));
+  assert.ok(seenLines()[1].includes("TOKENZZZ"));
+  resetTenants();
+});
+
+test("(43) 解除は進行中のログインも止め、順番待ちの入れ替えが後から置き場を作らない", async () => {
+  login();
+  resetTenants();
+  tenantLogin(1);
+  writeFakeAccounts();
+  await withServer(ACC, async ({ port }) => {
+    assert.equal((await start(port, 1)).status, 200);
+    assert.deepEqual((await remove(port, 1)).json, { removed: true });
+    assert.deepEqual(await statusOf(port, 1), { status: "none" });
+    // 訳している間にログインが終わり、入れ替えが順番を待つ。その後ろの解除で置き場は残らない
+    writeGated();
+    const first = tr(port, { text: "A-first" });
+    await waitRunning();
+    for (const n of ["mode", "complete", "grandchild"]) fs.rmSync(ctl(n), { force: true });
+    addAppServer();
+    assert.equal((await start(port, 1)).status, 200);
+    complete("success");
+    await pause(500);
+    const gone = remove(port, 1);
+    await pause(200);
+    openGate();
+    await first;
+    assert.equal((await gone).status, 200);
+    await until(() => leftovers().length === 0, "後始末");
+    assert.equal(fs.existsSync(tenantDir(1)), false);
+  });
+  resetTenants();
+});
+test("(44) app-server の返事の形が違う・失敗・返らない時は失敗にし、生の文を返さない・記録しない", async () => {
+  login();
+  resetTenants();
+  writeFakeAccounts();
+  await withServer(
+    { ...ACC, LOGIN_START_TIMEOUT_MS: "1000" },
+    async ({ port, stdout }) => {
+      for (const mode of ["error", "bad_shape", "exit", "hang"]) {
+        fs.writeFileSync(ctl("mode"), mode);
+        const r = await start(port, 1);
+        assert.equal(r.status, 502, mode);
+        assert.deepEqual(r.json, { code: "login_failed" }, mode);
+        assert.deepEqual(await statusOf(port, 1), { status: "failed" }, mode);
+        await until(() => leftovers().length === 0 && sec().length === 0, `後始末 ${mode}`);
+      }
+      assert.equal(/RAW|ZZZ/.test(stdout.text), false);
+    },
+    { captureStdout: true },
+  );
+  assert.equal(fs.existsSync(tenantDir(1)), false);
+  resetTenants();
+});
+
+test("(45) /accounts と /accounts/… は backend の住所からだけ。名前引きの失敗も 403（A13）", async () => {
+  login();
+  resetTenants();
+  writeFakeAccounts();
+  // 既定の名前 backend はこの試験の場所では引けない。ほかの住所だけを答える名前でも同じ
+  for (const env of [{}, { ACCOUNTS_CLIENT_HOST: "no-such-host.invalid" }, { ACCOUNTS_CLIENT_HOST: "192.0.2.1" }]) {
+    await withServer(env, async ({ port }) => {
+      for (const r of [
+        await request(port, "GET", "/accounts"),
+        await request(port, "GET", "/accounts/login/status?tenant_id=1"),
+        await start(port, 1),
+        await cancel(port, 1),
+        await remove(port, 1),
+        await request(port, "GET", "/accounts/nothing"),
+      ]) {
+        assert.equal(r.status, 403, JSON.stringify(env));
+        assert.deepEqual(r.json, { code: "forbidden" });
+      }
+      assert.equal((await request(port, "GET", "/health")).status, 200);
+    });
+  }
+  assert.equal(fs.existsSync(tenantsDir()), false);
+  const { isAllowedPeer } = await import("./accounts.mjs");
+  const v4 = [{ address: "172.18.0.5", family: 4 }];
+  assert.equal(isAllowedPeer("172.18.0.5", v4), true);
+  assert.equal(isAllowedPeer("::ffff:172.18.0.5", v4), true);
+  assert.equal(isAllowedPeer("172.18.0.5", [{ address: "::ffff:172.18.0.5", family: 6 }]), true);
+  assert.equal(isAllowedPeer("172.18.0.6", v4), false);
+  assert.equal(isAllowedPeer(undefined, v4), false);
+  assert.equal(isAllowedPeer("172.18.0.5", []), false);
+});
+
+test("(46) GET /accounts は番号・ready・last_refresh・account_mark と共通の印だけ。ログと /health に目印の値が出ない", async () => {
+  login({ last_refresh: "2026-11-11T00:00:00Z", tokens: { access_token: SECRET, account_id: "ACCTSHARED" } });
+  resetTenants();
+  tenantLogin(987654321, "MARKZZZ");
+  fs.mkdirSync(tenantDir(5));
+  writeFakeAccounts();
+  const mark = (v) => createHash("sha256").update(v).digest("hex").slice(0, 8);
+  await withServer(
+    ACC,
+    async ({ port, stdout }) => {
+      assert.equal((await start(port, 123456789)).status, 200);
+      const health = (await request(port, "GET", "/health")).raw;
+      const list = await request(port, "GET", "/accounts");
+      assert.equal(list.status, 200);
+      assert.deepEqual(list.json, {
+        accounts: [
+          { tenant_id: 5, ready: false, last_refresh: null, account_mark: "" },
+          { tenant_id: 987654321, ready: true, last_refresh: "2026-12-01T00:00:00Z", account_mark: mark("acct-MARKZZZ") },
+        ],
+        shared: { account_mark: mark("ACCTSHARED") },
+      });
+      for (const word of ["MARKZZZ", "ACCTSHARED", SECRET]) assert.equal(list.raw.includes(word), false, word);
+      complete("success");
+      assert.equal((await settled(port, 123456789)).status, "completed");
+      assert.equal((await tr(port, { tenant_id: 123456789, max_wait_seconds: 1 })).status, 502);
+      assert.equal((await remove(port, 123456789)).status, 200);
+      await pause(200);
+      assert.ok(logLines(stdout).length >= 3);
+      for (const word of ["123456789", "987654321", "ACCT", "MARKZZZ", "TOKENZZZ", "mail-zzz", "CODE-ZZZZ", "example.invalid", SECRET]) {
+        assert.equal(stdout.text.includes(word), false, word);
+        assert.equal(health.includes(word), false, word);
+      }
+    },
+    { captureStdout: true },
+  );
+  logout();
+  resetTenants();
+});
+
+test("(47) 新しい口の本文は 1KB まで", async () => {
+  login();
+  resetTenants();
+  writeFakeAccounts();
+  await withServer(ACC, async ({ port }) => {
+    await request(port, "POST", "/accounts/login/start", { tenant_id: 1, pad: "a".repeat(2000) }).then(
+      (r) => assert.equal(r.status, 413),
+      (e) => assert.match(String(e.code), /ECONNRESET|EPIPE/),
+    );
+  });
+  assert.equal(fs.existsSync(tenantsDir()), false);
+});
+
+test("(48) 時間切れ: close を待ってから応答するので直後の頼みは busy にならない・close が来なければ3秒でやめる", async () => {
+  login();
+  writeFake({ events: okTr(), sleep: 2 });
+  await withServer({ TRANSLATE_TIMEOUT_MS: "300" }, async ({ port }) => {
+    for (let i = 0; i < 5; i++) assert.equal((await tr(port, { max_wait_seconds: 0 })).status, 504, String(i));
+    // 組の外に逃げた孫が出力を握ったままだと close が来ない
+    writeFake({ events: okTr(), before: "setsid sleep 6 &", sleep: 6 });
+    const started = Date.now();
+    assert.equal((await tr(port, { max_wait_seconds: 0 })).status, 504);
+    const ms = Date.now() - started;
+    assert.ok(ms >= 3200 && ms < 4500, String(ms));
+    writeFake({ events: okTr() });
+    assert.equal((await tr(port, { max_wait_seconds: 0 })).status, 200);
+  });
+  assert.deepEqual(sec(), []);
+});
+
+test("(49) 差し込みの共通の表（compose-cases.json）と1文字も違わない（A17）", async () => {
+  login();
+  const { cases } = JSON.parse(promptFile("compose-cases.json"));
+  assert.equal(cases.length, 12);
+  await withServer({}, async ({ port }) => {
+    for (const c of cases) {
+      writeFake({ events: okTr() });
+      const { direction, target_language, text, glossary, customer_messages } = c;
+      assert.equal((await tr(port, { direction, target_language, text, glossary, customer_messages })).status, 200, c.name);
+      assert.equal(readStdin(), c.expected, c.name);
+    }
+  });
 });
