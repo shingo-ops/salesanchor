@@ -6,7 +6,7 @@
 
 - `git grep -l -i "LogRecordFactory\|webhook.*token.*記録\|記録.*token" -- docs/adr` → docs/adr/ADR-092-deploy-concurrency-control.md・docs/adr/ADR-1039-discord-pdca-agent-console.md・docs/adr/ADR-1095-notice-room-name-sync.md。
 - 関係するのは 2 つ。
-  - docs/adr/ADR-159-staff-identity-on-discord.md:36: webhook token は暗号化して保存する（便B・送り手 `discord_webhook_sender.py`）。
+  - docs/adr/ADR-159-staff-identity-on-discord.md:36: webhook token は暗号化して保存する（便B・送り手 `backend/app/services/discord_webhook_sender.py`）。
   - docs/adr/ADR-1095-notice-room-name-sync.md:22: Webhook の token は記録・例外・戻り値に入れない。
 - 記録の伏せ方そのものを決めた ADR は無い。伏せる仕組みは送り手のファイルの中にだけある（§1）。
 
