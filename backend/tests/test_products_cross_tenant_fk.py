@@ -116,31 +116,34 @@ async def test_cross_tenant_product_reference_detected(
     """
     # Import the function under test
     from app.routers.products import _check_product_references
+    from tests.rls_bootstrap import public_bootstrap_lock
 
-    # Use admin connection for the cross-schema scan
-    async with admin_engine.connect() as admin_conn:
-        async with admin_conn.begin():
-            # Verify is_postgresql returns True for this connection
-            # We need an AsyncSession-like object, but _check_product_references
-            # uses db for dialect check and admin_db for scanning.
-            # Use admin_conn for both in this test context.
-            from sqlalchemy.ext.asyncio import AsyncSession
-            from sqlalchemy.orm import sessionmaker
+    # 全 tenant_NNN を並べてから読むので、別 worker が置き場を消さないように札を持ったまま取引を終える
+    async with public_bootstrap_lock(admin_engine):
+        # Use admin connection for the cross-schema scan
+        async with admin_engine.connect() as admin_conn:
+            async with admin_conn.begin():
+                # Verify is_postgresql returns True for this connection
+                # We need an AsyncSession-like object, but _check_product_references
+                # uses db for dialect check and admin_db for scanning.
+                # Use admin_conn for both in this test context.
+                from sqlalchemy.ext.asyncio import AsyncSession
+                from sqlalchemy.orm import sessionmaker
 
-            AdminSession = sessionmaker(
-                admin_engine, class_=AsyncSession, expire_on_commit=False
-            )
-            async with AdminSession() as admin_session:
-                async with admin_session.begin():
-                    blocking = await _check_product_references(
-                        db=admin_session,
-                        product_id=99999,
-                        tenant_id=1,
-                        admin_db=admin_session,
-                    )
-                    assert "quote_items" in blocking, (
-                        f"Expected 'quote_items' in blocking references, got: {blocking}"
-                    )
+                AdminSession = sessionmaker(
+                    admin_engine, class_=AsyncSession, expire_on_commit=False
+                )
+                async with AdminSession() as admin_session:
+                    async with admin_session.begin():
+                        blocking = await _check_product_references(
+                            db=admin_session,
+                            product_id=99999,
+                            tenant_id=1,
+                            admin_db=admin_session,
+                        )
+                        assert "quote_items" in blocking, (
+                            f"Expected 'quote_items' in blocking references, got: {blocking}"
+                        )
 
 
 @pytest.mark.asyncio(loop_scope="module")
@@ -154,17 +157,21 @@ async def test_unreferenced_product_not_blocked(
     from sqlalchemy.ext.asyncio import AsyncSession
     from sqlalchemy.orm import sessionmaker
 
+    from tests.rls_bootstrap import public_bootstrap_lock
+
     AdminSession = sessionmaker(
         admin_engine, class_=AsyncSession, expire_on_commit=False
     )
-    async with AdminSession() as admin_session:
-        async with admin_session.begin():
-            from app.routers.products import _check_product_references
+    # 全 tenant_NNN を並べてから読むので、別 worker が置き場を消さないように札を持ったまま取引を終える
+    async with public_bootstrap_lock(admin_engine):
+        async with AdminSession() as admin_session:
+            async with admin_session.begin():
+                from app.routers.products import _check_product_references
 
-            blocking = await _check_product_references(
-                db=admin_session,
-                product_id=77777,  # not referenced anywhere
-                tenant_id=1,
-                admin_db=admin_session,
-            )
-            assert blocking == [], f"Expected no blocking references, got: {blocking}"
+                blocking = await _check_product_references(
+                    db=admin_session,
+                    product_id=77777,  # not referenced anywhere
+                    tenant_id=1,
+                    admin_db=admin_session,
+                )
+                assert blocking == [], f"Expected no blocking references, got: {blocking}"
