@@ -31,6 +31,8 @@ describe("getTranslationErrorKey", () => {
     [413, "translation_too_long", "inbox.translationTooLong"],
     [502, "translation_failed", "inbox.translationError"],
     [429, "translation_budget_exceeded", "inbox.translationBudgetExceeded"],
+    [503, "translation_key_rejected", "inbox.translationKeyRejected"],
+    [503, "translation_quota", "inbox.translationQuota"],
   ])("%s %s → %s", (status, code, key) => {
     expect(getTranslationErrorKey(error(status, code))).toBe(key);
   });
