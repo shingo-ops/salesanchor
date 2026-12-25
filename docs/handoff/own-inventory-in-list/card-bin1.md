@@ -105,7 +105,7 @@
 
 ### 2-5. 画面
 
-- 提供者の列: `source_kind === "A_own"` なら `<Badge variant="info" size="sm">` で `t("inventory.ownInventory")`。時刻は出さない。単価が null なら「-」（今ある空の表し方があればそれを使う）。スマホのボタンの列（`buildInventoryRawTextColumn`）は自社の行でも同じボタンを出し、押すと同じ `onOpen` で開く。自社の行の `aria-label` は `t("inventory.ownRowOpenButton")`、絵は今ある `PAGE_ICONS.inventory`。仕入元の行は今のまま。
+- 提供者の列: `source_kind === "A_own"` なら `<Badge variant="info" size="sm">` で `t("inventory.ownInventory")`。時刻は出さない。単価が null なら「-」（今ある空の表し方があればそれを使う）。スマホのボタンの列（`buildInventoryRawTextColumn`）は自社の行でも同じボタンを出し、押すと同じ `onOpen` で開く。自社の行の `aria-label` は `t("inventory.ownRowOpenButton")`、絵は今ある `NAV_ICONS.inventory`。仕入元の行は今のまま。
 - 提供者の絞り込み: PC とスマホに渡す選択肢の先頭に `{ value: "own", label: t("inventory.ownInventory") }`。共有の条件を作る2か所には、今までの仕入元だけの選択肢を渡す。
 - `InventoryRowDrawer`: 自社の行なら最初に `OwnInventoryRowPane` を返す（super admin も同じ）。中身は Drawer・Stack・ReadOnlyField・LoadingBlock・Callout だけで組み、値は `useApiQuery` で `GET /own-inventory/{id}` から読む。Drawer の `title` は `t("inventory.ownInventory")`。項目とラベルの鍵は順に、商品 `ownInventory.col.product`、状態 `ownInventory.col.condition`、在庫数 `ownInventory.physicalQty`、引当済み `ownInventory.reservedQty`、利用可能数 `ownInventory.availableQty`、単価 `ownInventory.col.unitPrice`、備考 `ownInventory.noteJa`。どれも今ある鍵で、ラベルの鍵は新しく足さない。商品名は `OwnInventoryPage.tsx:123-126` と同じ出し方（英語表示なら英語名、無ければ日本語名、商品コード、番号の順）。単価は同 `:320` と同じで、空なら文字の「-」を渡す（`ReadOnlyField` は値が空だと「未登録」と出し、一覧の「-」と食い違うため）。404 は新しい鍵 `inventory.ownRowNotFound`、ほかの失敗は `inventory.ownRowLoadError`（文は design §5 の表）。
 - 新しい CSS・直書きの色・直書きの文字は使わない。
