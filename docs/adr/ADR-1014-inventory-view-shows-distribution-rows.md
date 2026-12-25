@@ -204,3 +204,15 @@ PO 決定（2026-12-22）「個人用フィルタAPI・フロント配線を削�
 - `merge_same_post` は常に OFF とし、ユーザー別の切り替え（`/me/inventory-filters`）は削除した。
 - 2026-10-20 改訂の、価格・数量・状態を `/me/inventory-filters` に保存する決定は廃止した。代わりに会社で共有する保存条件（`public.tenant_settings.inventory_custom_conditions`、最大6件）と非表示列（`inventory_hidden_columns`）を `/api/v1/inventory/shared-settings` で読み書きする。書けるのは `inventory.settings.manage` を持つ人だけ。
 - 記録: `docs/handoff/inventory-custom-conditions/`。
+
+## 改訂 2026-12-25（在庫表に自社在庫の行を足す）
+
+PO 決定（2026-12-25「2」）。前の改訂節の本文は書き換えない。
+
+- 内容: アプリの在庫表は、配信行に自分の会社の自社在庫（売れる数が1以上）を足して出す。行の印と `source_kind` で区別する。
+- 配信行の定義（`distribution_rows_parts`）は変えない。自社在庫は在庫表の受け口だけで足す。
+- GAS 在庫一覧と社外の閲覧ページには足さない。全社共通の一覧なので、足すと他社の在庫が見えるため。
+- 掲載期間・新着だけの絞り込み・配信設定のオフは、LINE の投稿の決まりなので自社在庫には使わない。
+- 正本: `backend/app/services/inventory_sources.py`、`backend/app/routers/inventory_offers.py`。
+- 戻し方: 本 PR を revert。列 `own_inventory.source_kind` は残っても害は無い。
+- 記録: `docs/handoff/own-inventory-in-list/`。
