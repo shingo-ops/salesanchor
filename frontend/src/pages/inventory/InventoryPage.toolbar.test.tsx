@@ -87,7 +87,7 @@ describe('InventoryPage toolbar (PC)', () => {
     const sort = screen.getByTestId('inventory-sort-menu');
     const cond = screen.getByTestId('inventory-condition-filter-button');
     const sup = screen.getByTestId('inventory-supplier-filter-button');
-    const custom = screen.getByTestId('inventory-custom-condition');
+    const custom = screen.getByTestId('inventory-custom-condition-button');
     const fresh = screen.getByTestId('inventory-fresh-toggle');
     const reset = screen.getByTestId('inventory-reset-sort');
     for (const el of [sort, cond, sup, custom, fresh, reset]) expect(bottom.contains(el)).toBe(true);

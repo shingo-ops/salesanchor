@@ -14,6 +14,7 @@ import { Button } from "../../components/Button";
 import { SelectControl } from "../../components/Select";
 import { TextFieldControl } from "../../components/TextField";
 import { MultiSelect, type MultiSelectOption } from "../../components/MultiSelect";
+import { SingleSelectMenu } from "../../components/SingleSelectMenu";
 import { RadioControl } from "../../components/RadioControl";
 import { ChevronRight } from "../../constants/icons";
 import { ICON } from "../../constants/iconSizes";
@@ -168,15 +169,12 @@ export default function InventoryToolbar(p: Props) {
     />
   );
   const customConditions = (
-    <SelectControl
-      size="sm"
-      className="field-h-md"
-      data-testid="inventory-custom-condition"
-      aria-label={t("inventory.customConditions.select")}
-      value=""
-      onChange={(e) => p.onCustomConditionChange?.(e.target.value)}
+    <SingleSelectMenu
+      testId="inventory-custom-condition"
+      label={t("inventory.customConditions.select")}
+      emptyLabel={t("inventory.customConditions.empty")}
       options={(p.customConditions ?? []).map((condition) => ({ value: condition.id, label: condition.name }))}
-      placeholder={t("inventory.customConditions.select")}
+      onSelect={(id) => p.onCustomConditionChange?.(id)}
     />
   );
 

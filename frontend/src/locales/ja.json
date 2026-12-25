@@ -1723,7 +1723,8 @@
       "deleted": "条件「{{name}}」を消しました（全員に反映）",
       "deleteAria": "条件「{{name}}」を消す",
       "back": "一覧へ戻る",
-      "sortNone": "指定しない"
+      "sortNone": "指定しない",
+      "empty": "保存した条件はありません"
     },
     "picker": {
       "open": "選択",

@@ -1723,7 +1723,8 @@
       "deleted": "Deleted condition \"{{name}}\" (applied to everyone)",
       "deleteAria": "Delete condition \"{{name}}\"",
       "back": "Back to list",
-      "sortNone": "None"
+      "sortNone": "None",
+      "empty": "No saved conditions"
     },
     "picker": {
       "open": "Select",
