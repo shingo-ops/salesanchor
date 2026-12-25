@@ -2,12 +2,12 @@
 
 > この文書は何か: カルテの「登録リンクを発行」「住所を追加」「請求先を変更」を押すと、返信欄に案内の文とリンクが入るようにする設計書。
 
-親（設計仕様書）: [docs/specs/inbox/README.md](../../specs/inbox/README.md) ／ 調査: [docs/handoff/karte-link-to-composer/recon.md](./recon.md) ／ 実装カード: 便1 [impl-card.md](./impl-card.md)・便2 [impl-card-2.md](./impl-card-2.md)
+親（設計仕様書）: [docs/specs/inbox/README.md](../../specs/inbox/README.md) ／ 調査: [docs/handoff/karte-link-to-composer/recon.md](./recon.md) ／ 実装カード: 便1 [impl-card.md](./impl-card.md)・便2 [impl-card-2.md](./impl-card-2.md)・便3 [impl-card-3.md](./impl-card-3.md)
 関連: ADR-127（登録後フォーム。追補に理由を残す）、ADR-110、ADR-1091、ADR-142、ADR-143、ADR-027、ADR-144、ADR-1071
 
 - 起案: 2026-12-23 Claude Opus（設計担当）
 - 区分: 既存テーマ（受信箱）の延長
-- 状態: 設計案作成済み・Opus 自己審査 APPROVE（§9）。PO 承認: 2026-12-23「1」と「確立したなら進める」「PRマージ、デプロイまで完走させてくれ」。2026-12-23 本番反映（#5956。§10）。PO の目視は未了。便2（§11）は設計・自己審査済み
+- 状態: 設計案作成済み・Opus 自己審査 APPROVE（§9）。PO 承認: 2026-12-23「1」と「確立したなら進める」「PRマージ、デプロイまで完走させてくれ」。2026-12-23 本番反映（#5956。§10）。便2（§11）も本番反映済み（#5963）。PO の目視: 2026-12-26 に送れない会話で K5 のとおりの動き。送れる会話は未了。便3（§12）は設計・自己審査済み
 
 ## 1. 目的
 
@@ -164,3 +164,40 @@
 
 - 判定: **APPROVE**。根拠: 変える場所は画面の部品3つ・状態の hook 1つ・文言だけ。入れない側に倒す直しなので、誤って送る道は増えない。K10〜K14 は試験で決まる。
 - 承認の扱い: PO が承認済みの「担当者が確かめて送る」（§1）を守るための不具合直し。新しい決定は含まない。
+
+## 12. 便3: 送れない会話で、返信欄に入れなかった理由を出す
+
+### 12-1. なぜ
+
+- 2026-12-26 の PO の目視で、期限切れの会話を使い「返信欄にリンクは入らず、カルテ上に表示された。」となった。K5 のとおりの動きだが、知らせに理由が無く、故障に見える（recon §5 F15）。
+- PO 承認: 2026-12-26、選択肢「理由も出すように直す」に「1」。
+
+### 12-2. KGI（○×で判定）
+
+| # | 基準 | 検証方法 |
+|---|---|---|
+| K15 | 送れない会話でリンクを作ると、「この会話には今は送れないため、返信欄には入れていません。」と、コピーのしかたが1つの知らせに出る。リンクと「コピー」も今までどおり出る | `frontend/src/pages/inbox/InboxKartePanel.actionBar.test.tsx`（CI） |
+| K16 | 送れる会話で、画像を付けている・送信中・確認画面が開いている・会話を読み込み中の時は、K15 の文を出さない（嘘の理由を出さない）。今までの知らせが出る | `frontend/src/pages/inbox/useInboxState.insertLink.test.tsx` と `frontend/src/pages/inbox/InboxKartePanel.actionBar.test.tsx`（CI） |
+| K17 | 返信欄に入る条件（K1〜K5・K10・K11）は変わらない | 今ある試験の確かめ（CI） |
+
+### 12-3. 方法
+
+1. `frontend/src/pages/inbox/registrationLinkMessage.ts`: 結果の型 `RegistrationLinkInsertResult`（`inserted`・`cannot_send`・`not_now`）を足す。
+2. `frontend/src/pages/inbox/useInboxState.ts`: `insertRegistrationLink` が `true`・`false` の代わりにこの型を返す。`cannot_send` は、その人の会話を読み込み済みで `canSend` が偽の時だけ。送れるかの判定は今の `canSend` をそのまま使い、別に作らない。
+3. `frontend/src/pages/inbox/InboxKartePanel.tsx`: `cannot_send` の時だけ、知らせの題を理由にし、今までの文を説明の行に置く。2文になるので8秒出す。
+4. `frontend/src/locales/ja.json`・`frontend/src/locales/en.json`: 理由の文を1つ足す。
+
+- 文に「7日」と書かない。期限を決めているのは backend で、Discord の部屋が無い時も同じ文になるため。
+- 触らない範囲は §3-3 と同じ。知らせの部品と CSS も変えない。
+
+### 12-4. 代わりの案
+
+| 案 | 選ばなかった理由 |
+|---|---|
+| 送れない会話では発行のボタンを押せなくする | リンクを別の手段で送る使い方ができなくなる |
+| カルテの中に理由の行を足す | 新しい見た目が要る。同じ所に出る知らせで足りる |
+| 理由ごと（期限切れ・部屋なし）に文を分ける | 返信欄に既に詳しい理由が出ている |
+
+### 12-5. 自己審査（同一AIのため独立審査ではない）
+
+- 判定: **APPROVE**。根拠: 返信欄に入る条件は変えず、返す値を2つから3つに分けるだけ。読み込み中に「送れない」と誤って言う道は、読み込み済みの確かめで塞ぐ（recon §5 F13）。K15〜K17 は試験で決まる。
