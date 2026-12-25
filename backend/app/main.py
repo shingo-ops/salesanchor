@@ -8,6 +8,9 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 _logger = logging.getLogger(__name__)
+from app.log_redaction import install_webhook_log_redaction
+
+install_webhook_log_redaction()
 
 from app.auth import self_tokens
 from app.auth.dependencies import get_current_tenant, require_super_admin
