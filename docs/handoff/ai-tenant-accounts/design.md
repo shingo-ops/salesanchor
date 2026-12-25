@@ -307,8 +307,8 @@ backend/app/routers/ai_accounts.py（新設）。会社の番号は必ずログ�
 | 0 | この設計書と ADR | Opus | 文書だけ |
 | A | 表・使用の記録の列・ai_credentials.py・Gemini に鍵を通す・鍵の口（gemini だけ）・連携の画面（Gemini のカード1枚） | Sonnet | コードを戻す。表と列は残してよい（既定は platform） |
 | C | 容器: tenant_id・ログインの口・指示文の移動 | Sonnet | D が出ていれば先に D を戻す。そのあと前の画像に戻す。会社の置き場は残っても読まれない |
-| B | OpenAI API・選択肢・openai の鍵の口とカード・切り替えの条件・スーパー管理の画面 | Sonnet | 会社を gemini に戻してからコードを戻す |
-| D | backend から会社の番号を送る・`AgentEnvelope` に `account` を足す・`AgentCallError` に `account` を持たせる・月額のログインの口と画面・`codex_subscription` の行 | Sonnet | コードを戻すと全社共通のログインに戻る |
+| B | OpenAI API・選択肢・`codex_subscription` の行・openai の鍵の口とカード・切り替えの条件・スーパー管理の画面 | Sonnet | 会社を gemini に戻してからコードを戻す |
+| D | backend から会社の番号を送る・`AgentEnvelope` に `account` を足す・`AgentCallError` に `account` を持たせる・月額のログインの口と画面 | Sonnet | コードを戻すと全社共通のログインに戻る |
 
 - openai の鍵の口を A に入れない理由: 確かめに使うモデル名は選択肢の表から読み、その行は B で足す。使えない鍵の欄を先に見せないためでもある。表の CHECK は A で両方を許す。
 - A と C は触るファイルが重ならないので並行。B は A と C の後、D は B の後（どちらもスーパー管理の画面と翻訳の処理に触るため）。

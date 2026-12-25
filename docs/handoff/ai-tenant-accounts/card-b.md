@@ -48,7 +48,7 @@ mode: handoff
 | backend/app/services/openai_translate.py（新規） | 設計 §4-3 |
 | `backend/app/services/message_translator.py` | openai の道。`_codex_translate` と共通の部分を取り出して両方で使う |
 | `backend/app/services/translation_errors.py` | OpenAI の失敗の対応（設計 §4-3 の表）。画面への合図は増やさない |
-| backend/app/services/translation_prompts/ | 差し込みの処理（Python）と、入力と期待の出力の表（JSON 1つ）。指示文の中身は変えない |
+| backend/app/services/translation_prompts/ | 差し込みの処理（Python）。入力と期待の出力の表は、C が作った compose-cases.json があればそれに足し、2つ目を作らない。指示文の中身は変えない |
 | `secretary-codex/server.test.mjs` | 同じ表を読む試験を足すだけ |
 | `.github/workflows/secretary-containers-test.yml` | 表の置き場が変化の検知に入っていない時だけ足す |
 | backend/app/services/ai_credentials.py | `credential_tenants`、OpenAI の確かめ、鍵の削除の条件とロック |
@@ -60,6 +60,7 @@ mode: handoff
 | `frontend/api-contract/openapi.json`・`frontend/src/api/generated/schema.d.ts` | 道具で作り直す。手で書かない |
 | `backend/app/models.py` | 列や決まりの写しが要る時だけ |
 | 関係する今ある試験 | 値の一覧と migration の一覧に足す |
+| `frontend/scripts/loading-clear-baseline.json` | `AiJobsSection.tsx` の件数が減った時だけ、検査の出す数に合わせて減らす。増やさない |
 
 触らないもの: `secretary-codex/server.mjs`・`secretary-codex/Dockerfile`・`.github/workflows/build-images.yml`・`backend/app/ops/`・LINE解析・読み上げ・秘書の動き。
 

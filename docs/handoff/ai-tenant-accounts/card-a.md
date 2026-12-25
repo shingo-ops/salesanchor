@@ -46,7 +46,7 @@ mode: handoff
 | `.github/workflows/migration-test.yml` | 前提の表が足りない時だけ、今ある段の形で足す |
 | backend/app/services/ai_credentials.py（新規） | 設計 §4-1。表に触るのはここだけ |
 | `backend/app/services/gemini_route.py`・`backend/app/services/message_translator.py` | 設計 §4-2 |
-| `backend/app/services/llm_budget.py` | `billed_to` の列。会社の鍵の時は費用を空にする。`USAGE_SDKS`・`USAGE_SDKS_BY_PROVIDER` は変えない（B） |
+| `backend/app/services/llm_budget.py` | `billed_to` の列。`billed_to` が tenant と unknown の時は費用を空にする。`USAGE_SDKS`・`USAGE_SDKS_BY_PROVIDER` は変えない（B） |
 | `backend/app/services/translation_errors.py`・`frontend/src/pages/inbox/translationError.ts` | 理由 `key_rejected` と `quota`、使用の記録の値への対応（設計 §4-3） |
 | backend/app/routers/ai_accounts.py（新規）と、口の登録（`backend/app/main.py`） | 設計 §5-3 のうち GET `/integrations/ai` と keys の3つ。chatgpt の口は D |
 | `backend/app/routers/super_admin_ai_jobs.py` | `_USAGE_STATS_SQL` の6か所に `AND e.billed_to <> 'tenant'` を足すだけ（設計 §4-5）。`_TENANT_USAGE_STATS_SQL` は変えない |

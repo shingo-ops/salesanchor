@@ -53,6 +53,7 @@ mode: handoff
 | `ja.json`・`en.json` | 両方に同じキー |
 | `frontend/api-contract/openapi.json`・`frontend/src/api/generated/schema.d.ts` | 道具で作り直す。手で書かない |
 | 関係する今ある試験 | 送る中身と答えの形が変わる所 |
+| `frontend/scripts/loading-clear-baseline.json` | `AiJobsSection.tsx` の件数が減った時だけ、検査の出す数に合わせて減らす。増やさない |
 
 触らないもの: `secretary-codex/`・`.github/workflows/`・`migrations/`・`backend/app/ops/`・LINE解析・読み上げ。
 
@@ -91,7 +92,6 @@ mode: handoff
    - 裏側: `cd backend && python -m pytest` に、触った試験のファイル名を渡す。DB の試験は使い捨ての PostgreSQL 16 で流す。
    - 画面: `cd frontend` のあと、触った試験、型の確かめ、`npm run lint` を流す。
    - 契約: `cd backend && ENVIRONMENT=test python -m tools.export_openapi ../frontend/api-contract/openapi.json`、続けて `cd frontend && npm run generate:api-types`。
-   - migration を足した時は使い捨ての DB に2回流し、2回目も成功して結果が同じことを見る。
 5. commit して、この枝だけに push する。force push はしない。PR は Opus が ready で作る（`--draft` を付けない）。
 
 ## 6. 受入条件
