@@ -3,6 +3,9 @@ import type { i18n as I18nInstance } from "i18next";
 /** 発行できるリンクの種類（backend の POST /registration-tokens の type と同じ） */
 export type RegistrationLinkType = "register" | "add_address" | "change_billing";
 
+/** 返信欄へ入れた結果。cannot_send は送れない会話、not_now は送信中・画像あり・確認画面・読み込み中・別の人の会話 */
+export type RegistrationLinkInsertResult = "inserted" | "cannot_send" | "not_now";
+
 const MESSAGE_KEYS: Record<RegistrationLinkType, string> = {
   register: "registration.linkMessage.register",
   add_address: "registration.linkMessage.addAddress",

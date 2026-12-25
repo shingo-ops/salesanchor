@@ -8,6 +8,7 @@
  * - 閉じたら元の要素へフォーカス復帰
  * - a11y: role="dialog" / aria-modal / aria-labelledby
  * - ReactDOM.createPortal で document.body にマウント
+ * - 開いている間、背面（document.body）のスクロールを止める（useBodyScrollLock）
  *
  * ADR-027: 閉じるラベルは t("common.close") を使用
  */
@@ -18,6 +19,7 @@ import { useTranslation } from "react-i18next";
 import { Button }         from "./Button";
 import { X }              from "../constants/icons-base";
 import { useFocusTrap, getFirstFocusable } from "../hooks/useFocusTrap";
+import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
 import "./Modal.css";
 
 export type ModalSize = "sm" | "md" | "lg" | "xl";
@@ -82,6 +84,8 @@ export function Modal({
 
   /* フォーカストラップ（共通化: frontend/src/hooks/useFocusTrap.ts。design.md 4-3） */
   useFocusTrap(open, dialogRef);
+  /* 開いている間、背面のスクロールを止める（frontend/src/hooks/useBodyScrollLock.ts） */
+  useBodyScrollLock(open);
 
   if (!open) return null;
 

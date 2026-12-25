@@ -38,3 +38,14 @@
 ## 4. 未確認
 
 - 見積書・請求書を返信欄からどの形で送るか（PDF か、リンクか）。PO に聞く。本件の範囲外。
+
+## 5. 便3の調べ（2026-12-26・origin/main c20467db3）
+
+- PO の言葉: 「返信欄にリンクは入らず、カルテ上に表示された。」（画面写真つき。期限切れで送れない会話）。理由も画面に出す直しに「1」。
+
+| # | 事実 | 場所 |
+|---|---|---|
+| F13 | 送れるかは `can_send_at_all` と Discord の部屋の有無で決まる。会話を読み込む前も「送れない」と同じ値になる | `frontend/src/pages/inbox/useInboxState.ts:825-830` |
+| F14 | 返信欄に入れる関数は `true`・`false` だけを返す。入れなかった理由は呼んだ側に伝わらない | `frontend/src/pages/inbox/useInboxState.ts:852-859` |
+| F15 | 入れなかった時の知らせは、理由に関係なく1種類 | `frontend/src/pages/inbox/InboxKartePanel.tsx:392-400` |
+| F16 | 知らせの部品は、題の下に説明の行を足せる（見た目も用意済み）。出ている時間は決めなければ4秒 | `frontend/src/components/loading/Toast.tsx:6,20-22,45-46`、`frontend/src/loading-animations.css:312` |

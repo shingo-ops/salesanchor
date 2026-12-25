@@ -4286,6 +4286,7 @@
     "copyLink": "Copy",
     "linkInserted": "The link is in the reply box. Check the message, then send it.",
     "linkReady": "The link is ready. Open the ⋯ menu in the customer panel to copy it.",
+    "linkNotInserted": "You can't send to this conversation right now, so the link is not in the reply box.",
     "linkCreateFailed": "The link could not be created. Reload the page and try again.",
     "linkMessage": {
       "register": "Please register your details so we can process your orders.\nUse the link below. It can only be used once.\n{{url}}",
