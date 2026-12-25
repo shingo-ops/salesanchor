@@ -16,6 +16,12 @@
   inset: 0;
   background: var(--overlay-bg);
   z-index: var(--z-backdrop);
+  /* 1本指でなぞる操作だけを止める（暗幕はタップで閉じるだけで、パンを受け付ける必要が無い）。
+     `none` にすると2本指の拡大まで禁止してしまうため、拡大だけは残す `pinch-zoom` にする
+     （docs/handoff/modal-drawer-scroll-lock/design.md §2-3）。
+     overscroll-behavior は書かない: この要素は overflow 指定を持たずスクロールコンテナ
+     ではないため効かない（§2-6）。 */
+  touch-action: pinch-zoom;
 }
 
 /* ----------------------------------------------------------------
@@ -98,6 +104,8 @@
   flex: 1;
   overflow-y: auto;
   padding: var(--space-5) var(--space-6);
+  /* 中身を下まで送り切ったときのスクロールが背面へ連鎖しないようにする */
+  overscroll-behavior: contain;
 }
 
 /* ----------------------------------------------------------------

@@ -19,6 +19,13 @@
   align-items: center;
   justify-content: center;
   padding: var(--space-4);
+  /* touch-action: none は書かない（重要・docs/handoff/modal-drawer-scroll-lock/design.md §2）。
+     Sheet/Drawer と違い、ここ（暗幕）はダイアログ本体の「親」（上の flex 中央寄せがそのため）。
+     touch-action は祖先から子孫への値の積で決まるため、親に none を書くと中の
+     .comp-modal-body まで指でスクロールできなくなる。背面を止めるのは useBodyScrollLock、
+     中身の連鎖止めは .comp-modal-body の overscroll-behavior が担うので、これで足りている。
+     overscroll-behavior も書かない: 暗幕はどれもスクロールコンテナではないので、
+     Modal・Drawer・Sheet の3つとも暗幕には書かない（§2-6）。 */
 }
 
 /* ----------------------------------------------------------------
@@ -74,6 +81,8 @@
   flex: 1;
   overflow-y: auto;
   padding: var(--space-5) var(--space-6);
+  /* 中身を下まで送り切ったときのスクロールが背面へ連鎖しないようにする */
+  overscroll-behavior: contain;
 }
 
 /* ----------------------------------------------------------------
