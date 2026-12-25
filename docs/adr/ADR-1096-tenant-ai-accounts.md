@@ -15,9 +15,9 @@
 
 - 規則は1つ: 会社の登録があればそれだけを使う。無ければ全社共通を使う。登録した物が失敗しても、共通に黙って替えない。
 - Gemini と OpenAI API の鍵の正本は、新しい表 `public.tenant_ai_credentials`（会社と AI で1行）だけ。値は今の Fernet で暗号化し、画面・API・記録に出さない。登録は会社の管理者が画面で行う。
-- 月額 ChatGPT のログインの正本は、今と同じく容器のボリュームだけ。会社ごとの置き場 `tenants/<会社の番号>/` を足す。DB には写さない。登録できるのは `tenant_features` の `codex_subscription` がある会社（1と4）だけ。
+- 月額 ChatGPT のログインの正本は、今と同じく容器のボリュームだけ。会社ごとの置き場 `tenants/<会社の番号>/` を足す。DB には写さない。置き場があるのに中のログインが無い・読めない時は失敗にし、共通に替えない。登録できるのは `tenant_features` の `codex_subscription` がある会社（1と4）だけ。
 - ほかの会社が ChatGPT を使う道は OpenAI API だけ。共通の OpenAI の鍵は作らない。
-- 使用の記録に、誰のアカウントで動いたかの列 `billed_to`（platform・tenant）を足す。会社のアカウントの分は費用を空にし、わが社の予算を見ない・足さない。
+- 使用の記録に、誰のアカウントで動いたかの列 `billed_to`（platform・tenant・unknown）を足す。unknown は、容器の答えが無くどちらか分からない時だけ。会社のアカウントの分は費用を空にし、わが社の予算を見ない・足さない。
 - 翻訳の指示文の正本は `backend/app/services/translation_prompts/` の1か所にし、ChatGPT の容器は組み立ての時にそこから写す。
 
 ## ADR-1058 の決まりへの例外
