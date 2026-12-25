@@ -331,14 +331,15 @@ def test_i_migration_is_repeatable_and_matches_the_new_tenant_definition():
         try:
             await bootstrap_tenant_schema(engine, _TID)
             await bootstrap_tenant_schema(engine, _OTHER)
+            # 説明を付ける相手の2表は、本物の移行で作る（定義の写しを持たない）
+            for filename in ("081_create_inventory.sql", "20260921_110000_pipeline_tables_public.sql"):
+                await _apply_migration(engine, filename)
             async with engine.begin() as conn:
                 fresh = await _shape(conn, f"tenant_{_TID}")  # 新しい会社の作り方だけで説明まで付く
                 assert fresh[2][0].startswith("自社在庫（A在庫）の正本")
                 # 片方は移行前の形に戻す（列が無い会社の部屋）
                 await conn.execute(text(f"ALTER TABLE tenant_{_OTHER}.own_inventory DROP COLUMN source_kind"))
                 await conn.execute(text(f"COMMENT ON TABLE tenant_{_OTHER}.own_inventory IS NULL"))
-                for table in ("analysis_results", "inventory"):
-                    await conn.execute(text(f"CREATE TABLE IF NOT EXISTS public.{table} (id integer)"))
                 await conn.execute(text("CREATE SCHEMA tenant_963"))  # 表の無い部屋は飛ばす
             await _apply_migration(engine, _MIGRATION)
             await _apply_migration(engine, _MIGRATION)
