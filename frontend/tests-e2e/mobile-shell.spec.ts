@@ -310,3 +310,33 @@ test.describe("MobileShell more-sheet nav-item-list CSS 検証（375×812）", (
     expect(box!.height).toBeGreaterThanOrEqual(44);
   });
 });
+
+// ────────────────────────────────────────────────────────────────────────────
+// 秘書の印: スマホは右下のまま
+// ────────────────────────────────────────────────────────────────────────────
+
+test.describe("MobileShell 秘書の印（390×844）", () => {
+  test("右下の印が 1 個で下の欄は無く、押すと秘書の窓が開く", async ({ page }) => {
+    const mocks = mobileShellMocks();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installAuthBypass(page);
+    await mockApi(page, {
+      ...mocks,
+      ...dashboardMock(),
+      "GET /me/permissions": {
+        permissions: [...mocks["GET /me/permissions"].permissions, "invoices.create"],
+        is_super_admin: true,
+        enabled_features: ["secretary_chat"],
+      },
+    });
+    await page.goto("/");
+    await page.waitForLoadState("networkidle");
+
+    const fab = page.locator(".comp-fab");
+    await expect(fab).toHaveCount(1);
+    await expect(page.locator(".sidebar-footer")).toHaveCount(0);
+
+    await fab.click();
+    await expect(page.locator(".comp-drawer-panel--open")).toBeVisible();
+  });
+});

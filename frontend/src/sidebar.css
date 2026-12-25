@@ -128,6 +128,12 @@
 .sidebar-nav-items::-webkit-scrollbar-track { background: transparent; }
 .sidebar-nav-items::-webkit-scrollbar-thumb { background: var(--border); border-radius: var(--radius-xs); }
 
+/* 下の欄（nav の外。縮まないので、いつも一番下に見える） */
+.sidebar-footer {
+  flex-shrink: 0;
+  padding-bottom: var(--space-2);
+}
+
 /* Sidebar nav item (NavLink / button) */
 .sidebar-item {
   display: flex;
