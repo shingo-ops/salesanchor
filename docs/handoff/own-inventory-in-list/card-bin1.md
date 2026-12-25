@@ -91,7 +91,7 @@
 - 自社が先頭になるのは既定の並び（発売日）のとき。単価や数量などの列で並べ替えたときは、同じ商品・同じ状態の中で、自社の行もその列の値の順に入る。`_build_view_order_by` は変えない。
 - 受け口は `tenant_id: int = Depends(get_current_tenant)` を足し、いつも own_select と `own_tenant_id` を渡す。
 - `max_age_hours` が None のとき、即返すのをやめ、配信行を0件にして（age_condition に ` AND FALSE`）自社の行だけ返す。`window_hours` は None のまま。設定が None でも 500 にしない。
-- `_build_view_filters`: `supplier_ids` の CSV に `own` があれば自社の行も通す。`own` だけなら自社だけ。整数も `own` も無ければ今と同じ扱い。`hide_supplier_ids` は `(d.supplier_id IS NULL OR …)` の形にせず、`d.source_kind = 'A_own' OR 今の条件` とする。own_select 無しで `_build_view_filters` を使う今の試験の期待が変わる所は、`own_enabled: bool = False` の引数で分け、受け口だけ True を渡す。
+- `_build_view_filters`: `supplier_ids` の CSV に `own` があれば自社の行も通す。`own` だけなら自社だけ。整数も `own` も無ければ今と同じ扱い。`hide_supplier_ids` は `(d.supplier_id IS NULL OR …)` の形にせず、`d.source_kind = 'A_own' OR 今の条件` とする。どちらの条件も OR を含むので、全体を必ず `( … )` で囲む（条件どうしは AND でつなぐため、囲まないとほかの絞り込みが効かなくなる）。形は、`own` だけ `(d.source_kind = 'A_own')`、`own` と仕入元の番号 `(d.source_kind = 'A_own' OR 今の条件)`、隠す側 `(d.source_kind = 'A_own' OR 今の条件)`。own_select 無しで `_build_view_filters` を使う今の試験の期待が変わる所は、`own_enabled: bool = False` の引数で分け、受け口だけ True を渡す。
 - 行を返す形: `source_kind: Literal["A_own","B_feed"]`、`own_inventory_id: int | None`。`supplier_id`・`unit_price`・`offered_at`・`posted_at` を空にできる型にする。自社の行の単価が NULL なら None。仕入元の行の値は今と同じ。
 - 候補の suppliers は supplier_id が None の行を除く。分類と状態の候補には自社の行も入れる。
 
@@ -102,18 +102,18 @@
 
 ### 2-5. 画面
 
-- 提供者の列: `source_kind === "A_own"` なら `<Badge variant="info" size="sm">` で `t("inventory.ownInventory")`。時刻は出さない。単価が null なら「-」（今ある空の表し方があればそれを使う）。スマホの原文の列は自社の行では何も出さない。
+- 提供者の列: `source_kind === "A_own"` なら `<Badge variant="info" size="sm">` で `t("inventory.ownInventory")`。時刻は出さない。単価が null なら「-」（今ある空の表し方があればそれを使う）。スマホのボタンの列（`buildInventoryRawTextColumn`）は自社の行でも同じボタンを出し、押すと同じ `onOpen` で開く。自社の行の `aria-label` は `t("inventory.ownRowOpenButton")`、絵は今ある `PAGE_ICONS.inventory`。仕入元の行は今のまま。
 - 提供者の絞り込み: PC とスマホに渡す選択肢の先頭に `{ value: "own", label: t("inventory.ownInventory") }`。共有の条件を作る2か所には、今までの仕入元だけの選択肢を渡す。
 - `InventoryRowDrawer`: 自社の行なら最初に `OwnInventoryRowPane` を返す（super admin も同じ）。中身は Drawer・Stack・ReadOnlyField・LoadingBlock・Callout だけで組み、値は `useApiQuery` で `GET /own-inventory/{id}` から読む。項目は商品・状態・在庫数・引当済み・利用可能数・単価・備考。ラベルは今ある `ownInventory.*` の鍵を使い、無いものだけ足す。404 は新しい鍵 `inventory.ownRowNotFound`、ほかの失敗は `inventory.ownRowLoadError`（文は design §5 の表）。
 - 新しい CSS・直書きの色・直書きの文字は使わない。
-- 文言は design §5 の表の5つの鍵のとおりにする。`inventory.distributionOff` は失敗の文でなくなるので、`error-text-next-action-baseline.json` からその1行を消す。
+- 文言は design §5 の表の6つの鍵のとおりにする。`inventory.distributionOff` は失敗の文でなくなるので、`error-text-next-action-baseline.json` からその1行を消す。
 
 ## 3. 試験（今ある試験は消さない・弱めない）
 
 `test_inventory_sources_pg.py`（本物の PostgreSQL。土台の作り方は `test_own_inventory_pg.py` と `test_inventory_distribution_rows_pg.py` に合わせる）
 
 - (a) active・在庫10・引当3 の行が1行で出て、数は7、`source_kind` は A_own、番号は `own-` に行の id を付けたもの。inactive・sold_out・利用可能0 の行は出ない。
-- (b) `supplier_ids=own` は自社だけ、`own` と仕入元の番号なら両方、仕入元の番号だけなら自社なし。`hide_supplier_ids` に仕入元を入れても自社を残す。
+- (b) `supplier_ids=own` は自社だけ、`own` と仕入元の番号なら両方、仕入元の番号だけなら自社なし。`hide_supplier_ids` に仕入元を入れても自社を残す。上の3つの形それぞれに、どの行にも当たらない分類の絞り込みを重ねると0件になる（OR の囲み忘れを見つけるため）。
 - (c) 同じ表に会社1と会社2の行を入れ、会社1で読むと会社2の行が0件（superuser の接続で RLS が効かない状態でも0件）。
 - (d) 仕入元の行を、発売日が違う商品2つ・状態2つ・同じ投稿でまとまる組1つを含む6行以上で作る。自社0件で、own_select ありと無しの SQL を流し、行の番号の並び・件数・候補が完全に一致し、期限の秒の差が1以内。まとめあり・なしの両方。
 - (e) 単価 NULL の行で受け口が 200、unit_price は null。最安の印は単価 NULL の行に付かない。
@@ -129,7 +129,7 @@
 - (k) 7経路が `own.inventory` を会社の範囲で出し、`import/preview` は出さない。
 - (l) 画面: 自社の行に印・時刻なし・単価「-」。仕入元の行に印なし。
 - (m) 画面: 「自社在庫」を選ぶと `supplier_ids=own` を送る。共有の条件の選択肢には出ない。
-- (n) 画面: 自社の行を開くと `/own-inventory/{id}` を読み、原文と解析を読まない。
+- (n) 画面: 自社の行を開くと `/own-inventory/{id}` を読み、原文と解析を読まない。スマホ幅でも、自社の行のボタンを押すと同じ中身が開く。
 - (o) 画面: `own.inventory` の合図で一覧を取り直す。
 
 (b)(c)(d)(f)(p) は、条件を一時的に外すと落ちることを1回ずつ確かめ、戻して記録する。
@@ -138,7 +138,7 @@
 
 - このカードに無い変更が要る・行の中身がカードと合わない時は、直さずに `NEEDS_DECISION:` で終える。行番号のずれは記録して続ける。
 - 今ある試験の期待は、行の型に項目が増えた分と、合図の経路の一覧と、分類の行数と、次の2つだけ直してよい。ほかを直さないと通らない時は止まる。
-    1. `test_inventory_distribution_rows.py:102` の SHA-256（`_VIEW_SQL_BEFORE`）: 値は変えない。比べる相手を、受け口の SQL から `_build_inventory_view_sql(own_select=None)` が作る SQL に替える（受け口と同じ引数で組み立てる）。加えて、受け口の SQL が fresh_only の指定なしと `fresh_only=False` で同じことも確かめる。`_GOLDEN` は触らない。
+    1. `test_inventory_distribution_rows.py:102` の SHA-256（`_VIEW_SQL_BEFORE`）: 値は変えない。比べる相手を、受け口の SQL から `_build_inventory_view_sql(own_select=None)` が作る SQL に替える（受け口と同じ引数で組み立てる）。加えて、受け口の SQL が fresh_only の指定なしと `fresh_only=False` で同じこと、受け口の SQL が同じ引数の `distribution_rows_parts` の head で始まることも確かめる（受け口が渡す前半を固定するため）。`_GOLDEN` は触らない。
     2. 同 `:235` の「配信設定が無いと空」: 即返しをやめるので、DB の代役が空の結果を返す形にし、`total` 0・`items` 空・`window_hours` null の期待は変えない。
 - PR を作らない。マージしない。本番に接続しない。台帳（active-work.d）を commit しない。
 - Bash に psql の語を書かない。commit 文は Write でファイルに書いて `git commit -F` で流す。git は1命令ずつ流す。
@@ -154,6 +154,8 @@
     期待する出力: 差分は在庫表の行の型と supplier_ids の説明だけ。
 
 手順3 使い捨ての PostgreSQL（localhost）で流す
+    準備: `.github/workflows/test.yml` の「Create non-superuser role for RLS tests」と同じ形で、DB `jarvis_test_db`、管理の役 `jarvis`、アプリの役 `salesanchor_app`（NOSUPERUSER・NOBYPASSRLS）を作る。
+    環境変数: `GITHUB_ACTIONS=true`、`ENVIRONMENT=test`、`RLS_ADMIN_DATABASE_URL`（jarvis で接続）、`RLS_TEST_DATABASE_URL`（salesanchor_app で接続）。値の形は test.yml の pytest の段と同じで、ポートだけ合わせる。無いと PostgreSQL の試験が全部 skip になる。
     cd 作業場所/backend && python -m pytest tests/test_inventory_sources_pg.py tests/test_inventory_distribution_rows.py tests/test_inventory_distribution_rows_pg.py tests/test_own_inventory.py tests/test_own_inventory_pg.py tests/test_realtime_topics.py tests/test_tenant_loop_migration_guard.py tests/test_read_probe_tables.py tests/ops/test_ai_cloud_views.py -q --no-cov
     期待する出力: exit 0、skipped 0。PostgreSQL を立てられない時は飛ばさず報告に書く。
 

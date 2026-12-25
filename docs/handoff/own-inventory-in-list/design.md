@@ -105,6 +105,7 @@
 - 提供者の列: 自社の行は既存の Badge で「自社在庫」。時刻は出さない。
 - 提供者の絞り込み（PC・スマホ）の先頭に「自社在庫」。共有の条件を作る画面の仕入元の選択肢には足さない。
 - 自社の行を開くと、商品・状態・在庫数・引当済み・利用可能数・単価・備考を既存の Drawer と ReadOnlyField で出す。値は既存の `GET /own-inventory/{id}` から読む。super admin も同じ。
+- スマホは行を押しても開かない作りなので、自社の行にも仕入元の行と同じ場所に開くボタンを出す（読み上げの文だけ変える）。
 - 在庫表は合図 `own.inventory` でも取り直す。
 - 配信設定がオフの時の文を直す（下の表）。
 
@@ -112,6 +113,7 @@
 |---|---|---|
 | `inventory.ownInventory` | 自社在庫 | Own stock |
 | `inventory.view.subtitle` | 仕入元と自社の在庫をまとめて表示します。 | Shows supplier offers and your own stock together. |
+| `inventory.ownRowOpenButton` | 自社在庫の中身を見る | View own stock details |
 | `inventory.ownRowNotFound` | この自社在庫が見つかりません。在庫表を再読み込みしてください。 | This own stock item was not found. Reload the inventory table. |
 | `inventory.ownRowLoadError` | 自社在庫を読み込めませんでした。もう一度お試しください。 | Could not load your own stock. Please try again. |
 | `inventory.distributionOff` | 配信設定がオフのため、仕入元の在庫は表示していません。 | Distribution is turned off, so supplier stock is not shown. |
@@ -147,7 +149,12 @@
 
 ## 8. 戻し方
 
-PR の取り消しで画面と受け口が戻る。列は残っても害は無い。外すときは戻す移行を手で流す（列を消すので PO の確認が要る）。
+PR をまるごと取り消さない。戻すのは画面と受け口（`frontend/`・`inventory_offers.py`・`inventory_sources.py`・合図）だけにし、新しい PR で出す。
+
+- 残す物: 移行2本、`run_all_migrations.sh` の登録行、`tenant.py`、AI 用の列の分類。
+- 残す理由: 流し終えた移行の削除と登録行の削除は `scripts/check_migration_freeze.py` が止める。通しても、記録にあるのに対象に無い移行が1件でもあると `scripts/run_all_migrations.sh` の `mr_plan` が止まり、以後の移行も流れない。`tenant.py` だけ戻すのも `scripts/check_template_needs_migration.py` が止める。
+- 列は残っても害は無い（既定値が付き、読む側が無くなるだけ）。
+- 列まで外すときは、戻す移行を手で流す（列を消すので PO の確認が要る）。流した記録は残るので、外した列は自動では足し直されない。もう一度足すときは新しい移行が要る。`tenant.py` と分類は、列を外す新しい移行と同じ PR で直す。
 
 ## 9. 外部・過去事例の参照と我々への応用
 
@@ -167,6 +174,8 @@ PR の取り消しで画面と受け口が戻る。列は残っても害は無�
 
 - 1回目: 自分の審査は APPROVE。別に動かしたクラウドの審査（同じ Opus）は REVISE（必ず直す3件・直した方がよい7件）。
 - 直した内容: 列を読まず定数を出す（移行より切替が先のため）／今ある試験2つの直し方をカードに明記／失敗の文の基準表から1行を消す／新しい会社の表にも説明／26列の式を全部書く／並べ替え時の位置を決める／戻す順／移行の塊を分ける／404と副題の文／時間・K2・試験 (d)(f) の合否の線。
-- 判定: 再審査待ち
+- 2回目（クラウドの Opus）: REVISE（必ず直す2件・直した方がよい3件）。前回の指摘の反映、26列の名前・順・型、試験1の値、戻す順、説明文の分割は問題なし。
+- 2回目で直した内容: 戻し方を「画面と受け口だけ」に変えた／絞り込みの OR に括弧を明記／試験の環境変数／スマホの開くボタン／受け口が渡す SQL の前半を固定する試験。
+- 判定: 3回目の審査待ち
 - 根拠: 正本を増やさず、会社の区切りを `tenant_id` 条件と RLS の2つで守る。配信行の関数を変えないので、社外に出る道に自社在庫は入らない。表の制約（利用可能数は自動計算・同じ商品と状態は1行）と、足す CHECK は書き込みの全経路（登録・CSV・編集・引当・発送）で既定値により守られる。
 - 未解決: 再審査の結果で書き直す。

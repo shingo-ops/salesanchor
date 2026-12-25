@@ -214,5 +214,5 @@ PO 決定（2026-12-25「2」）。前の改訂節の本文は書き換えない
 - GAS 在庫一覧と社外の閲覧ページには足さない。全社共通の一覧なので、足すと他社の在庫が見えるため。
 - 掲載期間・新着だけの絞り込み・配信設定のオフは、LINE の投稿の決まりなので自社在庫には使わない。
 - 正本: `backend/app/services/inventory_sources.py`、`backend/app/routers/inventory_offers.py`。
-- 戻し方: 本 PR を revert。列 `own_inventory.source_kind` は残っても害は無い。
+- 戻し方: 画面と受け口だけを新しい PR で戻す。移行・登録行・`tenant.py`・列の分類は残す（移行を消すと以後の移行が止まるため）。詳しくは design.md §8。
 - 記録: `docs/handoff/own-inventory-in-list/`。
