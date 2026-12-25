@@ -1522,6 +1522,14 @@ run_sql migrations/20261223_143700_add_own_inventory_unique.sql
 # ADR-1058 追記・便2a: 会社ごとの翻訳の担当の表・翻訳の codex の選択肢・テナント1と4の行（冪等。ai_job_assignments の後に流す）
 run_sql migrations/20261223_100000_create_ai_job_tenant_assignments.sql
 
+# ADR-1096 便A: 会社ごとの AI の API の鍵の表と、使用の記録の billed_to の列（どちらも冪等。llm_usage_events の後に流す）
+run_sql migrations/20261225_100000_create_tenant_ai_credentials.sql
+run_sql migrations/20261225_100100_add_llm_usage_billed_to.sql
+
+# ADR-1096 便B1: 使用の記録の sdk に openai-rest、選択肢の provider に openai を足し、翻訳の openai の選択肢3件と
+# テナント1・4の印 codex_subscription を入れる（冪等・既にある行は上書きしない・担当の表は変えない）
+run_sql migrations/20261226_100000_add_openai_api_choices.sql
+
 # 自社在庫の出どころの列と、在庫の3つの表の説明（値の変更なし・冪等）
 run_sql migrations/20261225_150000_add_own_inventory_source_kind.sql
 # 出どころの列のロールバック用（手動実行のみ・本番デプロイでは実行しない）: migrations/20261225_150001_add_own_inventory_source_kind_down.sql

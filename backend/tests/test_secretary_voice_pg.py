@@ -25,6 +25,11 @@ from tests.test_users_rls import _MIGRATIONS as USERS_RLS_MIGRATIONS
 
 USERS_MIGRATION = "20261117_100000_add_users_secretary_voice.sql"
 LEDGER_MIGRATION = "20261117_100100_add_llm_usage_tts_characters.sql"
+# sdk の値を足した移行と、その前提（選択肢の表）
+OPENAI_MIGRATIONS = (
+    "20261103_120000_create_ai_job_assignments.sql",
+    "20261226_100000_add_openai_api_choices.sql",
+)
 
 
 def _run_migration(cur, name):
@@ -101,6 +106,8 @@ def test_v12_ledger_value_sets_equal_python(pg):  # noqa: F811
     conn, _, _ = pg
     cur = _prepare(conn)
     _apply_both(cur)
+    for name in OPENAI_MIGRATIONS:
+        _run_migration(cur, name)
     assert _constraint_values(cur, "llm_usage_events_purpose_check") == set(USAGE_PURPOSES)
     assert _constraint_values(cur, "llm_usage_events_sdk_check") == set(USAGE_SDKS)
 

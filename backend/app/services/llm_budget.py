@@ -172,8 +172,13 @@ USAGE_PURPOSES: frozenset[str] = frozenset(
 
 # sdk: どの SDK の usage_metadata から読んだか（design.md §3-1 CHECK 制約と同一の集合）
 USAGE_SDKS: frozenset[str] = frozenset(
-    {"google-genai", "google-generativeai", "codex-cli", "claude-code", "google-tts-rest"}
+    {"google-genai", "google-generativeai", "codex-cli", "claude-code", "google-tts-rest", "openai-rest"}
 )
+
+# その1回を誰のアカウントで動かしたか（値の一覧の正本は DB の CHECK。migrations/20261225_100100_add_llm_usage_billed_to.sql）
+BILLED_TO_PLATFORM = "platform"
+BILLED_TO_TENANT = "tenant"
+USAGE_BILLED_TO: frozenset[str] = frozenset({BILLED_TO_PLATFORM, BILLED_TO_TENANT, "unknown"})
 
 # ADR-1058 段2: 担当表の provider → 使用の記録の sdk の集合（design.md §6 の①）。
 # 画面のログインの○×と回数はこの対応で `sdk = ANY(:sdks)` を引く。対応はここ1か所だけ。
@@ -182,6 +187,7 @@ USAGE_SDKS_BY_PROVIDER: dict[str, frozenset[str]] = {
     "codex": frozenset({"codex-cli"}),
     "claude": frozenset({"claude-code"}),
     "google_tts": frozenset({"google-tts-rest"}),
+    "openai": frozenset({"openai-rest"}),
 }
 
 
@@ -314,13 +320,13 @@ _INSERT_USAGE_EVENT_OUTCOME_SQL = """
          prompt_tokens, cached_content_tokens, candidates_tokens, thoughts_tokens,
          tool_use_prompt_tokens, total_tokens, cost_usd,
          extraction_attempt_id, extraction_shadow_run_id, discord_inbound_message_id, source_ref,
-         outcome, error_code, billed_characters)
+         outcome, error_code, billed_characters, billed_to)
     VALUES
         (:id, :purpose, :tenant_id, :model, :sdk,
          :prompt_tokens, :cached_content_tokens, :candidates_tokens, :thoughts_tokens,
          :tool_use_prompt_tokens, :total_tokens, :cost_usd,
          :extraction_attempt_id, :extraction_shadow_run_id, :discord_inbound_message_id, :source_ref,
-         :outcome, :error_code, :billed_characters)
+         :outcome, :error_code, :billed_characters, :billed_to)
 """
 
 
@@ -398,6 +404,7 @@ async def record_usage_isolated(
     tenant_id: int | None = None,
     source_ref: str | None = None,
     billed_characters: int | None = None,
+    billed_to: str = BILLED_TO_PLATFORM,
 ) -> None:
     """自分専用の取引で1行書いてすぐ commit する（呼び出し元の取引が巻き戻っても行が残る。design.md §4-2-3）。
 
@@ -417,6 +424,12 @@ async def record_usage_isolated(
         )
         cols.update(_outcome_columns(outcome, error_code))
         cols["billed_characters"] = billed_characters
+        if billed_to not in USAGE_BILLED_TO:
+            raise ValueError(f"unknown llm_usage_events billed_to: {billed_to!r}")
+        cols["billed_to"] = billed_to
+        if billed_to != BILLED_TO_PLATFORM:
+            # 会社が払う金額を、わが社の費用の集計に混ぜない（トークン数は残す）
+            cols["cost_usd"] = None
         # app.database は読み込むとエンジンを作るので、使う時だけ読む。
         from app.database import AsyncSessionLocal
 
@@ -592,6 +605,9 @@ async def ensure_budget_row(
 
 
 __all__ = [
+    "BILLED_TO_PLATFORM",
+    "BILLED_TO_TENANT",
+    "USAGE_BILLED_TO",
     "BudgetStatus",
     "BudgetSnapshot",
     "DEFAULT_MODEL",

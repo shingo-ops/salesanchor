@@ -87,6 +87,7 @@ jobs:
             secretary_codex:
               - *common
               - 'secretary-codex/**'
+              - 'backend/app/services/translation_prompts/**'
               - 'secretary-agent/prompt.txt'
               - 'secretary-agent/schema.json'
               - 'secretary-agent/probe.mjs'
@@ -350,7 +351,7 @@ jobs:
 
   build-secretary-codex:
     # ADR-1058 段3 の ChatGPT の秘書。付け足しの機能なので、落ちても run を赤にしない（design.md §26-8）。
-    # build はリポジトリの根を context にする。BuildKit が secretary-codex/Dockerfile.dockerignore（許す一覧の 10）を読む。
+    # build はリポジトリの根を context にする。BuildKit が secretary-codex/Dockerfile.dockerignore（許す一覧の 11）を読む。
     needs: changes
     if: needs.changes.outputs.secretary_codex == 'true'
     runs-on: ubuntu-latest

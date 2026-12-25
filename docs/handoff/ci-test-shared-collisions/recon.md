@@ -146,3 +146,14 @@ KGI の承認: PO 2026-11-26「1」（5種類すべてを直す設計にする�
 ### 7-3. 配り先の試験の残りの public の文
 - :69-85 は 085・086・`20260921_060000`・`20260921_070000`・`type_master_seed_sql()`・`20260919_020000`・`CONDITION_VALUE_STATEMENTS` を流す。この5本の migration で products か suppliers の名前が出るのは `20260919_020000` だけ（:9 は説明文、:305 は新しい表の `REFERENCES public.products`）。
 - `CONDITION_VALUE_STATEMENTS`（`backend/tests/condition_value_columns.py:23-35`）は public.conditions に CHECK つきの列を足す。`backend/tests/test_line_conditions_value_group_rerun_pg.py:37` はその制約を IF EXISTS なしで DROP する。確定させると、ほかの試験の前提が変わりうる。
+
+## 8. 追記（2026-12-26・新しい種類 G。Opus が origin/main 375a91cfc と PR 5992・5993 の失敗の記録で確かめた）
+### 8-1. 起きたこと
+- PR 5993 の run 51846103654（1回目）: `1 failed, 10926 passed, 79 skipped, 1 xfailed`。落ちたのは `backend/tests/test_products_cross_tenant_fk.py::test_unreferenced_product_not_blocked`。文面は `relation "tenant_953.quote_items" does not exist`。PR 5993 の差分にこのファイルは無い。
+- PR 5992 の1回目の CI でも、同じ形で tenant_964 のぶつかりが出た。
+
+### 8-2. 両側
+- 読む側: `backend/app/routers/products.py:565-630` の `_check_product_references` は、tenant_数字 のスキーマを全部並べ（:595）、表ごとに有無を調べ（:603）、別の文で SELECT する。調べた後、SELECT の前に別の worker がスキーマを消すと落ちる。
+- 読む側の試験は `backend/tests/test_products_cross_tenant_fk.py` の2つ。どちらも走査を札なしで呼んでいた。同じファイルの準備と後片付けは `public_bootstrap_lock` の中にある。
+- 消す側: `backend/tests/test_invoice_totals_pg.py:295-302`（tenant_953）と `backend/tests/test_duty_rules_pg.py:147-149`（tenant_964）。どちらも `public_bootstrap_lock` の中で消している。
+- `git grep -n "_check_product_references" -- backend/tests` で、走査を直に呼ぶのはこの2か所だけ。商品の削除の口（API）を通して実 DB で走査する試験が他にあるかは未確認。

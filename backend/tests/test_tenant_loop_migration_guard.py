@@ -260,6 +260,11 @@ _REVIEWED: dict[str, tuple[str, str, frozenset[str]]] = {
         "env fixture が CREATE DATABASE した使い捨て DB。schema_name で1テナントに絞って流す",
         frozenset({"20260604_220000_create_translation_glossary.sql"}),
     ),
+    "test_ai_credentials_pg.py": (
+        "own_database",
+        "env fixture が CREATE DATABASE した使い捨て DB。schema_name で1テナントに絞って流す",
+        frozenset({"20260604_220000_create_translation_glossary.sql"}),
+    ),
     "test_suppliers_rls.py": (
         "own_database",
         "",

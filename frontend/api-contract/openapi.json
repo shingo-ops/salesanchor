@@ -386,6 +386,127 @@
         "title": "AggregatedRow",
         "type": "object"
       },
+      "AiAccountsOut": {
+        "properties": {
+          "can_manage": {
+            "title": "Can Manage",
+            "type": "boolean"
+          },
+          "chatgpt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiChatgptStatusOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gemini": {
+            "$ref": "#/components/schemas/AiKeyStatusOut"
+          },
+          "openai": {
+            "$ref": "#/components/schemas/AiKeyStatusOut"
+          },
+          "translation": {
+            "$ref": "#/components/schemas/AiTranslationNowOut"
+          }
+        },
+        "required": [
+          "translation",
+          "gemini",
+          "openai",
+          "can_manage"
+        ],
+        "title": "AiAccountsOut",
+        "type": "object"
+      },
+      "AiChatgptLoginStartOut": {
+        "properties": {
+          "expires_in_seconds": {
+            "title": "Expires In Seconds",
+            "type": "integer"
+          },
+          "user_code": {
+            "title": "User Code",
+            "type": "string"
+          },
+          "verification_url": {
+            "title": "Verification Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verification_url",
+          "user_code",
+          "expires_in_seconds"
+        ],
+        "title": "AiChatgptLoginStartOut",
+        "type": "object"
+      },
+      "AiChatgptLoginStatusOut": {
+        "properties": {
+          "status": {
+            "enum": [
+              "none",
+              "pending",
+              "completed",
+              "failed",
+              "expired"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "AiChatgptLoginStatusOut",
+        "type": "object"
+      },
+      "AiChatgptLogoutOut": {
+        "properties": {
+          "removed": {
+            "title": "Removed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "removed"
+        ],
+        "title": "AiChatgptLogoutOut",
+        "type": "object"
+      },
+      "AiChatgptStatusOut": {
+        "properties": {
+          "login_pending": {
+            "title": "Login Pending",
+            "type": "boolean"
+          },
+          "same_as_shared": {
+            "title": "Same As Shared",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "own",
+              "own_unready",
+              "shared",
+              "none",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "same_as_shared",
+          "login_pending"
+        ],
+        "title": "AiChatgptStatusOut",
+        "type": "object"
+      },
       "AiChoiceOut": {
         "properties": {
           "choice_id": {
@@ -663,6 +784,62 @@
         "title": "AiJobsOut",
         "type": "object"
       },
+      "AiKeyStatusOut": {
+        "properties": {
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "source": {
+            "enum": [
+              "own",
+              "shared",
+              "none"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "verified_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified At"
+          }
+        },
+        "required": [
+          "source",
+          "hint",
+          "verified_at",
+          "updated_at"
+        ],
+        "title": "AiKeyStatusOut",
+        "type": "object"
+      },
       "AiProviderModel": {
         "properties": {
           "model": {
@@ -681,12 +858,42 @@
         "title": "AiProviderModel",
         "type": "object"
       },
+      "AiTenantChoiceOut": {
+        "properties": {
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "key_missing",
+                  "codex_not_allowed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "provider",
+          "reason"
+        ],
+        "title": "AiTenantChoiceOut",
+        "type": "object"
+      },
       "AiTenantTranslationChangeIn": {
         "properties": {
           "provider": {
             "enum": [
               "codex",
-              "gemini"
+              "gemini",
+              "openai"
             ],
             "title": "Provider",
             "type": "string"
@@ -700,6 +907,28 @@
       },
       "AiTenantTranslationOut": {
         "properties": {
+          "account": {
+            "enum": [
+              "own",
+              "shared",
+              "none",
+              "unknown"
+            ],
+            "title": "Account",
+            "type": "string"
+          },
+          "account_duplicated": {
+            "default": false,
+            "title": "Account Duplicated",
+            "type": "boolean"
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/AiTenantChoiceOut"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
           "last_error_at": {
             "anyOf": [
               {
@@ -787,12 +1016,19 @@
           "tenant_name": {
             "title": "Tenant Name",
             "type": "string"
+          },
+          "uses_global": {
+            "title": "Uses Global",
+            "type": "boolean"
           }
         },
         "required": [
           "tenant_id",
           "tenant_name",
           "provider",
+          "uses_global",
+          "account",
+          "choices",
           "models",
           "login_ok",
           "login_reason",
@@ -802,6 +1038,24 @@
           "last_error_at"
         ],
         "title": "AiTenantTranslationOut",
+        "type": "object"
+      },
+      "AiTranslationNowOut": {
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "model"
+        ],
+        "title": "AiTranslationNowOut",
         "type": "object"
       },
       "AlertRuleCreate": {
@@ -53563,6 +53817,296 @@
         "tags": [
           "google-calendar",
           "google-calendar"
+        ]
+      }
+    },
+    "/api/v1/integrations/ai": {
+      "get": {
+        "operationId": "get_ai_accounts_api_v1_integrations_ai_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiAccountsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Ai Accounts",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/ai/chatgpt": {
+      "delete": {
+        "description": "解除。容器が順番を取ってから会社のログインを消す（最大100秒待つ）。",
+        "operationId": "logout_chatgpt_api_v1_integrations_ai_chatgpt_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiChatgptLogoutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Logout Chatgpt",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/ai/chatgpt/login": {
+      "get": {
+        "operationId": "get_chatgpt_login_api_v1_integrations_ai_chatgpt_login_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiChatgptLoginStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Chatgpt Login",
+        "tags": [
+          "integrations"
+        ]
+      },
+      "post": {
+        "operationId": "start_chatgpt_login_api_v1_integrations_ai_chatgpt_login_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiChatgptLoginStartOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start Chatgpt Login",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/ai/chatgpt/login/cancel": {
+      "post": {
+        "description": "取り消し。まだ読まれていない完了があれば、取り消さずに完了にする。\n\n容器の取り消しは完了の結果を消すので、取り消した後も GET /accounts を読み直し、\n登録が増えた・入れ替わった時は完了にする（入れ直しの途中の取り消しは、前の登録のままなので完了にしない）。",
+        "operationId": "cancel_chatgpt_login_api_v1_integrations_ai_chatgpt_login_cancel_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiChatgptLoginStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cancel Chatgpt Login",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/ai/keys/{provider}": {
+      "delete": {
+        "operationId": "delete_ai_key_api_v1_integrations_ai_keys__provider__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiAccountsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Ai Key",
+        "tags": [
+          "integrations"
+        ]
+      },
+      "put": {
+        "description": "鍵を確かめてから保存する。確かめが通らなければ保存しない（前の鍵が残る）。",
+        "operationId": "save_ai_key_api_v1_integrations_ai_keys__provider__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "api_key": {
+                    "format": "password",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "api_key"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiAccountsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save Ai Key",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/ai/keys/{provider}/test": {
+      "post": {
+        "description": "保存してある鍵で、もう一度確かめる。",
+        "operationId": "test_ai_key_api_v1_integrations_ai_keys__provider__test_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiAccountsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Test Ai Key",
+        "tags": [
+          "integrations"
         ]
       }
     },

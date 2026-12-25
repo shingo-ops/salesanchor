@@ -225,3 +225,51 @@ def test_t10_no_direct_generate_content_in_target_files():
         body = (services / name).read_text(encoding="utf-8")
         assert "client.models.generate_content(" not in body, name
         assert "generate_content_async" not in body, name
+
+
+# ---- 会社の鍵（docs/handoff/ai-tenant-accounts/design.md §4-2） ----
+
+# 秘密の走査が本物の鍵と取り違えないよう、直書きせず組み立てる
+_COMPANY_KEY = "-".join(("COMPANY", "KEY", "MARKER", "12345678901234"))
+
+
+@pytest.mark.parametrize("route", [gemini_route.ROUTE_DIRECT, gemini_route.ROUTE_RELAY])
+def test_company_key_wins_over_environment_keys_on_the_wire(monkeypatch, route):
+    """引数の鍵が、環境変数の鍵（GEMINI_API_KEY・GOOGLE_API_KEY）より優先され、送る見出しに載る。本物の Client で確かめる。"""
+    monkeypatch.setenv("GEMINI_API_KEY", "ENV-GEMINI-MARKER-000000000000")
+    monkeypatch.setenv("GOOGLE_API_KEY", "ENV-GOOGLE-MARKER-000000000000")
+    sent: list[dict] = []
+
+    def _send(self, request, *args, **kwargs):
+        sent.append(dict(request.headers))
+        return httpx.Response(200, json={"name": "models/m"}, request=request)
+
+    monkeypatch.setattr(httpx.Client, "send", _send)
+    client = gemini_route.build_client(route, _COMPANY_KEY)
+    client.models.get(model="m")
+    assert [h["x-goog-api-key"] for h in sent] == [_COMPANY_KEY]
+    assert "MARKER-000000000000" not in str(sent)
+
+
+def test_empty_company_key_does_not_fall_back_to_environment(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "ENV-GEMINI-MARKER-000000000000")
+    with pytest.raises(RuntimeError):
+        gemini_route.build_client(gemini_route.ROUTE_DIRECT, "")
+
+
+@pytest.mark.asyncio
+async def test_a2_company_key_goes_to_both_routes(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "ENV-GEMINI-MARKER-000000000000")
+    built: list[tuple] = []
+
+    def _build(route, api_key=None):
+        built.append((route, api_key))
+        return _failing_client(_location_error()) if len(built) == 1 else _ok_client("OK")
+
+    with patch.object(gemini_route, "build_client", side_effect=_build), \
+            patch.object(gemini_route, "_count_switch"):
+        result = await gemini_route.agenerate_content_routed(
+            model="m", contents="c", config="cfg", api_key=_COMPANY_KEY
+        )
+    assert result == "OK"
+    assert built == [(gemini_route.ROUTE_DIRECT, _COMPANY_KEY), (gemini_route.ROUTE_RELAY, _COMPANY_KEY)]
