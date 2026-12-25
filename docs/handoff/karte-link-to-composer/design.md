@@ -176,7 +176,7 @@
 
 | # | 基準 | 検証方法 |
 |---|---|---|
-| K15 | 送れない会話でリンクを作ると、「この会話には今は送れないため、返信欄には入れていません。」と、コピーのしかたが1つの知らせに出る。リンクと「コピー」も今までどおり出る | `frontend/src/pages/inbox/InboxKartePanel.actionBar.test.tsx`（CI） |
+| K15 | 送れない会話でリンクを作ると、「この会話には今は送れないため、返信欄には入れていません。」と、コピーのしかたが1つの知らせに出る。リンクと「コピー」も今までどおり出る | `frontend/src/pages/inbox/InboxKartePanel.actionBar.test.tsx` と、画面点検 `frontend/tests-e2e/karte-visual-gate.spec.ts` の `[karte-link]` 2件目（CI） |
 | K16 | 送れる会話で、画像を付けている・送信中・確認画面が開いている・会話を読み込み中の時は、K15 の文を出さない（嘘の理由を出さない）。今までの知らせが出る | `frontend/src/pages/inbox/useInboxState.insertLink.test.tsx` と `frontend/src/pages/inbox/InboxKartePanel.actionBar.test.tsx`（CI） |
 | K17 | 返信欄に入る条件（K1〜K5・K10・K11）は変わらない | 今ある試験の確かめ（CI） |
 
@@ -189,6 +189,7 @@
 
 - 文に「7日」と書かない。期限を決めているのは backend で、Discord の部屋が無い時も同じ文になるため。
 - 触らない範囲は §3-3 と同じ。知らせの部品と CSS も変えない。
+- 画面点検を1件足す。`frontend/AGENTS.md` の「E2E テスト更新ルール」が、`InboxKartePanel.tsx` を変えたら同じ PR で `karte-visual-gate.spec.ts` を更新するよう求めているため（最初の設計では入れ忘れ、審査で見つかった）。
 
 ### 12-4. 代わりの案
 

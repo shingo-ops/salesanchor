@@ -114,9 +114,65 @@ en:
   - `opens the closed menu again and tells where the link is` に、`toast.info` が `(lookup("registration.linkReady"))` だけで呼ばれた確かめを足す。
   - 足す試験 `tells why the link is not in the reply box when the conversation cannot be sent to`: `onInsertLink` は `"cannot_send"`。発行を押すと、リンクとコピーのボタンが見え、`toast.info` が1回、引数は `(lookup("registration.linkNotInserted"), { description: lookup("registration.linkReady"), duration: 8000 })`。`toast.success` は0回。
 
+### (6) 追加: 画面点検と、部屋の無い Discord の試験（(1)〜(5) の commit のあとに足す）
+
+- 変更 `frontend/tests-e2e/karte-visual-gate.spec.ts`: 今ある `[karte-link]` の直後に1件足す。今ある1件と基準の画像は変えない。
+
+```ts
+  test("[karte-link] Tells why the link is not in the reply box when the conversation cannot be sent to", async ({ page }) => {
+    const leadId = leadShinkiNoDeal.id as number;
+    const registrationUrl = "https://app.salesanchor.jp/register/e2e-token";
+    let sendCount = 0;
+    page.on("request", (req) => {
+      if (req.method() === "POST" && new URL(req.url()).pathname === `/api/v1/leads/${leadId}/messages`) {
+        sendCount += 1;
+      }
+    });
+
+    await renderKarte(page, leadShinkiNoDeal, leadStatsEmpty, {
+      [`GET /leads/${leadId}/messages`]: {
+        messages: [],
+        lead: {
+          id: leadId,
+          lead_code: leadShinkiNoDeal.lead_code,
+          customer_name: leadShinkiNoDeal.customer_name,
+          platform: "messenger",
+        },
+        messaging_window: {
+          last_inbound_at: null,
+          expires_at: null,
+          can_send_response: false,
+          requires_human_agent_tag: false,
+          can_send_at_all: false,
+        },
+      },
+      "POST /registration-tokens": { registration_url: registrationUrl },
+    });
+
+    await page.locator('[data-testid="karte-action-overflow"]').click();
+    await page.getByRole("menuitem").first().click();
+
+    const toast = page.locator(".sa-toast");
+    await expect(toast).toHaveCount(1);
+    // eslint-disable-next-line local/no-japanese-literal -- asserting i18n output
+    await expect(toast.locator(".sa-toast__title")).toHaveText("この会話には今は送れないため、返信欄には入れていません。");
+    // eslint-disable-next-line local/no-japanese-literal -- asserting i18n output
+    await expect(toast.locator(".sa-toast__desc")).toHaveText("リンクを作りました。カルテの「⋯」を開くとコピーできます。");
+
+    const linkBox = page.locator(".karte-overflow-link");
+    await expect(linkBox.getByRole("link", { name: registrationUrl })).toBeVisible();
+    await expect(linkBox.getByRole("button")).toBeVisible();
+    await expect(page.locator(".inbox-textarea")).toHaveValue("");
+    await page.waitForLoadState("networkidle");
+    expect(sendCount).toBe(0);
+  });
+```
+
+- 変更 `frontend/src/pages/inbox/useInboxState.insertLink.test.tsx`: `returns cannot_send when the conversation cannot be sent to` の直後に `returns cannot_send for Discord without a channel` を足す。先に `useInboxState.ts` で `canSend` と `discordChannelMissing` の決まり方を読み、送れる期限は有り（`can_send_at_all: true`）・Discord・部屋なしの仮データにする。確かめは `discordChannelMissing` が `true`、`insert(view, 1)` が `"cannot_send"`、返信欄は空、送信0回。今ある試験の仮データは変えない。
+
 ### 触らない
 
-- CSS・`frontend/src/components/`・`frontend/src/pages/inbox/InboxPage.tsx`・`frontend/src/pages/inbox/InboxMessageThread.tsx`・`frontend/tests-e2e/`・backend・migrations・scripts・`.github/`・`*.png`。
+- CSS・`frontend/src/components/`・`frontend/src/pages/inbox/InboxPage.tsx`・`frontend/src/pages/inbox/InboxMessageThread.tsx`・`frontend/tests-e2e/` の (6) 以外・backend・migrations・scripts・`.github/`・`*.png`。
 
 ## 3. 想定分岐
 
@@ -140,7 +196,7 @@ en:
 6. `npm run build 2>&1 | tail -20`
 7. `npx playwright test tests-e2e/karte-visual-gate.spec.ts -g "karte-link" 2>&1 | tail -30`
 8. 新しい試験が本当に見張っているかの確かめ: `cannotSend: loaded && !canSend` を一時的に `cannotSend: !canSend` にし、`npx vitest run src/pages/inbox/useInboxState.insertLink.test.tsx 2>&1 | tail -30` で足した1件が落ちることを見てから元に戻す
-9. `git status --short` → §2 の7ファイルだけ（作業場所の登録ファイルは除く）
+9. `git status --short` → §2 の (1)〜(5) は7ファイルだけ、(6) は2ファイルだけ（作業場所の登録ファイルは除く）
 
 ## 5. 終わり方
 
