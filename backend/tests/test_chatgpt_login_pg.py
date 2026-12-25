@@ -17,6 +17,7 @@ import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.services import codex_agent, message_translator
+from app.services.ai_assignment import AiAssignment
 from app.services.translation_errors import TranslationFailure
 from tests.test_ai_credentials_pg import (  # noqa: F401  env・api は fixture
     _BASE,
@@ -136,43 +137,22 @@ async def _chatgpt_audit(env: _Env) -> list[tuple]:
     )
 
 
-async def _prepare_tenant_4(env: _Env) -> None:
-    """会社4のスキーマ（翻訳に使う表だけ）。"""
-    from tests.rls_bootstrap import _apply_migration_on_conn, bootstrap_tenant_schema
-
-    engine = create_async_engine(_url(env.dbname))
-    try:
-        await bootstrap_tenant_schema(engine, 4)
-        async with engine.begin() as conn:
-            await _apply_migration_on_conn(
-                conn, "20260604_220000_create_translation_glossary.sql", schema_name="tenant_004"
-            )
-    finally:
-        await engine.dispose()
-    await env.run(f"GRANT USAGE ON SCHEMA tenant_004 TO {_APP_ROLE}")
-    await env.run(f"GRANT ALL ON ALL TABLES IN SCHEMA tenant_004 TO {_APP_ROLE}")
-    await env.run(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA tenant_004 TO {_APP_ROLE}")
-
-
-async def _translate_as(env: _Env, tenant_id: int):
-    s = await env.session(tenant_id)
-    return await message_translator.translate_inbound(
-        s, tenant_id, f"tenant_{tenant_id:03d}.message_translations", "in-1", "Do you have it in stock?"
-    )
-
-
 # ---- 翻訳: 会社の番号と billed_to ------------------------------------------------
 
 
 async def test_translation_sends_the_logged_in_company_number(env, monkeypatch):
-    await _prepare_tenant_4(env)
-    await _assign_codex(env, 1)
-    await _assign_codex(env, 4)
+    """翻訳の外を呼ぶ共通の道に、会社1と会社4を通す。"""
     container = _Container(monkeypatch)
-    await _translate_as(env, 1)
-    await _translate_as(env, 4)
+    for tenant_id in (1, 4):
+        session = await env.session(tenant_id)
+        await message_translator._external_translate(
+            session, tenant_id, AiAssignment("codex", "gpt-5.6-terra"),
+            purpose="translation_inbound", source_ref="m", text_in="Hello", target_language="ja",
+            direction="inbound", glossary=[], customer_messages=[], background=False,
+        )
     sent = [b["tenant_id"] for _, p, b in container.requests if p == "/translate"]
     assert sent == [1, 4]
+    assert [(r[0], r[1]) for r in await _rows(env)] == [(1, "tenant"), (4, "tenant")]
 
 
 @pytest.mark.parametrize("account,billed_to", [("tenant", "tenant"), ("shared", "platform")])
@@ -310,7 +290,7 @@ async def test_login_requires_admin(api, env, monkeypatch):
 
 async def test_login_requires_codex_subscription(api, env, monkeypatch):
     container = _Container(monkeypatch)
-    await env.run("DELETE FROM public.tenant_features WHERE feature_key = 'codex_subscription'")
+    await env.run("UPDATE public.tenant_features SET enabled = false WHERE feature_key = 'codex_subscription'")
     for response in (
         await api.client.post(_LOGIN),
         await api.client.get(_LOGIN),

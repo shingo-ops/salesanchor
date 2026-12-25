@@ -592,6 +592,67 @@ async def test_codex_bad_envelope_is_unreadable(codex, monkeypatch, label, over)
     assert assistant.record_usage_isolated.await_args.kwargs["error_code"] == "unreadable"
 
 
+# ---- ADR-1096 便 D: 会社の番号と account -----------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tenant_id", [1, 4])
+async def test_codex_payload_has_only_the_logged_in_company_number(codex, monkeypatch, tenant_id):
+    from app.auth.dependencies import get_current_tenant
+    from app.main import app
+
+    app.dependency_overrides[get_current_tenant] = lambda: tenant_id
+    sent = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.update(json.loads(request.content))
+        return httpx.Response(200, json=_codex_envelope(account="tenant"))
+
+    _mock_agent(monkeypatch, handler)
+    # 画面から番号を送っても使わない
+    resp = await codex.post(URL, json={"text": "a", "tenant_id": 99})
+    assert resp.status_code == 200, resp.text
+    assert sent["tenant_id"] == tenant_id
+    assert "account" not in resp.text
+    assert assistant.record_usage_isolated.await_args.kwargs["billed_to"] == "tenant"
+
+
+def test_claude_payload_is_unchanged_without_company_number():
+    now = assistant._now_jst()
+    payload = assistant._agent_payload("a", "sonnet", [], now=now)
+    assert json.loads(payload) == {"text": "a", "now": now.isoformat(timespec="seconds"), "model": "sonnet", "rules": []}
+
+
+@pytest.mark.asyncio
+async def test_codex_success_without_account_fails(codex, monkeypatch):
+    envelope = _codex_envelope()
+    del envelope["account"]
+    _mock_agent(monkeypatch, _respond(200, envelope))
+    resp = await codex.post(URL, json={"text": "a"})
+    assert (resp.status_code, resp.json()["detail"]) == (503, {"code": "not_ready"})
+    kwargs = assistant.record_usage_isolated.await_args.kwargs
+    assert (kwargs["outcome"], kwargs["error_code"], kwargs["billed_to"]) == ("failed", "not_ready", "unknown")
+    assert assistant.record_usage_isolated.await_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status,body,billed_to",
+    [
+        (200, {"account": "shared"}, "platform"),
+        (502, {"code": "auth_failed", "account": "tenant"}, "tenant"),
+        (503, {"code": "not_ready", "account": "shared"}, "platform"),
+        (429, {"code": "busy"}, "unknown"),
+    ],
+)
+async def test_codex_billed_to_follows_account(codex, monkeypatch, status, body, billed_to):
+    if status == 200:
+        body = _codex_envelope(**body)
+    _mock_agent(monkeypatch, _respond(status, body))
+    await codex.post(URL, json={"text": "a"})
+    assert assistant.record_usage_isolated.await_args.kwargs["billed_to"] == billed_to
+
+
 @pytest.mark.asyncio
 async def test_codex_unreachable_is_not_ready(codex, monkeypatch):
     def handler(request):
