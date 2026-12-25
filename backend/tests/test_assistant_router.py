@@ -463,6 +463,7 @@ def _codex_envelope(**over) -> dict:
     env.pop("total_cost_usd", None)
     env["usage"] = {"input_tokens": 10, "cached_input_tokens": 2, "output_tokens": 5, "reasoning_output_tokens": 3}
     env["error_events"] = 1
+    env["account"] = "shared"  # ADR-1096: 会社の番号を付けた頼みの答えには account が要る
     env.update(over)
     return env
 

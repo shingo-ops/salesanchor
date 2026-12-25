@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections import Counter
 from datetime import datetime
 from typing import Literal, NamedTuple
 
@@ -21,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import require_super_admin, reset_operator_context, set_operator_context
 from app.database import get_db
 from app.models import User
-from app.services import ai_credentials
+from app.services import ai_credentials, codex_agent
 from app.services.ai_assignment import (
     SWITCHABLE_JOB_KEYS,
     TENANT_TRANSLATION_JOB_KEYS,
@@ -129,8 +130,11 @@ class AiTenantTranslationOut(BaseModel):
     provider: str
     # 会社の担当の行が無く、全社の担当を使用中
     uses_global: bool
-    # 今の担当を動かす鍵・アカウントの種類（自社／共通／未登録）。月額の ChatGPT は全社共通のログイン
-    account: Literal["own", "shared", "none"]
+    # 今の担当を動かす鍵・アカウントの種類（自社／共通／未登録）。月額の ChatGPT は容器の登録で決まり、
+    # 容器に聞けない時は unknown（共通と推測で書かない）
+    account: Literal["own", "shared", "none", "unknown"]
+    # 会社の ChatGPT のログインが、ほかの会社と同じアカウント（印の値は返さない）
+    account_duplicated: bool = False
     choices: list[AiTenantChoiceOut]
     models: list[AiProviderModel]
     # 容器のログインは ChatGPT の会社だけ（Gemini の会社は None）
@@ -276,7 +280,38 @@ async def _load_tenant_access(db: AsyncSession) -> _TenantAccess:
     return _TenantAccess(await ai_credentials.credential_tenants(db), await codex_allowed_tenants(db))
 
 
-def _account(provider: str, registered: frozenset[str]) -> Literal["own", "shared", "none"]:
+class _ChatgptAccounts(NamedTuple):
+    """容器の GET /accounts。登録がある会社と、印がほかの会社と重なる会社。"""
+
+    registered: frozenset[int]
+    duplicated: frozenset[int]
+
+
+async def _chatgpt_accounts() -> _ChatgptAccounts | None:
+    """会社ごとの ChatGPT のログインを読む。聞けない・形が違えば None（推測しない）。"""
+    try:
+        status_code, body = await codex_agent.call_accounts("GET", "/accounts", timeout_seconds=HEALTH_TIMEOUT_SECONDS)
+    except codex_agent.AgentCallError:
+        return None
+    accounts = body.get("accounts")
+    if status_code != 200 or not isinstance(accounts, list):
+        return None
+    marks: dict[int, str] = {}
+    for item in accounts:
+        if isinstance(item, dict) and isinstance(item.get("tenant_id"), int):
+            mark = item.get("account_mark")
+            marks[item["tenant_id"]] = mark if isinstance(mark, str) else ""
+    used = Counter(m for m in marks.values() if m)
+    return _ChatgptAccounts(frozenset(marks), frozenset(t for t, m in marks.items() if m and used[m] > 1))
+
+
+def _account(
+    provider: str, registered: frozenset[str], tenant_id: int, chatgpt: _ChatgptAccounts | None
+) -> Literal["own", "shared", "none", "unknown"]:
+    if provider == "codex":
+        if chatgpt is None:
+            return "unknown"
+        return "own" if tenant_id in chatgpt.registered else "shared"
     if provider in registered:
         return "own"
     return "none" if provider == "openai" else "shared"
@@ -299,6 +334,7 @@ async def _tenant_out(
     access: _TenantAccess,
     gemini_key_present: bool,
     seen: dict[str, dict | None],
+    chatgpt: _ChatgptAccounts | None,
 ) -> AiTenantTranslationOut:
     provider = row.provider
     stats = await _tenant_usage_stats(db, row.tenant_id, provider)
@@ -314,7 +350,8 @@ async def _tenant_out(
         tenant_name=row.tenant_name,
         provider=provider,
         uses_global=row.uses_global,
-        account=_account(provider, access.keys.get(row.tenant_id, frozenset())),
+        account=_account(provider, access.keys.get(row.tenant_id, frozenset()), row.tenant_id, chatgpt),
+        account_duplicated=chatgpt is not None and row.tenant_id in chatgpt.duplicated,
         choices=_tenant_choices(row.tenant_id, access),
         models=[AiProviderModel(provider=p, model=m) for p, m in models],
         login_ok=login_ok,
@@ -364,9 +401,10 @@ async def get_ai_jobs(
         jobs = await list_ai_jobs(db)
         tenants = await list_tenant_translations(db)
         access = await _load_tenant_access(db)
+        chatgpt = await _chatgpt_accounts()
         return AiJobsOut(
             jobs=[await _job_out(db, job, gemini_key_present, seen) for job in jobs],
-            tenants=[await _tenant_out(db, row, access, gemini_key_present, seen) for row in tenants],
+            tenants=[await _tenant_out(db, row, access, gemini_key_present, seen, chatgpt) for row in tenants],
         )
     finally:
         await reset_operator_context(db)
@@ -438,7 +476,7 @@ async def put_ai_tenant_translation(
         access = await _load_tenant_access(db)
         for row in await list_tenant_translations(db):
             if row.tenant_id == tenant_id:
-                return await _tenant_out(db, row, access, _gemini_key_present(), {})
+                return await _tenant_out(db, row, access, _gemini_key_present(), {}, await _chatgpt_accounts())
         raise HTTPException(status_code=404, detail={"code": "not_found"})
     finally:
         await reset_operator_context(db)

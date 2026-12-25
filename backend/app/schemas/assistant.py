@@ -123,6 +123,8 @@ class AgentEnvelope(BaseModel):
     # ADR-1058 段3: secretary-codex だけが返す2欄（secretary-agent は返さないので None のまま。design.md §5-3）
     usage: AgentUsage | None = None
     error_events: StrictInt | None = Field(default=None, ge=0)
+    # ADR-1096: 会社の番号を付けた頼みに secretary-codex が足す（画面へは返さない）
+    account: Literal["tenant", "shared"] | None = None
 
 
 def parse_iso(value: str) -> datetime:

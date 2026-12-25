@@ -51,8 +51,20 @@ from app.schemas.secretary_rules import RuleFeedbackIn, RuleListOut, RuleOut, Ru
 from app.services import secretary_tts
 from app.services.ai_assignment import get_ai_assignment
 from app.services.calendar_service import can_add_meet
-from app.services.codex_agent import AgentCallError, agent_url, post_to_agent
-from app.services.llm_budget import USAGE_SDKS_BY_PROVIDER, UsageCounts, record_usage_isolated
+from app.services.codex_agent import (
+    BILLED_TO_UNKNOWN,
+    AgentCallError,
+    account_of,
+    agent_url,
+    billed_to_for,
+    post_to_agent,
+)
+from app.services.llm_budget import (
+    BILLED_TO_PLATFORM,
+    USAGE_SDKS_BY_PROVIDER,
+    UsageCounts,
+    record_usage_isolated,
+)
 from app.services.secretary_dates import afternoon_hours, apply_day, same_day
 from app.services.secretary_karte import edit_changed, merge_edit, merge_karte, next_ask, same_time, settle_dates
 from app.services.secretary_resolve import resolve_names
@@ -159,6 +171,7 @@ async def _record_ledger(
     outcome: str,
     error_code: str | None,
     counts: UsageCounts | None = None,
+    billed_to: str = BILLED_TO_PLATFORM,
 ) -> None:
     """秘書の1回の頼みを使用の記録に1行（別の取引ですぐ commit。失敗は record_usage_isolated がログに出して飲み込む）。"""
     await record_usage_isolated(
@@ -169,6 +182,7 @@ async def _record_ledger(
         outcome=outcome,
         error_code=error_code,
         tenant_id=tenant_id,
+        billed_to=billed_to,
     )
 
 
@@ -178,7 +192,12 @@ def _now_jst() -> datetime:
 
 
 def _agent_payload(
-    text: str, model: str, rules: list[str], karte: KarteIn | None = None, now: datetime | None = None
+    text: str,
+    model: str,
+    rules: list[str],
+    karte: KarteIn | None = None,
+    now: datetime | None = None,
+    tenant_id: int | None = None,
 ) -> bytes:
     """容器への頼みの本文（ADR-1077 便2b）。測ったバイト数と送るバイト数を同じにするため、ここで JSON にする。
 
@@ -190,6 +209,9 @@ def _agent_payload(
     if karte is not None:
         body["karte"] = {"start": karte.start, "end": karte.end, "is_all_day": karte.is_all_day}
         body["asked"] = karte.asked
+    if tenant_id is not None:
+        # ADR-1096: 担当が codex の時だけ。ログイン中の会社の番号（claude の頼みは今と 1 バイトも違わない）
+        body["tenant_id"] = tenant_id
     return json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
@@ -224,7 +246,9 @@ async def _call_agent(payload: bytes, url: str) -> dict:
     try:
         return await post_to_agent(url, "/intent", payload, AGENT_TIMEOUT_SECONDS)
     except AgentCallError as exc:
-        raise _fail(*_AGENT_FAILURES[exc.reason]) from None
+        failure = _fail(*_AGENT_FAILURES[exc.reason])
+        failure._account = exc.account  # type: ignore[attr-defined]
+        raise failure from None
 
 
 @router.post(
@@ -266,7 +290,9 @@ async def post_assistant_message(
     karte = body.karte
     edit_mode = karte is not None and karte.edit
     now = _now_jst()
-    payload = _agent_payload(body.text, assignment.model, rules, karte, now=now)
+    # ADR-1096: ChatGPT の容器にだけ会社の番号を送る（番号はログイン中の会社。画面から受け取らない）
+    account_tenant = tenant_id if assignment.provider == "codex" else None
+    payload = _agent_payload(body.text, assignment.model, rules, karte, now=now, tenant_id=account_tenant)
     if len(payload) > AGENT_BODY_MAX_BYTES:
         _log(user_id, tenant_id, started, "rules_too_long", None)
         raise _fail(413, "rules_too_long")
@@ -280,8 +306,16 @@ async def post_assistant_message(
     # ③ 容器を呼ぶ
     cost: float | None = None
     error_events: int | None = None
+    # 番号を付けない頼みは共通しか使われないので platform。番号を付けたら答えの account で決める
+    billed_to = BILLED_TO_PLATFORM if account_tenant is None else BILLED_TO_UNKNOWN
     try:
         raw = await _call_agent(payload, url)
+        if account_tenant is not None:
+            account = account_of(raw)
+            billed_to = billed_to_for(account)
+            if account is None:
+                # どのアカウントで動いたか分からない答えは使わない
+                raise _fail(503, "not_ready")
         try:
             envelope = AgentEnvelope.model_validate(raw)
         except ValidationError:
@@ -360,11 +394,17 @@ async def post_assistant_message(
     except HTTPException as exc:
         log_code = getattr(exc, "_log_code", "unreadable")
         _log(user_id, tenant_id, started, log_code, cost, error_events)
-        await _record_ledger(tenant_id, assignment.model, sdk, "failed", _ledger_error_code(log_code))
+        if account_tenant is not None and hasattr(exc, "_account"):
+            billed_to = billed_to_for(exc._account)  # type: ignore[attr-defined]
+        await _record_ledger(
+            tenant_id, assignment.model, sdk, "failed", _ledger_error_code(log_code), billed_to=billed_to
+        )
         raise
 
     # AI の呼び出しが成功した（容器が 200・形と日時の検査を通った）。この後の失敗でも ok のまま（design.md §4-2-3）
-    await _record_ledger(tenant_id, assignment.model, sdk, "ok", None, _counts_from(envelope.usage))
+    await _record_ledger(
+        tenant_id, assignment.model, sdk, "ok", None, _counts_from(envelope.usage), billed_to=billed_to
+    )
 
     # ④ 会社の文脈を張り直す
     await reset_tenant_context(db, tenant_id)

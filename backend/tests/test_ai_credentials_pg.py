@@ -682,6 +682,8 @@ async def test_api_register_read_test_delete(api, env, monkeypatch, caplog):
             "gemini": {"source": "shared", "hint": None, "verified_at": None, "updated_at": None},
             "openai": {"source": "none", "hint": None, "verified_at": None, "updated_at": None},
             "can_manage": True,
+            # 会社1は月額の ChatGPT の対象。試験には容器が無いので「確かめられない」
+            "chatgpt": {"state": "unknown", "same_as_shared": False, "login_pending": False},
         }
         assert got.headers["cache-control"] == "no-store"
 
