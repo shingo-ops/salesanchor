@@ -7,6 +7,7 @@ import sys
 from app.container_alive import GATEWAY_ALIVE_PATH, TOUCH_INTERVAL_SECONDS, touch_alive
 from app.discord_gateway.client import run_gateway
 from app.discord_gateway.config import SingleBotConfig, get_log_level, load_single_bot_config
+from app.log_redaction import install_webhook_log_redaction
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +31,7 @@ def _setup_logging() -> None:
         level=get_log_level(),
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
+    install_webhook_log_redaction()
 
 
 def _install_signal_handlers(stop_event: asyncio.Event) -> None:
