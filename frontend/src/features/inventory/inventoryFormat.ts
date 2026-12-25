@@ -12,7 +12,7 @@ export function fmtOfferedAt(iso: string): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-/** 仕入元名。名前が無ければ #仕入元ID */
+/** 仕入元名。名前が無ければ #仕入元ID（自社の行は仕入元を持たないので呼ばない） */
 export function supplierLabel(row: Pick<InventoryRow, "supplier_name" | "supplier_id">): string {
   return row.supplier_name ?? `#${row.supplier_id}`;
 }

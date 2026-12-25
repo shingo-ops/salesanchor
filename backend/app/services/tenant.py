@@ -1222,6 +1222,8 @@ CREATE TABLE IF NOT EXISTS {schema}.own_inventory (
                       CHECK (status IN ('active','inactive','sold_out')),
     note_ja           TEXT,
     note_en           TEXT,
+    source_kind       VARCHAR(10)  NOT NULL DEFAULT 'A_own'
+                      CONSTRAINT chk_own_inventory_source_kind CHECK (source_kind = 'A_own'),
     antique_ledger_id INTEGER,
     created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     updated_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
@@ -1230,6 +1232,9 @@ CREATE TABLE IF NOT EXISTS {schema}.own_inventory (
 -- 同じ商品・同じ状態は 1 行（migrations/20261223_143700_add_own_inventory_unique.sql と同じ索引）
 CREATE UNIQUE INDEX IF NOT EXISTS uq_own_inventory_product_condition
     ON {schema}.own_inventory (tenant_id, product_id, condition) NULLS NOT DISTINCT;
+-- 在庫の出どころの説明（migrations/20261225_150000_add_own_inventory_source_kind.sql と同じ文）
+COMMENT ON TABLE {schema}.own_inventory IS '自社在庫（A在庫）の正本。会社ごと。仕入元の在庫は LINE 解析の結果（public.analysis_results）にあり、ここには入れない。source_kind は常に A_own';
+COMMENT ON COLUMN {schema}.own_inventory.source_kind IS '在庫の出どころ。A_own=自社在庫。仕入元側は B_feed';
 
 -- ADR-1061 2-2c1: 発行元の会社情報（国内用・海外用の 2 行まで）
 CREATE TABLE IF NOT EXISTS {schema}.tenant_issuer_profiles (

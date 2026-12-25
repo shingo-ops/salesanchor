@@ -88,7 +88,7 @@ const HIDEABLE_COLUMNS = [
 
 // ADR-1016 改訂 2026-11-02: 在庫が変わった合図で、ほかの画面と同じ 1.5 秒待って読み直す。
 // 同じ合図が全員に同時に届くので、ページごとに 0〜1 秒ずらして読み直しが一度に集まらないようにする
-const INVENTORY_TOPICS = [TOPICS.tcgInventory] as const;
+const INVENTORY_TOPICS = [TOPICS.tcgInventory, TOPICS.ownInventory] as const;
 const INVENTORY_REFRESH_JITTER_MS = 1_000;
 // 行が外れる時刻の読み直しのずれは改訂 2026-10-19 のまま 0〜3 秒
 const INVENTORY_EXPIRY_JITTER_MS = 3_000;
@@ -400,6 +400,8 @@ export default function InventoryPage() {
     (priceMin || priceMax ? 1 : 0) +
     (qtyMin || qtyMax ? 1 : 0);
   const supplierOptions = supplierFacet.map((s) => ({ value: String(s.id), label: s.name ?? `#${s.id}` }));
+  // 在庫表の提供者の絞り込みだけに「自社在庫」を足す（共有の条件は仕入元の番号で持つので足さない）
+  const providerFilterOptions = [{ value: "own", label: t("inventory.ownInventory") }, ...supplierOptions];
   const toggleHiddenCategory = (c: string) => {
     setHiddenCategories((prev) => {
       const next = new Set(prev);
@@ -575,7 +577,7 @@ export default function InventoryPage() {
         currentTypeLabel={currentTypeLabel}
         currentSortLabel={currentSortLabel}
         onOpenChoice={openChoicePanel}
-        supplierOptions={supplierOptions}
+        supplierOptions={providerFilterOptions}
         selectedSupplierIds={selectedSupplierIds}
         onSupplierChange={onSupplierChange}
         customConditions={sharedSettings.custom_conditions}
@@ -607,7 +609,7 @@ export default function InventoryPage() {
           hiddenCategories={hiddenCategories}
           toggleHiddenCategory={toggleHiddenCategory}
           showSupplierSelect={isMobile}
-          supplierOptions={supplierOptions}
+          supplierOptions={providerFilterOptions}
           selectedSupplierIds={selectedSupplierIds}
           onSupplierChange={onSupplierChange}
           conditionFacet={conditionFacet}

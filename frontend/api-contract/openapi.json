@@ -14856,9 +14856,27 @@
             "title": "Offer Type"
           },
           "offered_at": {
-            "format": "date-time",
-            "title": "Offered At",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offered At"
+          },
+          "own_inventory_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Own Inventory Id"
           },
           "posted_at": {
             "anyOf": [
@@ -14931,6 +14949,14 @@
             ],
             "title": "Ship Timing"
           },
+          "source_kind": {
+            "enum": [
+              "A_own",
+              "B_feed"
+            ],
+            "title": "Source Kind",
+            "type": "string"
+          },
           "status": {
             "anyOf": [
               {
@@ -14943,8 +14969,15 @@
             "title": "Status"
           },
           "supplier_id": {
-            "title": "Supplier Id",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Id"
           },
           "supplier_name": {
             "anyOf": [
@@ -14969,8 +15002,15 @@
             "title": "Unit"
           },
           "unit_price": {
-            "title": "Unit Price",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Price"
           },
           "work_code": {
             "anyOf": [
@@ -14988,6 +15028,7 @@
           "id",
           "product_id",
           "condition",
+          "source_kind",
           "supplier_id",
           "unit_price",
           "offered_at"
@@ -54005,7 +54046,7 @@
     },
     "/api/v1/inventory": {
       "get": {
-        "description": "在庫表（最終ユーザー向け）。LINE 解析の配信行（GAS 在庫一覧と同じ行）を返す。\n\n行の定義は tcg_distribution_svc.distribution_rows_sql の1か所だけ（ここに配信の WHERE は書かない）。\n- 権限: products.view（各クライアントの営業担当ロール以上）。読み取り専用。\n- max_age_hours が未設定または不正なら GAS と同じく配信しない（items 空・window_hours null）。\n- merge_same_post=true で、同じ投稿のランク違いの行を1行にまとめる（数量は合計・単価は最大）。",
+        "description": "在庫表（最終ユーザー向け）。LINE 解析の配信行（GAS 在庫一覧と同じ行）を返す。\n\n行の定義は tcg_distribution_svc.distribution_rows_sql の1か所だけ（ここに配信の WHERE は書かない）。\n- 権限: products.view（各クライアントの営業担当ロール以上）。読み取り専用。\n- max_age_hours が未設定または不正なら GAS と同じく仕入元の行は配信しない（window_hours null）。\n  自社在庫の行は出す（own-inventory-in-list）。\n- merge_same_post=true で、同じ投稿のランク違いの行を1行にまとめる（数量は合計・単価は最大）。",
         "operationId": "list_inventory_view_api_v1_inventory_get",
         "parameters": [
           {
@@ -54104,7 +54145,7 @@
             }
           },
           {
-            "description": "表示する仕入元IDのCSV（選んだ仕入元だけ）",
+            "description": "表示する仕入元IDのCSV（選んだ仕入元だけ。own は自社在庫）",
             "in": "query",
             "name": "supplier_ids",
             "required": false,
@@ -54118,7 +54159,7 @@
                   "type": "null"
                 }
               ],
-              "description": "表示する仕入元IDのCSV（選んだ仕入元だけ）",
+              "description": "表示する仕入元IDのCSV（選んだ仕入元だけ。own は自社在庫）",
               "title": "Supplier Ids"
             }
           },

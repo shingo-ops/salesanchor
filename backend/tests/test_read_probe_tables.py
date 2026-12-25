@@ -20,6 +20,8 @@ INVENTORY_FUNCTIONS = [
     ("backend/app/services/tcg_condition_review_svc.py", "source_cte"),
     ("backend/app/services/tcg_condition_review_svc.py", "review_joins"),
     ("backend/app/services/tcg_result_order.py", "result_order_sql"),
+    ("backend/app/services/tcg_result_order.py", "condition_rank_sql"),
+    ("backend/app/services/inventory_sources.py", "own_inventory_rows_select"),
     ("backend/app/routers/inventory_offers.py", "_build_inventory_view_sql"),
 ]
 # ビュー → 元の表（ビューを読むと移行と鍵の取る順が逆になり、deadlock の相手になりうるため表を直接読む）

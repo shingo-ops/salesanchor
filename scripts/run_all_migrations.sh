@@ -1522,5 +1522,9 @@ run_sql migrations/20261223_143700_add_own_inventory_unique.sql
 # ADR-1058 追記・便2a: 会社ごとの翻訳の担当の表・翻訳の codex の選択肢・テナント1と4の行（冪等。ai_job_assignments の後に流す）
 run_sql migrations/20261223_100000_create_ai_job_tenant_assignments.sql
 
+# 自社在庫の出どころの列と、在庫の3つの表の説明（値の変更なし・冪等）
+run_sql migrations/20261225_150000_add_own_inventory_source_kind.sql
+# 出どころの列のロールバック用（手動実行のみ・本番デプロイでは実行しない）: migrations/20261225_150001_add_own_inventory_source_kind_down.sql
+
 # 実行済みの記録の集計（段5 5-3）。新しい手順は、この集計の行より上（上の run_ の並びの末尾）に足す。
 mr_report_summary

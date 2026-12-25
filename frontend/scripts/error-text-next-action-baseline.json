@@ -110,7 +110,6 @@
     "inbox.sendError.attachmentNotSaved",
     "inbox.sendError.discordSendFailed",
     "inbox.sendError.generic",
-    "inventory.distributionOff",
     "leads.discordRoleSyncStatus_failed",
     "noteMasterCsv.commitFail",
     "noteMasterCsv.errors",

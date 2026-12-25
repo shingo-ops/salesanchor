@@ -20,6 +20,7 @@ TOPIC_AUTH_LOGIN_REQUEST = "auth.login_request"
 TOPIC_NOTICES = "notices"
 TOPIC_CALENDAR_EVENTS = "calendar.events"
 TOPIC_NOTIFICATION_CHANNELS = "notification.channels"
+TOPIC_OWN_INVENTORY = "own.inventory"  # 会社ごとの自社在庫（在庫表・own-inventory-in-list）
 
 # 人宛ての話題 → 範囲。人宛ての合図は口の中で publish_user_change により直接送る（書き込みの口の自動合図にはしない）
 USER_TOPICS: dict[str, str] = {
@@ -35,6 +36,13 @@ WRITE_ROUTE_TOPICS: dict[tuple[str, str], tuple[str, str]] = {
     ("POST", "/api/v1/notification-channels"): (TOPIC_NOTIFICATION_CHANNELS, SCOPE_TENANT),
     ("DELETE", "/api/v1/notification-channels/{channel_id}"): (TOPIC_NOTIFICATION_CHANNELS, SCOPE_TENANT),
     ("PATCH", "/api/v1/notification-channels/{channel_id}"): (TOPIC_NOTIFICATION_CHANNELS, SCOPE_TENANT),
+    ("POST", "/api/v1/own-inventory"): (TOPIC_OWN_INVENTORY, SCOPE_TENANT),
+    ("POST", "/api/v1/own-inventory/import/commit"): (TOPIC_OWN_INVENTORY, SCOPE_TENANT),
+    ("DELETE", "/api/v1/own-inventory/{own_inventory_id}"): (TOPIC_OWN_INVENTORY, SCOPE_TENANT),
+    ("PATCH", "/api/v1/own-inventory/{own_inventory_id}"): (TOPIC_OWN_INVENTORY, SCOPE_TENANT),
+    ("POST", "/api/v1/own-inventory/{own_inventory_id}/release"): (TOPIC_OWN_INVENTORY, SCOPE_TENANT),
+    ("POST", "/api/v1/own-inventory/{own_inventory_id}/reserve"): (TOPIC_OWN_INVENTORY, SCOPE_TENANT),
+    ("POST", "/api/v1/own-inventory/{own_inventory_id}/ship"): (TOPIC_OWN_INVENTORY, SCOPE_TENANT),
 }
 
 # 裏の処理（Celery）が出す topic → 範囲（ADR-1016 決定5）。
@@ -317,14 +325,7 @@ NO_SIGNAL_ROUTES: dict[tuple[str, str], str] = {
     ("DELETE", "/api/v1/orders/{order_id}/shipping"): _PENDING,
     ("PATCH", "/api/v1/orders/{order_id}/shipping"): _PENDING,
     ("POST", "/api/v1/orders/{order_id}/shipping"): _PENDING,
-    ("POST", "/api/v1/own-inventory"): _PENDING,
-    ("POST", "/api/v1/own-inventory/import/commit"): _PENDING,
     ("POST", "/api/v1/own-inventory/import/preview"): _PENDING,
-    ("DELETE", "/api/v1/own-inventory/{own_inventory_id}"): _PENDING,
-    ("PATCH", "/api/v1/own-inventory/{own_inventory_id}"): _PENDING,
-    ("POST", "/api/v1/own-inventory/{own_inventory_id}/release"): _PENDING,
-    ("POST", "/api/v1/own-inventory/{own_inventory_id}/reserve"): _PENDING,
-    ("POST", "/api/v1/own-inventory/{own_inventory_id}/ship"): _PENDING,
     ("POST", "/api/v1/payment-fee-settings"): _PENDING,
     ("DELETE", "/api/v1/payment-fee-settings/{setting_id}"): _PENDING,
     ("PATCH", "/api/v1/payment-fee-settings/{setting_id}"): _PENDING,

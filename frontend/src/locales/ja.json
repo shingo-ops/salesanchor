@@ -1566,6 +1566,10 @@
     "subtitle": "商談のステージと確度を管理します。"
   },
   "inventory": {
+    "ownInventory": "自社在庫",
+    "ownRowOpenButton": "自社在庫の中身を見る",
+    "ownRowNotFound": "この自社在庫が見つかりません。在庫表を再読み込みしてください。",
+    "ownRowLoadError": "自社在庫を読み込めませんでした。もう一度お試しください。",
     "rowDrawer": {
       "title": "解析の詳細",
       "loadError": "解析結果を読み込めませんでした",
@@ -1577,7 +1581,7 @@
       "openButton": "原文を見る"
     },
     "view": {
-      "subtitle": "仕入元の現在オファーを表示します。",
+      "subtitle": "仕入元と自社の在庫をまとめて表示します。",
       "searchPlaceholder": "TCGシリーズ・型番・タイトル・仕入元で検索",
       "freshOnly": "{{hours}}時間以内",
       "searchNameCode": "商品名・型番で検索"
@@ -1736,7 +1740,7 @@
     },
     "mergedCount": "{{count}}行分",
     "windowUnlimited": "掲載期間の制限なしで表示しています。",
-    "distributionOff": "配信設定がオフのため表示できません。",
+    "distributionOff": "配信設定がオフのため、仕入元の在庫は表示していません。",
     "noResults": "該当する在庫がありません",
     "pageOf": "{{page}} / {{total}} ページ（全 {{count}} 件）",
     "sortAsc": "▲",
