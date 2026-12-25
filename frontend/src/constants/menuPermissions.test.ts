@@ -42,6 +42,7 @@ const LEGACY: Record<MenuId, (has: Has) => boolean> = {
   integrationDhl: (h) => h("erp.view"),
   integrationUps: (h) => h("erp.view"),
   integrationPaypal: (h) => h("erp.view"),
+  integrationAi: (h) => h("erp.view"),
   channels: (h) => h("channels.view"),
   channelMasters: (h) => h("tenant.profile.edit"),
   dutyRules: (h) => h("tenant.profile.edit") || h("tenant.profile.view"),

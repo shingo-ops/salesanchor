@@ -386,6 +386,27 @@
         "title": "AggregatedRow",
         "type": "object"
       },
+      "AiAccountsOut": {
+        "properties": {
+          "can_manage": {
+            "title": "Can Manage",
+            "type": "boolean"
+          },
+          "gemini": {
+            "$ref": "#/components/schemas/AiKeyStatusOut"
+          },
+          "translation": {
+            "$ref": "#/components/schemas/AiTranslationNowOut"
+          }
+        },
+        "required": [
+          "translation",
+          "gemini",
+          "can_manage"
+        ],
+        "title": "AiAccountsOut",
+        "type": "object"
+      },
       "AiChoiceOut": {
         "properties": {
           "choice_id": {
@@ -663,6 +684,61 @@
         "title": "AiJobsOut",
         "type": "object"
       },
+      "AiKeyStatusOut": {
+        "properties": {
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "source": {
+            "enum": [
+              "own",
+              "shared"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "verified_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified At"
+          }
+        },
+        "required": [
+          "source",
+          "hint",
+          "verified_at",
+          "updated_at"
+        ],
+        "title": "AiKeyStatusOut",
+        "type": "object"
+      },
       "AiProviderModel": {
         "properties": {
           "model": {
@@ -802,6 +878,24 @@
           "last_error_at"
         ],
         "title": "AiTenantTranslationOut",
+        "type": "object"
+      },
+      "AiTranslationNowOut": {
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "model"
+        ],
+        "title": "AiTranslationNowOut",
         "type": "object"
       },
       "AlertRuleCreate": {
@@ -53522,6 +53616,192 @@
         "tags": [
           "google-calendar",
           "google-calendar"
+        ]
+      }
+    },
+    "/api/v1/integrations/ai": {
+      "get": {
+        "operationId": "get_ai_accounts_api_v1_integrations_ai_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiAccountsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Ai Accounts",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/ai/keys/{provider}": {
+      "delete": {
+        "operationId": "delete_ai_key_api_v1_integrations_ai_keys__provider__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiAccountsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Ai Key",
+        "tags": [
+          "integrations"
+        ]
+      },
+      "put": {
+        "description": "鍵を確かめてから保存する。確かめが通らなければ保存しない（前の鍵が残る）。",
+        "operationId": "save_ai_key_api_v1_integrations_ai_keys__provider__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "api_key": {
+                    "format": "password",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "api_key"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiAccountsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save Ai Key",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/ai/keys/{provider}/test": {
+      "post": {
+        "description": "保存してある鍵で、もう一度確かめる。",
+        "operationId": "test_ai_key_api_v1_integrations_ai_keys__provider__test_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiAccountsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Test Ai Key",
+        "tags": [
+          "integrations"
         ]
       }
     },

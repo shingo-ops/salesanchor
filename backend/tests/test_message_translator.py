@@ -75,6 +75,12 @@ def stop_fake_genai() -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_company_key(monkeypatch):
+    """会社の鍵は未登録（模擬の DB。鍵の読み取りは本物の PostgreSQL の試験で確かめる）。"""
+    monkeypatch.setattr(message_translator.ai_credentials, "get_tenant_api_key", AsyncMock(return_value=None))
+
+
+@pytest.fixture(autouse=True)
 def reset_genai_cache():
     stop_fake_genai()
     yield

@@ -24,10 +24,11 @@ from typing import Sequence
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services import codex_agent, gemini_route
+from app.services import ai_credentials, codex_agent, gemini_route
 from app.services.ai_assignment import AiAssignment, get_ai_assignment
 from app.services.gemini_extraction_svc import _safe_error_message
 from app.services.llm_budget import (
+    BILLED_TO_TENANT,
     BudgetStatus,
     UsageCounts,
     check_budget,
@@ -338,30 +339,59 @@ def _build_outbound_prompt(
 # ---------------------------------------------------------------------------
 
 
+def _company_key_failure(exc: BaseException) -> TranslationFailure:
+    """会社の鍵の Gemini の失敗を、画面への合図と使用の記録の値にする（例外の文は持ち出さない）。"""
+    reason = ai_credentials.classify_gemini_error(exc)
+    if reason in (ai_credentials.GEMINI_KEY_REJECTED, ai_credentials.GEMINI_QUOTA):
+        return TranslationFailure(reason)
+    ledger_code = "timeout" if reason == ai_credentials.GEMINI_TIMEOUT else "http_error"
+    return TranslationFailure("failed", ledger_code=ledger_code)
+
+
 async def _call_gemini(
     prompt: str,
     model_name: str,
+    api_key: str | None = None,
 ) -> tuple[str, int, int, UsageCounts]:
     """Gemini API を呼び出してテキストと token 使用量を返す。
+
+    api_key は会社の鍵。渡した時は共通の鍵を見ず、失敗は TranslationFailure にする
+    （ログは例外の種類と状態の番号だけ。文にも例外の連なりにも応答の本文と鍵を残さない）。
 
     Returns:
         (response_text, input_tokens, output_tokens, usage_counts)
     """
-    _ensure_api_key()
+    if api_key is None:
+        _ensure_api_key()
     from google.genai import types as genai_types
 
+    failure: TranslationFailure | None = None
     try:
         response = await gemini_route.agenerate_content_routed(
             model=model_name,
             contents=prompt,
             config=genai_types.GenerateContentConfig(temperature=0.1),
+            **({} if api_key is None else {"api_key": api_key}),
         )
+        text_payload = getattr(response, "text", "") or ""
     except Exception as exc:
-        logger.exception("[message_translator] Gemini call failed (model=%s): %s", model_name, _safe_error_message(exc))
-        raise LLMParseError(f"Gemini API 呼び出し失敗: {exc}") from exc
+        if api_key is None:
+            logger.exception(
+                "[message_translator] Gemini call failed (model=%s): %s", model_name, _safe_error_message(exc)
+            )
+            raise LLMParseError(f"Gemini API 呼び出し失敗: {exc}") from exc
+        logger.warning(
+            "[message_translator] Gemini call failed with company key (model=%s): kind=%s code=%s",
+            model_name, type(exc).__name__, getattr(exc, "code", None),
+        )
+        failure = _company_key_failure(exc)
+    # except の外で上げる（例外の連なりに応答の文を残さない）
+    if failure is not None:
+        raise failure
 
-    text_payload = getattr(response, "text", "") or ""
     if not text_payload:
+        if api_key is not None:
+            raise TranslationFailure("failed", ledger_code="unreadable")
         raise LLMParseError("Gemini 応答が空でした")
 
     usage = getattr(response, "usage_metadata", None)
@@ -373,10 +403,13 @@ async def _call_gemini(
 
 def _parse_translation_response(
     response_text: str,
+    *,
+    log_raw: bool = True,
 ) -> tuple[str, float, str | None, list[FlaggedTerm]]:
     """Gemini JSON レスポンスをパース。
 
     Returns: (translated_text, confidence, original_language, flagged_terms)
+    log_raw は会社の鍵の時 False（応答の本文をログに書かない）。
     """
     try:
         raw = response_text.strip()
@@ -385,7 +418,10 @@ def _parse_translation_response(
             raw = "\n".join(lines[1:-1] if lines[-1].startswith("```") else lines[1:])
         data = json.loads(raw)
     except (json.JSONDecodeError, ValueError) as exc:
-        logger.warning("[message_translator] JSON parse failed: %s / raw=%r", exc, response_text[:200])
+        if log_raw:
+            logger.warning("[message_translator] JSON parse failed: %s / raw=%r", exc, response_text[:200])
+        else:
+            logger.warning("[message_translator] JSON parse failed: %s", type(exc).__name__)
         return response_text.strip(), 0.5, None, []
 
     translated_text = str(data.get("translated_text", "")).strip()
@@ -414,6 +450,82 @@ def _parse_translation_response(
                     flagged_terms.append(FlaggedTerm(term=term, reason=reason))
 
     return translated_text, confidence, original_language, flagged_terms
+
+
+# ---------------------------------------------------------------------------
+# 会社の鍵の Gemini（docs/handoff/ai-tenant-accounts/design.md §4-2）
+# 予算を見ない・足さない。成功も失敗も使用の記録に1行（別の取引・billed_to=tenant・費用は空）。
+# ---------------------------------------------------------------------------
+
+
+async def _record_company_usage(
+    tenant_id: int,
+    *,
+    purpose: str,
+    model: str,
+    source_ref: str | None,
+    counts: UsageCounts,
+    error_code: str | None,
+) -> None:
+    await record_usage_isolated(
+        purpose=purpose,
+        model=model,
+        sdk="google-genai",
+        counts=counts,
+        outcome="ok" if error_code is None else "failed",
+        error_code=error_code,
+        tenant_id=tenant_id,
+        source_ref=source_ref,
+        billed_to=BILLED_TO_TENANT,
+    )
+
+
+async def _load_company_key(
+    db: AsyncSession, tenant_id: int, *, purpose: str, model: str, source_ref: str | None
+) -> str | None:
+    """会社の Gemini の鍵を1回だけ読む（commit の後は会社の文脈が外れるので、値を持って回す）。
+
+    登録が無ければ None。使えない登録は失敗にする（共通の鍵に逃げない）。
+    """
+    try:
+        return await ai_credentials.get_tenant_api_key(db, tenant_id, ai_credentials.PROVIDER_GEMINI)
+    except ai_credentials.AiCredentialUnusable:
+        failure = TranslationFailure("key_rejected")
+    await _record_company_usage(
+        tenant_id, purpose=purpose, model=model, source_ref=source_ref,
+        counts=UsageCounts(), error_code=ledger_error_code(failure.reason),
+    )
+    raise failure
+
+
+async def _company_translate(
+    tenant_id: int,
+    api_key: str,
+    prompt: str,
+    model: str,
+    *,
+    purpose: str,
+    source_ref: str | None,
+) -> tuple[str, float, str | None, list[FlaggedTerm]]:
+    counts = UsageCounts()
+    try:
+        response_text, _, _, counts = await _call_gemini(prompt, model, api_key)
+        try:
+            parsed = _parse_translation_response(response_text, log_raw=False)
+        except (LLMParseError, AttributeError, TypeError, ValueError):
+            parsed = None
+        if parsed is None:
+            raise TranslationFailure("failed", ledger_code="unreadable")
+    except TranslationFailure as exc:
+        await _record_company_usage(
+            tenant_id, purpose=purpose, model=model, source_ref=source_ref,
+            counts=counts, error_code=exc.ledger_code,
+        )
+        raise
+    await _record_company_usage(
+        tenant_id, purpose=purpose, model=model, source_ref=source_ref, counts=counts, error_code=None
+    )
+    return parsed
 
 
 # ---------------------------------------------------------------------------
@@ -640,22 +752,30 @@ async def translate_inbound(
 
     # 3. 初回呼び出し: 安いモデル
     model = assignment.model
-    await reset_monthly_if_needed(db, tenant_id)
-    budget_status = await check_budget(db, tenant_id)
-    if budget_status in (BudgetStatus.HARD_STOP, BudgetStatus.NO_BUDGET_ROW):
-        raise BudgetExceededError(budget_status)
-
+    company_key = await _load_company_key(
+        db, tenant_id, purpose="translation_inbound", model=model, source_ref=message_id
+    )
     prompt = _build_inbound_prompt(message_text, target_language, glossary)
-    response_text, in_tokens, out_tokens, counts = await _call_gemini(prompt, model)
-    await record_cost(db, tenant_id, in_tokens, out_tokens, model=model)
-    await record_usage_event(
-        db, purpose="translation_inbound", model=model, sdk="google-genai",
-        counts=counts, tenant_id=tenant_id, source_ref=message_id,
-    )
+    if company_key is not None:
+        translated_text, confidence, original_language, flagged_terms = await _company_translate(
+            tenant_id, company_key, prompt, model, purpose="translation_inbound", source_ref=message_id
+        )
+    else:
+        await reset_monthly_if_needed(db, tenant_id)
+        budget_status = await check_budget(db, tenant_id)
+        if budget_status in (BudgetStatus.HARD_STOP, BudgetStatus.NO_BUDGET_ROW):
+            raise BudgetExceededError(budget_status)
 
-    translated_text, confidence, original_language, flagged_terms = _parse_translation_response(
-        response_text
-    )
+        response_text, in_tokens, out_tokens, counts = await _call_gemini(prompt, model)
+        await record_cost(db, tenant_id, in_tokens, out_tokens, model=model)
+        await record_usage_event(
+            db, purpose="translation_inbound", model=model, sdk="google-genai",
+            counts=counts, tenant_id=tenant_id, source_ref=message_id,
+        )
+
+        translated_text, confidence, original_language, flagged_terms = _parse_translation_response(
+            response_text
+        )
 
     # 4. エスカレート: 低確信度 or 長文
     is_long = len(message_text) > _LONG_TEXT_CHARS
@@ -668,8 +788,16 @@ async def translate_inbound(
             "[translator] escalate to %s (conf=%.2f, long=%s): message_id=%s",
             escalation.model, confidence, is_long, message_id,
         )
-        budget_status2 = await check_budget(db, tenant_id)
-        if budget_status2 not in (BudgetStatus.HARD_STOP, BudgetStatus.NO_BUDGET_ROW):
+        if company_key is not None:
+            t2, c2, ol2, ft2 = await _company_translate(
+                tenant_id, company_key,
+                _build_inbound_prompt(message_text, target_language, glossary), escalation.model,
+                purpose="translation_inbound_escalation", source_ref=message_id,
+            )
+            if c2 > confidence:
+                translated_text, confidence, original_language, flagged_terms = t2, c2, ol2, ft2
+                model = escalation.model
+        elif await check_budget(db, tenant_id) not in (BudgetStatus.HARD_STOP, BudgetStatus.NO_BUDGET_ROW):
             prompt2 = _build_inbound_prompt(message_text, target_language, glossary)
             resp2, in2, out2, counts2 = await _call_gemini(prompt2, escalation.model)
             await record_cost(db, tenant_id, in2, out2, model=escalation.model)
@@ -855,23 +983,30 @@ async def generate_outbound_draft(
         )
     else:
         glossary = await load_glossary(db, tenant_id, language_pair="ja->en")
-
-        await reset_monthly_if_needed(db, tenant_id)
-        budget_status = await check_budget(db, tenant_id)
-        if budget_status in (BudgetStatus.HARD_STOP, BudgetStatus.NO_BUDGET_ROW):
-            raise BudgetExceededError(budget_status)
-
+        company_key = await _load_company_key(
+            db, tenant_id, purpose="translation_outbound", model=model, source_ref=source_ref
+        )
         prompt = _build_outbound_prompt(draft_text, target_language, glossary)
-        response_text, in_tokens, out_tokens, counts = await _call_gemini(prompt, model)
-        await record_cost(db, tenant_id, in_tokens, out_tokens, model=model)
-        await record_usage_event(
-            db, purpose="translation_outbound", model=model, sdk="google-genai",
-            counts=counts, tenant_id=tenant_id, source_ref=source_ref,
-        )
+        if company_key is not None:
+            translated_text, confidence, _, flagged_terms = await _company_translate(
+                tenant_id, company_key, prompt, model, purpose="translation_outbound", source_ref=source_ref
+            )
+        else:
+            await reset_monthly_if_needed(db, tenant_id)
+            budget_status = await check_budget(db, tenant_id)
+            if budget_status in (BudgetStatus.HARD_STOP, BudgetStatus.NO_BUDGET_ROW):
+                raise BudgetExceededError(budget_status)
 
-        translated_text, confidence, _, flagged_terms = _parse_translation_response(
-            response_text
-        )
+            response_text, in_tokens, out_tokens, counts = await _call_gemini(prompt, model)
+            await record_cost(db, tenant_id, in_tokens, out_tokens, model=model)
+            await record_usage_event(
+                db, purpose="translation_outbound", model=model, sdk="google-genai",
+                counts=counts, tenant_id=tenant_id, source_ref=source_ref,
+            )
+
+            translated_text, confidence, _, flagged_terms = _parse_translation_response(
+                response_text
+            )
 
     draft_id = await save_outbound_draft(
         db=db,

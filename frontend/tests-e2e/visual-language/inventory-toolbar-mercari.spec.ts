@@ -46,7 +46,7 @@ const SEARCH_WIDTH_RATIO = 0.95;
  * D12: PC の測り方。絶対値は決め打ちしない。
  *   (a) 検索欄の幅はトークン `--field-w-md` の値をその場で読んで突き合わせる
  *   (b) 詳細フィルタのボタン（`inventory-filter-toggle`）はスマホだけに出る＝PC では0個
- *   並びは独自条件（`inventory-custom-condition`）が提供者の後に来ることまで見る
+ *   並びは独自条件（`inventory-custom-condition-button`）が提供者の後に来ることまで見る
  */
 
 /** 文字列中の「(n)」から n を取り出す。無ければ0（design.md 4-5・K4） */
@@ -231,7 +231,7 @@ test.describe("visual-language: 在庫表 PC は上部操作台が今までど�
         "inventory-sort-menu",
         "inventory-condition-filter-button",
         "inventory-supplier-filter-button",
-        "inventory-custom-condition",
+        "inventory-custom-condition-button",
         "inventory-fresh-toggle",
         "inventory-reset-sort",
       ];

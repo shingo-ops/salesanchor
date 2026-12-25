@@ -14,6 +14,9 @@ NOT_READY = "translation_not_ready"
 TOO_LONG = "translation_too_long"
 FAILED = "translation_failed"
 BUDGET_EXCEEDED = "translation_budget_exceeded"
+# 会社が登録した鍵の失敗（docs/handoff/ai-tenant-accounts/design.md §4-3）
+KEY_REJECTED = "translation_key_rejected"
+QUOTA = "translation_quota"
 
 STATUS_BY_CODE: dict[str, int] = {
     BUSY: 503,
@@ -22,6 +25,8 @@ STATUS_BY_CODE: dict[str, int] = {
     TOO_LONG: 413,
     FAILED: 502,
     BUDGET_EXCEEDED: 429,
+    KEY_REJECTED: 503,
+    QUOTA: 503,
 }
 
 # 容器の失敗の理由 → 合図。ここに無い理由は FAILED。
@@ -31,10 +36,14 @@ _CODE_BY_REASON: dict[str, str] = {
     "auth_failed": NOT_READY,
     "not_ready": NOT_READY,
     "too_long": TOO_LONG,
+    "key_rejected": KEY_REJECTED,
+    "quota": QUOTA,
 }
 
 # 使用の記録の error_code にそのまま使う理由。ほかは "other"（値は増やさない）。
 _LEDGER_REASONS = frozenset({"busy", "timeout", "auth_failed", "not_ready", "unreadable", "tool_used"})
+# 理由の名前が記録の値と違うもの（表の値は増やさない）
+_LEDGER_CODE_BY_REASON = {"key_rejected": "auth_failed", "quota": "rate_limited"}
 
 # 裏の和訳を送り直す理由（混み合い・時間切れ・準備前だけ。ログイン切れは送り直さない）
 RETRYABLE_REASONS = frozenset({"busy", "timeout", "not_ready"})
@@ -43,9 +52,11 @@ RETRYABLE_REASONS = frozenset({"busy", "timeout", "not_ready"})
 class TranslationFailure(Exception):
     """翻訳の失敗。reason は容器の失敗の理由（too_long を含む）。code は画面への合図。"""
 
-    def __init__(self, reason: str) -> None:
+    def __init__(self, reason: str, *, ledger_code: str | None = None) -> None:
         self.reason = reason
         self.code = _CODE_BY_REASON.get(reason, FAILED)
+        # 使用の記録の error_code。渡さなければ理由から決める
+        self.ledger_code = ledger_code or ledger_error_code(reason)
         # 裏の和訳で、この失敗の前に保存できた訳の数（message_translator が入れる）
         self.saved_count = 0
         super().__init__(reason)
@@ -60,6 +71,8 @@ class UnsupportedLanguage(ValueError):
 
 
 def ledger_error_code(reason: str) -> str:
+    if reason in _LEDGER_CODE_BY_REASON:
+        return _LEDGER_CODE_BY_REASON[reason]
     return reason if reason in _LEDGER_REASONS else "other"
 
 
@@ -75,7 +88,9 @@ __all__ = [
     "BUDGET_EXCEEDED",
     "BUSY",
     "FAILED",
+    "KEY_REJECTED",
     "NOT_READY",
+    "QUOTA",
     "RETRYABLE_REASONS",
     "STATUS_BY_CODE",
     "TIMEOUT",

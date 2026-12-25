@@ -1,0 +1,41 @@
+/**
+ * SingleSelectMenu — 「1つだけ選ぶ」一覧の金型
+ * ADR-067: 全値は CSS 変数参照のみ（直値禁止）
+ */
+
+.comp-singleselect__menu {
+  display: flex;
+  flex-direction: column;
+  min-width: min(var(--dropdown-min-width), calc(100vw - var(--space-6)));
+  max-height: var(--dropdown-max-h);
+  overflow: auto;
+}
+
+.comp-singleselect__option {
+  display: block;
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  background: transparent;
+  text-align: start;
+  font: inherit;
+  font-size: var(--font-sm);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .comp-singleselect__option:hover {
+    background: var(--bg-hover);
+  }
+}
+
+.comp-singleselect__option:focus-visible {
+  background: var(--bg-subtle);
+}
+
+.comp-singleselect__empty {
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+}

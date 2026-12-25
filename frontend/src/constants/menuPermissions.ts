@@ -39,6 +39,7 @@ export type MenuId =
   | "integrationDhl"
   | "integrationUps"
   | "integrationPaypal"
+  | "integrationAi"
   | "channels"
   | "channelMasters"
   | "dutyRules"
@@ -82,6 +83,7 @@ export const MENUS: Record<MenuId, MenuDef> = {
   integrationDhl: { labelKey: "nav.integrationDhl", anyOf: ["erp.view"] },
   integrationUps: { labelKey: "nav.integrationUps", anyOf: ["erp.view"] },
   integrationPaypal: { labelKey: "nav.integrationPaypal", anyOf: ["erp.view"] },
+  integrationAi: { labelKey: "nav.integrationAi", anyOf: ["erp.view"] },
   channels: { labelKey: "nav.channels", anyOf: ["channels.view"] },
   channelMasters: { labelKey: "nav.channelMasters", anyOf: ["tenant.profile.edit"] },
   dutyRules: { labelKey: "nav.dutyRules", anyOf: ["tenant.profile.edit", "tenant.profile.view"] },
@@ -199,7 +201,7 @@ export const ROLE_ROWS: readonly RoleRowDef[] = [
     id: "erp", section: "data",
     menus: [
       "dataManagement", "integrationGoogleDrive", "integrationFedex",
-      "integrationDhl", "integrationUps", "integrationPaypal",
+      "integrationDhl", "integrationUps", "integrationPaypal", "integrationAi",
     ],
     keys: ["erp.view", "erp.sync"],
   },

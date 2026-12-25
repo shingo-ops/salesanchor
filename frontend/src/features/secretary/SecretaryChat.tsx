@@ -1,5 +1,5 @@
 /**
- * SecretaryChat — 画面の右下の印から開くチャットの窓（ADR-1056 段2・カード B2）
+ * SecretaryChat — チャットの窓。PC はサイドメニューの左下、スマホは右下の印から開く（ADR-1056 段2・カード B2）
  *
  * 出す条件は backend の口と同じ 4 つ（feature・super admin・customers.view・invoices.create）。
  * 会話は useState だけ（保存しない。閉じたら消す）。
@@ -18,7 +18,7 @@ import { Textarea } from "../../components/Textarea";
 import { IconToggleButton } from "../../components/IconToggleButton";
 import { Toggle } from "../../components/Toggle";
 import { LeadChatIcon, SECRETARY_ICONS } from "../../constants/icons";
-import { useSecretaryAccess } from "./useSecretaryAccess";
+import type { SecretaryWindow } from "./useSecretaryWindow";
 import { useSecretaryListen } from "./useSecretaryListen";
 import { useSecretaryVoice } from "./useSecretaryVoice";
 import { SecretaryDraftEvent, type SecretaryDraftEventHandle } from "./SecretaryDraftEvent";
@@ -56,12 +56,12 @@ const VOICE_SEND_SILENCE_MS = 1000;
 
 interface InnerProps {
   isMobile: boolean;
-  onForbidden: () => void;
+  secretary: SecretaryWindow;
 }
 
-function SecretaryChatInner({ isMobile, onForbidden }: InnerProps) {
+function SecretaryChatInner({ isMobile, secretary }: InnerProps) {
   const { t, i18n } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const { open, openWindow, closeWindow, forbid } = secretary;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -120,7 +120,7 @@ function SecretaryChatInner({ isMobile, onForbidden }: InnerProps) {
     heardRef.current = false;
     pendingConfirmRef.current = null;
     settledIds.current.clear();
-    setOpen(false);
+    closeWindow();
     setMessages([]);
     setText("");
     setTooLong(false);
@@ -255,7 +255,7 @@ function SecretaryChatInner({ isMobile, onForbidden }: InnerProps) {
     } catch (err) {
       const kind = classifySecretaryError(err);
       if (kind === "forbidden") {
-        onForbidden();
+        forbid();
         return;
       }
       replaceMessage(pendingId, {
@@ -349,7 +349,7 @@ function SecretaryChatInner({ isMobile, onForbidden }: InnerProps) {
     } catch (err) {
       const kind = classifySecretaryError(err);
       if (kind === "forbidden") {
-        onForbidden();
+        forbid();
         return;
       }
       replaceMessage(pendingId, {
@@ -471,12 +471,9 @@ function SecretaryChatInner({ isMobile, onForbidden }: InnerProps) {
 
   return (
     <>
-      <FloatingActionButton
-        icon={<LeadChatIcon />}
-        label={t("secretary.open")}
-        aboveTabbar={isMobile}
-        onClick={() => setOpen(true)}
-      />
+      {isMobile && (
+        <FloatingActionButton icon={<LeadChatIcon />} label={t("secretary.open")} aboveTabbar onClick={openWindow} />
+      )}
       <Drawer
         open={open}
         onClose={close}
@@ -544,12 +541,7 @@ function SecretaryChatInner({ isMobile, onForbidden }: InnerProps) {
   );
 }
 
-export function SecretaryChat({ isMobile }: { isMobile: boolean }) {
-  const { allowed } = useSecretaryAccess();
-  const [forbidden, setForbidden] = useState(false);
-
-  const visible = allowed && !forbidden;
-
-  if (!visible) return null;
-  return <SecretaryChatInner isMobile={isMobile} onForbidden={() => setForbidden(true)} />;
+export function SecretaryChat({ isMobile, secretary }: InnerProps) {
+  if (!secretary.visible) return null;
+  return <SecretaryChatInner isMobile={isMobile} secretary={secretary} />;
 }

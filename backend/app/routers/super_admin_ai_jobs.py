@@ -45,24 +45,25 @@ HEALTH_TIMEOUT_SECONDS = 2.0
 _SECRETARY_JOB_KEY = "secretary_intent"
 
 # 1つの仕事の使用の記録の集計（purpose＝job_key・今の provider の sdk の集合。design.md §6 の①・§6-1 の数え方）
+# 会社の鍵の行は数えない（1社の鍵が断られただけで全社の担当に「ログイン切れ」が付くため。ai-tenant-accounts §4-5）
 _USAGE_STATS_SQL = """
     SELECT
         (SELECT max(e.occurred_at) FROM public.llm_usage_events e
-          WHERE e.purpose = :job_key AND e.sdk = ANY(:sdks) AND e.outcome = 'ok') AS last_ok_at,
+          WHERE e.purpose = :job_key AND e.sdk = ANY(:sdks) AND e.billed_to <> 'tenant' AND e.outcome = 'ok') AS last_ok_at,
         (SELECT count(*) FROM public.llm_usage_events e
-          WHERE e.purpose = :job_key AND e.sdk = ANY(:sdks) AND e.outcome = 'ok'
+          WHERE e.purpose = :job_key AND e.sdk = ANY(:sdks) AND e.billed_to <> 'tenant' AND e.outcome = 'ok'
             AND e.occurred_at >= now() - interval '24 hours') AS count_24h,
         (SELECT count(*) FROM public.llm_usage_events e
-          WHERE e.purpose = :job_key AND e.sdk = ANY(:sdks) AND e.outcome = 'failed'
+          WHERE e.purpose = :job_key AND e.sdk = ANY(:sdks) AND e.billed_to <> 'tenant' AND e.outcome = 'failed'
             AND e.occurred_at >= now() - interval '24 hours') AS failed_24h,
         (SELECT e.error_code FROM public.llm_usage_events e
-          WHERE e.purpose = :job_key AND e.sdk = ANY(:sdks)
+          WHERE e.purpose = :job_key AND e.sdk = ANY(:sdks) AND e.billed_to <> 'tenant'
           ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1) AS newest_error_code,
         (SELECT e.error_code FROM public.llm_usage_events e
-          WHERE e.purpose = :job_key AND e.sdk = ANY(:sdks) AND e.outcome = 'failed'
+          WHERE e.purpose = :job_key AND e.sdk = ANY(:sdks) AND e.billed_to <> 'tenant' AND e.outcome = 'failed'
           ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1) AS last_error_code,
         (SELECT max(e.occurred_at) FROM public.llm_usage_events e
-          WHERE e.purpose = :job_key AND e.sdk = ANY(:sdks) AND e.outcome = 'failed') AS last_error_at
+          WHERE e.purpose = :job_key AND e.sdk = ANY(:sdks) AND e.billed_to <> 'tenant' AND e.outcome = 'failed') AS last_error_at
 """
 
 
