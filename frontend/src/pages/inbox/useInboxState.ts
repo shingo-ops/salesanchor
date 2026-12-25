@@ -44,7 +44,7 @@ import {
 import type { ConvertAssigneeOption, InboxSettings, LeadDetail, StatusTabKey } from "./inbox.types";
 import { getKarteLayout } from "./karteLayout";
 import { buildReactionCreatePath, buildReactionDeletePath } from "./reactionPaths";
-import { buildRegistrationLinkMessage, type RegistrationLinkType } from "./registrationLinkMessage";
+import { buildRegistrationLinkMessage, type RegistrationLinkInsertResult, type RegistrationLinkType } from "./registrationLinkMessage";
 
 // ---------------------------------------------------------------------------
 // 返却型
@@ -142,7 +142,7 @@ export interface UseInboxStateReturn {
   sendDisabled: boolean;
   canSend: boolean;
   /** カルテで発行したリンクを返信欄へ入れる。入れたら true */
-  insertRegistrationLink: (leadId: number, type: RegistrationLinkType, url: string) => boolean;
+  insertRegistrationLink: (leadId: number, type: RegistrationLinkType, url: string) => RegistrationLinkInsertResult;
   /** 送信前の確認画面（翻訳・送信の確認）が開いているかを知らせる。開いている間はリンクを返信欄へ入れない */
   setOutboundConfirmOpen: (open: boolean) => void;
   discordChannelMissing: boolean;
@@ -833,11 +833,14 @@ export function useInboxState(): UseInboxStateReturn {
 
   // カルテで発行したリンクを返信欄へ入れる（docs/handoff/karte-link-to-composer/design.md §3）。
   // リンクの発行を待つ間に会話や状態が変わるので、判定は ref の最新値で行う。
-  const composerRef = useRef({ leadId: selectedLeadId, ready: false, language: recipientLanguageSetting });
+  const composerRef = useRef({ leadId: selectedLeadId, ready: false, cannotSend: false, language: recipientLanguageSetting });
   useEffect(() => {
+    const loaded = messagesData?.lead?.id === selectedLeadId;
     composerRef.current = {
       leadId: selectedLeadId,
-      ready: canSend && !sending && !attachedFile && messagesData?.lead?.id === selectedLeadId,
+      ready: canSend && !sending && !attachedFile && loaded,
+      // 読み込み前も canSend は偽になる。読み込み済みの時だけ「送れない」と言う
+      cannotSend: loaded && !canSend,
       language: recipientLanguageSetting,
     };
   }, [selectedLeadId, canSend, sending, attachedFile, messagesData, recipientLanguageSetting]);
@@ -848,14 +851,16 @@ export function useInboxState(): UseInboxStateReturn {
     outboundConfirmOpenRef.current = open;
   }, []);
 
-  /** 返信欄に入れたら true。別の人の会話・送れない・送信中・画像あり・確認画面が開いている時は何もせず false。 */
-  const insertRegistrationLink = useCallback((leadId: number, type: RegistrationLinkType, url: string): boolean => {
+  /** 送れない会話は cannot_send、別の人の会話・送信中・画像あり・確認画面が開いている時は not_now を返し、返信欄は変えない。 */
+  const insertRegistrationLink = useCallback((leadId: number, type: RegistrationLinkType, url: string): RegistrationLinkInsertResult => {
     const composer = composerRef.current;
-    if (composer.leadId !== leadId || !composer.ready || outboundConfirmOpenRef.current) return false;
+    if (composer.leadId !== leadId) return "not_now";
+    if (composer.cannotSend) return "cannot_send";
+    if (!composer.ready || outboundConfirmOpenRef.current) return "not_now";
     const message = buildRegistrationLinkMessage(i18n, type, url, composer.language);
     setDraft((prev) => (prev.trim() ? `${prev.trimEnd()}\n\n${message}` : message));
     closeKartePanel();
-    return true;
+    return "inserted";
   }, [i18n, closeKartePanel]);
 
   // 直近の送信が下書き経由だった場合の draft_id。失敗時だけ保持し、再送で同じ紐付けを使う
