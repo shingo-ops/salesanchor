@@ -41,12 +41,13 @@ mode: handoff
 
 | ファイル | 何をする |
 |---|---|
-| `migrations/` の新しい2つ（表・使用の記録の列）と `scripts/run_all_migrations.sh` の末尾の登録 | 設計 §3-1・§3-2。`openai-rest` の CHECK もここで足す |
+| `migrations/` の新しい2つ（表・使用の記録の列）と `scripts/run_all_migrations.sh` の末尾の登録 | 設計 §3-1・§3-2（`openai-rest` は B） |
+| `migrations/20261024_100300_create_ai_cloud_views.sql` | `llm_usage_events.billed_to` の分類の行を、`sdk` の行と同じ形で足すだけ（`backend/tests/ops/test_ai_cloud_views.py` の決まり）。新しい表の `provider` に行が要るかは同じ試験で確かめ、要る時だけ伏せる側で足す |
 | `.github/workflows/migration-test.yml` | 前提の表が足りない時だけ、今ある段の形で足す |
 | backend/app/services/ai_credentials.py（新規） | 設計 §4-1。表に触るのはここだけ |
 | `backend/app/services/gemini_route.py`・`backend/app/services/message_translator.py` | 設計 §4-2 |
-| `backend/app/services/llm_budget.py` | `billed_to` の列と `openai-rest`。会社の鍵の時は費用を空にする |
-| `backend/app/services/translation_errors.py`・`frontend/src/pages/inbox/translationError.ts` | 理由 `key_rejected` だけ足す（`quota` は B） |
+| `backend/app/services/llm_budget.py` | `billed_to` の列。会社の鍵の時は費用を空にする。`USAGE_SDKS`・`USAGE_SDKS_BY_PROVIDER` は変えない（B） |
+| `backend/app/services/translation_errors.py`・`frontend/src/pages/inbox/translationError.ts` | 理由 `key_rejected` と `quota`、使用の記録の値への対応（設計 §4-3） |
 | backend/app/routers/ai_accounts.py（新規）と、口の登録（`backend/app/main.py`） | 設計 §5-3 のうち GET `/integrations/ai` と keys の3つ。chatgpt の口は D |
 | `backend/app/realtime/topics.py` | 書き込みの口の登録 |
 | `backend/app/models.py` | 表と列の写しが要る時だけ |
@@ -64,7 +65,9 @@ mode: handoff
 
 - 会社の鍵を読んだ後に `commit` すると会社の文脈が外れる。鍵は翻訳1回につき1回だけ読み、値を引数で渡す。
 - 「登録が無い」と「見えない」を分ける。文脈が違う時は例外。共通の鍵で動かさない。
-- 会社の鍵で動く時は `ensure_budget_row`・`check_budget`・`record_cost` を呼ばない。`record_usage_event` だけ `billed_to='tenant'` で書く。
+- 会社の鍵で動く時は `reset_monthly_if_needed`・`check_budget`・`record_cost` を呼ばない。使用の記録だけ `billed_to='tenant'` で書く。失敗の時も `record_usage_isolated` で1行書く（設計 §4-2）。
+- 鍵の確かめは設計 §4-1 の4つの結果の表のとおり。全部で20秒まで。場所の理由の 400 は、同じ鍵でもう一方の道を1回試す。
+- 本物の PostgreSQL の試験の準備は、設計「試験の準備」のとおり（migration の一覧と会社の文脈）。
 - 鍵を確かめる間は取引を閉じる。確かめた後に会社の文脈を張り直してから保存する。
 - 鍵の欄の検証エラーは、入力値を含まない決まった文で返す。FastAPI の既定の 422 は入力値を返すので、そのまま使わない。
 - 例外の文・ログに Google の応答の本文も鍵も入れない。鍵の形の確かめは設計 §4-1 のとおり、保存する時と読む時の両方で行う。
@@ -96,9 +99,9 @@ mode: handoff
 
 | 基準 | 検証方法 | 担当 |
 |---|---|---|
-| 設計の A1〜A5・A8〜A10（gemini の分。unknown は D） | 設計の表の検証方法のとおり。1つずつ試験の名前と結果を報告に書く | Sonnet |
+| 設計の A1〜A5（A4b を含む）・A8〜A10（gemini の分。unknown は D） | 設計の表の検証方法のとおり。1つずつ試験の名前と結果を報告に書く | Sonnet |
 | 取り直しと道の切り替えでも会社の鍵だけが使われる | 共通の鍵に目印を入れ、Client に渡った鍵を全部集めて比べる試験 | Sonnet |
-| 画面の状態（自社の鍵・共通の鍵・未登録・権限なし・断られた・届かない）が全部出る | 画面の試験 | Sonnet |
+| 画面の状態（自社の鍵・共通の鍵・権限なし・断られた・モデルを使えない・届かない）が全部出る | 画面の試験 | Sonnet |
 | migration を2回流せる | 2回の結果を報告に書く | Sonnet |
 | 今ある翻訳・秘書・権限表の試験が全部合格 | 試験の結果 | Sonnet |
 | 差分が §2 の範囲だけ | `git diff --stat` を読む | Opus |
