@@ -511,8 +511,8 @@ async def _outside_transaction(db: AsyncSession, tenant_id: int) -> AsyncIterato
     """取引を閉じてから外を呼ぶ。出る時は（失敗でも）会社の文脈を張り直す。"""
     from app.auth.dependencies import reset_tenant_context  # noqa: PLC0415
 
-    await db.commit()
     try:
+        await db.commit()
         yield
     finally:
         await reset_tenant_context(db, tenant_id)
