@@ -131,6 +131,7 @@ import RegisterChangeBillingPage from "./pages/register/RegisterChangeBillingPag
 import { Toaster } from "./components/loading";
 import { AppUpdateNotice } from "./components/AppUpdateNotice";
 import { SecretaryChat } from "./features/secretary/SecretaryChat";
+import { useSecretaryWindow } from "./features/secretary/useSecretaryWindow";
 import "./sidebar.css";
 import "./topbar.css";
 import "./components.css";
@@ -155,10 +156,15 @@ function CompanyIdRedirect() {
  */
 function ShellSwitch() {
   const isMobile = useIsMobile();
+  const secretary = useSecretaryWindow();
   return (
     <>
-      {isMobile ? <MobileShell /> : <DesktopShell />}
-      <SecretaryChat isMobile={isMobile} />
+      {isMobile ? (
+        <MobileShell />
+      ) : (
+        <DesktopShell onOpenSecretary={secretary.visible ? secretary.openWindow : undefined} />
+      )}
+      <SecretaryChat isMobile={isMobile} secretary={secretary} />
     </>
   );
 }

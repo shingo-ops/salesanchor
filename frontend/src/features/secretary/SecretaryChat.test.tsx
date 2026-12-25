@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../i18n";
 import { SecretaryChat } from "./SecretaryChat";
+import { useSecretaryWindow } from "./useSecretaryWindow";
 
 const mock = vi.hoisted(() => ({
   postWithTimeout: vi.fn(),
@@ -96,10 +97,25 @@ const eventReply = {
   candidates: none,
 };
 
+/** App の ShellSwitch と同じつなぎ方。PC はサイドメニューの項目の代わりのボタンで開く */
+function Harness({ isMobile }: { isMobile: boolean }) {
+  const secretary = useSecretaryWindow();
+  return (
+    <>
+      {!isMobile && secretary.visible && (
+        <button type="button" onClick={secretary.openWindow}>
+          {i18n.t("secretary.open")}
+        </button>
+      )}
+      <SecretaryChat isMobile={isMobile} secretary={secretary} />
+    </>
+  );
+}
+
 const renderChat = () =>
   render(
     <MemoryRouter>
-      <SecretaryChat isMobile={false} />
+      <Harness isMobile={false} />
     </MemoryRouter>,
   );
 
@@ -131,6 +147,19 @@ async function decideInvoice() {
 }
 
 describe("SecretaryChat visibility", () => {
+  it("has no floating button on desktop and one on mobile", () => {
+    const desktop = renderChat();
+    expect(document.querySelectorAll(".comp-fab")).toHaveLength(0);
+    desktop.unmount();
+
+    render(
+      <MemoryRouter>
+        <Harness isMobile={true} />
+      </MemoryRouter>,
+    );
+    expect(document.querySelectorAll(".comp-fab")).toHaveLength(1);
+  });
+
   it("shows the button only when the feature and super admin are both on", () => {
     mock.features = new Set();
     const { unmount } = renderChat();
@@ -658,7 +687,7 @@ describe("SecretaryChat listen mark", () => {
   const renderMobile = () =>
     render(
       <MemoryRouter>
-        <SecretaryChat isMobile={true} />
+        <Harness isMobile={true} />
       </MemoryRouter>,
     );
 
