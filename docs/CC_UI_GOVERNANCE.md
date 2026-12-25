@@ -73,7 +73,6 @@ CC（Claude Code）が UI 部品を新設・修正するたびに参照するこ
 | `RemovableChips` | 外せる札を横に並べる（既定は3件まで、残りは「ほか◯件」） | `frontend/src/components/RemovableChips.tsx` |
 | `MultiSelect（layout="picker"）` | 検索つきの複数選択を1行にたたむ（選んだ物が上・決定で閉じる・札つき） | `frontend/src/components/MultiSelect.tsx` |
 | `ChoiceCardGroup（appearance="pill"）` | 丸い小さな選択肢を横に並べて1つ選ぶ（折り返す） | `frontend/src/components/ChoiceCardGroup.tsx` |
-| `SingleSelectMenu` | 押すと下に小さな一覧が開き、1つ押すとすぐ決まる（ボタンの形は MultiSelect と同じ） | `frontend/src/components/SingleSelectMenu.tsx` |
 
 ---
 
