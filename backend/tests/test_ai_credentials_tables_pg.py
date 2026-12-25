@@ -177,8 +177,11 @@ async def test_app_role_cannot_write_other_company(env):
     from sqlalchemy.exc import DBAPIError
 
     s = await env.session(1)
-    with pytest.raises(DBAPIError):
+    with pytest.raises(DBAPIError) as error:
         await s.execute(text(_INSERT_CREDENTIAL), {"t": 4, "k": "cipher-four"})
+    # 権限の不足でも同じ SQLSTATE（42501）になるので、RLS の拒否の文まで見る
+    assert getattr(error.value.orig, "sqlstate", None) == "42501"
+    assert "row-level security" in str(error.value.orig)
 
 
 async def test_table_checks(env):
@@ -192,11 +195,18 @@ async def test_table_checks(env):
         with pytest.raises(IntegrityError):
             await env.run(insert, params)
     await env.run(insert, {"p": "openai", "k": "x"})
-    with pytest.raises(IntegrityError):
-        await env.run("UPDATE public.llm_usage_events SET billed_to = 'x'" " WHERE false") or await env.run(
+    with pytest.raises(IntegrityError, match="llm_usage_events_billed_to_check"):
+        await env.run(
             "INSERT INTO public.llm_usage_events (purpose, model, sdk, billed_to)"
             " VALUES ('translation_inbound', 'm', 'google-genai', 'other')"
         )
+    # 行に当たる UPDATE でも、同じ決まりで断られる
+    await env.run(
+        "INSERT INTO public.llm_usage_events (purpose, model, sdk)"
+        " VALUES ('translation_inbound', 'm', 'google-genai')"
+    )
+    with pytest.raises(IntegrityError, match="llm_usage_events_billed_to_check"):
+        await env.run("UPDATE public.llm_usage_events SET billed_to = 'x' WHERE model = 'm'")
 
 
 async def test_migrations_can_run_twice_with_same_result(env):

@@ -1526,5 +1526,9 @@ run_sql migrations/20261223_100000_create_ai_job_tenant_assignments.sql
 run_sql migrations/20261225_100000_create_tenant_ai_credentials.sql
 run_sql migrations/20261225_100100_add_llm_usage_billed_to.sql
 
+# ADR-1096 便B1: 使用の記録の sdk に openai-rest、選択肢の provider に openai を足し、翻訳の openai の選択肢3件と
+# テナント1・4の印 codex_subscription を入れる（冪等・既にある行は上書きしない・担当の表は変えない）
+run_sql migrations/20261226_100000_add_openai_api_choices.sql
+
 # 実行済みの記録の集計（段5 5-3）。新しい手順は、この集計の行より上（上の run_ の並びの末尾）に足す。
 mr_report_summary
