@@ -1,12 +1,13 @@
 // ADR-1058 段3: secretary-codex。頼みの文を Codex CLI（PO の ChatGPT 月額契約）に 1 回だけ渡し、決まった形の JSON を返す。
 // secretary-agent/server.mjs を写し、呼ぶ所だけ codex に変えた（design.md §5-1）。node の標準だけ。DB・redis を持たない。公開しない。
-// ログは kind・direction・wait_seconds・seconds・code・blocked_by の6欄だけ。標準エラー・利用者の文・訳・auth.json の中身は記録しない。
+// ログは kind・direction・wait_seconds・seconds・code・blocked_by の6欄だけ（会社の番号を受けた頼みは account を足す）。標準エラー・利用者の文・訳・auth.json の中身は記録しない。
 import http from "node:http";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { createAccounts, isTenantId, parseTenantId, peerIs } from "./accounts.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // 指示文と答えの形は secretary-agent のものを同じファイルとして使う（容器では /app に並ぶ。試験では secretary-agent を指す）。
@@ -16,7 +17,14 @@ const TIMEOUT_MS = Number(process.env.CODEX_TIMEOUT_MS || 80000); // 秘書の�
 const INTENT_MAX_WAIT_MS = Number(process.env.INTENT_MAX_WAIT_MS || 45000);
 const TRANSLATE_TIMEOUT_MS = Number(process.env.TRANSLATE_TIMEOUT_MS || 40000);
 const TRANSLATE_MAX_WAIT_SECONDS = 20;
-const QUEUE_MAX = { intent: 2, translate: 5 };
+const QUEUE_MAX = { account: 2, intent: 2, translate: 5 };
+const KILL_WAIT_MS = 3000; // 時間切れで強制終了した後、close を待つ上限（秘書の 80 秒と足しても backend の 85 秒に収まる）
+const ACCOUNT_MAX_WAIT_MS = Number(process.env.ACCOUNT_MAX_WAIT_MS || 90000); // 解除・入れ替えが順番を待つ上限（秘書の1回より長い）
+const LOGIN_START_TIMEOUT_MS = Number(process.env.LOGIN_START_TIMEOUT_MS || 20000);
+const LOGIN_TTL_MS = Number(process.env.LOGIN_TTL_MS || 15 * 60 * 1000);
+// 会社ごとのログインの口（/accounts…）を受ける相手の名前。容器では既定のまま（backend だけ）。
+const ACCOUNTS_CLIENT_HOST = process.env.ACCOUNTS_CLIENT_HOST || "backend";
+const MAX_ACCOUNT_BODY = 1024;
 const CODEX_HOME = process.env.CODEX_HOME || "/home/node/.codex";
 const AUTH_FILE = path.join(CODEX_HOME, "auth.json");
 const MAX_BODY = 16 * 1024;
@@ -29,15 +37,17 @@ JSON.parse(fs.readFileSync(SCHEMA_PATH, "utf8")); // 起動の時に読めるこ
 // 頼みの文の組み立ては secretary-agent/compose.mjs を同じファイルとして使う（ADR-1077 便2a。容器では /app に並ぶ。試験では secretary-agent を指す）。
 const { compose, readAsked, readKarte, readRules } = await import(pathToFileURL(path.join(ASSET_DIR, "compose.mjs")).href);
 
-// 翻訳の指示文と答えの形はこの隣のファイル（起動の時に全部読む。読めなければ起動しない）。
-const readHere = (name) => fs.readFileSync(path.join(HERE, name), "utf8");
+// 翻訳の指示文と答えの形の正本は backend/app/services/translation_prompts/（ADR-1096。容器では /app に並ぶ。試験では正本の置き場を指す）。
+// 起動の時に全部読む。読めなければ起動しない。
+const TRANSLATE_DIR = process.env.TRANSLATE_ASSET_DIR || HERE;
+const readHere = (name) => fs.readFileSync(path.join(TRANSLATE_DIR, name), "utf8");
 const TRANSLATE_PROMPTS = {
   inbound: { ja: readHere("translate-in-ja.txt"), en: readHere("translate-in-en.txt") },
   outbound: { ja: readHere("translate-out-ja.txt"), en: readHere("translate-out-en.txt") },
 };
-const TRANSLATE_SCHEMA_PATH = path.join(HERE, "translate-schema.json");
+const TRANSLATE_SCHEMA_PATH = path.join(TRANSLATE_DIR, "translate-schema.json");
 JSON.parse(readHere("translate-schema.json"));
-const TRANSLATE_FIELDS = new Set(["text", "target_language", "direction", "model", "max_wait_seconds", "glossary", "customer_messages"]);
+const TRANSLATE_FIELDS = new Set(["text", "target_language", "direction", "model", "max_wait_seconds", "glossary", "customer_messages", "tenant_id"]);
 
 // 止め設定（recon §5-2 の手元の試しの18組に、一時 VM で見つけた shell_snapshot を足した19組。card-3e）。web_search の値は引用符ごと渡す（手元の試しと同じ形）。
 const DISABLED_FEATURES = [
@@ -59,7 +69,7 @@ const AUTH_RE = /refresh_token_invalidated|token_revoked|\b401\b/;
 const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 let running = null; // 動いている頼みの種類（intent / translate）。同時 1 本
-const queues = { intent: [], translate: [] }; // 待ちの列（先に来た順）
+const queues = { account: [], intent: [], translate: [] }; // 待ちの列（先に来た順）。account は会社のログインの解除と入れ替え
 
 function send(res, status, obj) {
   const body = JSON.stringify(obj);
@@ -67,7 +77,7 @@ function send(res, status, obj) {
   res.end(body);
 }
 
-function log({ kind, direction, waitSeconds, seconds, code, blockedBy }) {
+function log({ kind, direction, waitSeconds, seconds, code, blockedBy, account }) {
   console.log(JSON.stringify({
     kind,
     direction,
@@ -75,25 +85,29 @@ function log({ kind, direction, waitSeconds, seconds, code, blockedBy }) {
     seconds: Number(seconds.toFixed(2)),
     code,
     blocked_by: blockedBy,
+    account, // 会社の番号を受けた頼みだけ（"tenant" | "shared"）。番号は出さない
   }));
 }
 
 const since = (started) => Number(process.hrtime.bigint() - started) / 1e9;
 
-// 順番を取る。返り値: "ok"（取れた）・"busy"（待てない）・"canceled"（待つ間に頼んだ側が切れた）
-function acquire(kind, maxWaitMs, res) {
+// 順番を取る。返り値: "ok"（取れた）・"busy"（待てない）・"canceled"（待つ間に頼んだ側が切れた・取り消された）
+// res が null の時（ログインの入れ替え・解除）は、頼んだ側の接続に関係なく待つ。
+function acquire(kind, maxWaitMs, res, signal) {
+  if (signal?.aborted) return Promise.resolve("canceled");
   if (running === null) {
     running = kind;
     return Promise.resolve("ok");
   }
   const queue = queues[kind];
   if (maxWaitMs <= 0 || queue.length >= QUEUE_MAX[kind]) return Promise.resolve("busy");
-  if (res.destroyed || !res.socket || res.socket.destroyed) return Promise.resolve("canceled");
+  if (res && (res.destroyed || !res.socket || res.socket.destroyed)) return Promise.resolve("canceled");
   return new Promise((resolve) => {
     let timer;
     const done = (result) => {
       clearTimeout(timer);
-      res.off("close", onClose);
+      res?.off("close", onClose);
+      signal?.removeEventListener("abort", onClose);
       const i = queue.indexOf(waiter);
       if (i !== -1) queue.splice(i, 1);
       resolve(result);
@@ -101,15 +115,16 @@ function acquire(kind, maxWaitMs, res) {
     const onClose = () => done("canceled");
     const waiter = () => done("ok");
     timer = setTimeout(() => done("busy"), maxWaitMs);
-    res.on("close", onClose);
+    res?.on("close", onClose);
+    signal?.addEventListener("abort", onClose);
     queue.push(waiter);
   });
 }
 
-// 順番を返す。待っている秘書を先に通す。
+// 順番を返す。待っているログインの解除・入れ替えを先に、次に秘書を通す。
 function release() {
   running = null;
-  for (const kind of ["intent", "translate"]) {
+  for (const kind of ["account", "intent", "translate"]) {
     const next = queues[kind][0];
     if (next) {
       running = kind;
@@ -134,7 +149,7 @@ async function inTurn(res, kind, direction, maxWaitMs, run) {
   const started = process.hrtime.bigint();
   try {
     const { status, body } = await run(waitSeconds * 1000);
-    log({ ...entry, seconds: since(started), code: status === 200 ? "ok" : body.code });
+    log({ ...entry, seconds: since(started), code: status === 200 ? "ok" : body.code, account: body.account });
     return send(res, status, body);
   } finally {
     release();
@@ -246,7 +261,8 @@ function readTranslate(raw) {
     return null;
   }
   if (!isObject(v) || !Object.keys(v).every((k) => TRANSLATE_FIELDS.has(k))) return null;
-  const { text, target_language, direction, model, max_wait_seconds, glossary = "", customer_messages = [] } = v;
+  const { text, target_language, direction, model, max_wait_seconds, glossary = "", customer_messages = [], tenant_id } = v;
+  if (Object.hasOwn(v, "tenant_id") && !isTenantId(tenant_id)) return null;
   if (typeof text !== "string" || !text.trim()) return null;
   if (target_language !== "ja" && target_language !== "en") return null;
   if (direction !== "inbound" && direction !== "outbound") return null;
@@ -256,19 +272,22 @@ function readTranslate(raw) {
   if (!Array.isArray(customer_messages) || customer_messages.length > 3) return null;
   if (!customer_messages.every((m) => typeof m === "string")) return null;
   if (direction === "inbound" && customer_messages.length > 0) return null;
-  return { text, target_language, direction, model, max_wait_seconds, glossary, customer_messages };
+  return { text, target_language, direction, model, max_wait_seconds, glossary, customer_messages, tenant_id };
 }
 
-// codex を 1 回動かす（秘書と翻訳で同じ）。返り値: { status, body }
-function runCodex({ input, model, schemaPath, timeoutMs, check }) {
+// codex を 1 回動かす（秘書と翻訳で同じ）。home はログインの置き場。返り値: { status, body }
+function runCodex({ input, model, schemaPath, timeoutMs, check, home }) {
   return new Promise((resolve) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sec-"));
     let settled = false;
     let timer;
+    let killTimer;
+    let timedOut = false;
     const finish = (status, body) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(killTimer);
       fs.rmSync(dir, { recursive: true, force: true });
       resolve({ status, body });
     };
@@ -289,7 +308,7 @@ function runCodex({ input, model, schemaPath, timeoutMs, check }) {
       ],
       {
         cwd: dir,
-        env: { PATH: process.env.PATH, CODEX_HOME, HOME: dir }, // 親の環境を丸ごと渡さない
+        env: { PATH: process.env.PATH, CODEX_HOME: home, HOME: dir }, // 親の環境を丸ごと渡さない
         shell: false,
         detached: true, // 時間切れの時に孫の処理ごと止めるため、自分の組を持たせる
         stdio: ["pipe", "pipe", "pipe"],
@@ -301,7 +320,9 @@ function runCodex({ input, model, schemaPath, timeoutMs, check }) {
       } catch {
         // もう終わっている
       }
-      finish(504, { code: "timeout" });
+      // close を待ってから返す（先に返すと、直後の頼みが busy になりうる）
+      timedOut = true;
+      killTimer = setTimeout(() => finish(504, { code: "timeout" }), KILL_WAIT_MS);
     }, timeoutMs);
     let out = "";
     let outSize = 0;
@@ -321,6 +342,9 @@ function runCodex({ input, model, schemaPath, timeoutMs, check }) {
       if (err.length < MAX_STDERR) err += d;
     });
     child.on("error", () => finish(502, { code: "cli_failed" }));
+    child.on("close", () => {
+      if (timedOut) finish(504, { code: "timeout" });
+    });
     child.on("close", (exitCode) => {
       if (settled) return;
       const r = readEvents(out);
@@ -351,10 +375,69 @@ function runCodex({ input, model, schemaPath, timeoutMs, check }) {
   });
 }
 
+const accounts = createAccounts({
+  codexHome: CODEX_HOME,
+  codexArgs: HARDEN,
+  acquire,
+  release,
+  log,
+  startTimeoutMs: LOGIN_START_TIMEOUT_MS,
+  ttlMs: LOGIN_TTL_MS,
+  maxWaitMs: ACCOUNT_MAX_WAIT_MS,
+});
+accounts.cleanupLeftovers();
+
+// 順番を取った後に動かす。会社の番号がある頼みは、この時点で置き場を決め（待つ間の解除・入れ替えに従う）、答えに account を足す。
+async function runFor(tenantId, options) {
+  if (tenantId === undefined) return runCodex({ ...options, home: CODEX_HOME });
+  const { home, account } = accounts.resolveHome(tenantId);
+  if (!home) return { status: 503, body: { code: "not_ready", account } };
+  const { status, body } = await runCodex({ ...options, home });
+  return { status, body: { ...body, account } };
+}
+
+// 本文が tenant_id を持つ頼みか（読めない本文は持たない扱い＝今までと同じ道）
+function namesTenant(raw) {
+  try {
+    const v = JSON.parse(raw);
+    return isObject(v) && Object.hasOwn(v, "tenant_id");
+  } catch {
+    return false;
+  }
+}
+
+// 会社ごとのログインの口（backend からだけ。design.md §5-2）
+async function accountRoute(req, res, url) {
+  if (!(await peerIs(ACCOUNTS_CLIENT_HOST, req.socket.remoteAddress))) return send(res, 403, { code: "forbidden" });
+  if (req.method === "GET" && url.pathname === "/accounts") return send(res, 200, accounts.list());
+  if (req.method === "GET" && url.pathname === "/accounts/login/status") {
+    const values = url.searchParams.getAll("tenant_id");
+    const tenantId = values.length === 1 ? parseTenantId(values[0]) : null;
+    if (tenantId === null) return send(res, 400, { code: "bad_request" });
+    return send(res, 200, accounts.status(tenantId));
+  }
+  const actions = { "/accounts/login/start": "start", "/accounts/login/cancel": "cancel", "/accounts/logout": "logout" };
+  const action = req.method === "POST" && Object.hasOwn(actions, url.pathname) ? actions[url.pathname] : null;
+  if (action === null) return send(res, 404, { code: "not_found" });
+  let v;
+  try {
+    v = JSON.parse(await readBody(req, MAX_ACCOUNT_BODY));
+  } catch (e) {
+    return send(res, e.status || 400, { code: "bad_request" });
+  }
+  if (!isObject(v) || !hasOnly(v, ["tenant_id"]) || !isTenantId(v.tenant_id)) return send(res, 400, { code: "bad_request" });
+  if (action === "cancel") return send(res, 200, await accounts.cancel(v.tenant_id));
+  const { status, body } = await accounts[action](v.tenant_id);
+  return send(res, status, body);
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     if (req.method === "GET" && req.url === "/health") {
       return send(res, 200, health());
+    }
+    if (req.url === "/accounts" || req.url.startsWith("/accounts/") || req.url.startsWith("/accounts?")) {
+      return await accountRoute(req, res, new URL(req.url, "http://localhost"));
     }
     if (req.method === "POST" && req.url === "/intent") {
       let raw;
@@ -363,13 +446,15 @@ const server = http.createServer(async (req, res) => {
       } catch (e) {
         return send(res, e.status || 400, { code: "bad_request" });
       }
-      if (!fs.existsSync(AUTH_FILE)) return send(res, 503, { code: "not_ready" });
-      let text, now, model, rules, karte, asked;
+      const forTenant = namesTenant(raw);
+      if (!forTenant && !fs.existsSync(AUTH_FILE)) return send(res, 503, { code: "not_ready" });
+      let text, now, model, rules, karte, asked, tenantId;
       try {
-        ({ text, now, model, rules, karte, asked } = JSON.parse(raw));
+        ({ text, now, model, rules, karte, asked, tenant_id: tenantId } = JSON.parse(raw));
       } catch {
         return send(res, 400, { code: "bad_request" });
       }
+      if (forTenant && !isTenantId(tenantId)) return send(res, 400, { code: "bad_request" });
       if (typeof text !== "string" || typeof now !== "string" || !text) {
         return send(res, 400, { code: "bad_request" });
       }
@@ -382,7 +467,7 @@ const server = http.createServer(async (req, res) => {
       asked = readAsked(asked);
       if (karte === undefined || asked === undefined) return send(res, 400, { code: "bad_request" });
       return await inTurn(res, "intent", null, INTENT_MAX_WAIT_MS, (waitedMs) =>
-        runCodex({
+        runFor(forTenant ? tenantId : undefined, {
           input: compose(PROMPT, now, text, rules, karte, asked),
           model,
           schemaPath: SCHEMA_PATH,
@@ -398,11 +483,11 @@ const server = http.createServer(async (req, res) => {
       } catch (e) {
         return send(res, e.status || 400, { code: "bad_request" });
       }
-      if (!fs.existsSync(AUTH_FILE)) return send(res, 503, { code: "not_ready" });
+      if (!namesTenant(raw) && !fs.existsSync(AUTH_FILE)) return send(res, 503, { code: "not_ready" });
       const asked = readTranslate(raw);
       if (asked === null) return send(res, 400, { code: "bad_request" });
       return await inTurn(res, "translate", asked.direction, asked.max_wait_seconds * 1000, () =>
-        runCodex({
+        runFor(asked.tenant_id, {
           input: composeTranslation(asked),
           model: asked.model,
           schemaPath: TRANSLATE_SCHEMA_PATH,
