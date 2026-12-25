@@ -76,6 +76,7 @@ export default function ManagementCenterPage() {
         { to: "integrations/dhl",          labelKey: "nav.integrationDhl",         visible: can("integrationDhl") },
         { to: "integrations/ups",          labelKey: "nav.integrationUps",         visible: can("integrationUps") },
         { to: "integrations/paypal",       labelKey: "nav.integrationPaypal",      visible: can("integrationPaypal") },
+        { to: "integrations/ai",           labelKey: "nav.integrationAi",          visible: can("integrationAi") },
         { to: "discord-config",     labelKey: "nav.discordConfig",
           visible: can("discordConfig") },
         { to: "discord-announce",   labelKey: "nav.discordAnnounce",
