@@ -43,11 +43,11 @@ mode: handoff
 | ファイル | 何をする |
 |---|---|
 | `secretary-codex/server.mjs` | `POST /translate`・順番待ち・記録の6欄 |
-| `secretary-codex/translate-in-ja.txt`（新規） | 受信→日本語の指示文 |
-| `secretary-codex/translate-in-en.txt`（新規） | 受信→英語の指示文 |
-| `secretary-codex/translate-out-en.txt`（新規） | 送信→英語の指示文 |
-| `secretary-codex/translate-out-ja.txt`（新規） | 送信→日本語の指示文 |
-| `secretary-codex/translate-schema.json`（新規） | 翻訳の答えの形 |
+| `backend/app/services/translation_prompts/translate-in-ja.txt`（新規） | 受信→日本語の指示文 |
+| `backend/app/services/translation_prompts/translate-in-en.txt`（新規） | 受信→英語の指示文 |
+| `backend/app/services/translation_prompts/translate-out-en.txt`（新規） | 送信→英語の指示文 |
+| `backend/app/services/translation_prompts/translate-out-ja.txt`（新規） | 送信→日本語の指示文 |
+| `backend/app/services/translation_prompts/translate-schema.json`（新規） | 翻訳の答えの形 |
 | `secretary-codex/server.test.mjs` | (12) と (14) の書き換えと、試験の追加（§3-6） |
 | `secretary-codex/Dockerfile` | COPY に新しい5つを足す。コメントの「5つ」を「10」に直す |
 | `secretary-codex/Dockerfile.dockerignore` | 許す一覧に新しい5つを足す。コメントの数を直す |
@@ -99,7 +99,7 @@ mode: handoff
 
 ### 3-2. 答えの形
 
-`secretary-codex/translate-schema.json` は次の中身と同じ意味にする。
+`backend/app/services/translation_prompts/translate-schema.json` は次の中身と同じ意味にする。
 
 ```json
 {
@@ -254,7 +254,7 @@ mode: handoff
     期待する出力: 2つの文書。この2つの出力は報告に写さない。
 
 手順4 §3-1・§3-2 のファイルを作り、指紋を比べる
-    cd 作業場所 && sha256sum secretary-codex/translate-in-ja.txt secretary-codex/translate-in-en.txt secretary-codex/translate-out-en.txt secretary-codex/translate-out-ja.txt
+    cd 作業場所 && sha256sum backend/app/services/translation_prompts/translate-in-ja.txt backend/app/services/translation_prompts/translate-in-en.txt backend/app/services/translation_prompts/translate-out-en.txt backend/app/services/translation_prompts/translate-out-ja.txt
     期待する出力: §3-1 の表と同じ4つの値。
 
 手順5 §3-3〜§3-7 を作り、試験を流す

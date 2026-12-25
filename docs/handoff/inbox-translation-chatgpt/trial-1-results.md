@@ -61,7 +61,7 @@ mode: handoff
 
 ### 採用した指示文（英訳・版5）
 
-`secretary-codex/translate-out-en.txt` の完成形。35行。最後の `Japanese message to translate:` の行の後に改行が1つある。sha256 は `7bcdcd0a2b6b7eeb1319838557a8aae2a537917cde358feec42efbd959e66134`。
+`backend/app/services/translation_prompts/translate-out-en.txt` の完成形。35行。最後の `Japanese message to translate:` の行の後に改行が1つある。sha256 は `7bcdcd0a2b6b7eeb1319838557a8aae2a537917cde358feec42efbd959e66134`。
 
 ```text
 あなたは世界を股にかける翻訳家である。トレカが趣味で、ポケモンとワンピースの翻訳にかけては右に出るものがいない。日本人と海外のTCGサプライヤーとの架け橋になる翻訳を作成してくれ。
