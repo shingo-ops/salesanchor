@@ -63,8 +63,11 @@ def reset_state() -> None:
     _sticky["until"] = 0.0
 
 
-def build_client(route: str):
-    """google.genai.Client を道に合わせて生成して返す。"""
+def build_client(route: str, api_key: str | None = None):
+    """google.genai.Client を道に合わせて生成して返す。
+
+    api_key（会社の鍵）を渡すとそれを使う。渡さなければ環境変数の共通の鍵。
+    """
     try:
         from google import genai  # type: ignore[import-untyped]
         from google.genai import types as _types
@@ -72,7 +75,8 @@ def build_client(route: str):
         raise RuntimeError(
             "google-genai がインストールされていません: pip install google-genai"
         ) from exc
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if api_key is None:
+        api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError(
             "GEMINI_API_KEY が未設定です。Gemini 抽出は実行できません。"
@@ -204,10 +208,18 @@ def generate_content_routed(client, *, model, contents, config):
         return response
 
 
-async def agenerate_content_routed(*, model, contents, config):
-    """非同期。切り替えの決まりは同期と同じ。"""
+def _client_for(route: str, api_key: str | None):
+    return build_client(route) if api_key is None else build_client(route, api_key)
+
+
+async def agenerate_content_routed(*, model, contents, config, api_key: str | None = None):
+    """非同期。切り替えの決まりは同期と同じ。
+
+    api_key（会社の鍵）は初めの道と切り替え先の道の両方に渡す。その時の切り替えのログは
+    例外の種類と状態の番号だけにする（応答の文に鍵や本文が入りうるため）。
+    """
     route = first_route()
-    client = build_client(route)
+    client = _client_for(route, api_key)
     try:
         return await client.aio.models.generate_content(
             model=model, contents=contents, config=config
@@ -216,11 +228,14 @@ async def agenerate_content_routed(*, model, contents, config):
         if not should_switch(exc):
             raise
         to = other_route(route)
-        logger.warning(
-            "[gemini_route] 道を切り替えます: %s -> %s 理由=%s", route, to, failure_reason(exc)
+        reason = (
+            failure_reason(exc)
+            if api_key is None
+            else f"{type(exc).__name__} {getattr(exc, 'code', None)}"
         )
+        logger.warning("[gemini_route] 道を切り替えます: %s -> %s 理由=%s", route, to, reason)
         # Client は消えると __del__ で接続を閉じる（google-genai）。呼び出しが終わるまで変数に持つ
-        other = build_client(to)
+        other = _client_for(to, api_key)
         response = await other.aio.models.generate_content(
             model=model, contents=contents, config=config
         )
