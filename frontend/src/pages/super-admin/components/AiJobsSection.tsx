@@ -27,7 +27,8 @@ interface AiJob {
   provider: string;
   model: string;
   choice_id: number;
-  choices: AiChoice[];
+  /** 古い backend の答えには無いことがある */
+  choices?: AiChoice[];
   login_ok: boolean;
   login_reason: string | null;
   last_ok_at: string | null;
@@ -49,8 +50,9 @@ interface AiTenantTranslation {
   tenant_name: string;
   provider: string;
   uses_global: boolean;
-  account: string;
-  choices: AiTenantChoice[];
+  /** account・choices は古い backend の答えには無いことがある */
+  account?: string;
+  choices?: AiTenantChoice[];
   models: AiProviderModel[];
   login_ok: boolean | null;
   login_reason: string | null;
@@ -325,7 +327,7 @@ export function AiJobsSection({ t }: AiJobsSectionProps) {
       key: "account",
       header: t("analysisRules.dashboard.aiJobs.colAccount"),
       ellipsis: true,
-      renderCell: (row) => accountLabel(row.account, t),
+      renderCell: (row) => (row.account ? accountLabel(row.account, t) : t("analysisRules.dashboard.aiJobs.none")),
     },
     {
       key: "login_ok",
@@ -390,8 +392,8 @@ export function AiJobsSection({ t }: AiJobsSectionProps) {
     { key: "changed_by_name", header: t("analysisRules.dashboard.aiJobs.colChangedBy"), renderCell: (row) => changedByLabel(row, t) },
   ];
 
-  const current = editing?.choices.find((c) => c.choice_id === editing.choice_id) ?? null;
-  const target = editing?.choices.find((c) => String(c.choice_id) === selected) ?? null;
+  const current = editing?.choices?.find((c) => c.choice_id === editing.choice_id) ?? null;
+  const target = editing?.choices?.find((c) => String(c.choice_id) === selected) ?? null;
 
   return (
     <div className="analysis-dashboard-existing-section">
@@ -446,7 +448,7 @@ export function AiJobsSection({ t }: AiJobsSectionProps) {
         {editing && step === "select" && (
           <Select
             label={t("analysisRules.dashboard.aiJobs.selectLabel")}
-            options={editing.choices.map((c) => ({ value: String(c.choice_id), label: choiceLabel(c, t) }))}
+            options={(editing.choices ?? []).map((c) => ({ value: String(c.choice_id), label: choiceLabel(c, t) }))}
             value={selected}
             onChange={(e) => setSelected(e.target.value)}
             fullWidth
@@ -486,7 +488,7 @@ export function AiJobsSection({ t }: AiJobsSectionProps) {
         {switching && (
           <Select
             label={t("analysisRules.dashboard.aiJobs.selectTenantAi")}
-            options={switching.choices.map((c) => tenantChoiceOption(c, t))}
+            options={(switching.choices ?? []).map((c) => tenantChoiceOption(c, t))}
             value={switchTo}
             onChange={(e) => setSwitchTo(e.target.value)}
             fullWidth

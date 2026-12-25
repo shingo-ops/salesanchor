@@ -136,3 +136,25 @@ B の報告
 DONE
 
 報告おわり
+
+## 追記: B2 直し（枝 `release/ai-tenant-accounts-b2-fix`）
+
+直し:
+
+1. `backend/app/routers/super_admin_ai_jobs.py` の `put_ai_tenant_translation`: 例外の節を `AiJobNotFound`・`AiChoiceMismatch`・`AiSwitchNotAllowed`・その他の `Exception` に分けた。どの節も rollback → `reset_operator_context` の順（小さな関数 `_discard_switch`）。状態番号と code は同じ。見張りの試験は変えていない。
+2. `frontend/src/pages/super-admin/components/AiJobsSection.tsx`: 答えに `choices` が無い時は空の選択肢、`account` が無い時は `aiJobs.none`。新しい文・色・部品は足していない。試験を1つ足した。
+
+試験の結果:
+
+| 試験 | 合格 | 不合格 | 飛ばし |
+|---|---|---|---|
+| test_no_exception_text_in_http_detail.py・test_super_admin_ai_jobs.py・test_translation_tenant_assignment_pg.py | 93 | 0 | 0 |
+| 画面 `vitest --project unit`（AiJobsSection・AiAccountsPage） | 30 | 0 | 0 |
+| `npx tsc -b`（`npm run generate:api-types` の後） | 通過 | — | — |
+| `npm run check:all` | 終了 0（lint は error 0・警告 58） | — | — |
+
+注:
+
+- 裏側は3ファイルだけを流した。そのため pytest は「カバレッジ 60% 未満」の表示を出した（試験の失敗ではない）。
+- `npx tsc -b` は、型ファイルの生成前は `../../api/generated/schema` が無くて失敗した。生成後に通過した。
+- CI は実行していない（PR 本文・マージ・本番・DB には触っていない）。

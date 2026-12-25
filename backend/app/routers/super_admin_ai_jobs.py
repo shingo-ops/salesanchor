@@ -400,6 +400,12 @@ async def get_ai_job_history(
     )
 
 
+async def _discard_switch(db: AsyncSession) -> None:
+    """切り替えに失敗した時の後始末。先に取引を戻し、次に運営の文脈を外す。"""
+    await db.rollback()
+    await reset_operator_context(db)
+
+
 @router.put("/super-admin/ai-jobs/tenants/{tenant_id}", response_model=AiTenantTranslationOut)
 async def put_ai_tenant_translation(
     tenant_id: int,
@@ -415,15 +421,17 @@ async def put_ai_tenant_translation(
         # 運営の文脈は確定の前に外す（確定の後は同じ接続が来るとは限らない）
         await reset_operator_context(db)
         await db.commit()
-    except Exception as exc:
-        await db.rollback()
-        await reset_operator_context(db)
-        if isinstance(exc, AiJobNotFound):
-            raise HTTPException(status_code=404, detail={"code": "not_found"}) from None
-        if isinstance(exc, AiChoiceMismatch):
-            raise HTTPException(status_code=422, detail={"code": "choice_mismatch"}) from None
-        if isinstance(exc, AiSwitchNotAllowed):
-            raise HTTPException(status_code=409, detail={"code": exc.code}) from None
+    except AiJobNotFound:
+        await _discard_switch(db)
+        raise HTTPException(status_code=404, detail={"code": "not_found"}) from None
+    except AiChoiceMismatch:
+        await _discard_switch(db)
+        raise HTTPException(status_code=422, detail={"code": "choice_mismatch"}) from None
+    except AiSwitchNotAllowed as exc:
+        await _discard_switch(db)
+        raise HTTPException(status_code=409, detail={"code": exc.code}) from None
+    except Exception:
+        await _discard_switch(db)
         raise
     await set_operator_context(db)
     try:

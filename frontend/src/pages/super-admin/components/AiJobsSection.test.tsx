@@ -286,6 +286,23 @@ describe("AiJobsSection", () => {
     expect(screen.getByText(L("companyId", { id: 9 }))).toBeTruthy();
   });
 
+  it("does not crash when the answer has no choices or account (older backend)", async () => {
+    mockGets(
+      JOB_KEYS.map((k) => job(k, { choices: undefined })),
+      [tenant(1, "gemini", { choices: undefined, account: undefined })],
+    );
+    view();
+    await screen.findByText("Company 1");
+    expect(within(tenantRow("Company 1")).getAllByRole("cell")[2].textContent).toBe(L("none"));
+    fireEvent.click(screen.getByRole("button", { name: L("change") }));
+    const jobDialog = await screen.findByRole("dialog");
+    expect(within(jobDialog).queryAllByRole("option")).toHaveLength(0);
+    fireEvent.click(within(jobDialog).getByRole("button", { name: L("cancel") }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const tenantDialog = await openTenantDialog();
+    expect(within(tenantDialog).queryAllByRole("option")).toHaveLength(0);
+  });
+
   it("has ja and en keys for the merged column labels", () => {
     const keys = ["colAiModel", "col24h", "count24h"].map((k) => `analysisRules.dashboard.aiJobs.${k}`);
     for (const lng of ["ja", "en"]) {
