@@ -76,6 +76,7 @@ import GoogleDriveIntegrationPage from "./pages/integrations/GoogleDriveIntegrat
 import CarrierIntegrationPage from "./pages/integrations/CarrierIntegrationPage";
 import CarrierSetupGuidePage from "./pages/integrations/CarrierSetupGuidePage";
 import PaypalIntegrationPage from "./pages/integrations/PaypalIntegrationPage";
+import AiAccountsPage from "./pages/integrations/AiAccountsPage";
 // ADR-021 Phase 5 / Sprint 5: 担当者報酬計算 MVP
 import CommissionSettingsPage from "./pages/commission-settings/CommissionSettingsPage";
 import InventoryVisibilityPage from "./pages/admin/InventoryVisibilityPage";
@@ -450,6 +451,7 @@ function App() {
                       <Route path="integrations/dhl"          element={<CarrierIntegrationPage carrier="dhl" />} />
                       <Route path="integrations/ups"          element={<CarrierIntegrationPage carrier="ups" />} />
                       <Route path="integrations/paypal"       element={<PaypalIntegrationPage />} />
+                      <Route path="integrations/ai"           element={<AiAccountsPage />} />
                       <Route path="notifications"       element={<NotificationsPage />} />
                       <Route path="reports"             element={<StaffReportsPage />} />
                     </Route>
