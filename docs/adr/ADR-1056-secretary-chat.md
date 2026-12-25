@@ -39,7 +39,7 @@
 
 ## Scope
 
-- Included: 右下の印とチャットの窓（金型 `FloatingActionButton`・`ChatBubble` の登録を含む）、`POST /api/v1/assistant/messages`、名前探しの service、容器 `secretary-agent`、compose・deploy.yml、`tenant_features` の行（第1段はテナント 4 の 1 行）を入れる migration、i18n、試験
+- Included: 秘書の印（PC はサイドメニューの左下、スマホは右下。PO 決定 2026-12-25・docs/handoff/secretary-sidebar-entry/design.md）とチャットの窓（金型 `FloatingActionButton`・`ChatBubble` の登録を含む）、`POST /api/v1/assistant/messages`、名前探しの service、容器 `secretary-agent`、compose・deploy.yml、`tenant_features` の行（第1段はテナント 4 の 1 行）を入れる migration、i18n、試験
 - Excluded: 請求書・予定そのものの作りの変更、今あるデータを直す頼み（第2段）、Codex・Grok（第1段の合格後に 1 つずつ）、使う人を広げる権限キー、`llm_usage_events` の変更
 
 ## 戻し方
