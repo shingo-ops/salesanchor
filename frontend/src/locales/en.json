@@ -703,7 +703,10 @@
     "chatgptRemoving": "Removing. It may wait in line for up to about 2 minutes",
     "chatgptRemoved": "The registration was removed",
     "chatgptBusy": "The service is busy, so it could not be removed. Wait a moment and try again",
-    "chatgptTimeout": "No reply was received for the removal. Check the status above and try again if it is still registered"
+    "chatgptTimeout": "No reply was received for the removal. Check the status above and try again if it is still registered",
+    "chatgptStartTimeout": "No reply was received for starting the login. Wait a moment and try again",
+    "chatgptCheckTimeout": "Checking the status is taking a while. It is being checked again automatically",
+    "chatgptCancelTimeout": "No reply was received for the cancellation. Please cancel again"
   },
   "paypalIntegration": {
     "subtitle": "Register your PayPal API credentials and run a connection test.",

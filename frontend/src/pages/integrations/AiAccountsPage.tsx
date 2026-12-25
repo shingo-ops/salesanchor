@@ -116,8 +116,9 @@ function errorKeyOf(err: unknown): string {
   return code && code in ERROR_KEYS ? ERROR_KEYS[code] : "common.operationError";
 }
 
-function chatgptErrorKeyOf(err: unknown): string {
-  if (err instanceof Error && err.name === "AbortError") return "aiAccounts.chatgptTimeout";
+/** timeoutKey は画面側の時間切れ（AbortError）の時の文。操作ごとに違う */
+function chatgptErrorKeyOf(err: unknown, timeoutKey: string): string {
+  if (err instanceof Error && err.name === "AbortError") return timeoutKey;
   const code = codeOf(err);
   return code && code in CHATGPT_ERROR_KEYS ? CHATGPT_ERROR_KEYS[code] : "common.operationError";
 }
@@ -305,7 +306,7 @@ function ChatgptCard({ status, canManage }: { status: ChatgptStatus; canManage: 
         }
       } catch (e) {
         if (stopped) return;
-        setPollErrorKey(chatgptErrorKeyOf(e));
+        setPollErrorKey(chatgptErrorKeyOf(e, "aiAccounts.chatgptCheckTimeout"));
       }
       timer = window.setTimeout(check, POLL_MS);
     };
@@ -325,6 +326,13 @@ function ChatgptCard({ status, canManage }: { status: ChatgptStatus; canManage: 
 
   const cancelRequest = () => api.post<{ status: LoginState }>(`${LOGIN_PATH}/cancel`, {});
 
+  /** 自社の手続きが進行中か。読めない時は false */
+  const isLoginPending = () =>
+    api.get<{ status: LoginState }>(LOGIN_PATH).then(
+      (answer) => answer.status === "pending",
+      () => false,
+    );
+
   const start = async () => {
     setBusy("start");
     setErrorKey(null);
@@ -342,7 +350,12 @@ function ChatgptCard({ status, canManage }: { status: ChatgptStatus; canManage: 
       setAttempt({ ...answer, deadline: startedAt + answer.expires_in_seconds * 1000 });
       setPending(true);
     } catch (e) {
-      setErrorKey(chatgptErrorKeyOf(e));
+      // 返事だけが届かなかった時と 409 は、自社の手続きが進行中のことがある。その時は取り消せる形にする
+      if ((!(e instanceof ApiError) || e.status === 409) && (await isLoginPending())) {
+        setPending(true);
+        return;
+      }
+      setErrorKey(chatgptErrorKeyOf(e, "aiAccounts.chatgptStartTimeout"));
     } finally {
       setBusy(null);
     }
@@ -361,7 +374,7 @@ function ChatgptCard({ status, canManage }: { status: ChatgptStatus; canManage: 
       else setNoticeKey("aiAccounts.chatgptCanceled");
     } catch (e) {
       setPending(true);
-      setErrorKey(chatgptErrorKeyOf(e));
+      setErrorKey(chatgptErrorKeyOf(e, "aiAccounts.chatgptCancelTimeout"));
     } finally {
       await reload();
       setBusy(null);
@@ -377,7 +390,7 @@ function ChatgptCard({ status, canManage }: { status: ChatgptStatus; canManage: 
       await api.delete(CHATGPT_PATH, LOGOUT_TIMEOUT_MS);
       setNoticeKey("aiAccounts.chatgptRemoved");
     } catch (e) {
-      setErrorKey(chatgptErrorKeyOf(e));
+      setErrorKey(chatgptErrorKeyOf(e, "aiAccounts.chatgptTimeout"));
     } finally {
       // 途中で切れても実物を読み直して出す
       await reload();

@@ -450,6 +450,59 @@ async def test_chatgpt_company_is_not_ready_when_container_is_down(wired, monkey
     assert (row["login_ok"], row["login_reason"]) == (False, "not_ready")
 
 
+def _wire_accounts(monkeypatch, tenants, accounts, health):
+    monkeypatch.setattr(mod, "list_tenant_translations", AsyncMock(return_value=[_tenant(i, "codex") for i in tenants]))
+    monkeypatch.setattr(mod, "_secretary_health", AsyncMock(return_value=health))
+    monkeypatch.setattr(
+        mod.codex_agent, "call_accounts", AsyncMock(return_value=(200, {"accounts": accounts}))
+    )
+
+
+def _login_of(row: dict) -> tuple:
+    at = row["login_refreshed_at"]
+    return (row["login_ok"], row["login_reason"], at and datetime.fromisoformat(at.replace("Z", "+00:00")))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("shared_health", "shared_login"),
+    [
+        (
+            {"ready": True, "last_refresh": "2026-11-11T00:00:00Z"},
+            (True, None, datetime(2026, 11, 11, tzinfo=timezone.utc)),
+        ),
+        ({"ready": False, "last_refresh": None}, (False, "not_ready", None)),
+    ],
+)
+async def test_registered_company_shows_its_own_login(wired, monkeypatch, shared_health, shared_login):
+    own_at = "2026-12-20T00:00:00Z"
+    _wire_accounts(
+        monkeypatch,
+        (1, 2, 4),
+        [
+            {"tenant_id": 1, "ready": True, "last_refresh": own_at},
+            {"tenant_id": 2, "ready": False, "last_refresh": own_at},
+        ],
+        shared_health,
+    )
+    r = await _get_jobs()
+    assert r.status_code == 200, r.text
+    tenants = {t["tenant_id"]: t for t in r.json()["tenants"]}
+    assert _login_of(tenants[1]) == (True, None, datetime(2026, 12, 20, tzinfo=timezone.utc))
+    assert _login_of(tenants[2]) == (False, "not_ready", None)
+    assert _login_of(tenants[4]) == shared_login
+
+
+@pytest.mark.asyncio
+async def test_registered_company_keeps_auth_failed_first(wired, monkeypatch):
+    _wire_accounts(monkeypatch, (1,), [{"tenant_id": 1, "ready": False}], {"ready": True, "last_refresh": None})
+    monkeypatch.setattr(
+        mod, "_tenant_usage_stats", AsyncMock(return_value=_tenant_stats(newest_error_code="auth_failed"))
+    )
+    r = await _get_jobs()
+    assert _login_of(r.json()["tenants"][0]) == (False, "auth_failed", None)
+
+
 @pytest.mark.asyncio
 async def test_tenant_switch_commits_and_returns_row(wired, monkeypatch):
     change = AsyncMock(return_value=True)
