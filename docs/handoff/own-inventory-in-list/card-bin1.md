@@ -17,7 +17,7 @@
 3. `scripts/run_all_migrations.sh`（登録の行だけ）
 4. `backend/app/services/tenant.py`（own_inventory の表だけ）
 5. `migrations/20261024_100300_create_ai_cloud_views.sql`（分類1行と行数の注記）
-6. `docs/handoff/cloud-case-ai/stage1-column-class.tsv`（分類1行）
+6. `docs/handoff/cloud-case-ai/stage1-column-class.tsv`（分類1行）・`scripts/migration-guard/reference-allowlist.tsv`（20261024_100300 の1行だけ）
 7. `backend/app/services/inventory_sources.py`（新規）
 8. `backend/app/services/tcg_result_order.py`
 9. `backend/app/routers/inventory_offers.py`
@@ -44,6 +44,7 @@
 - `run_all_migrations.sh` は末尾の並び（`mr_report_summary` の上）に、20261223_143700 と同じ書き方で足す。
 - `tenant.py` は `reserved_qty` などと同じ表の中に、同じ列・同じ制約の名前で足す（`note_en` の後）。索引の後に、`own_inventory` の表と `source_kind` の列の COMMENT も移行と同じ文で足す。
 - 分類は `('tenant_*','own_inventory',ARRAY['source_kind'],'allow','値の決まり chk_own_inventory_source_kind で値が限られる')`。行数は 1176 → 1177（注記と試験の両方）。tsv も同じ形で足す。
+- `20261024_100300` を書き終えた後、`reference-allowlist.tsv` のその行の sha256 を新しい中身の値に直す。同じ行の decision_ref の末尾に ` / own-inventory-in-list card-bin1（分類1行追加: own_inventory.source_kind）` を足す。直さないと CI の Migration Guard（確認8と全件走査）が落ちる。
 
 ### 2-2. 自社の行（`inventory_sources.py`）
 
@@ -93,6 +94,7 @@
 - `max_age_hours` が None のとき、即返すのをやめ、配信行を0件にして（age_condition に ` AND FALSE`）自社の行だけ返す。`window_hours` は None のまま。設定が None でも 500 にしない。
 - `_build_view_filters`: `supplier_ids` の CSV に `own` があれば自社の行も通す。`own` だけなら自社だけ。整数も `own` も無ければ今と同じ扱い。`hide_supplier_ids` は `(d.supplier_id IS NULL OR …)` の形にせず、`d.source_kind = 'A_own' OR 今の条件` とする。どちらの条件も OR を含むので、全体を必ず `( … )` で囲む（条件どうしは AND でつなぐため、囲まないとほかの絞り込みが効かなくなる）。形は、`own` だけ `(d.source_kind = 'A_own')`、`own` と仕入元の番号 `(d.source_kind = 'A_own' OR 今の条件)`、隠す側 `(d.source_kind = 'A_own' OR 今の条件)`。own_select 無しで `_build_view_filters` を使う今の試験の期待が変わる所は、`own_enabled: bool = False` の引数で分け、受け口だけ True を渡す。
 - 行を返す形: `source_kind: Literal["A_own","B_feed"]`、`own_inventory_id: int | None`。`supplier_id`・`unit_price`・`offered_at`・`posted_at` を空にできる型にする。自社の行の単価が NULL なら None。仕入元の行の値は今と同じ。
+- 形態（unit）で絞ると自社の行は出ない。自社在庫は形態を持たないため（design §4）。
 - 候補の suppliers は supplier_id が None の行を除く。分類と状態の候補には自社の行も入れる。
 
 ### 2-4. 合図
@@ -104,7 +106,7 @@
 
 - 提供者の列: `source_kind === "A_own"` なら `<Badge variant="info" size="sm">` で `t("inventory.ownInventory")`。時刻は出さない。単価が null なら「-」（今ある空の表し方があればそれを使う）。スマホのボタンの列（`buildInventoryRawTextColumn`）は自社の行でも同じボタンを出し、押すと同じ `onOpen` で開く。自社の行の `aria-label` は `t("inventory.ownRowOpenButton")`、絵は今ある `PAGE_ICONS.inventory`。仕入元の行は今のまま。
 - 提供者の絞り込み: PC とスマホに渡す選択肢の先頭に `{ value: "own", label: t("inventory.ownInventory") }`。共有の条件を作る2か所には、今までの仕入元だけの選択肢を渡す。
-- `InventoryRowDrawer`: 自社の行なら最初に `OwnInventoryRowPane` を返す（super admin も同じ）。中身は Drawer・Stack・ReadOnlyField・LoadingBlock・Callout だけで組み、値は `useApiQuery` で `GET /own-inventory/{id}` から読む。項目は商品・状態・在庫数・引当済み・利用可能数・単価・備考。ラベルは今ある `ownInventory.*` の鍵を使い、無いものだけ足す。404 は新しい鍵 `inventory.ownRowNotFound`、ほかの失敗は `inventory.ownRowLoadError`（文は design §5 の表）。
+- `InventoryRowDrawer`: 自社の行なら最初に `OwnInventoryRowPane` を返す（super admin も同じ）。中身は Drawer・Stack・ReadOnlyField・LoadingBlock・Callout だけで組み、値は `useApiQuery` で `GET /own-inventory/{id}` から読む。Drawer の `title` は `t("inventory.ownInventory")`。項目とラベルの鍵は順に、商品 `ownInventory.col.product`、状態 `ownInventory.col.condition`、在庫数 `ownInventory.physicalQty`、引当済み `ownInventory.reservedQty`、利用可能数 `ownInventory.availableQty`、単価 `ownInventory.col.unitPrice`、備考 `ownInventory.noteJa`。どれも今ある鍵で、ラベルの鍵は新しく足さない。404 は新しい鍵 `inventory.ownRowNotFound`、ほかの失敗は `inventory.ownRowLoadError`（文は design §5 の表）。
 - 新しい CSS・直書きの色・直書きの文字は使わない。
 - 文言は design §5 の表の6つの鍵のとおりにする。`inventory.distributionOff` は失敗の文でなくなるので、`error-text-next-action-baseline.json` からその1行を消す。
 
@@ -118,7 +120,7 @@
 - (d) 仕入元の行を、発売日が違う商品2つ・状態2つ・同じ投稿でまとまる組1つを含む6行以上で作る。自社0件で、own_select ありと無しの SQL を流し、行の番号の並び・件数・候補が完全に一致し、期限の秒の差が1以内。まとめあり・なしの両方。
 - (e) 単価 NULL の行で受け口が 200、unit_price は null。最安の印は単価 NULL の行に付かない。
 - (f) 自社1行と、いまの時刻に投稿された仕入元1行を入れ、設定 `max_age_hours` を無しにして受け口を呼ぶ。返る行は自社の1行だけ、total は1、window_hours は null。
-- (g) `fresh_only=true` でも自社の行が出る。
+- (g) `fresh_only=true` でも自社の行が出る。形態で絞ると自社の行は出ない。
 - (h) 既定の並びでは、同じ商品・同じ状態の中で自社が先頭。単価の昇順では単価の値の順に入る。
 - (i) 移行を2回流しても同じ。`source_kind='B_feed'` の挿入は CHECK で落ちる。新しい会社の作り方（bootstrap）と移行の後で、列の型・既定値・制約の名前が一致。3つの表の説明が付き、新しい会社の作り方でも own_inventory の説明が付く。
 - (p) 列 `source_kind` がまだ無い own_inventory でも受け口が 200 を返し、自社の行の source_kind は A_own（切替が移行より先に来る時間の再現）。
@@ -158,6 +160,9 @@
     環境変数: `GITHUB_ACTIONS=true`、`ENVIRONMENT=test`、`RLS_ADMIN_DATABASE_URL`（jarvis で接続）、`RLS_TEST_DATABASE_URL`（salesanchor_app で接続）。値の形は test.yml の pytest の段と同じで、ポートだけ合わせる。無いと PostgreSQL の試験が全部 skip になる。
     cd 作業場所/backend && python -m pytest tests/test_inventory_sources_pg.py tests/test_inventory_distribution_rows.py tests/test_inventory_distribution_rows_pg.py tests/test_own_inventory.py tests/test_own_inventory_pg.py tests/test_realtime_topics.py tests/test_tenant_loop_migration_guard.py tests/test_read_probe_tables.py tests/ops/test_ai_cloud_views.py -q --no-cov
     期待する出力: exit 0、skipped 0。PostgreSQL を立てられない時は飛ばさず報告に書く。
+
+    cd 作業場所 && python3 scripts/check-migration-value-writes.py repo
+    期待する出力: exit 0（sha256 の直し忘れがあると落ちる）。
 
 手順4 画面側の検査
     cd 作業場所/frontend && npx tsc --noEmit
