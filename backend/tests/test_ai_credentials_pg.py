@@ -43,6 +43,8 @@ _BEFORE_BOOTSTRAP = (
 _NEW_MIGRATIONS = (
     "20261225_100000_create_tenant_ai_credentials.sql",
     "20261225_100100_add_llm_usage_billed_to.sql",
+    "20260627_120000_add_tenant_features_table.sql",
+    "20261226_100000_add_openai_api_choices.sql",
 )
 _AFTER_BOOTSTRAP = (
     "20260921_110000_pipeline_tables_public.sql",
@@ -213,6 +215,8 @@ class _Google:
 
         class _Models:
             async def generate_content(self, **_kwargs):
+                if google.session is not None:
+                    google.in_transaction.append(google.session.in_transaction())
                 answer = _next(google.answers)
                 if isinstance(answer, BaseException):
                     raise answer
@@ -379,7 +383,7 @@ async def test_without_company_key_platform_is_billed_as_before(env, monkeypatch
     google = _Google(monkeypatch)
     await _inbound(env)
     assert google.keys == [_ENV_KEY]
-    assert await _ledger(env) == [("translation_inbound", "platform", None or "ok", None, False, "google-genai", 1)]
+    assert await _ledger(env) == [("translation_inbound", "platform", "ok", None, False, "google-genai", 1)]
     budget = await _budget(env)
     assert budget[0][2].year > 2000  # 月の切り替えも今と同じに動く
 
