@@ -1522,5 +1522,9 @@ run_sql migrations/20261223_143700_add_own_inventory_unique.sql
 # ADR-1058 追記・便2a: 会社ごとの翻訳の担当の表・翻訳の codex の選択肢・テナント1と4の行（冪等。ai_job_assignments の後に流す）
 run_sql migrations/20261223_100000_create_ai_job_tenant_assignments.sql
 
+# ADR-1096 便A: 会社ごとの AI の API の鍵の表と、使用の記録の billed_to の列（どちらも冪等。llm_usage_events の後に流す）
+run_sql migrations/20261225_100000_create_tenant_ai_credentials.sql
+run_sql migrations/20261225_100100_add_llm_usage_billed_to.sql
+
 # 実行済みの記録の集計（段5 5-3）。新しい手順は、この集計の行より上（上の run_ の並びの末尾）に足す。
 mr_report_summary
