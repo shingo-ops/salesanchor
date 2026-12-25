@@ -160,3 +160,72 @@ PR を1本で入れ、問題があれば合流の取り消し（revert）1回で
 | B1 設定パネルに「ここで変えると、会社の全員の在庫表が変わります」が出ない | 本番で設定を開いた写真（Opus が Chrome で確認） |
 | B2 `sharedWarning` が frontend に0件、ja/en のキー数が同じ | `git grep -c sharedWarning frontend/` が0件・CI の i18n 検査が緑 |
 | B3 ほかの見た目・動きは変わらない | 変更ファイルが上記3つだけ・既存 frontend 試験が緑 |
+
+## 12. 追加の変更（便3）: 在庫表の上の「カスタム条件」をコンディション・提供者と同じ形にする
+
+- PO の依頼（2026-12-25 チャット原文）: 「カスタム条件のプルダウンが他と形が違うので揃えてくれ」
+- PO の選択（同日）: 「1」＝コンディション・提供者と同じ形にする（押すと小さな一覧が開き、選ぶとすぐ効く）。並び替えは今の丸い選択欄のまま。
+- PO の選択（同日）: 「1」＝「1つだけ選ぶ」部品を新しく部品集に足す（ADR-144 §4「金型がない場合の手順」の PO 許可）。
+
+### 12-1. 現在地（origin/main・2026-12-25 の実物）
+
+- カスタム条件は生の選択欄の金型 `SelectControl`（`frontend/src/pages/inventory/InventoryToolbar.tsx:170-181`、`data-testid="inventory-custom-condition"`、`value=""` 固定で、選ぶたびに `onCustomConditionChange(id)` を呼ぶ）。
+- コンディション・提供者は `MultiSelect`（同 `:287`・`:297`、layout 既定 "popover"）。開くボタンは `Button variant="secondary" size="sm"`（`frontend/src/components/MultiSelect.tsx:285`）、一覧は `Popover`（同 `:284`）。
+- 本番 2026-12-24 の画面の拡大写真で、並び替えとカスタム条件は角の丸い欄・濃い字・矢印つき、コンディション・提供者は角の立った枠・薄い小さな字・矢印なし、と形が違うことを確かめた。
+- 「1つだけ選ぶ・押すと浮かぶ一覧」の金型は無い（`frontend/src/components/` の Select・MultiSelect・Popover・ContextMenu・NavDropdown・SubMenu・ColorSwatchPicker・CompanyContactSelector を読んで確認。MultiSelect は複数選択専用でチェックと「選択をクリア」の行を持つ。ContextMenu は押した座標に出す長押し用）。
+- 選んだあとの効かせ方は `frontend/src/pages/inventory/InventoryPage.tsx:476-` の `applyCustomCondition`。ここは変えない。
+- スマホの在庫表の上の部品にはカスタム条件が無い（同ファイルのスマホ用の変数に `customConditions` が無い）。スマホは今回の対象外。
+- 使っている試験: `frontend/src/pages/inventory/InventoryPage.settings.test.tsx:199`（`fireEvent.change` で選ぶ）、`frontend/src/pages/inventory/InventoryPage.toolbar.test.tsx:90`（並び順の確認）、`frontend/tests-e2e/visual-language/inventory-toolbar-mercari.spec.ts:49`（説明文）・`:234`（GitHub の画面の自動点検の並び順の確認）。
+- 既存 ADR: `docs/adr/FEATURE-INDEX.md` と `docs/adr/` を single select／単一選択／dropdown／popover で検索し、該当0件。守る ADR は ADR-027（翻訳）・ADR-067（見た目の値は変数だけ）・ADR-144（金型）。
+
+### 12-2. 作るもの: 金型 `SingleSelectMenu`（新設）
+
+- 置き場所: `frontend/src/components/SingleSelectMenu.tsx`・`.css`・`.stories.tsx`・`.test.tsx`。`docs/CC_UI_GOVERNANCE.md` の金型の目録に1行足す。
+- 形: 開くボタンは `MultiSelect` と同じ `Button variant="secondary" size="sm"`（同じ部品なので形が必ず同じになる）。一覧は `Popover`。
+- 受け取る値: `label`（ボタンの文字）、`options: {value,label}[]`、`onSelect(value)`、`emptyLabel`（一覧が空のときの文字）、`testId`。文字はすべて呼び出し側が `t()` で渡す。
+- 動き: ボタンを押すと一覧が開く。1件押すと `onSelect(value)` を呼び、一覧を閉じる。ボタンの文字は変えない（今の欄も選んだあと「カスタム条件」に戻る）。外側を押すと閉じる（Popover の既定）。
+- 読み上げ: ボタンに `aria-haspopup="menu"`・`aria-expanded`。一覧に `role="menu"`、各行に `role="menuitem"`。
+- testid: ボタン `${testId}-button`、行 `${testId}-option-${value}`、空のとき `${testId}-empty`。
+- 見た目の値: 一覧の幅 `--dropdown-min-width`（`frontend/src/tokens.css:501`）を `MultiSelect.css:24` と同じ `min()` で包む、高さ上限 `--dropdown-max-h`（`frontend/src/tokens.css:386`）、行は `MultiSelect.css:43-59` の `comp-multiselect__option` と同じ変数（`--space-1`・`--space-2`・`--font-sm`・`--text-primary`・ホバーは `@media (hover: hover)` の中だけ `--bg-hover`）。色や寸法の直書きは0件。
+
+### 12-3. 在庫表の変更
+
+- `InventoryToolbar.tsx:170-181` の `SelectControl` を `SingleSelectMenu` に置き換える。`testId="inventory-custom-condition"`、`label={t("inventory.customConditions.select")}`、`emptyLabel={t("inventory.customConditions.empty")}`、`onSelect={(id) => p.onCustomConditionChange?.(id)}`。
+- 翻訳キーを1つ足す: `inventory.customConditions.empty` ＝ ja「保存した条件はありません」／en「No saved conditions」。
+- 試験3つの書き方を新しい部品に合わせる（ボタンを押してから行を押す。並び順の確認はボタンの testid `inventory-custom-condition-button` で）。
+
+### 12-4. 対象外
+
+並び替えの欄、スマホ、`MultiSelect`・`Popover`・`SelectControl` 本体、`applyCustomCondition`、設定パネル、backend、migrations。GAS 在庫一覧にはカスタム条件が無いため揃える対象が無い。
+
+### 12-5. 選ばなかった案
+
+- `MultiSelect` に「1つだけ」の切り替えを足す: PO が選ばなかった（1つの部品の中で動きが2通りになる）。
+- `SelectControl` に CSS を当てて見た目だけ寄せる: 部品が違うままなので、片方を直すとまたずれる。
+- `ContextMenu` を使う: 押した座標に出す長押し用で、ボタンの下に出す作りではない。
+
+### 12-6. 成功条件
+
+| 基準 | 検証方法 |
+|---|---|
+| C1 在庫表の上の「カスタム条件」が、コンディション・提供者と同じ枠・同じ字の大きさ・同じ色になる | 本番の画面の拡大写真で3つを並べて比べる（Opus が Chrome で確認）＋ PO の目視 |
+| C2 押すと保存した条件の名前が一覧で開き、1つ押すとその条件が効いて一覧が閉じる | frontend 試験（`InventoryPage.settings.test.tsx` の条件の試験が緑）＋本番で1回押して確認 |
+| C3 条件が0件なら一覧に「保存した条件はありません」と出る | `SingleSelectMenu.test.tsx` |
+| C4 並び順は 並び替え→コンディション→提供者→カスタム条件 のまま | `InventoryPage.toolbar.test.tsx` の K2 が緑 |
+| C5 文字・色・寸法の直書き0件、ja/en のキー数が同じ | CI の UI 規則の検査と i18n の検査が緑 |
+| C6 金型に Storybook の見本と試験があり、目録に載っている | ファイルの有無と `docs/CC_UI_GOVERNANCE.md` の行 |
+| C7 backend・migrations の変更0件 | PR の変更一覧 |
+
+### 12-7. リスクと戻し方
+
+- 一覧が画面の端で切れる: Popover が画面内に収める作り（`Popover.tsx` の calcPosition）をそのまま使う。
+- 条件が多いとき: 高さ上限で中だけ動かせる。
+- 戻し方: PR 1本を取り消し（revert）1回。DB・API は変えない。
+
+### 12-8. 審査の記録（同じ AI による自己審査。独立した第三者の審査ではない）
+
+- 判定: APPROVE。
+- 根拠: 形は既存の `Button`・`Popover` をそのまま使うので、コンディションと同じになる。使う見た目の変数3つは定義の場所を確かめた。効かせ方の関数は触らない。試験の書き換え先は3ファイル4か所だけ（`git grep inventory-custom-condition` 実測。docs を除く）。
+- 未解決: なし。
+
+- 実装カード: [card-bin3.md](./card-bin3.md)
