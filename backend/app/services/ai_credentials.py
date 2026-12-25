@@ -20,13 +20,16 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import encryption, gemini_route
-from app.services.ai_assignment import get_ai_assignment
+from app.services.ai_assignment import get_ai_assignment, lock_tenant_ai, tenant_uses_provider
 
 logger = logging.getLogger(__name__)
 
 PROVIDER_GEMINI = "gemini"
-# 表の CHECK の写し。openai の口は便 B で開く。
-PROVIDERS: frozenset[str] = frozenset({PROVIDER_GEMINI, "openai"})
+PROVIDER_OPENAI = "openai"
+# 表の CHECK の写し。
+PROVIDERS: frozenset[str] = frozenset({PROVIDER_GEMINI, PROVIDER_OPENAI})
+
+OPENAI_MODELS_URL = "https://api.openai.com/v1/models/"
 
 # 確かめの時間の上限（秒）。画面の待ち25秒より短くする。
 VERIFY_TOTAL_SECONDS = 20
@@ -49,6 +52,10 @@ class InvalidKeyFormat(ValueError):
 
 class AiCredentialUnusable(Exception):
     """登録はあるが使えない（暗号が解けない・形が違う）。"""
+
+
+class AiCredentialInUse(Exception):
+    """今の担当が使っている鍵は消せない（openai は共通の鍵が無い）。"""
 
 
 class AiCredentialStatus(NamedTuple):
@@ -93,6 +100,26 @@ async def _rows_of(db: AsyncSession, tenant_id: int) -> list:
     return [row for row in rows if row[1] is not None]
 
 
+_SELECT_TENANTS_SQL = """
+    SELECT COALESCE(current_setting('app.is_operator', true) = 'true', FALSE) AS context_ok,
+           c.tenant_id, c.provider
+      FROM (SELECT 1) AS one
+      LEFT JOIN public.tenant_ai_credentials c ON TRUE
+"""
+
+
+async def credential_tenants(db: AsyncSession) -> dict[int, frozenset[str]]:
+    """スーパー管理の画面用。会社ごとに登録がある AI の名前だけ（鍵も末尾4字も読まない）。運営の文脈が要る。"""
+    rows = (await db.execute(text(_SELECT_TENANTS_SQL))).all()
+    if not rows or rows[0][0] is not True:
+        raise RuntimeError("operator context is not set for tenant_ai_credentials")
+    out: dict[int, set[str]] = {}
+    for row in rows:
+        if row[1] is not None:
+            out.setdefault(row[1], set()).add(row[2])
+    return {tenant_id: frozenset(providers) for tenant_id, providers in out.items()}
+
+
 async def get_tenant_api_key(db: AsyncSession, tenant_id: int, provider: str) -> str | None:
     """会社の鍵。登録が無ければ None。文脈が違えば RuntimeError。使えなければ AiCredentialUnusable。"""
     for row in await _rows_of(db, tenant_id):
@@ -134,8 +161,28 @@ async def save_key(db: AsyncSession, tenant_id: int, provider: str, key: str, us
     )
 
 
-async def mark_verified(db: AsyncSession, tenant_id: int, provider: str) -> None:
-    """保存済みの鍵の確かめが通った時刻を書く。"""
+_LOCK_KEY_SQL = """
+    SELECT api_key_encrypted FROM public.tenant_ai_credentials
+     WHERE tenant_id = :tenant_id AND provider = :provider
+       FOR UPDATE
+"""
+
+
+async def mark_verified(db: AsyncSession, tenant_id: int, provider: str, verified_key: str) -> None:
+    """保存済みの鍵の確かめが通った時刻を書く。
+
+    今の鍵が確かめた鍵と同じ時だけ書く（確かめの間に差し替わった鍵には書かない）。
+    """
+    params = {"tenant_id": int(tenant_id), "provider": provider}
+    row = (await db.execute(text(_LOCK_KEY_SQL), params)).first()
+    if row is None:
+        return
+    try:
+        current = _decrypt_key(row[0])
+    except AiCredentialUnusable:
+        return
+    if current != verified_key:
+        return
     await db.execute(
         text(
             "UPDATE public.tenant_ai_credentials SET verified_at = now()"
@@ -146,7 +193,11 @@ async def mark_verified(db: AsyncSession, tenant_id: int, provider: str) -> None
 
 
 async def delete_key(db: AsyncSession, tenant_id: int, provider: str) -> bool:
-    """消した時 True。"""
+    """消した時 True。openai を使用中の会社の openai の鍵は AiCredentialInUse。"""
+    # 担当の切り替えと同じ錠を最初に取る（「openai なのに鍵が無い」を作らない）
+    await lock_tenant_ai(db, tenant_id)
+    if provider == PROVIDER_OPENAI and await tenant_uses_provider(db, tenant_id, PROVIDER_OPENAI):
+        raise AiCredentialInUse()
     result = await db.execute(
         text(
             "DELETE FROM public.tenant_ai_credentials"
@@ -160,6 +211,13 @@ async def delete_key(db: AsyncSession, tenant_id: int, provider: str) -> bool:
 _FIRST_GEMINI_CHOICE_SQL = """
     SELECT model FROM public.ai_job_choices
      WHERE job_key = :job_key AND provider = 'gemini'
+     ORDER BY id LIMIT 1
+"""
+
+
+_FIRST_OPENAI_CHOICE_SQL = """
+    SELECT model FROM public.ai_job_choices
+     WHERE job_key = :job_key AND provider = 'openai'
      ORDER BY id LIMIT 1
 """
 
@@ -248,20 +306,65 @@ async def _verify_gemini(key: str, model: str) -> str:
     return VERIFY_UNREACHABLE
 
 
+async def openai_verify_model(db: AsyncSession, tenant_id: int) -> str:
+    """確かめに使う OpenAI のモデル1つ。会社の受信の和訳の担当が openai ならそれ、違えば選択肢の表の1つ。"""
+    assignment = await get_ai_assignment(db, _TRANSLATION_JOB_KEY, tenant_id)
+    if assignment.provider == PROVIDER_OPENAI:
+        return assignment.model
+    params = {"job_key": _TRANSLATION_JOB_KEY}
+    row = (await db.execute(text(_FIRST_OPENAI_CHOICE_SQL), params)).first()
+    if row is None:
+        raise LookupError("no openai choice for translation_inbound")
+    return str(row[0])
+
+
+async def verify_model(db: AsyncSession, tenant_id: int, provider: str) -> str:
+    if provider == PROVIDER_OPENAI:
+        return await openai_verify_model(db, tenant_id)
+    return await gemini_verify_model(db, tenant_id)
+
+
+async def _verify_openai(key: str, model: str) -> str:
+    """モデルが見えるかだけを見る（文を作らない）。リダイレクトは追わない。"""
+    try:
+        async with httpx.AsyncClient(timeout=VERIFY_ROUTE_SECONDS, follow_redirects=False) as client:
+            response = await asyncio.wait_for(
+                client.get(f"{OPENAI_MODELS_URL}{model}", headers={"Authorization": f"Bearer {key}"}),
+                VERIFY_ROUTE_SECONDS,
+            )
+    except Exception as exc:  # noqa: BLE001 - 理由は種類だけにする（例外の文に鍵が出ることがある）
+        logger.warning("[ai_credentials] verify failed: kind=%s", type(exc).__name__)
+        return VERIFY_UNREACHABLE
+    if response.status_code == 200:
+        return VERIFY_OK
+    logger.warning("[ai_credentials] verify failed: status=%s", response.status_code)
+    if response.status_code == 401:
+        return VERIFY_KEY_REJECTED
+    if response.status_code in (403, 404):
+        return VERIFY_MODEL_UNAVAILABLE
+    return VERIFY_UNREACHABLE
+
+
 async def verify_key(provider: str, key: str, model: str) -> str:
     """鍵でモデルが見えるかを確かめる。戻りは ok・key_rejected・model_unavailable・verify_unreachable の4つ。
 
-    モデル名は呼び手が gemini_verify_model で先に読む（確かめの間は取引を閉じておくため）。
+    モデル名は呼び手が verify_model で先に読む（確かめの間は取引を閉じておくため）。
     """
-    if provider != PROVIDER_GEMINI:
+    if provider not in PROVIDERS:
         raise ValueError("unsupported provider")
+    verify = _verify_openai if provider == PROVIDER_OPENAI else _verify_gemini
     try:
-        return await asyncio.wait_for(_verify_gemini(key, model), VERIFY_TOTAL_SECONDS)
+        return await asyncio.wait_for(verify(key, model), VERIFY_TOTAL_SECONDS)
     except (TimeoutError, asyncio.TimeoutError):
         return VERIFY_UNREACHABLE
 
 
 __all__ = [
+    "AiCredentialInUse",
+    "PROVIDER_OPENAI",
+    "credential_tenants",
+    "openai_verify_model",
+    "verify_model",
     "AiCredentialStatus",
     "AiCredentialUnusable",
     "InvalidKeyFormat",

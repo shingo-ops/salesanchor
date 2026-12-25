@@ -33,7 +33,9 @@ def test_value_sets():
         "secretary_regression",
         "secretary_tts",
     }
-    assert USAGE_SDKS == {"google-genai", "google-generativeai", "codex-cli", "claude-code", "google-tts-rest"}
+    assert USAGE_SDKS == {
+        "google-genai", "google-generativeai", "codex-cli", "claude-code", "google-tts-rest", "openai-rest"
+    }
     assert USAGE_ERROR_CODES == {
         "auth_failed",
         "timeout",

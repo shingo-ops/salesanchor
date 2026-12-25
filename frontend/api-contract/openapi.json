@@ -392,7 +392,20 @@
             "title": "Can Manage",
             "type": "boolean"
           },
+          "chatgpt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiChatgptStatusOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "gemini": {
+            "$ref": "#/components/schemas/AiKeyStatusOut"
+          },
+          "openai": {
             "$ref": "#/components/schemas/AiKeyStatusOut"
           },
           "translation": {
@@ -402,9 +415,96 @@
         "required": [
           "translation",
           "gemini",
+          "openai",
           "can_manage"
         ],
         "title": "AiAccountsOut",
+        "type": "object"
+      },
+      "AiChatgptLoginStartOut": {
+        "properties": {
+          "expires_in_seconds": {
+            "title": "Expires In Seconds",
+            "type": "integer"
+          },
+          "user_code": {
+            "title": "User Code",
+            "type": "string"
+          },
+          "verification_url": {
+            "title": "Verification Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verification_url",
+          "user_code",
+          "expires_in_seconds"
+        ],
+        "title": "AiChatgptLoginStartOut",
+        "type": "object"
+      },
+      "AiChatgptLoginStatusOut": {
+        "properties": {
+          "status": {
+            "enum": [
+              "none",
+              "pending",
+              "completed",
+              "failed",
+              "expired"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "AiChatgptLoginStatusOut",
+        "type": "object"
+      },
+      "AiChatgptLogoutOut": {
+        "properties": {
+          "removed": {
+            "title": "Removed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "removed"
+        ],
+        "title": "AiChatgptLogoutOut",
+        "type": "object"
+      },
+      "AiChatgptStatusOut": {
+        "properties": {
+          "login_pending": {
+            "title": "Login Pending",
+            "type": "boolean"
+          },
+          "same_as_shared": {
+            "title": "Same As Shared",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "own",
+              "own_unready",
+              "shared",
+              "none",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "same_as_shared",
+          "login_pending"
+        ],
+        "title": "AiChatgptStatusOut",
         "type": "object"
       },
       "AiChoiceOut": {
@@ -700,7 +800,8 @@
           "source": {
             "enum": [
               "own",
-              "shared"
+              "shared",
+              "none"
             ],
             "title": "Source",
             "type": "string"
@@ -757,12 +858,42 @@
         "title": "AiProviderModel",
         "type": "object"
       },
+      "AiTenantChoiceOut": {
+        "properties": {
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "key_missing",
+                  "codex_not_allowed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "provider",
+          "reason"
+        ],
+        "title": "AiTenantChoiceOut",
+        "type": "object"
+      },
       "AiTenantTranslationChangeIn": {
         "properties": {
           "provider": {
             "enum": [
               "codex",
-              "gemini"
+              "gemini",
+              "openai"
             ],
             "title": "Provider",
             "type": "string"
@@ -776,6 +907,28 @@
       },
       "AiTenantTranslationOut": {
         "properties": {
+          "account": {
+            "enum": [
+              "own",
+              "shared",
+              "none",
+              "unknown"
+            ],
+            "title": "Account",
+            "type": "string"
+          },
+          "account_duplicated": {
+            "default": false,
+            "title": "Account Duplicated",
+            "type": "boolean"
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/AiTenantChoiceOut"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
           "last_error_at": {
             "anyOf": [
               {
@@ -863,12 +1016,19 @@
           "tenant_name": {
             "title": "Tenant Name",
             "type": "string"
+          },
+          "uses_global": {
+            "title": "Uses Global",
+            "type": "boolean"
           }
         },
         "required": [
           "tenant_id",
           "tenant_name",
           "provider",
+          "uses_global",
+          "account",
+          "choices",
           "models",
           "login_ok",
           "login_reason",
@@ -53640,6 +53800,110 @@
           }
         ],
         "summary": "Get Ai Accounts",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/ai/chatgpt": {
+      "delete": {
+        "description": "解除。容器が順番を取ってから会社のログインを消す（最大100秒待つ）。",
+        "operationId": "logout_chatgpt_api_v1_integrations_ai_chatgpt_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiChatgptLogoutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Logout Chatgpt",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/ai/chatgpt/login": {
+      "get": {
+        "operationId": "get_chatgpt_login_api_v1_integrations_ai_chatgpt_login_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiChatgptLoginStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Chatgpt Login",
+        "tags": [
+          "integrations"
+        ]
+      },
+      "post": {
+        "operationId": "start_chatgpt_login_api_v1_integrations_ai_chatgpt_login_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiChatgptLoginStartOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start Chatgpt Login",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/ai/chatgpt/login/cancel": {
+      "post": {
+        "description": "取り消し。まだ読まれていない完了があれば、取り消さずに完了にする。\n\n容器の取り消しは完了の結果を消すので、取り消した後も GET /accounts を読み直し、\n登録が増えた・入れ替わった時は完了にする（入れ直しの途中の取り消しは、前の登録のままなので完了にしない）。",
+        "operationId": "cancel_chatgpt_login_api_v1_integrations_ai_chatgpt_login_cancel_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiChatgptLoginStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cancel Chatgpt Login",
         "tags": [
           "integrations"
         ]

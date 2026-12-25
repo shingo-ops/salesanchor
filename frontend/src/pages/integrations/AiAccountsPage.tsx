@@ -1,27 +1,41 @@
 /**
- * API連携 > AI アカウント（ADR-1096・docs/handoff/ai-tenant-accounts/design.md §6-1。便 A は Gemini のカードだけ）。
+ * API連携 > AI アカウント（ADR-1096・docs/handoff/ai-tenant-accounts/design.md §6-1。鍵のカードは Gemini と OpenAI API、
+ * 月額の ChatGPT は対象の会社だけ）。
  *
- * 会社の Gemini の鍵を登録・確かめ・削除する。鍵が無い会社は全社共通の鍵で動く。
+ * 会社の鍵を登録・確かめ・削除する。Gemini は鍵が無い会社は全社共通の鍵で動く。OpenAI API に共通の鍵は無い。
  * 鍵の値はサーバーから返らない（末尾4字だけ）。権限の無い人には読むだけで出す。
+ * ChatGPT は、アドレスと短いコードを出して本人がログインし、画面は状態を3秒おきに確かめる（閉じたら止める）。
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError } from "../../lib/api";
 import { useApiQuery, useInvalidateApi } from "../../lib/query/apiQuery";
 import type { components } from "../../api/generated/schema";
 import { PageLayout } from "../../components/PageLayout";
 import { Badge } from "../../components/Badge";
+import type { BadgeProps } from "../../components/Badge";
 import { Button } from "../../components/Button";
+import { ButtonLink } from "../../components/ButtonLink";
 import ConfirmModal from "../../components/ConfirmModal";
 import { TextFieldControl } from "../../components/TextField";
 import { LoadingBlock } from "../../components/loading";
 
 type AiAccounts = components["schemas"]["AiAccountsOut"];
+type KeyStatus = components["schemas"]["AiKeyStatusOut"];
+type ChatgptStatus = components["schemas"]["AiChatgptStatusOut"];
+type LoginStart = components["schemas"]["AiChatgptLoginStartOut"];
+type LoginState = components["schemas"]["AiChatgptLoginStatusOut"]["status"];
 type Action = "save" | "test" | "delete";
 
 const PATH = "/integrations/ai";
-const KEY_PATH = `${PATH}/keys/gemini`;
+const CHATGPT_PATH = `${PATH}/chatgpt`;
+const LOGIN_PATH = `${CHATGPT_PATH}/login`;
+const POLL_MS = 3000;
+// サーバーは容器の解除を100秒まで待つ
+const LOGOUT_TIMEOUT_MS = 110_000;
+// ログインの画面を開いてよい相手（その下の名前を含む）
+const LOGIN_HOSTS = ["openai.com", "chatgpt.com"];
 
 /** 翻訳の担当の provider → 表示名の文言キー */
 const PROVIDER_LABEL_KEYS: Record<string, string> = {
@@ -38,26 +52,111 @@ const ERROR_KEYS: Record<string, string> = {
   invalid_key_format: "aiAccounts.errorKeyFormat",
   rate_limited: "aiAccounts.errorRateLimited",
   key_missing: "aiAccounts.errorKeyMissing",
+  key_in_use: "aiAccounts.errorKeyInUse",
 };
+
+/** ChatGPT のログインの合図 → 文言キー */
+const CHATGPT_ERROR_KEYS: Record<string, string> = {
+  login_in_progress: "aiAccounts.chatgptInProgress",
+  login_failed: "aiAccounts.chatgptFailed",
+  not_ready: "aiAccounts.chatgptNotReady",
+  rate_limited: "aiAccounts.errorRateLimited",
+  busy: "aiAccounts.chatgptBusy",
+  timeout: "aiAccounts.chatgptTimeout",
+};
+
+/** 確かめが pending 以外になった時の文。成功だけ notice */
+const LOGIN_END: Record<Exclude<LoginState, "pending">, { notice?: string; error?: string }> = {
+  completed: { notice: "aiAccounts.chatgptRegistered" },
+  failed: { error: "aiAccounts.chatgptFailed" },
+  expired: { error: "aiAccounts.chatgptExpired" },
+  none: { error: "aiAccounts.chatgptRestart" },
+};
+
+/** 容器の状態 → 札。「登録済み」は動くことまで確かめたものではない */
+const CHATGPT_STATES: Record<ChatgptStatus["state"], { key: string; variant: BadgeProps["variant"] }> = {
+  own: { key: "aiAccounts.chatgptStateOwn", variant: "success" },
+  own_unready: { key: "aiAccounts.chatgptStateOwnUnready", variant: "warning" },
+  shared: { key: "aiAccounts.chatgptStateShared", variant: "neutral" },
+  none: { key: "aiAccounts.chatgptStateNone", variant: "neutral" },
+  unknown: { key: "aiAccounts.chatgptStateUnknown", variant: "warning" },
+};
+
+/** AI ごとのカードの違い（文言キーと id） */
+const CARDS = {
+  gemini: {
+    titleKey: "aiAccounts.geminiTitle",
+    hintKey: "aiAccounts.hint",
+    keyLabelKey: "aiAccounts.keyLabel",
+    inputId: "ai-gemini-key",
+    deleteTitleKey: "aiAccounts.deleteTitle",
+    deleteMessageKey: "aiAccounts.deleteMessage",
+    deletedKey: "aiAccounts.deleted",
+  },
+  openai: {
+    titleKey: "aiAccounts.openaiTitle",
+    hintKey: "aiAccounts.openaiHint",
+    keyLabelKey: "aiAccounts.openaiKeyLabel",
+    inputId: "ai-openai-key",
+    deleteTitleKey: "aiAccounts.openaiDeleteTitle",
+    deleteMessageKey: "aiAccounts.openaiDeleteMessage",
+    deletedKey: "aiAccounts.openaiDeleted",
+  },
+} as const;
+
+function codeOf(err: unknown): string | null {
+  if (!(err instanceof ApiError)) return null;
+  const code = (err.responseDetail as { code?: unknown } | null | undefined)?.code;
+  return typeof code === "string" ? code : null;
+}
 
 function errorKeyOf(err: unknown): string {
   if (err instanceof Error && err.name === "AbortError") return "aiAccounts.errorUnreachable";
-  if (err instanceof ApiError) {
-    const code = (err.responseDetail as { code?: unknown } | null | undefined)?.code;
-    if (typeof code === "string" && code in ERROR_KEYS) return ERROR_KEYS[code];
-  }
-  return "common.operationError";
+  const code = codeOf(err);
+  return code && code in ERROR_KEYS ? ERROR_KEYS[code] : "common.operationError";
 }
 
-export default function AiAccountsPage() {
+function chatgptErrorKeyOf(err: unknown): string {
+  if (err instanceof Error && err.name === "AbortError") return "aiAccounts.chatgptTimeout";
+  const code = codeOf(err);
+  return code && code in CHATGPT_ERROR_KEYS ? CHATGPT_ERROR_KEYS[code] : "common.operationError";
+}
+
+/** https で、相手が openai.com か chatgpt.com（その下の名前を含む）の時だけ開ける */
+function isLoginUrl(value: string): boolean {
+  if (!value.startsWith("https://")) return false;
+  try {
+    const { hostname } = new URL(value);
+    return LOGIN_HOSTS.some((host) => hostname === host || hostname.endsWith(`.${host}`));
+  } catch {
+    return false;
+  }
+}
+
+/** 残り時間（分:秒） */
+function formatRemaining(seconds: number): string {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+function KeyCard({
+  provider,
+  status,
+  canManage,
+}: {
+  provider: keyof typeof CARDS;
+  status: KeyStatus;
+  canManage: boolean;
+}) {
   const { t } = useTranslation();
-  const query = useApiQuery<AiAccounts>(PATH);
   const invalidate = useInvalidateApi();
   const [apiKey, setApiKey] = useState("");
   const [busy, setBusy] = useState<Action | null>(null);
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [noticeKey, setNoticeKey] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const card = CARDS[provider];
+  const keyPath = `${PATH}/keys/${provider}`;
+  const own = status.source === "own";
 
   const run = async (action: Action, call: () => Promise<unknown>, doneKey: string) => {
     setBusy(action);
@@ -76,16 +175,309 @@ export default function AiAccountsPage() {
     }
   };
 
+  return (
+    <section className="card">
+      <h3>{t(card.titleKey)}</h3>
+      <p>
+        <Badge variant={own ? (status.hint ? "success" : "warning") : "neutral"}>
+          {own
+            ? status.hint
+              ? t("aiAccounts.statusOwn", { hint: status.hint })
+              : t("aiAccounts.statusOwnUnreadable")
+            : status.source === "none"
+              ? t("aiAccounts.statusNone")
+              : t("aiAccounts.statusShared")}
+        </Badge>
+      </p>
+      <p className="form-hint">{t(card.hintKey)}</p>
+      <p className="form-hint">{t("aiAccounts.dataHandling")}</p>
+
+      {canManage ? (
+        <>
+          <div className="form-group">
+            <label htmlFor={card.inputId}>{t(card.keyLabelKey)}</label>
+            <TextFieldControl
+              id={card.inputId}
+              type="password"
+              value={apiKey}
+              autoComplete="new-password"
+              onChange={(e) => setApiKey(e.target.value)}
+            />
+          </div>
+          <div className="form-actions">
+            {own && (
+              <>
+                <Button variant="secondary" size="md" disabled={busy !== null} onClick={() => setConfirming(true)}>
+                  {t("aiAccounts.delete")}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="md"
+                  loading={busy === "test"}
+                  disabled={busy !== null}
+                  onClick={() => run("test", () => api.post(`${keyPath}/test`, {}), "aiAccounts.tested")}
+                >
+                  {t("aiAccounts.test")}
+                </Button>
+              </>
+            )}
+            <Button
+              variant="primary"
+              size="md"
+              loading={busy === "save"}
+              disabled={busy !== null || apiKey.trim() === ""}
+              onClick={() => run("save", () => api.put(keyPath, { api_key: apiKey }), "aiAccounts.saved")}
+            >
+              {t("aiAccounts.save")}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <p className="form-hint">{t("aiAccounts.readOnly")}</p>
+      )}
+
+      {noticeKey && <p className="success-message">{t(noticeKey)}</p>}
+      {errorKey && <p className="error-message">{t(errorKey)}</p>}
+
+      <ConfirmModal
+        open={confirming}
+        title={t(card.deleteTitleKey)}
+        message={t(card.deleteMessageKey)}
+        confirmLabel={t("aiAccounts.delete")}
+        danger
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => {
+          setConfirming(false);
+          void run("delete", () => api.delete(keyPath), card.deletedKey);
+        }}
+      />
+    </section>
+  );
+}
+
+/** 開いたログインの手続き。アドレスとコードは画面の中だけに持つ */
+type Attempt = LoginStart & { deadline: number };
+
+function ChatgptCard({ status, canManage }: { status: ChatgptStatus; canManage: boolean }) {
+  const { t } = useTranslation();
+  const invalidate = useInvalidateApi();
+  const [pending, setPending] = useState(status.login_pending);
+  const [attempt, setAttempt] = useState<Attempt | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [busy, setBusy] = useState<"start" | "cancel" | "remove" | null>(null);
+  const [errorKey, setErrorKey] = useState<string | null>(null);
+  const [pollErrorKey, setPollErrorKey] = useState<string | null>(null);
+  const [noticeKey, setNoticeKey] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const registered = status.state === "own" || status.state === "own_unready";
+  const current = CHATGPT_STATES[status.state];
+
+  const reload = () => invalidate(["integrations", "ai"]);
+
+  const endLogin = () => {
+    setPending(false);
+    setAttempt(null);
+    setPollErrorKey(null);
+  };
+
+  const showEnd = (state: Exclude<LoginState, "pending">) => {
+    setNoticeKey(LOGIN_END[state].notice ?? null);
+    setErrorKey(LOGIN_END[state].error ?? null);
+  };
+
+  // 手続きの途中だけ、前の確かめが返ってから3秒後に次を確かめる。画面を閉じたら止める
+  useEffect(() => {
+    if (!pending) return;
+    let stopped = false;
+    let timer: number;
+    const check = async () => {
+      try {
+        const answer = await api.get<{ status: LoginState }>(LOGIN_PATH);
+        if (stopped) return;
+        setPollErrorKey(null);
+        if (answer.status !== "pending") {
+          setPending(false);
+          setAttempt(null);
+          setNoticeKey(LOGIN_END[answer.status].notice ?? null);
+          setErrorKey(LOGIN_END[answer.status].error ?? null);
+          void invalidate(["integrations", "ai"]);
+          return;
+        }
+      } catch (e) {
+        if (stopped) return;
+        setPollErrorKey(chatgptErrorKeyOf(e));
+      }
+      timer = window.setTimeout(check, POLL_MS);
+    };
+    timer = window.setTimeout(check, POLL_MS);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [pending, invalidate]);
+
+  // 残り時間の表示
+  useEffect(() => {
+    if (!attempt) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [attempt]);
+
+  const cancelRequest = () => api.post<{ status: LoginState }>(`${LOGIN_PATH}/cancel`, {});
+
+  const start = async () => {
+    setBusy("start");
+    setErrorKey(null);
+    setNoticeKey(null);
+    try {
+      const answer = await api.post<LoginStart>(LOGIN_PATH, {});
+      if (!isLoginUrl(answer.verification_url)) {
+        setErrorKey("aiAccounts.chatgptUnsafeUrl");
+        // 使わないログインは残さない（消せなくても期限で消える）
+        await cancelRequest().catch(() => undefined);
+        return;
+      }
+      const startedAt = Date.now();
+      setNow(startedAt);
+      setAttempt({ ...answer, deadline: startedAt + answer.expires_in_seconds * 1000 });
+      setPending(true);
+    } catch (e) {
+      setErrorKey(chatgptErrorKeyOf(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const cancel = async () => {
+    setBusy("cancel");
+    setErrorKey(null);
+    setNoticeKey(null);
+    setPending(false); // 取り消しの間は確かめない
+    try {
+      const answer = await cancelRequest();
+      endLogin();
+      // 取り消す前にログインが終わっていた時は、登録できている
+      if (answer.status === "completed") showEnd("completed");
+      else setNoticeKey("aiAccounts.chatgptCanceled");
+    } catch (e) {
+      setPending(true);
+      setErrorKey(chatgptErrorKeyOf(e));
+    } finally {
+      await reload();
+      setBusy(null);
+    }
+  };
+
+  const remove = async () => {
+    setBusy("remove");
+    setErrorKey(null);
+    setNoticeKey(null);
+    endLogin(); // 解除は進行中のログインも止める
+    try {
+      await api.delete(CHATGPT_PATH, LOGOUT_TIMEOUT_MS);
+      setNoticeKey("aiAccounts.chatgptRemoved");
+    } catch (e) {
+      setErrorKey(chatgptErrorKeyOf(e));
+    } finally {
+      // 途中で切れても実物を読み直して出す
+      await reload();
+      setBusy(null);
+    }
+  };
+
+  const remaining = attempt ? Math.max(0, Math.ceil((attempt.deadline - now) / 1000)) : 0;
+
+  return (
+    <section className="card">
+      <h3>{t("aiAccounts.chatgptTitle")}</h3>
+      <p>
+        <Badge variant={current.variant}>{t(current.key)}</Badge>
+      </p>
+      {status.same_as_shared && <p className="form-hint">{t("aiAccounts.chatgptSameAsShared")}</p>}
+      <p className="form-hint">{t("aiAccounts.chatgptHint")}</p>
+      <p className="form-hint">{t("aiAccounts.dataHandling")}</p>
+
+      {canManage ? (
+        <>
+          {attempt && (
+            <div className="form-group">
+              <ButtonLink
+                variant="secondary"
+                href={attempt.verification_url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {t("aiAccounts.chatgptOpen")}
+              </ButtonLink>
+              <p>{t("aiAccounts.chatgptCode")}</p>
+              <p>
+                <strong>{attempt.user_code}</strong>
+              </p>
+              <p className="form-hint">
+                {t("aiAccounts.chatgptRemaining", { time: formatRemaining(remaining) })}
+              </p>
+            </div>
+          )}
+          {pending && !attempt && <p>{t("aiAccounts.chatgptPending")}</p>}
+          {busy === "remove" && <p className="form-hint">{t("aiAccounts.chatgptRemoving")}</p>}
+          <div className="form-actions">
+            {registered && (
+              <Button
+                variant="secondary"
+                size="md"
+                loading={busy === "remove"}
+                disabled={busy !== null}
+                onClick={() => setConfirming(true)}
+              >
+                {t("aiAccounts.chatgptRemove")}
+              </Button>
+            )}
+            {pending || busy === "cancel" ? (
+              <Button variant="secondary" size="md" loading={busy === "cancel"} disabled={busy !== null} onClick={cancel}>
+                {t("aiAccounts.chatgptCancel")}
+              </Button>
+            ) : (
+              <Button variant="primary" size="md" loading={busy === "start"} disabled={busy !== null} onClick={start}>
+                {t("aiAccounts.chatgptLogin")}
+              </Button>
+            )}
+          </div>
+        </>
+      ) : (
+        <p className="form-hint">{t("aiAccounts.readOnly")}</p>
+      )}
+
+      {noticeKey && <p className="success-message">{t(noticeKey)}</p>}
+      {errorKey && <p className="error-message">{t(errorKey)}</p>}
+      {pollErrorKey && <p className="error-message">{t(pollErrorKey)}</p>}
+
+      <ConfirmModal
+        open={confirming}
+        title={t("aiAccounts.chatgptRemoveTitle")}
+        message={t("aiAccounts.chatgptRemoveMessage")}
+        confirmLabel={t("aiAccounts.chatgptRemove")}
+        danger
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => {
+          setConfirming(false);
+          void remove();
+        }}
+      />
+    </section>
+  );
+}
+
+export default function AiAccountsPage() {
+  const { t } = useTranslation();
+  const query = useApiQuery<AiAccounts>(PATH);
   const data = query.data;
-  const gemini = data?.gemini;
-  const own = gemini?.source === "own";
 
   return (
     <PageLayout navKey="nav.integrationAi" subtitleKey="aiAccounts.subtitle">
       {query.isError && !data && <p className="error-message">{t("aiAccounts.loadError")}</p>}
       {query.isPending && !query.isError && <LoadingBlock />}
 
-      {data && gemini && (
+      {data && data.gemini && (
         <>
           <section className="card">
             <p>
@@ -98,82 +490,13 @@ export default function AiAccountsPage() {
             </p>
           </section>
 
-          <section className="card">
-            <h3>{t("aiAccounts.geminiTitle")}</h3>
-            <p>
-              <Badge variant={own ? (gemini.hint ? "success" : "warning") : "neutral"}>
-                {own
-                  ? gemini.hint
-                    ? t("aiAccounts.statusOwn", { hint: gemini.hint })
-                    : t("aiAccounts.statusOwnUnreadable")
-                  : t("aiAccounts.statusShared")}
-              </Badge>
-            </p>
-            <p className="form-hint">{t("aiAccounts.hint")}</p>
-            <p className="form-hint">{t("aiAccounts.dataHandling")}</p>
-
-            {data.can_manage ? (
-              <>
-                <div className="form-group">
-                  <label htmlFor="ai-gemini-key">{t("aiAccounts.keyLabel")}</label>
-                  <TextFieldControl
-                    id="ai-gemini-key"
-                    type="password"
-                    value={apiKey}
-                    autoComplete="new-password"
-                    onChange={(e) => setApiKey(e.target.value)}
-                  />
-                </div>
-                <div className="form-actions">
-                  {own && (
-                    <>
-                      <Button variant="secondary" size="md" disabled={busy !== null} onClick={() => setConfirming(true)}>
-                        {t("aiAccounts.delete")}
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        size="md"
-                        loading={busy === "test"}
-                        disabled={busy !== null}
-                        onClick={() => run("test", () => api.post(`${KEY_PATH}/test`, {}), "aiAccounts.tested")}
-                      >
-                        {t("aiAccounts.test")}
-                      </Button>
-                    </>
-                  )}
-                  <Button
-                    variant="primary"
-                    size="md"
-                    loading={busy === "save"}
-                    disabled={busy !== null || apiKey.trim() === ""}
-                    onClick={() => run("save", () => api.put(KEY_PATH, { api_key: apiKey }), "aiAccounts.saved")}
-                  >
-                    {t("aiAccounts.save")}
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <p className="form-hint">{t("aiAccounts.readOnly")}</p>
-            )}
-
-            {noticeKey && <p className="success-message">{t(noticeKey)}</p>}
-            {errorKey && <p className="error-message">{t(errorKey)}</p>}
-          </section>
+          <KeyCard provider="gemini" status={data.gemini} canManage={data.can_manage} />
+          {/* 古いサーバーの答えには openai の欄が無い（配備の途中） */}
+          {data.openai && <KeyCard provider="openai" status={data.openai} canManage={data.can_manage} />}
+          {/* 月額の対象でない会社と古いサーバーには chatgpt の欄が無い */}
+          {data.chatgpt && <ChatgptCard status={data.chatgpt} canManage={data.can_manage} />}
         </>
       )}
-
-      <ConfirmModal
-        open={confirming}
-        title={t("aiAccounts.deleteTitle")}
-        message={t("aiAccounts.deleteMessage")}
-        confirmLabel={t("aiAccounts.delete")}
-        danger
-        onCancel={() => setConfirming(false)}
-        onConfirm={() => {
-          setConfirming(false);
-          void run("delete", () => api.delete(KEY_PATH), "aiAccounts.deleted");
-        }}
-      />
     </PageLayout>
   );
 }

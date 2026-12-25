@@ -43,6 +43,8 @@ _BEFORE_BOOTSTRAP = (
 _NEW_MIGRATIONS = (
     "20261225_100000_create_tenant_ai_credentials.sql",
     "20261225_100100_add_llm_usage_billed_to.sql",
+    "20260627_120000_add_tenant_features_table.sql",
+    "20261226_100000_add_openai_api_choices.sql",
 )
 _AFTER_BOOTSTRAP = (
     "20260921_110000_pipeline_tables_public.sql",
@@ -213,6 +215,8 @@ class _Google:
 
         class _Models:
             async def generate_content(self, **_kwargs):
+                if google.session is not None:
+                    google.in_transaction.append(google.session.in_transaction())
                 answer = _next(google.answers)
                 if isinstance(answer, BaseException):
                     raise answer
@@ -379,7 +383,7 @@ async def test_without_company_key_platform_is_billed_as_before(env, monkeypatch
     google = _Google(monkeypatch)
     await _inbound(env)
     assert google.keys == [_ENV_KEY]
-    assert await _ledger(env) == [("translation_inbound", "platform", None or "ok", None, False, "google-genai", 1)]
+    assert await _ledger(env) == [("translation_inbound", "platform", "ok", None, False, "google-genai", 1)]
     budget = await _budget(env)
     assert budget[0][2].year > 2000  # 月の切り替えも今と同じに動く
 
@@ -676,7 +680,10 @@ async def test_api_register_read_test_delete(api, env, monkeypatch, caplog):
         assert got.json() == {
             "translation": {"provider": "gemini", "model": _MODEL},
             "gemini": {"source": "shared", "hint": None, "verified_at": None, "updated_at": None},
+            "openai": {"source": "none", "hint": None, "verified_at": None, "updated_at": None},
             "can_manage": True,
+            # 会社1は月額の ChatGPT の対象。試験には容器が無いので「確かめられない」
+            "chatgpt": {"state": "unknown", "same_as_shared": False, "login_pending": False},
         }
         assert got.headers["cache-control"] == "no-store"
 
@@ -787,8 +794,9 @@ async def test_api_test_without_or_with_broken_saved_key(api, env, monkeypatch):
     assert (await api.call("DELETE", _PUT)).status_code == 200
 
 
-@pytest.mark.parametrize("provider", ["openai", "claude", "codex"])
-async def test_api_only_gemini_in_this_step(api, monkeypatch, provider):
+@pytest.mark.parametrize("provider", ["claude", "codex"])
+async def test_api_only_key_providers(api, monkeypatch, provider):
+    """鍵の口があるのは gemini と openai だけ（openai の口の試験は test_openai_translation_pg.py）。"""
     google = _Google(monkeypatch)
     for method, suffix, kwargs in (
         ("PUT", "", {"json": {"api_key": _KEY_1}}),
