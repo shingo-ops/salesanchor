@@ -196,7 +196,8 @@ describe('InventoryPage shared settings', () => {
     renderPage();
     await screen.findByTestId('inventory-row-r1');
     fireEvent.change(screen.getByTestId('inventory-price-min'), { target: { value: '99' } });
-    fireEvent.change(screen.getByTestId('inventory-custom-condition'), { target: { value: 'new-only' } });
+    fireEvent.click(screen.getByTestId('inventory-custom-condition-button'));
+    fireEvent.click(await screen.findByTestId('inventory-custom-condition-option-new-only'));
     await waitFor(() => expect(mock.get.mock.calls.some(([url]) => String(url).includes('price_min=99') && String(url).includes('condition_in=New'))).toBe(true));
   });
 
