@@ -73,3 +73,22 @@
 
 4つとも金型を通さず直接 `div` で描いている。金型に寄せるには見た目（幅・高さ・余白・タブの配置）を
 作り直す必要があり、本便の範囲では扱わない（design.md §3）。
+
+## 8. 既存 ADR の検索（着手前の必須手順）
+
+検索した方法と結果（推測ではなく実行した結果）。
+
+- `git grep -il "overscroll\|背面スクロール\|body.style.overflow\|暗幕" -- docs/adr/` → **0件**。
+  背面スクロール固定そのものを決めた ADR は無い（前便 #5970 も ADR を新設していない）。
+- `docs/adr/FEATURE-INDEX.md`（128行）を「モーダル／ダイアログ／overlay／スクロール」で検索 → **0件**。
+- `ls docs/adr/` をキーワードで絞って目視 → 関係するのは次の4本。
+  - `docs/adr/ADR-122-realpage-modal-standardization.md` — **本便に直接関係**。
+    「実ページに `<div className="modal-overlay">` の raw div モーダルが31件あり、標準 Modal 部品の採用数は0」
+    という recon を根拠に、**raw div モーダルを Modal 部品へ順次置き換える（各PR個別）**ことを決めている。
+    連絡先カルテ（`.modal-overlay` を使う）はこの置き換え対象そのもの。
+    本便は置き換えではなく背面固定だけを入れる（design.md §3・§5 G5 が ADR-122 の続き）。
+  - `docs/adr/ADR-144-ui-component-governance.md` — UI 共通部品の遵守ガバナンス（金型を先に見る）。
+  - `docs/adr/ADR-067-design-token-enforcement.md` — CSS を触るため対象。
+  - `docs/adr/ADR-1015-autonomy-b-class-no-po-approval.md` — B 区分は PO 承認なしで PR まで進める。
+- 各ダイアログ自身が参照している ADR（コード内コメント）: ADR-110（送信下訳）・ADR-142/143（送信ガード）。
+  いずれも「その機能をどう出すか」の ADR で、背面スクロールには触れていない。

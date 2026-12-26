@@ -21,6 +21,10 @@ recon: docs/handoff/inbox-dialog-scroll-lock/recon.md
 危険パス・.sql・正本文書に当たらず、ファイル名に auth/session/permission/payment を含まない。
 ADR-1015 により、B 区分は KGI・設計の PO 承認なしで PR まで進める。
 
+ADR-122（実ページ標準部品化）は「raw div モーダルを Modal 部品へ順次置き換える（各PR個別）」ことを
+既に決めており、連絡先カルテの `.modal-overlay` はその対象そのものである（recon §8）。
+本便はその置き換えではなく**背面固定だけ**を入れる。置き換えは §5 G5（ADR-122 の続き）。
+
 ADR-144（UI 共通部品の遵守ガバナンス）§1。「開いたら全面を覆うものは背面を止める」は部品側が持つべき
 振る舞いである。本便の4つは金型を通していないため、**正本のフックを各ダイアログの開閉状態で呼ぶ**形で
 同じ振る舞いを与える（フックは作り直さない＝正本は1つ）。金型そのものへの寄せ替えは §3・§5 G5。
@@ -140,7 +144,7 @@ CSS を触るため ADR-067（デザイントークン強制・ダークモー�
 
 | # | 内容 |
 |---|---|
-| G5 | 受信箱の4つを Modal 金型へ寄せる（見た目の作り直しを伴うので独立した便にする）。寄せ切れば「金型が持つ振る舞い」に一本化でき、同じ穴が再発しない |
+| G5 | 受信箱の4つを Modal 金型へ寄せる（ADR-122 の続き。見た目の作り直しを伴うので独立した便にする）。寄せ切れば「金型が持つ振る舞い」に一本化でき、同じ穴が再発しない。ADR-122 が挙げた raw div モーダルは31件・標準部品の採用は0件だったので、受信箱の4つはその一部 |
 | G6 | 残る暗幕7か所（`.schedule-popover-backdrop` / `.schedule-dialog__backdrop` / `.user-drawer-backdrop` / `.pmd-backdrop` / `.dist-drawer-backdrop` / `.dist-dialog-backdrop` / `.sa-overlay`）を金型へ寄せる。描画元のコンポーネントは未特定なので、recon から始める |
 | G1 | （前便から継続）暗幕 CSS に機械の守り手が無い。画面検査（Playwright）で「暗幕をなぞっても背面の scrollY が変わらない」を測る便 |
 | G4 | （前便から継続）iOS Safari は `body { overflow: hidden }` だけでは背面が動く場合がある。iPhone での実機確認が取れたら `position: fixed` 方式を検討 |
