@@ -351,7 +351,8 @@ export function useInboxState(): UseInboxStateReturn {
   }, []);
   // 背面スクロール固定は共通フックへ寄せる（frontend/src/hooks/useBodyScrollLock.ts。
   // アンマウント時の解放・他の Sheet との参照カウントもそちらで面倒を見る）
-  useBodyScrollLock(showKartePanel);
+  // 連絡先カルテ（showProfileModal）も同じ正本で止める（2026-12-26 便）
+  useBodyScrollLock(showKartePanel || showProfileModal);
 
   // ---------------------------------------------------------------------------
   // アバターエラー
