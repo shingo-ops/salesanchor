@@ -137,6 +137,9 @@ def parse_url(url):
     u = _CTRL_RE.sub("", url.strip().replace("\\", "/"))
     if not u:
         return None
+    # 見えない文字・制御の文字（Unicode の種類が C で始まるもの・行と段落の区切り）が1つでもあれば読まない（止める側に倒す）。design-invisible-char.md §3
+    if any(unicodedata.category(ch)[0] == "C" or unicodedata.category(ch) in ("Zl", "Zp") for ch in u):
+        return None
     # WHATWG: http・https は「scheme:」の後ろの / の数によらず scheme:// として読む
     u = _HTTP_SLASH_RE.sub(lambda m: m.group(1).lower() + "://", u, count=1)
     if not _SCHEME_RE.match(u):
