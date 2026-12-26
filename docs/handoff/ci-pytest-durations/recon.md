@@ -31,3 +31,36 @@
 ## pytest の仕様（Context7: /pytest-dev/pytest）
 - `--durations=N` は遅い setup/試験を N 件出す。`--durations-min` の既定は 0.005 秒（reference.rst）。
 - pytest-xdist（`-n auto`）と一緒でも一覧が出ることは、上のクラウド実測（`--durations=60` を付けて上位が出た）で確認済み。
+
+## 追記（2026-12-26・制限時間15分での打ち切り。Opus が origin/main c20467db3 と GitHub の記録で確かめた）
+
+対象ADR: ADR-1015（`.github/` を触るため区分 A）。`docs/adr/` に `timeout-minutes` と書いた ADR は 0 件で、制限時間を決めた ADR は無い。
+
+### file:line 引用表
+| 場所 | 中身 |
+|---|---|
+| `.github/workflows/test.yml:125` | `timeout-minutes: 15`（job `pytest-run-internal` 全体の制限） |
+| `.github/workflows/test.yml:70` | `timeout-minutes: 10`（別の job。今回は触らない） |
+| `scripts/guard-files-gate.js:33` | test.yml は組B。GO のコメントを書けるのは shingo-ops か shingo-cc |
+
+### 所要時間（秒）
+| run | 枝 | 結果 | pytest の段 | job 全体 |
+|---|---|---|---|---|
+| 51814344651 | main | 合格 | 582 | 625 |
+| 51819159793 | main | 合格 | 612 | 655 |
+| 51828184458 | PR 5992 | 合格 | 565 | 613 |
+| 51846103654 | PR 5993 | 合格 | 810 | 857 |
+| 51838552689 | main | 打ち切り | 869 | 917 |
+| 51851236664 | main | 打ち切り | 870 | 907 |
+| 51851873889（1回目） | PR 5994 | 打ち切り | 872 | 916 |
+
+- run 51851236664 は `10927 passed, 79 skipped, 1 xfailed` を 865 秒で出した直後に打ち切られた。試験の失敗ではない。
+- run 51851873889 は同じ先頭を流し直すと、pytest が 551 秒で合格した。コードが同じでも時間が変わる。
+- run 51849506852（PR 5994 の前の先頭）は、Checkout の段だけで 347 秒かかって打ち切られた。
+- 速い回（51828184458）と遅い回（51851236664）を10%ごとに比べると、遅い回は最初から最後まで遅い。1つの試験で止まった形ではない。
+
+### 推測（確かめていない）
+- 遅くなる理由は、GitHub が貸し出す機械の速さの差。
+
+### 不明点リスト
+- 遅い回が何回に1回出るか。
