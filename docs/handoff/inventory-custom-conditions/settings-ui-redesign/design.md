@@ -229,3 +229,69 @@ PR を1本で入れ、問題があれば合流の取り消し（revert）1回で
 - 未解決: なし。
 
 - 実装カード: [card-bin3.md](./card-bin3.md)
+
+## 13. 追加の変更（便4）: 「カスタム条件」を並び替えの右へ・並び替えと同じ選ぶ欄に・ほかの欄と独立させる
+
+- PO 依頼（2026-12-26 チャット原文）: 「カスタム条件を並び替えの右側に移動させて並び替えと同じプルダウンの形に変更したい」→ 選んだあとの表示は「3」（名前を出したまま）→「それぞれが独立した絞り込み・並び替え機能のため、他の条件を変えたとしても変更されない仕組みにしたい」「カスタム条件を選択したときは例外で他の条件を全てリセットする、カスタム条件を選択した後に個別に設定をした場合はカスタム条件＋他の条件に一致するものを採用する」。
+
+### 13-1. 現在地（origin/main 8ef656221・2026-12-26 の実物）
+
+- 並び: `frontend/src/pages/inventory/InventoryToolbar.tsx:282-306` の bottomLeft は 並び替え(`sortMenu` `SelectControl` :159-170) → コンディション(MultiSelect) → 提供者(MultiSelect) → カスタム条件(`SingleSelectMenu` :171-179)。
+- 選んだときの動き: `frontend/src/pages/inventory/InventoryPage.tsx:476-490` `applyCustomCondition` は保存された条件の中身をほかの欄（提供者・コンディション・単価・数量・並び替え）へ**写す**。どの条件を選んだかは覚えていない（状態なし）。
+- 取得: `InventoryPage.tsx:203-255` `load()` が各欄の値を1つずつ `/inventory?` の `supplier_ids`・`condition_in`・`price_min/max`・`qty_min/max`・`sort/order` へ載せる。絞り込みはサーバー側。
+- リセット: `InventoryPage.tsx:293-300` `resetAll` は検索語・カテゴリー・並び替えだけを戻す（提供者・コンディション・単価・数量は戻さない）。
+- 条件の型: `frontend/src/pages/inventory/InventoryConditionForm.tsx:18-29`（price_min/max・qty_min/max・sort_field/dir・conditions・supplier_ids）。保存先は `/inventory/shared-settings` の `custom_conditions`（会社で1つ）。
+- スマホ（`InventoryToolbar.tsx:251-260`）にカスタム条件は無い。
+- `SingleSelectMenu` を使うのは `InventoryToolbar.tsx` だけ（`git grep SingleSelectMenu frontend/src` 実測）。
+- 設定画面の並び順の説明 `inventory.customConditions.stepSortHint` は「指定しないときは、並び順を変えません。」（ja.json:1766 / en.json:1766）。
+
+### 13-2. 変更後の決まり（PO の言葉をそのまま仕組みにする）
+
+1. 並びは 並び替え → **カスタム条件** → コンディション → 提供者。
+2. カスタム条件の欄は並び替えと同じ `SelectControl`（size="sm"・className="field-h-md"）。先頭は「カスタム条件」（選んでいない状態）。0件なら押せない1行「保存した条件はありません」。
+3. 条件を選ぶと、欄にその名前が出たままになる（覚える状態は `activeConditionId` の1つだけ。中身は毎回 `sharedSettings.custom_conditions` から id で引く＝写しを持たない。条件が直されれば即反映、消されれば「選んでいない」に戻る）。
+4. **条件を選んだ瞬間だけ例外**として、ほかの欄（提供者・コンディション・単価の下限上限・数量の下限上限・並び替え）を空に戻す。並び替えは条件に並び替えがあればそれ、無ければ既定（発売日が新しい順）。検索語・種別タブ・「新しい投稿だけを出すボタン（inventory-fresh-toggle）」は条件に含まれないので触らない（PO が挙げた欄は 並び替え・価格・コンディション・提供者・カスタム条件。数量は条件に含まれる絞り込みなので同じ扱い）。
+5. 選んだあとに各欄を変えても、カスタム条件の名前は消えない。表には **カスタム条件とほかの欄の両方に合う品** だけを出す:
+   - 提供者・コンディション: 両方に指定があれば重なり（共通部分）。重なりが空なら 0 件（サーバーへは問い合わせず、表を空にする）。片方だけならその値。
+   - 単価・数量: 下限は大きい方、上限は小さい方。
+   - 並び替え: 同時に1つしか効かないので、最後に選んだもの（条件を選んだ時点で条件の並び替え、そのあと並び替えの欄や列の見出しを押せばそれ）。
+6. 先頭の「カスタム条件」を選ぶと条件を外す（ほかの欄はそのまま）。
+7. 「リセット」はこれまでの動き（検索語・カテゴリー・並び替え）に加えて、カスタム条件も外す。
+8. 設定画面の並び順の説明を、4 の決まりに合わせて「指定しないときは、並び替えが最初の状態（発売日が新しい順）に戻ります。」/「If none, the sort order goes back to the default (newest release date).」に直す。
+9. 使わなくなる `SingleSelectMenu`（部品・CSS・見本・試験の4ファイルと目録の1行）は片付ける。
+
+### 13-3. 選ばなかった案
+
+- 中身をほかの欄へ写す今のやり方を残す: 欄を変えると名前と中身がずれる。PO の「独立」に合わない。
+- 重なりをサーバー側で計算: backend の変更が要る。画面で計算でき、データの置き場所も増えないので不要。
+- `SingleSelectMenu` を残す: 使う場所が0になる。金型の目録に使われない部品を残さない。
+
+### 13-4. 対象外
+
+backend・migrations・保存の形（`custom_conditions`）・設定画面の作り・スマホの画面・検索語・種別タブ・新しい投稿だけを出すボタン（inventory-fresh-toggle）・ほかの金型の本体。
+
+### 13-5. 成功条件
+
+| 基準 | 検証方法 |
+|---|---|
+| D1 並びが 並び替え→カスタム条件→コンディション→提供者 | `InventoryPage.toolbar.test.tsx` K2 と e2e `inventory-toolbar-mercari.spec.ts` の並び |
+| D2 カスタム条件が並び替えと同じ形（同じ部品・同じ大きさ） | 本番の拡大写真で2つを並べる（Opus が Chrome）＋ testid の要素が `select` |
+| D3 条件を選ぶと、ほかの欄が空に戻り、条件の中身で問い合わせる | `InventoryPage.settings.test.tsx`（price_min=99 が消え condition_in=New が付く） |
+| D4 選んだあとに単価を入れると、条件と単価の両方で問い合わせ、名前は出たまま | 同上（condition_in=New と price_min=99 が両方・select の値が条件の id） |
+| D5 提供者・コンディションの重なり・空のとき0件・下限上限の取り方 | 新しい計算の関数の単体試験 |
+| D6 先頭を選ぶ／リセットで条件が外れる | `InventoryPage.settings.test.tsx` |
+| D7 文字・色・寸法の直書き0件、ja/en キー数同じ | CI の UI 規則・i18n の検査 |
+| D8 backend・migrations の変更0件 | PR の変更一覧 |
+
+### 13-6. リスクと戻し方
+
+- 重なりが空のときに問い合わせを飛ばすので、提供者の一覧（facet）が前の値のまま残る → 表示は0件で正しく、次に欄を変えれば戻る。許容。
+- 戻し方: この便の PR を revert（画面だけ。データは変わらない）。
+
+### 13-7. 審査の記録（同じ AI による自己審査。独立した第三者の審査ではない）
+
+- 判定: APPROVE。
+- 根拠: 状態は id 1つだけ足し、中身は保存先から毎回引く（写しを持たない）。重なりの計算は画面の中で閉じ、問い合わせの形（`/inventory?` の引数）は変えない。部品は既存の `SelectControl` をそのまま使い、新しい見た目の値は無い。外す部品は他で使っていない（実測）。
+- 未解決: なし。
+
+- 実装カード: [card-bin4.md](./card-bin4.md)

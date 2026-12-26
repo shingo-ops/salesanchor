@@ -185,7 +185,9 @@ describe('InventoryPage shared settings', () => {
     expect(screen.queryAllByText('Model')).toHaveLength(0);
   });
 
-  it('custom condition overlays only its saved fields', async () => {
+  const inventoryUrls = () => mock.get.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith('/inventory?'));
+  const lastInventoryUrl = () => inventoryUrls()[inventoryUrls().length - 1] ?? '';
+  const setupNewOnly = async () => {
     mock.get.mockImplementation(async (url: string) => {
       if (url === '/me/permissions') return { permissions: [] };
       if (url === '/products/tcg-types') return [];
@@ -195,10 +197,45 @@ describe('InventoryPage shared settings', () => {
     });
     renderPage();
     await screen.findByTestId('inventory-row-r1');
+    await screen.findByRole('option', { name: 'New only' });
+  };
+  const chooseCondition = (value: string) =>
+    fireEvent.change(screen.getByTestId('inventory-custom-condition'), { target: { value } });
+  const conditionValue = () => (screen.getByTestId('inventory-custom-condition') as HTMLSelectElement).value;
+
+  it('selecting a custom condition clears the other fields and queries by the condition', async () => {
+    await setupNewOnly();
     fireEvent.change(screen.getByTestId('inventory-price-min'), { target: { value: '99' } });
-    fireEvent.click(screen.getByTestId('inventory-custom-condition-button'));
-    fireEvent.click(await screen.findByTestId('inventory-custom-condition-option-new-only'));
-    await waitFor(() => expect(mock.get.mock.calls.some(([url]) => String(url).includes('price_min=99') && String(url).includes('condition_in=New'))).toBe(true));
+    await waitFor(() => expect(lastInventoryUrl()).toContain('price_min=99'));
+    chooseCondition('new-only');
+    await waitFor(() => expect(lastInventoryUrl()).toContain('condition_in=New'));
+    expect((screen.getByTestId('inventory-price-min') as HTMLInputElement).value).toBe('');
+    expect(lastInventoryUrl()).not.toContain('price_min');
+  });
+
+  it('fields set after selecting a custom condition combine with it', async () => {
+    await setupNewOnly();
+    chooseCondition('new-only');
+    fireEvent.change(screen.getByTestId('inventory-price-min'), { target: { value: '99' } });
+    await waitFor(() => expect(inventoryUrls().some((u) => u.includes('condition_in=New') && u.includes('price_min=99'))).toBe(true));
+    expect(conditionValue()).toBe('new-only');
+  });
+
+  it('choosing the placeholder removes the custom condition', async () => {
+    await setupNewOnly();
+    chooseCondition('new-only');
+    await waitFor(() => expect(lastInventoryUrl()).toContain('condition_in=New'));
+    chooseCondition('');
+    await waitFor(() => expect(lastInventoryUrl()).not.toContain('condition_in'));
+  });
+
+  it('reset removes the custom condition', async () => {
+    await setupNewOnly();
+    chooseCondition('new-only');
+    await waitFor(() => expect(lastInventoryUrl()).toContain('condition_in=New'));
+    fireEvent.click(screen.getByTestId('inventory-reset-sort'));
+    await waitFor(() => expect(lastInventoryUrl()).not.toContain('condition_in'));
+    expect(conditionValue()).toBe('');
   });
 
   it('requests fresh_only=true and merge_same_post=false by default (nothing saved)', async () => {

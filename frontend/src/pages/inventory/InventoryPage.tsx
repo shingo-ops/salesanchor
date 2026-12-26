@@ -24,6 +24,7 @@ import {
   type ConditionDraft,
   type InventoryCustomCondition,
 } from "./InventoryConditionForm";
+import { buildEffectiveFilters } from "./inventoryEffectiveFilters";
 import { InventorySettingsFooter, InventorySettingsPanel } from "./InventorySettingsPanel";
 import { HeaderButton } from "../../components/HeaderButton";
 import { Drawer } from "../../components/Drawer";
@@ -141,6 +142,12 @@ export default function InventoryPage() {
   const [freshWindowHours, setFreshWindowHours] = useState<number | undefined>(undefined);
   const [showSettings, setShowSettings] = useState(false);
   const [sharedSettings, setSharedSettings] = useState<InventorySharedSettings>({ hidden_columns: [], custom_conditions: [] });
+  // 選んでいるカスタム条件（id だけ持つ。中身は毎回 sharedSettings から引く＝写しを持たない。design.md §13-2 の 3）
+  const [activeConditionId, setActiveConditionId] = useState("");
+  const activeCondition = useMemo(
+    () => sharedSettings.custom_conditions.find((c) => c.id === activeConditionId) ?? null,
+    [sharedSettings.custom_conditions, activeConditionId],
+  );
   const [settingsError, setSettingsError] = useState("");
   const [editingConditionId, setEditingConditionId] = useState<string | null>(null);
   const [conditionDraft, setConditionDraft] = useState<ConditionDraft>(emptyConditionDraft);
@@ -205,6 +212,23 @@ export default function InventoryPage() {
     setError("");
     setLoading(true);
     try {
+      const eff = buildEffectiveFilters(
+        {
+          supplierIds: selectedSupplierIds,
+          conditions: Array.from(showConditions),
+          priceMin: toNonNegInt(priceMin),
+          priceMax: toNonNegInt(priceMax),
+          qtyMin: toNonNegInt(qtyMin),
+          qtyMax: toNonNegInt(qtyMax),
+        },
+        activeCondition,
+      );
+      // 重なりが空＝0件。問い合わせずに表を空にする（design.md §13-2 の 5）
+      if (eff.noMatch) {
+        setItems([]);
+        setTotal(0);
+        return;
+      }
       const params = new URLSearchParams();
       params.set("page", String(page));
       params.set("per_page", String(PER_PAGE));
@@ -215,19 +239,19 @@ export default function InventoryPage() {
       if (debouncedQ.trim()) params.set("q", debouncedQ.trim());
       if (category) params.set("category", category);
       if (activeTab !== "all") params.set("work_code", activeTab);
-      if (selectedSupplierIds.length > 0) params.set("supplier_ids", selectedSupplierIds.join(","));
+      if (eff.supplierIds.length > 0) params.set("supplier_ids", eff.supplierIds.join(","));
       if (filterEnabled && hiddenCategories.size > 0) {
         params.set("hide_categories", Array.from(hiddenCategories).join(","));
       }
       // コンディション・数量・単価はツールバーの入力で、有効化スイッチに関わらず常に適用する。
-      if (showConditions.size > 0) params.set("condition_in", Array.from(showConditions).join(","));
+      if (eff.conditions.length > 0) params.set("condition_in", eff.conditions.join(","));
       // ADR-093 表示条件（形態・在庫/予約はフィルタ有効時のみ適用）
       if (filterEnabled && showUnits.size > 0) params.set("unit_in", Array.from(showUnits).join(","));
       if (filterEnabled && showOfferTypes.size > 0) params.set("offer_type_in", Array.from(showOfferTypes).join(","));
-      const qmin = toNonNegInt(qtyMin);
-      const qmax = toNonNegInt(qtyMax);
-      const pmin = toNonNegInt(priceMin);
-      const pmax = toNonNegInt(priceMax);
+      const qmin = eff.qtyMin;
+      const qmax = eff.qtyMax;
+      const pmin = eff.priceMin;
+      const pmax = eff.priceMax;
       if (qmin !== null) params.set("qty_min", String(qmin));
       if (qmax !== null) params.set("qty_max", String(qmax));
       if (pmin !== null) params.set("price_min", String(pmin));
@@ -252,7 +276,7 @@ export default function InventoryPage() {
         setLoadCount((c) => c + 1);
       }
     }
-  }, [page, sortField, sortDir, activeTab, debouncedQ, category, filterEnabled, freshOnly, selectedSupplierIds, hiddenCategories, showConditions, showUnits, showOfferTypes, qtyMin, qtyMax, priceMin, priceMax, t]);
+  }, [page, sortField, sortDir, activeTab, debouncedQ, category, filterEnabled, freshOnly, selectedSupplierIds, hiddenCategories, showConditions, showUnits, showOfferTypes, qtyMin, qtyMax, priceMin, priceMax, activeCondition, t]);
 
   useEffect(() => {
     void load();
@@ -296,6 +320,7 @@ export default function InventoryPage() {
     setCategory("");
     setSortField("release_date");
     setSortDir("desc");
+    setActiveConditionId("");
     setPage(1);
   };
   // Enter は 250ms の待ちを飛ばしてすぐ検索する（検索ボタンは無い）
@@ -473,18 +498,28 @@ export default function InventoryPage() {
     backToSettingsList();
     setSettingsNotice(t("inventory.customConditions.saved", { name }));
   };
+  // カスタム条件を選ぶ（design.md §13-2 の 4・6）。選んだ瞬間だけ、条件に含まれる欄を空に戻す。
   const applyCustomCondition = (id: string) => {
+    if (!id) {
+      setActiveConditionId("");
+      setPage(1);
+      return;
+    }
     const condition = sharedSettings.custom_conditions.find((value) => value.id === id);
     if (!condition) return;
-    if (condition.supplier_ids.length) setSelectedSupplierIds(condition.supplier_ids.map(String));
-    if (condition.conditions.length) setShowConditions(new Set(condition.conditions));
-    if (condition.price_min !== null) setPriceMin(String(condition.price_min));
-    if (condition.price_max !== null) setPriceMax(String(condition.price_max));
-    if (condition.qty_min !== null) setQtyMin(String(condition.qty_min));
-    if (condition.qty_max !== null) setQtyMax(String(condition.qty_max));
+    setActiveConditionId(id);
+    setSelectedSupplierIds([]);
+    setShowConditions(new Set());
+    setPriceMin("");
+    setPriceMax("");
+    setQtyMin("");
+    setQtyMax("");
     if (condition.sort_field && condition.sort_dir) {
       setSortField(condition.sort_field);
       setSortDir(condition.sort_dir);
+    } else {
+      setSortField("release_date");
+      setSortDir("desc");
     }
     setPage(1);
   };
@@ -580,6 +615,7 @@ export default function InventoryPage() {
         onSupplierChange={onSupplierChange}
         customConditions={sharedSettings.custom_conditions}
         onCustomConditionChange={applyCustomCondition}
+        activeCustomConditionId={activeCondition?.id ?? ""}
         conditionFacet={conditionFacet}
         showConditions={showConditions}
         onConditionChange={onConditionChange}

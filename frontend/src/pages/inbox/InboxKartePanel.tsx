@@ -17,7 +17,7 @@ import { LoadingBlock } from "../../components/loading";
 import MergeLeadModal from "../../components/MergeLeadModal";
 import { usePermissions } from "../../hooks/usePermissions";
 import { toast } from "../../components/loading/Toast";
-import type { RegistrationLinkType } from "./registrationLinkMessage";
+import type { RegistrationLinkInsertResult, RegistrationLinkType } from "./registrationLinkMessage";
 
 interface CardForm {
   nickname?: string | null;
@@ -81,7 +81,7 @@ interface Props {
   handleConfirmConvert: (assignedToUserId: number) => void;
   // ADR-1049: リード統合の後始末（useInboxState が持つ）
   handleLeadMerged: (loserId: number, masterId: number) => void;
-  insertRegistrationLink: (leadId: number, type: RegistrationLinkType, url: string) => boolean;
+  insertRegistrationLink: (leadId: number, type: RegistrationLinkType, url: string) => RegistrationLinkInsertResult;
 }
 
 // ---------------------------------------------------------------------------
@@ -357,7 +357,7 @@ export function ActionBar({
   onCreateInvoice: () => void;
   canMerge: boolean;
   onMerge: () => void;
-  onInsertLink: (leadId: number, type: RegistrationLinkType, url: string) => boolean;
+  onInsertLink: (leadId: number, type: RegistrationLinkType, url: string) => RegistrationLinkInsertResult;
 }) {
   const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -389,14 +389,20 @@ export function ActionBar({
     try {
       const res = await api.post("/registration-tokens", { lead_id: leadId, type }) as { registration_url: string };
       if (!mountedRef.current) return;
-      if (onInsertLink(leadId, type, res.registration_url)) {
+      const result = onInsertLink(leadId, type, res.registration_url);
+      if (result === "inserted") {
         setMenuOpen(false);
         toast.success(t("registration.linkInserted"));
       } else {
         // 返信欄に入れられない時は、リンクとコピーを出す。待つ間にメニューが閉じていても見えるように開く
         setRegLink(res.registration_url);
         setMenuOpen(true);
-        toast.info(t("registration.linkReady"));
+        if (result === "cannot_send") {
+          // 理由が無いと故障に見える（design.md §12）。2文あるので長めに出す
+          toast.info(t("registration.linkNotInserted"), { description: t("registration.linkReady"), duration: 8000 });
+        } else {
+          toast.info(t("registration.linkReady"));
+        }
       }
     } catch {
       if (mountedRef.current) toast.error(t("registration.linkCreateFailed"));
