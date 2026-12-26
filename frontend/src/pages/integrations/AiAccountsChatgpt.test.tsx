@@ -187,6 +187,8 @@ describe("ChatGPT のカード", () => {
     [502, "login_failed", "aiAccounts.chatgptFailed"],
     [503, "not_ready", "aiAccounts.chatgptNotReady"],
   ])("開始の失敗 %s %s は決まった文を出し、生の文は出さない", async (status, code, key) => {
+    // 開始の失敗の後に状態を1回読むので、自社の手続きが無い時の答えにする
+    statusAnswers = [{ status: "none" }];
     mockApi();
     vi.spyOn(api, "post").mockRejectedValue(new ApiError("raw server text", status, { code }));
     await show();
@@ -312,12 +314,84 @@ describe("ChatGPT のカード", () => {
     expect(get.mock.calls.length).toBeGreaterThan(reads);
   });
 
+  const aborted = () => Object.assign(new Error("aborted"), { name: "AbortError" });
+
+  it("時間切れ: 開始はその操作の文を出す", async () => {
+    statusAnswers = [{ status: "none" }];
+    mockApi();
+    vi.spyOn(api, "post").mockRejectedValue(aborted());
+    await show();
+    await press("aiAccounts.chatgptLogin");
+    expect(has("aiAccounts.chatgptStartTimeout")).toBe(true);
+    expect(has("aiAccounts.chatgptTimeout")).toBe(false);
+  });
+
+  it("時間切れ: 状態の確かめはその操作の文を出し、確かめ直す", async () => {
+    const { get } = mockApi();
+    vi.spyOn(api, "post").mockResolvedValue(START);
+    statusAnswers = [aborted(), { status: "pending" }];
+    await show();
+    await press("aiAccounts.chatgptLogin");
+    await tick(3000);
+    expect(has("aiAccounts.chatgptCheckTimeout")).toBe(true);
+    expect(has("aiAccounts.chatgptTimeout")).toBe(false);
+    await tick(3000);
+    expect(statusCalls(get)).toBe(2);
+  });
+
+  it("時間切れ: 取り消しはその操作の文を出し、もう一度取り消せる", async () => {
+    mockApi();
+    vi.spyOn(api, "post").mockImplementation((path: string) =>
+      path.endsWith("/cancel") ? Promise.reject(aborted()) : Promise.resolve(START as never),
+    );
+    await show();
+    await press("aiAccounts.chatgptLogin");
+    await press("aiAccounts.chatgptCancel");
+    expect(has("aiAccounts.chatgptCancelTimeout")).toBe(true);
+    expect(has("aiAccounts.chatgptTimeout")).toBe(false);
+    expect(button("aiAccounts.chatgptCancel")).not.toBeNull();
+  });
+
+  it.each([
+    ["409 で pending", () => new ApiError("raw", 409, { code: "login_in_progress" }), { status: "pending" }, null],
+    [
+      "409 で none",
+      () => new ApiError("raw", 409, { code: "login_in_progress" }),
+      { status: "none" },
+      "aiAccounts.chatgptInProgress",
+    ],
+    ["返事が無く pending", aborted, { status: "pending" }, null],
+    ["返事が無く読めない", aborted, new Error("down"), "aiAccounts.chatgptStartTimeout"],
+  ])("開始の失敗の後に状態を1回読む: %s", async (_name, error, answer, errorKey) => {
+    statusAnswers = [answer];
+    const { get } = mockApi();
+    vi.spyOn(api, "post").mockRejectedValue(error());
+    await show();
+    await press("aiAccounts.chatgptLogin");
+    expect(statusCalls(get)).toBe(1);
+    expect(has("aiAccounts.chatgptPending")).toBe(errorKey === null);
+    expect(button("aiAccounts.chatgptCancel") !== null).toBe(errorKey === null);
+    expect(button("aiAccounts.chatgptLogin") !== null).toBe(errorKey !== null);
+    expect(card().querySelector(".error-message")?.textContent ?? null).toBe(errorKey);
+  });
+
+  it("状態を読み終わるまで開始のボタンは押せない", async () => {
+    const get = vi.spyOn(api, "get").mockImplementation((path: string) =>
+      path === "/integrations/ai" ? Promise.resolve(pageAnswer as never) : new Promise<never>(() => {}),
+    );
+    vi.spyOn(api, "post").mockRejectedValue(aborted());
+    await show();
+    await press("aiAccounts.chatgptLogin");
+    expect(get).toHaveBeenCalledWith("/integrations/ai/chatgpt/login");
+    expect((button("aiAccounts.chatgptLogin") as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("文の鍵は ja と en の両方にある", () => {
     const keys = [
       "Title", "Hint", "StateOwn", "StateOwnUnready", "StateShared", "StateNone", "StateUnknown", "SameAsShared",
       "Login", "Open", "Code", "Remaining", "Pending", "Cancel", "Canceled", "Registered", "Failed", "Expired",
       "Restart", "InProgress", "NotReady", "UnsafeUrl", "Remove", "RemoveTitle", "RemoveMessage", "Removing",
-      "Removed", "Busy", "Timeout",
+      "Removed", "Busy", "Timeout", "StartTimeout", "CheckTimeout", "CancelTimeout",
     ].map((k) => `chatgpt${k}`);
     for (const dict of [ja, en]) {
       const own = dict.aiAccounts as Record<string, string>;

@@ -703,7 +703,10 @@
     "chatgptRemoving": "解除しています。順番待ちで最大2分ほどかかります",
     "chatgptRemoved": "登録を解除しました",
     "chatgptBusy": "混み合っていて解除できませんでした。少し待ってもう一度試してください",
-    "chatgptTimeout": "解除の返事が届きませんでした。上の状態を確かめて、残っていればもう一度試してください"
+    "chatgptTimeout": "解除の返事が届きませんでした。上の状態を確かめて、残っていればもう一度試してください",
+    "chatgptStartTimeout": "ログインの開始の返事が届きませんでした。少し待ってもう一度試してください",
+    "chatgptCheckTimeout": "状態の確かめに時間がかかっています。自動で確かめ直しています",
+    "chatgptCancelTimeout": "取り消しの返事が届きませんでした。もう一度取り消してください"
   },
   "paypalIntegration": {
     "subtitle": "PayPal の API 認証情報を登録し、連携の接続テストを行います。",
