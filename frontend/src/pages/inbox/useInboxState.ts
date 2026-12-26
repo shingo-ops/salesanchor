@@ -349,10 +349,6 @@ export function useInboxState(): UseInboxStateReturn {
   const closeKartePanel = useCallback(() => {
     setShowKartePanel(false);
   }, []);
-  // 背面スクロール固定は共通フックへ寄せる（frontend/src/hooks/useBodyScrollLock.ts。
-  // アンマウント時の解放・他の Sheet との参照カウントもそちらで面倒を見る）
-  useBodyScrollLock(showKartePanel);
-
   // ---------------------------------------------------------------------------
   // アバターエラー
   // ---------------------------------------------------------------------------
@@ -399,6 +395,14 @@ export function useInboxState(): UseInboxStateReturn {
   const messagesData = selectedLeadId === null || msgFailedId === selectedLeadId ? null : messagesQuery.data ?? null;
   const leadDetailQuery = useApiQuery<LeadDetail>(`/leads/${selectedLeadId ?? 0}`, { enabled: false });
   const leadDetail = selectedLeadId === null || leadFailedId === selectedLeadId ? null : leadDetailQuery.data ?? null;
+
+  // 背面スクロール固定は共通フックへ寄せる（frontend/src/hooks/useBodyScrollLock.ts。
+  // アンマウント時の解放・他の Sheet との参照カウントもそちらで面倒を見る）
+  // 連絡先カルテ（showProfileModal）も同じ正本で止める。条件は描画側（InboxPage.tsx:391 の
+  // `showProfileModal && leadDetail`）と必ず揃える＝カルテが未取得・取得失敗で何も出ていないのに
+  // body だけ hidden になる事故を防ぐ。そのため leadDetail の宣言より後ろに置いている
+  // （docs/handoff/inbox-dialog-scroll-lock/design.md §2-1）
+  useBodyScrollLock(showKartePanel || (showProfileModal && leadDetail !== null));
 
   // ---------------------------------------------------------------------------
   // データ取得
