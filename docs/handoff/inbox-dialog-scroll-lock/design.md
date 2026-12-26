@@ -128,7 +128,7 @@ CSS を触るため ADR-067（デザイントークン強制・ダークモー�
 - 後始末は前便と同じ形に揃える＝**同じ `afterEach` の中で `cleanup()` → `__resetBodyScrollLockForTest()`**
   （hook 同士の前後は vitest の既定 `sequence.hooks: "parallel"` では保証されないため）
 - テスト名は英語で書く（`local/no-japanese-literal` が警告1件でコミットを止める。前便で実測）
-- 退行の確認: 受信箱配下の単体テストを流す（起点 SHA で21ファイル＝`.test.tsx` 14・`.test.ts` 7。
+- 退行の確認: 受信箱配下の単体テストを流す（起点 SHA で21ファイル＝拡張子 test.tsx が14・test.ts が7。
   本便の新規1ファイルを足して22ファイル）
 
 ## 外部・過去事例の参照と我々への応用
@@ -173,7 +173,7 @@ PO の作業は2つまで・声でできること。
 |---|---|
 | 連絡先カルテは、カルテが届いていない間は背面を止めない（何も出ていないのに画面が固まらない） | `frontend/src/pages/inbox/useInboxState.bodyScrollLock.test.tsx` の2本目。※この画面自体は入口が削除済みで実機では開けないため、PO の実機確認の対象から外してある（recon §9） |
 | 送信前の確認画面（下訳プレビュー／送信ガード）を開いている間も背面が動かない | PO が実機確認（声で合否） |
-| カルテ（顧客の情報パネル）を開いている間も背面が動かない | PO が実機確認（声で合否）＋ `useInboxState.bodyScrollLock.test.tsx` の1本目 |
+| カルテ（顧客の情報パネル）を開いている間も背面が動かない | PO が実機確認（声で合否）＋ `frontend/src/pages/inbox/useInboxState.bodyScrollLock.test.tsx` の1本目 |
 | 画像をタップして大きく表示している間も背面が動かない | PO が実機確認（声で合否） |
 | カルテと確認画面が重なって開いても、片方を閉じただけで背面が動き出さない | 単体テスト（参照カウント。前便の M15・Drawer 2本目が正本の守り手） |
 | 下訳プレビュー・送信ガードを開くと `document.body` が hidden になり、閉じると元へ戻る | `frontend/src/pages/inbox/InboxMessageThread.outboundConfirm.test.tsx` に足す2本。`npm run test:unit` と pre-commit で毎回流れる |

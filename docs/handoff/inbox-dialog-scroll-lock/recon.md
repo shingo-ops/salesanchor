@@ -62,9 +62,9 @@
   送信ガード確認ダイアログの両方を開く既存テストがある（本便の守り手を足す土台になる）
 - 連絡先カルテ（プロフィール）と画像ライトボックスの単体テストは**無い**
 - `frontend/tests-e2e/` に受信箱のダイアログを開く Playwright の spec は**無い**
-- 受信箱配下の単体テストは**21ファイル**（`.test.tsx` 14・`.test.ts` 7）。
+- 受信箱配下の単体テストは**21ファイル**（拡張子 test.tsx が14・test.ts が7）。
   `git ls-tree -r --name-only cdda730c6 frontend/src/pages/inbox/ | grep -E "\.test\.(ts|tsx)$" | wc -l` で実測。
-  `.test.ts` の7件（discordSendError / inbox.types / karteLayout / reactionHeart / reactionPaths /
+  拡張子 test.ts の7件（discordSendError / inbox.types / karteLayout / reactionHeart / reactionPaths /
   registrationLinkMessage / translationError）を数え落としていた（独立審査の指摘・2026-12-26）
 
 ## 7. 金型（Modal / Sheet）の入口
