@@ -62,8 +62,10 @@
   送信ガード確認ダイアログの両方を開く既存テストがある（本便の守り手を足す土台になる）
 - 連絡先カルテ（プロフィール）と画像ライトボックスの単体テストは**無い**
 - `frontend/tests-e2e/` に受信箱のダイアログを開く Playwright の spec は**無い**
-- 受信箱配下の単体テストは14ファイル（`InboxKartePanel.*` 2・`InboxMessageThread.*` 3・`InboxPage.newLead` 1・
-  `MessageReactionBadges` 1・`translationRequests` 1・`useInboxState.*` 6）
+- 受信箱配下の単体テストは**21ファイル**（`.test.tsx` 14・`.test.ts` 7）。
+  `git ls-tree -r --name-only cdda730c6 frontend/src/pages/inbox/ | grep -E "\.test\.(ts|tsx)$" | wc -l` で実測。
+  `.test.ts` の7件（discordSendError / inbox.types / karteLayout / reactionHeart / reactionPaths /
+  registrationLinkMessage / translationError）を数え落としていた（独立審査の指摘・2026-12-26）
 
 ## 7. 金型（Modal / Sheet）の入口
 
@@ -92,3 +94,21 @@
   - `docs/adr/ADR-1015-autonomy-b-class-no-po-approval.md` — B 区分は PO 承認なしで PR まで進める。
 - 各ダイアログ自身が参照している ADR（コード内コメント）: ADR-110（送信下訳）・ADR-142/143（送信ガード）。
   いずれも「その機能をどう出すか」の ADR で、背面スクロールには触れていない。
+
+## 9. 連絡先カルテ（プロフィール）は、いまの製品コードからは開けない
+
+独立審査の指摘を受けて実測した（2026-12-26）。
+
+- `grep -rn "setShowProfileModal(" --include=*.ts --include=*.tsx frontend/src` の結果は4件。
+  うち製品コードは `frontend/src/pages/inbox/InboxPage.tsx:405`（`onClose` で **false**）と
+  `frontend/src/pages/inbox/useInboxState.ts:972`（Escape で **false**）の2件だけで、
+  **true にする箇所が1つも無い**（残り2件は本便で足した単体テスト）。
+- 開く入口（`karte-open-link` ボタンの `onClick={() => setShowProfileModal(true)}`）は
+  コミット `efbac8aa9`（2026-10-14 `refactor(inbox): unify karte mobile header with conversation header,
+  drop open-customer-page link`）でボタンごと削除されている。
+- つまり `frontend/src/pages/inbox/InboxProfileModal.tsx` は**現状は到達不能**＝実機では開けない。
+  PO に「連絡先カルテを開いて確かめてください」と頼むことはできない（頼むと、実際に開くのは
+  カルテパネル＝前便より前から固定済みのもので、**偽の合格**になる）。
+- 本便での扱い: 2-1 の呼び出しは「描画条件と揃えた形」で入れるが、根拠は単体テストのみとする
+  （design.md の受け入れ基準からは実機確認を外した）。この死んだ画面をどうするか（消すのか、
+  入口を戻すのか）は PO 判断として design.md §5 G7 に出す。

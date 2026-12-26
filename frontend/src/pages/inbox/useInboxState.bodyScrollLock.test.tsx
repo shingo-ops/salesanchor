@@ -1,6 +1,8 @@
 /**
- * 連絡先カルテ（showProfileModal）も、カルテパネルと同じ正本（useBodyScrollLock）で
- * 背面スクロールを止める（docs/handoff/inbox-dialog-scroll-lock/design.md 2-1）。
+ * 受信箱の背面スクロール固定（docs/handoff/inbox-dialog-scroll-lock/design.md §2-1）。
+ * - カルテパネルの開閉で、共通の正本（useBodyScrollLock）が効くこと
+ * - 連絡先カルテは「カルテが届いていないと描画されない」ので、ロックの条件も描画と揃っていること
+ *   （何も出ていないのに body だけ hidden になると、スマホには Escape が無く逃げ道が消える）
  * 試験の題は英語（lint の決まり local/no-japanese-literal）。
  */
 import { act, cleanup, renderHook } from "@testing-library/react";
@@ -53,7 +55,7 @@ vi.mock("../../lib/messages", async (importOriginal) => {
 
 import { useInboxState } from "./useInboxState";
 
-describe("useInboxState - body scroll lock for the profile modal (showProfileModal)", () => {
+describe("useInboxState - body scroll lock", () => {
   beforeEach(() => {
     queryClient.clear();
     apiGetMock.mockReset();
@@ -69,14 +71,30 @@ describe("useInboxState - body scroll lock for the profile modal (showProfileMod
     __resetBodyScrollLockForTest();
   });
 
-  it("locks document.body scroll when opened and restores it when closed", () => {
+  it("locks document.body scroll while the karte panel is open and restores it on close", () => {
     const { result } = renderHook(() => useInboxState());
     expect(document.body.style.overflow).toBe("");
 
     act(() => {
-      result.current.setShowProfileModal(true);
+      result.current.openKartePanel();
     });
     expect(document.body.style.overflow).toBe("hidden");
+
+    act(() => {
+      result.current.closeKartePanel();
+    });
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  // 描画は InboxPage.tsx:391 の `showProfileModal && leadDetail` なので、カルテが無いときは
+  // 何も出ない。ロックの条件もそれに揃える＝何も出ていないのに body だけ hidden にしない。
+  it("does not lock while the profile modal flag is on but no lead detail is loaded", () => {
+    const { result } = renderHook(() => useInboxState());
+
+    act(() => {
+      result.current.setShowProfileModal(true);
+    });
+    expect(document.body.style.overflow).toBe("");
 
     act(() => {
       result.current.setShowProfileModal(false);

@@ -133,6 +133,7 @@ describe("InboxMessageThread outbound confirmation state", () => {
 
   it("locks document.body scroll while the image lightbox is open and restores it on close", () => {
     document.body.style.overflow = "";
+    expect(document.body.style.overflow).toBe("");
     renderThread({
       messagesData: {
         messages: [
@@ -157,6 +158,14 @@ describe("InboxMessageThread outbound confirmation state", () => {
             attachment_type: "image",
           },
         ],
+        lead: { id: 1, lead_code: null, customer_name: null, platform: "messenger", source: null },
+        messaging_window: {
+          last_inbound_at: null,
+          expires_at: null,
+          can_send_response: true,
+          requires_human_agent_tag: false,
+          can_send_at_all: true,
+        },
       },
     });
 

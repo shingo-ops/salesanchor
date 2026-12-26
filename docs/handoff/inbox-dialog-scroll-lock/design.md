@@ -48,12 +48,23 @@ CSS を触るため ADR-067（デザイントークン強制・ダークモー�
 
 ## §2 直し
 
-### 2-1 カルテパネルの呼び出しに連絡先カルテを足す（1行）
+### 2-1 カルテパネルの呼び出しに連絡先カルテを足す（1行）＋ 条件を描画と揃える
 
-`frontend/src/pages/inbox/useInboxState.ts:354` を
-`useBodyScrollLock(showKartePanel || showProfileModal);` にする。
+`frontend/src/pages/inbox/useInboxState.ts` の呼び出しを
+`useBodyScrollLock(showKartePanel || (showProfileModal && leadDetail !== null));` にする。
 2つは別々の state で排他になっていない（recon §5）＝同時に開きうるが、`||` なので
 どちらかが開いている限り止まる。
+
+**条件は描画側と必ず揃える**。描画は `frontend/src/pages/inbox/InboxPage.tsx:391` の
+`{showProfileModal && leadDetail && (` なので、カルテが未取得・取得失敗（`leadDetail === null`）のときは
+何も出ない。ロックを `showProfileModal` 単独にすると、**何も出ていないのに `document.body` だけ hidden**
+になり、スマホには Escape が無いため逃げ道が消える（独立審査の指摘・2026-12-26）。
+`leadDetail` の宣言はフック呼び出しより後ろにあるので、呼び出しを宣言の後ろへ移す
+（どちらも無条件の呼び出しなのでフックの順序は壊れない）。
+
+**なお連絡先カルテは、いまの製品コードからは開けない**（recon §9。開く入口はコミット `efbac8aa9` で
+削除済み＝到達不能）。本便の 2-1 は「入口が戻ったときに正しく動く形」を置くもので、根拠は単体テストのみ。
+受け入れ基準から実機確認を外してある。死んだ画面の扱いは §5 G7（PO 判断）。
 
 ### 2-2 スレッド側の3つを1行で足す
 
@@ -107,14 +118,18 @@ CSS を触るため ADR-067（デザイントークン強制・ダークモー�
 
 - 送信下訳プレビューを開くと `document.body.style.overflow` が `hidden`、閉じると元へ戻る（1本）
 - 送信ガード確認を開くと同じく `hidden`、取り消すと戻る（1本）
-- 連絡先カルテ: `useInboxState` の `setShowProfileModal(true)` で `hidden`、`false` で戻る（1本。
-  既存の `frontend/src/pages/inbox/useInboxState.karteTabFromUrl.test.tsx` と同じ `renderHook` の型）
+- `useInboxState` 側は `renderHook` で2本（既存の
+  `frontend/src/pages/inbox/useInboxState.karteTabFromUrl.test.tsx` と同じ型）。
+  - カルテパネルの開閉で `hidden` → 元へ戻る（本便が触った呼び出しそのものを通す）
+  - 連絡先カルテの旗を立てても、`leadDetail` が無い間は**ロックしない**（2-1 の条件が描画と
+    揃っていることの守り手）。連絡先カルテが実際に開く経路の守り手は、入口が戻るまで置けない（§5 G7）
 - 画像ライトボックス: 画像つきメッセージの型を組めるなら1本足す。組むのに大掛かりな下ごしらえが
   要る場合は**足さずに**、何が足りなかったかを計測した事実として §5 に書き残す（推測で「無理」と書かない）
 - 後始末は前便と同じ形に揃える＝**同じ `afterEach` の中で `cleanup()` → `__resetBodyScrollLockForTest()`**
   （hook 同士の前後は vitest の既定 `sequence.hooks: "parallel"` では保証されないため）
 - テスト名は英語で書く（`local/no-japanese-literal` が警告1件でコミットを止める。前便で実測）
-- 退行の確認: 受信箱配下の単体テスト14ファイルを流す
+- 退行の確認: 受信箱配下の単体テストを流す（起点 SHA で21ファイル＝`.test.tsx` 14・`.test.ts` 7。
+  本便の新規1ファイルを足して22ファイル）
 
 ## 外部・過去事例の参照と我々への応用
 
@@ -146,6 +161,7 @@ CSS を触るため ADR-067（デザイントークン強制・ダークモー�
 |---|---|
 | G5 | 受信箱の4つを Modal 金型へ寄せる（ADR-122 の続き。見た目の作り直しを伴うので独立した便にする）。寄せ切れば「金型が持つ振る舞い」に一本化でき、同じ穴が再発しない。ADR-122 が挙げた raw div モーダルは31件・標準部品の採用は0件だったので、受信箱の4つはその一部 |
 | G6 | 残る暗幕7か所（`.schedule-popover-backdrop` / `.schedule-dialog__backdrop` / `.user-drawer-backdrop` / `.pmd-backdrop` / `.dist-drawer-backdrop` / `.dist-dialog-backdrop` / `.sa-overlay`）を金型へ寄せる。描画元のコンポーネントは未特定なので、recon から始める |
+| G7 | **PO 判断**: 連絡先カルテ（`frontend/src/pages/inbox/InboxProfileModal.tsx`）は入口が `efbac8aa9` で削除され到達不能（recon §9）。①画面ごと消す（ADR-122 が数えた raw div モーダル31件を1件減らせる）②入口を戻す ③そのまま置く、のどれかを決める。消すなら state・描画・CSS・本便のテストもまとめて落とす |
 | G1 | （前便から継続）暗幕 CSS に機械の守り手が無い。画面検査（Playwright）で「暗幕をなぞっても背面の scrollY が変わらない」を測る便 |
 | G4 | （前便から継続）iOS Safari は `body { overflow: hidden }` だけでは背面が動く場合がある。iPhone での実機確認が取れたら `position: fixed` 方式を検討 |
 
@@ -155,8 +171,9 @@ PO の作業は2つまで・声でできること。
 
 | 基準 | 検証方法 |
 |---|---|
-| 連絡先カルテ（相手の名前をタップして出るカード）を開いている間、後ろの一覧を指でなぞっても背面が動かない | PO がスマホで `app.salesanchor.jp` の受信箱を開いて実機確認（声で合否） |
+| 連絡先カルテは、カルテが届いていない間は背面を止めない（何も出ていないのに画面が固まらない） | `frontend/src/pages/inbox/useInboxState.bodyScrollLock.test.tsx` の2本目。※この画面自体は入口が削除済みで実機では開けないため、PO の実機確認の対象から外してある（recon §9） |
 | 送信前の確認画面（下訳プレビュー／送信ガード）を開いている間も背面が動かない | PO が実機確認（声で合否） |
+| カルテ（顧客の情報パネル）を開いている間も背面が動かない | PO が実機確認（声で合否）＋ `useInboxState.bodyScrollLock.test.tsx` の1本目 |
 | 画像をタップして大きく表示している間も背面が動かない | PO が実機確認（声で合否） |
 | カルテと確認画面が重なって開いても、片方を閉じただけで背面が動き出さない | 単体テスト（参照カウント。前便の M15・Drawer 2本目が正本の守り手） |
 | 下訳プレビュー・送信ガードを開くと `document.body` が hidden になり、閉じると元へ戻る | `frontend/src/pages/inbox/InboxMessageThread.outboundConfirm.test.tsx` に足す2本。`npm run test:unit` と pre-commit で毎回流れる |
