@@ -1177,8 +1177,6 @@
     "targetTitles": "Titles",
     "targetTitlesPlaceholder": "e.g. Pokemon, One Piece...",
     "rank": "Rank",
-    "competitorDone": "Done",
-    "competitorNotDone": "Not Done",
     "competitorUnconfirmed": "Unconfirmed",
     "competitorFound": "Competitor found",
     "status_existing_customer": "Existing Customer",

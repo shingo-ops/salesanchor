@@ -1,8 +1,9 @@
 /**
- * 受信箱の背面スクロール固定（docs/handoff/inbox-dialog-scroll-lock/design.md §2-1）。
- * - カルテパネルの開閉で、共通の正本（useBodyScrollLock）が効くこと
- * - 連絡先カルテは「カルテが届いていないと描画されない」ので、ロックの条件も描画と揃っていること
- *   （何も出ていないのに body だけ hidden になると、スマホには Escape が無く逃げ道が消える）
+ * 受信箱の背面スクロール固定。カルテパネル（右上の「顧客情報」で開く欄）の開閉で、
+ * 共通の正本（frontend/src/hooks/useBodyScrollLock.ts）が効くことを測る。
+ * 由来: docs/handoff/inbox-dialog-scroll-lock/design.md §2-1 で足した試験。
+ * 同じ便で足した「連絡先カルテ」側の1本は、その画面を消した便
+ * （docs/handoff/drop-inbox-profile-modal/design.md §2-5）で落とした。
  * 試験の題は英語（lint の決まり local/no-japanese-literal）。
  */
 import { act, cleanup, renderHook } from "@testing-library/react";
@@ -82,22 +83,6 @@ describe("useInboxState - body scroll lock", () => {
 
     act(() => {
       result.current.closeKartePanel();
-    });
-    expect(document.body.style.overflow).toBe("");
-  });
-
-  // 描画は InboxPage.tsx:391 の `showProfileModal && leadDetail` なので、カルテが無いときは
-  // 何も出ない。ロックの条件もそれに揃える＝何も出ていないのに body だけ hidden にしない。
-  it("does not lock while the profile modal flag is on but no lead detail is loaded", () => {
-    const { result } = renderHook(() => useInboxState());
-
-    act(() => {
-      result.current.setShowProfileModal(true);
-    });
-    expect(document.body.style.overflow).toBe("");
-
-    act(() => {
-      result.current.setShowProfileModal(false);
     });
     expect(document.body.style.overflow).toBe("");
   });

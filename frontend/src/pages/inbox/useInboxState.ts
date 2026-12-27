@@ -110,11 +110,6 @@ export interface UseInboxStateReturn {
   showKartePanel: boolean;
   openKartePanel: () => void;
   closeKartePanel: () => void;
-  showProfileModal: boolean;
-  setShowProfileModal: (v: boolean) => void;
-  profileModalTab: "contact" | "company" | "deal";
-  setProfileModalTab: (v: "contact" | "company" | "deal") => void;
-  profileModalRef: RefObject<HTMLDivElement>;
   handleCardFieldChange: (field: keyof LeadDetail, value: unknown) => void;
   handleCardFieldBlur: () => Promise<void>;
   /** 第9便: 「商談化」ボタン押下 — 確認ポップアップを開き、担当候補（営業・リーダー）を取得する */
@@ -288,9 +283,6 @@ export function useInboxState(): UseInboxStateReturn {
   // ADR-1089: 住所の lead_id で開いた会話は selectLead を通らない。カルテが初めて届いたときに 1 回だけ、段階の最初のタブにする
   const urlKarteTabPendingRef = useRef(initialLeadId !== null);
   const [showKartePanel, setShowKartePanel] = useState(false);
-  const [showProfileModal, setShowProfileModal] = useState(false);
-  const [profileModalTab, setProfileModalTab] = useState<"contact" | "company" | "deal">("deal");
-  const profileModalRef = useRef<HTMLDivElement>(null);
 
   // 第9便: 商談化の確認ポップアップ（担当営業の選択 → PATCH /leads/{id}）
   const [showConvertModal, setShowConvertModal] = useState(false);
@@ -349,6 +341,9 @@ export function useInboxState(): UseInboxStateReturn {
   const closeKartePanel = useCallback(() => {
     setShowKartePanel(false);
   }, []);
+  // 背面スクロール固定は共通フックへ寄せる（frontend/src/hooks/useBodyScrollLock.ts。
+  // アンマウント時の解放・他の Sheet との参照カウントもそちらで面倒を見る）
+  useBodyScrollLock(showKartePanel);
   // ---------------------------------------------------------------------------
   // アバターエラー
   // ---------------------------------------------------------------------------
@@ -395,14 +390,6 @@ export function useInboxState(): UseInboxStateReturn {
   const messagesData = selectedLeadId === null || msgFailedId === selectedLeadId ? null : messagesQuery.data ?? null;
   const leadDetailQuery = useApiQuery<LeadDetail>(`/leads/${selectedLeadId ?? 0}`, { enabled: false });
   const leadDetail = selectedLeadId === null || leadFailedId === selectedLeadId ? null : leadDetailQuery.data ?? null;
-
-  // 背面スクロール固定は共通フックへ寄せる（frontend/src/hooks/useBodyScrollLock.ts。
-  // アンマウント時の解放・他の Sheet との参照カウントもそちらで面倒を見る）
-  // 連絡先カルテ（showProfileModal）も同じ正本で止める。条件は描画側（InboxPage.tsx:391 の
-  // `showProfileModal && leadDetail`）と必ず揃える＝カルテが未取得・取得失敗で何も出ていないのに
-  // body だけ hidden になる事故を防ぐ。そのため leadDetail の宣言より後ろに置いている
-  // （docs/handoff/inbox-dialog-scroll-lock/design.md §2-1）
-  useBodyScrollLock(showKartePanel || (showProfileModal && leadDetail !== null));
 
   // ---------------------------------------------------------------------------
   // データ取得
@@ -962,23 +949,6 @@ export function useInboxState(): UseInboxStateReturn {
   }, [manageOpen]);
 
   // ---------------------------------------------------------------------------
-  // プロフィールモーダル: ESCキー + 初期フォーカス
-  // ---------------------------------------------------------------------------
-
-  useEffect(() => {
-    if (!showProfileModal) return;
-    const first = profileModalRef.current?.querySelector<HTMLElement>(
-      "button, input, select, textarea"
-    );
-    first?.focus();
-    const onEsc = (e: Event) => {
-      if ((e as { key?: string }).key === "Escape") setShowProfileModal(false);
-    };
-    window.addEventListener("keydown", onEsc);
-    return () => window.removeEventListener("keydown", onEsc);
-  }, [showProfileModal]);
-
-  // ---------------------------------------------------------------------------
   // ADR-108: 固定アクションバー — ナビゲーションアクション
   // ---------------------------------------------------------------------------
 
@@ -1287,11 +1257,6 @@ export function useInboxState(): UseInboxStateReturn {
     showKartePanel,
     openKartePanel,
     closeKartePanel,
-    showProfileModal,
-    setShowProfileModal,
-    profileModalTab,
-    setProfileModalTab,
-    profileModalRef,
     handleCardFieldChange,
     handleCardFieldBlur,
     handleConvertLead,
