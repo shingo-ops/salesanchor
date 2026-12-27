@@ -13,7 +13,7 @@
 - 開く入口（`karte-open-link` ボタンの `onClick={() => setShowProfileModal(true)}`）は、コミット
   `efbac8aa9`（2026-10-14 `refactor(inbox): unify karte mobile header with conversation header,
   drop open-customer-page link`）でボタンごと削除されている。
-- したがって `frontend/src/pages/inbox/InboxProfileModal.tsx`（275行）は**実機では開けない**。
+- したがって frontend/src/pages/inbox/InboxProfileModal.tsx（この便で削除・275行）は**実機では開けない**。
 
 ## 2. 右上のアイコンで開くのは別物（残すもの）
 
@@ -32,14 +32,14 @@
 - 見た目の部品（`.right-panel-tab` / `.right-panel-tabs` / `.right-panel-tab-content` ほか）は
   欄とモーダルで共用しており、`frontend/src/pages/inbox/InboxKartePanel.tsx` が使い続けるので CSS は残す。
   ただし **`.right-panel-divider`（`frontend/src/pages/inbox/InboxPage.css:1367`）だけはモーダル専用**だった
-  （起点でこのクラスを持つのは `InboxPage.css` と `InboxProfileModal.tsx` だけ。独立審査の指摘・2026-12-27）
+  （起点でこのクラスを持つのは `InboxPage.css` と InboxProfileModal.tsx だけ。独立審査の指摘・2026-12-27）
   → これは消す。
 
 ## 4. 消す範囲（44か所・6ファイル）
 
 | ファイル | 該当行 |
 |---|---|
-| `frontend/src/pages/inbox/InboxProfileModal.tsx` | ファイルごと（275行） |
+| frontend/src/pages/inbox/InboxProfileModal.tsx（この便で削除） | ファイルごと（275行） |
 | `frontend/src/pages/inbox/InboxPage.tsx` | `:12`（冒頭の一覧コメント）・`:36`（取り込み）・`:48-49`（受け取り）・`:391-406`（描画） |
 | `frontend/src/pages/inbox/useInboxState.ts` | `:113-117`（型）・`:291-293`（状態）・`:401-405`（背面固定の条件）・`:963-979`（Esc と初期フォーカス）・`:1290-1294`（返り値） |
 | `frontend/src/pages/inbox/InboxPage.css` | `:1582-1600`（`.inbox-profile-modal` まわり）。`:1627` は別規則の中のコメントなので文面だけ直す |
@@ -50,7 +50,7 @@
 
 - モーダルが使う辞書キーは41件。**うち39件は右の欄でも使う共通キー**だが、
   **2件（`leads.competitorDone` / `leads.competitorNotDone`）はこのモーダル専用**だった
-  （起点で `git grep -ln` すると、この2キーを持つのは2つの辞書と `InboxProfileModal.tsx` だけ。
+  （起点で `git grep -ln` すると、この2キーを持つのは2つの辞書と InboxProfileModal.tsx だけ。
   カルテパネルは使っていない。独立審査の指摘・2026-12-27）。
   → 専用の2件は辞書から消す（ja と en の両方・`frontend/src/locales/ja.json:1180-1181` と
   `frontend/src/locales/en.json:1180-1181`）。共通の39件は残す。

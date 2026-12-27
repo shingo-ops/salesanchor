@@ -11,7 +11,7 @@ recon: docs/handoff/drop-inbox-profile-modal/recon.md
 達成の判定は次の2つ（どちらも機械で測れる）。
 
 1. 受信箱の見た目と操作が今日と変わらない（単体テスト22ファイルと画面検査が緑のまま）
-2. `frontend/src/pages/inbox/InboxProfileModal.tsx`（275行）と、それ専用の状態3つ・CSS 規則4つが
+2. frontend/src/pages/inbox/InboxProfileModal.tsx（この便で削除・275行）と、それ専用の状態3つ・CSS 規則4つが
    リポジトリから消える
 
 ## §1 区分と根拠
@@ -36,7 +36,7 @@ ADR-122（実ページ標準部品化）は「手書きのモーダル31件を�
 #### 実際の挙動（recon §1・§4 で実測）
 
 - 「開く」命令（`setShowProfileModal(true)`）は製品コードに**0件**。入口は `efbac8aa9`（2026-10-14）で削除済み
-- それでも `frontend/src/pages/inbox/InboxProfileModal.tsx` は275行のまま残り、
+- それでも frontend/src/pages/inbox/InboxProfileModal.tsx（この便で削除） は275行のまま残り、
   状態3つ（`showProfileModal` / `profileModalTab` / `profileModalRef`）・
   Esc と初期フォーカスの処理（`frontend/src/pages/inbox/useInboxState.ts:963-979`）・
   CSS 規則4つ（`frontend/src/pages/inbox/InboxPage.css:1582-1600`）・
@@ -60,7 +60,7 @@ Esc と初期フォーカスの `useEffect`（`:963-979`）・返り値（`:1290
 
 ### 2-3 部品そのもの
 
-`frontend/src/pages/inbox/InboxProfileModal.tsx` をファイルごと消す。
+frontend/src/pages/inbox/InboxProfileModal.tsx（この便で削除） をファイルごと消す。
 
 ### 2-4 CSS
 
@@ -118,6 +118,10 @@ Esc と初期フォーカスの `useEffect`（`:963-979`）・返り値（`:1290
   応用として、履歴に残る（`git revert` で戻せる）ことを前提に、迷わず消す。
 
 ## 維持の仕組み
+
+守り手: `frontend/src/pages/inbox/useInboxState.bodyScrollLock.test.tsx`（カルテパネルの開閉で背面が
+止まる1本。この便でも残す）と `npx tsc --noEmit`（消し残し＝返り値や型だけ残る形を機械的に捕まえる）、
+`node frontend/scripts/check-unused-tokens.js`（参照0のトークンが増えていないこと）。
 
 - 消したあと、同じ画面が「気づかれずに復活する」ことは無い。
   復活させるには入口のボタンを足す必要があり、そのときは部品ごと作り直すことになる。
