@@ -49,7 +49,7 @@ ADR-122（実ページ標準部品化）は「手書きのモーダル31件を�
 ### 2-1 描画側
 
 `frontend/src/pages/inbox/InboxPage.tsx` から、取り込み（`:36`）・受け取り（`:48-49`）・
-描画のかたまり（`:391-406`）・冒頭の一覧コメントの1行（`:12`）を消す。
+描画のかたまり（`:391-407`。外側の `)}` を含む）・冒頭の一覧コメントの1行（`:12`）を消す。
 
 ### 2-2 状態側
 
@@ -64,7 +64,8 @@ Esc と初期フォーカスの `useEffect`（`:963-979`）・返り値（`:1290
 
 ### 2-4 CSS
 
-`frontend/src/pages/inbox/InboxPage.css` の `.inbox-profile-modal` まわり4規則（`:1582-1600`）を消す。
+`frontend/src/pages/inbox/InboxPage.css` の `.inbox-profile-modal` まわり4規則（`:1582-1601`。`@media` の閉じ括弧を含む）と、
+モーダル専用だった `.right-panel-divider`（`:1367`）を消す。
 同 `:1627` の `.inbox-profile-modal` という記述は**別規則（送信下訳プレビューの暗幕）の中のコメント**なので、
 規則は残し、消えたクラス名に触れないよう文面だけ直す。
 
@@ -75,13 +76,23 @@ Esc と初期フォーカスの `useEffect`（`:963-979`）・返り値（`:1290
   （「カルテが無い間はロックしない」）を消す。**1本目（カルテパネルの開閉でロックが効く）は残す**
   ＝背面固定そのものの守り手はこの便でも減らさない
 
+### 2-6 専用だった辞書キーとトークン（独立審査の指摘で追加）
+
+- `frontend/src/locales/ja.json:1180-1181` と `frontend/src/locales/en.json:1180-1181` の
+  `leads.competitorDone` / `leads.competitorNotDone` を消す（両方から2件ずつ＝キー数は一致したまま）。
+- `frontend/src/tokens.css:331` の `--modal-profile-min-w` を消す（参照0になるため）。
+  `--modal-profile-max-w` は送信下訳プレビューが使うので残す。
+- **復活させるときは、この2キーとトークンも一緒に戻す**こと（画面だけ戻すと文言が出ない）。
+
 ## §3 やらないこと
 
 - 右から出る情報の欄（`showKartePanel`。右上のアイコン「顧客情報」で開くもの）には触らない。
   本便で消すのは「同じ中身を画面中央にカードで重ねて出す版」だけ。
 - 入口（開くボタン）を戻すこと。PO 合意は「必要ない」であり、復活は別の判断。
-- 辞書（`frontend/src/locales/ja.json` と同じ場所の en.json）。使っていた41キーはすべて右の欄でも使う共通キー（recon §5）。
-- CSS トークンの整理。`--modal-profile-min-w` は参照0になるが、トークンの棚卸しは別の話（§5 H2）。
+- 辞書のうち**共通の39キー**（recon §5）。右の欄が使い続ける。
+  モーダル専用だった2キー（`leads.competitorDone` / `leads.competitorNotDone`）は §2-6 で消す。
+- 使われていないトークンの棚卸し全般（`--col-width-url` は元から未使用のまま残す）。
+  本便で参照0になる `--modal-profile-min-w` だけは §2-6 で消す。
 - ADR-122 が挙げた他の手書きモーダル（残り30件）の寄せ替え。
 - 実機での目視確認。見える機能が1つも変わらないため不要（§「受け入れ基準」）。
 
@@ -132,5 +143,5 @@ Esc と初期フォーカスの `useEffect`（`:963-979`）・返り値（`:1290
 | 受信箱の見た目・操作が今日と同じ | 受信箱配下の単体テスト22ファイルと、CI の画面検査（受信箱 3幅）が緑 |
 | 右上の「顧客情報」（右から出る欄）は今までどおり開き、開いている間は背面が動かない | `frontend/src/pages/inbox/useInboxState.bodyScrollLock.test.tsx` の1本目（この便でも残す） |
 | 到達不能な画面がコードから消える | `grep -rn "InboxProfileModal\|showProfileModal\|profileModalTab\|profileModalRef" frontend/src` の結果が0件（`inbox-profile-modal` という字面は、この便の記録の置き場所 docs/handoff/drop-inbox-profile-modal/ を指すコメントに1件だけ残る。画面のクラス名としては0件） |
-| 消し残し・消しすぎが無い | `npx tsc --noEmit` が0件・`npm run check:all` が全項目 exit 0 |
+| 消し残し・消しすぎが無い | `npx tsc --noEmit` が0件・`npm run check:all` が全項目 exit 0・未使用トークン監査（`node frontend/scripts/check-unused-tokens.js`）が本便の前と同じ1件（元からの `--col-width-url` のみ） |
 | 本番で壊れていない | マージ後の配備が success（健康診断に失敗すると自動で前の版へ戻る作り） |

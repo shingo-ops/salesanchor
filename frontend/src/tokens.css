@@ -328,7 +328,6 @@
   --modal-max-w-sm:          420px;  /* Modal 金型 sm */
   --modal-max-w-md:          600px;  /* Modal 金型 md */
   --modal-max-w-lg:          800px;  /* Modal 金型 lg */
-  --modal-profile-min-w:     480px;  /* プロフィールモーダル最小幅 */
   --max-width-form:          560px;  /* フォームレイアウト最大幅（アカウント設定等） */
   --max-width-public-form:   600px;  /* お客様向けの登録フォームの最大幅（/register 系・今の 600px と同じ） */
   --modal-profile-max-w:     640px;  /* プロフィールモーダル最大幅 */

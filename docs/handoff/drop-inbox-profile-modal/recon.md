@@ -29,8 +29,11 @@
 - 欄のタブ: `frontend/src/pages/inbox/useInboxState.ts:285` `karteTab`（型は同 `:108`、返り値は同 `:1285`）
 - モーダルのタブ: 同 `:292` `profileModalTab`（型は同 `:115-116`、返り値は同 `:1292-1293`）
 - **別々の `useState`**。モーダル側を消しても欄のタブは影響を受けない。
-- 見た目の部品（`.right-panel-tab` / `.right-panel-tab-content`）は欄とモーダルで共用しているが、
-  欄が使い続けるので CSS は残す。
+- 見た目の部品（`.right-panel-tab` / `.right-panel-tabs` / `.right-panel-tab-content` ほか）は
+  欄とモーダルで共用しており、`frontend/src/pages/inbox/InboxKartePanel.tsx` が使い続けるので CSS は残す。
+  ただし **`.right-panel-divider`（`frontend/src/pages/inbox/InboxPage.css:1367`）だけはモーダル専用**だった
+  （起点でこのクラスを持つのは `InboxPage.css` と `InboxProfileModal.tsx` だけ。独立審査の指摘・2026-12-27）
+  → これは消す。
 
 ## 4. 消す範囲（44か所・6ファイル）
 
@@ -45,11 +48,18 @@
 
 ## 5. 辞書とトークン
 
-- モーダルが使う辞書キーは41件すべて `leads.*` / `common.*` / `inbox.*` で、**右の欄でも使っている共通キー**。
-  辞書（`frontend/src/locales/ja.json` と同じ場所の en.json）は触らない。
+- モーダルが使う辞書キーは41件。**うち39件は右の欄でも使う共通キー**だが、
+  **2件（`leads.competitorDone` / `leads.competitorNotDone`）はこのモーダル専用**だった
+  （起点で `git grep -ln` すると、この2キーを持つのは2つの辞書と `InboxProfileModal.tsx` だけ。
+  カルテパネルは使っていない。独立審査の指摘・2026-12-27）。
+  → 専用の2件は辞書から消す（ja と en の両方・`frontend/src/locales/ja.json:1180-1181` と
+  `frontend/src/locales/en.json:1180-1181`）。共通の39件は残す。
 - CSS トークン: `--modal-profile-max-w`（`frontend/src/tokens.css:334`）は
   `frontend/src/pages/inbox/InboxPage.css:1634`（送信下訳プレビュー）でも使うので残す。
-  `--modal-profile-min-w`（同 `:331`）は本便の削除で参照0になるが、トークンの整理は別の話なので残す。
+  `--modal-profile-min-w`（同 `:331`）は本便の削除で参照0になるため消す。
+  残すと毎週月曜に走る未使用トークン監査（`.github/workflows/design-token-audit.yml`）の件数が
+  1→2件に増えるため（独立審査の指摘・2026-12-27。消したあとに
+  `node frontend/scripts/check-unused-tokens.js` を流して1件＝元からの `--col-width-url` だけに戻ることを実測）。
 
 ## 6. 検査側からの参照
 

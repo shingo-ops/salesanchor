@@ -1177,8 +1177,6 @@
     "targetTitles": "取り扱いタイトル",
     "targetTitlesPlaceholder": "例: ポケモン、ワンピース...",
     "rank": "ランク",
-    "competitorDone": "済",
-    "competitorNotDone": "未",
     "competitorUnconfirmed": "未確認",
     "competitorFound": "競合あり",
     "status_existing_customer": "既存顧客",
