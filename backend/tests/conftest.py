@@ -332,6 +332,8 @@ async def test_engine():
         # settings を先に置き換える（channel_masters の置き換えが途中を壊さないよう順番を守る）
         if "public.channel_master_tenant_settings" in statement:
             statement = statement.replace("public.channel_master_tenant_settings", "channel_master_tenant_settings")
+        if "public.tenant_settings" in statement:
+            statement = statement.replace("public.tenant_settings", "tenant_settings")
         if "public.channel_masters" in statement:
             statement = statement.replace("public.channel_masters", "channel_masters")
         if "public.users" in statement:
@@ -1146,6 +1148,7 @@ async def setup_test_db(test_engine):
                 delivery_info TEXT,
                 pdf_url VARCHAR(500),
                 notes TEXT,
+                internal_note TEXT,
                 created_by INTEGER,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -1165,7 +1168,37 @@ async def setup_test_db(test_engine):
                 weight NUMERIC(10, 3),
                 subtotal NUMERIC(15, 2) NOT NULL,
                 sort_order INTEGER DEFAULT 0,
-                hs_code VARCHAR(20)
+                hs_code VARCHAR(20),
+                bundle_size INTEGER CHECK (bundle_size IS NULL OR bundle_size >= 2)
+            )
+        """))
+        # invoice-order-link 便1: 仕入元の控え（移行 20261229_100000 と同じ定義。btrim は trim、
+        # feed_row_id は TEXT。own_inventory はこの試験用 DB に無いので、その外部キーは省く）
+        await conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS quote_item_sources (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                quote_item_id INTEGER NOT NULL REFERENCES quote_items(id) ON DELETE CASCADE,
+                source_kind VARCHAR(10) NOT NULL CHECK (source_kind IN ('A_own','B_feed','C_manual')),
+                supplier_id INTEGER REFERENCES suppliers(id) ON DELETE RESTRICT,
+                own_inventory_id INTEGER,
+                source_name VARCHAR(255) NOT NULL CHECK (trim(source_name) <> ''),
+                quantity INTEGER NOT NULL CHECK (quantity >= 1),
+                unit_cost INTEGER CHECK (unit_cost IS NULL OR unit_cost >= 0),
+                feed_row_id TEXT,
+                feed_posted_at TIMESTAMP,
+                unit VARCHAR(50),
+                bundle_size INTEGER CHECK (bundle_size IS NULL OR bundle_size >= 2),
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                CHECK (
+                    (source_kind = 'A_own' AND own_inventory_id IS NOT NULL AND supplier_id IS NULL
+                       AND feed_row_id IS NULL AND feed_posted_at IS NULL)
+                    OR (source_kind = 'B_feed' AND supplier_id IS NOT NULL AND feed_row_id IS NOT NULL
+                       AND own_inventory_id IS NULL)
+                    OR (source_kind = 'C_manual' AND own_inventory_id IS NULL AND feed_row_id IS NULL
+                       AND feed_posted_at IS NULL)
+                )
             )
         """))
         await conn.execute(text("""
@@ -1219,6 +1252,7 @@ async def setup_test_db(test_engine):
                 voided_at TIMESTAMP,
                 void_reason VARCHAR(500),
                 notes TEXT,
+                internal_note TEXT,
                 created_by INTEGER,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -1283,7 +1317,43 @@ async def setup_test_db(test_engine):
                 weight NUMERIC(10, 3),
                 subtotal NUMERIC(15, 2) NOT NULL,
                 sort_order INTEGER DEFAULT 0,
-                hs_code VARCHAR(20)
+                hs_code VARCHAR(20),
+                bundle_size INTEGER CHECK (bundle_size IS NULL OR bundle_size >= 2)
+            )
+        """))
+        await conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS invoice_item_sources (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                invoice_item_id INTEGER NOT NULL REFERENCES invoice_items(id) ON DELETE CASCADE,
+                source_kind VARCHAR(10) NOT NULL CHECK (source_kind IN ('A_own','B_feed','C_manual')),
+                supplier_id INTEGER REFERENCES suppliers(id) ON DELETE RESTRICT,
+                own_inventory_id INTEGER,
+                source_name VARCHAR(255) NOT NULL CHECK (trim(source_name) <> ''),
+                quantity INTEGER NOT NULL CHECK (quantity >= 1),
+                unit_cost INTEGER CHECK (unit_cost IS NULL OR unit_cost >= 0),
+                feed_row_id TEXT,
+                feed_posted_at TIMESTAMP,
+                unit VARCHAR(50),
+                bundle_size INTEGER CHECK (bundle_size IS NULL OR bundle_size >= 2),
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                CHECK (
+                    (source_kind = 'A_own' AND own_inventory_id IS NOT NULL AND supplier_id IS NULL
+                       AND feed_row_id IS NULL AND feed_posted_at IS NULL)
+                    OR (source_kind = 'B_feed' AND supplier_id IS NOT NULL AND feed_row_id IS NOT NULL
+                       AND own_inventory_id IS NULL)
+                    OR (source_kind = 'C_manual' AND own_inventory_id IS NULL AND feed_row_id IS NULL
+                       AND feed_posted_at IS NULL)
+                )
+            )
+        """))
+        # invoice-order-link 便1: 仕入元名の表示の設定（本番は public.tenant_settings。試験が読む列だけ）
+        await conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS tenant_settings (
+                tenant_id INTEGER PRIMARY KEY,
+                invoice_show_supplier_names BOOLEAN NOT NULL DEFAULT TRUE,
+                orders_show_supplier_names BOOLEAN NOT NULL DEFAULT TRUE
             )
         """))
         # === Phase 3 テーブル ===
@@ -1907,8 +1977,11 @@ async def db_session(test_engine, setup_test_db):
         await conn.execute(text("DELETE FROM customer_scores"))
         await conn.execute(text("DELETE FROM registration_tokens"))
         await conn.execute(text("DELETE FROM tenant_carrier_credentials"))
+        await conn.execute(text("DELETE FROM invoice_item_sources"))
         await conn.execute(text("DELETE FROM invoice_items"))
         await conn.execute(text("DELETE FROM invoices"))
+        await conn.execute(text("DELETE FROM quote_item_sources"))
+        await conn.execute(text("DELETE FROM tenant_settings"))
         await conn.execute(text("DELETE FROM quote_items"))
         await conn.execute(text("DELETE FROM quotes"))
         await conn.execute(text("DELETE FROM shipping_rates"))
