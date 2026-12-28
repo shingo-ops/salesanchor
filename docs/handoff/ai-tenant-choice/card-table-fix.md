@@ -20,6 +20,7 @@ mode: handoff
 | `frontend/src/pages/integrations/AiUsesSection.tsx` | 「直し方」2 |
 | `frontend/src/pages/integrations/AiAccountsPage.tsx` | 「直し方」3 |
 | `frontend/src/pages/integrations/AiAccountsPage.test.tsx` | 3行の試験に直す。古いサーバーが解析の行を返しても、その行を出さず落ちない試験を足す |
+| `frontend/src/pages/integrations/AiAccountsChatgpt.test.tsx` | 枠の探し方の1行だけ（2026-12-28 に Opus が追加。§7） |
 | `frontend/src/components.css` | 「直し方」4。2か所の選び方だけ。中の値は変えない |
 | `frontend/src/locales/ja.json`・`frontend/src/locales/en.json` | 「直し方」5 |
 | `frontend/api-contract/openapi.json`・`frontend/src/api/generated/schema.d.ts` | 道具で作り直す。手で書かない。生成物が git の対象でなければ commit しない |
@@ -65,5 +66,15 @@ mode: handoff
 - 受領確認: 最初に「カードを受領」と出す。
 - 送った先頭の SHA（40文字）、`git diff --stat` の生出力、試験ごとの合格・不合格・飛ばした数、設計と違えた所、していないことを全文で書く。
 - 状態は `DONE` か `BLOCKED:` か `NEEDS_DECISION:` のどれか1つ。最後の行は「報告おわり」。
+
+## 7. 続き（2026-12-28 の1回目が途中で終わったため）
+
+1回目の成果は `3e0aedcfd`。§1 の範囲の変更は入っている。設計役が範囲に `AiAccountsChatgpt.test.tsx` を入れ忘れていた。
+
+1. `AiAccountsChatgpt.test.tsx` の `const card = ...` の1行を、`const card = () => screen.getByRole("region", { name: "aiAccounts.chatgptTitle" });` に替える。理由: `SectionCard` は `section` の札でなく `role="region"` の枠を出す。ほかの行と、試験の数・確かめる中身は変えない。
+2. §3 の手順4を全部流し直す。`npm run check:all` は1回目に流していないので必ず流す。
+3. ブラウザの試験は、1回目と同じ一時の設定（入っているブラウザの場所を指す物）で流してよい。一時の設定は commit しない。使い終わったら `mv` で作業場所の外へ移す。
+4. 再帰と強制を合わせた消し方の命令は使わない。試験の出力は git の対象外なので、残したままでよい。
+5. 本線は取り込み済み。クラウドで取り込み直さない。
 
 END OF CARD
