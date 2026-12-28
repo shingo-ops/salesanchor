@@ -5,9 +5,10 @@
  */
 import type { TFunction } from "i18next";
 import type { DataTableColumn } from "../../components/DataTable";
+import { Badge } from "../../components/Badge";
 import { Button } from "../../components/Button";
 import { HoverCard } from "../../components/HoverCard";
-import { PAGE_ICONS } from "../../constants/icons";
+import { NAV_ICONS, PAGE_ICONS } from "../../constants/icons";
 import { ICON } from "../../constants/iconSizes";
 import { BlockValue } from "./blockBadges";
 import { conditionBadgeVariant } from "./conditionBadge";
@@ -35,12 +36,16 @@ export interface InventoryRow {
   extraction_item_ids: string[];
   posted_at: string | null;
   ship_timing: string | null;
-  supplier_id: number;
+  /** 在庫の出どころ。A_own=自社在庫・B_feed=仕入元 */
+  source_kind: "A_own" | "B_feed";
+  /** 自社の行の own_inventory.id（仕入元の行は null） */
+  own_inventory_id: number | null;
+  supplier_id: number | null;
   supplier_name: string | null;
-  unit_price: number;
+  unit_price: number | null;
   quantity: number | null;
   work_code: string | null;
-  offered_at: string;
+  offered_at: string | null;
   release_date: string | null;
 }
 
@@ -140,7 +145,7 @@ export function buildInventoryColumns({ t, colVisible, fmtOfferedAt }: BuildArgs
         renderCell: (it) => (
           <span className="inventory-cell__nowrap">
             <BlockValue frame={it.badge_cheapest ? "cheapest" : null} label={t("inventory.badge.cheapest")}>
-              {`¥${it.unit_price.toLocaleString()}`}
+              {it.unit_price === null ? "-" : `¥${it.unit_price.toLocaleString()}`}
             </BlockValue>
           </span>
         ),
@@ -195,12 +200,15 @@ export function buildInventoryColumns({ t, colVisible, fmtOfferedAt }: BuildArgs
         header: t("inventory.col.supplier"),
         sortable: true,
         mobileOrder: 7,
-        renderCell: (it) => (
-          <>
-            <div className="inventory-cell__nowrap">{supplierLabel(it)}</div>
-            <div className="inventory-cell__sub">{fmtOfferedAt(it.offered_at)}</div>
-          </>
-        ),
+        renderCell: (it) =>
+          it.source_kind === "A_own" ? (
+            <Badge variant="info" size="sm">{t("inventory.ownInventory")}</Badge>
+          ) : (
+            <>
+              <div className="inventory-cell__nowrap">{supplierLabel(it)}</div>
+              <div className="inventory-cell__sub">{fmtOfferedAt(it.offered_at ?? "")}</div>
+            </>
+          ),
       },
     },
     {
@@ -238,11 +246,15 @@ export function buildInventoryRawTextColumn({
         variant="ghost"
         size="lg"
         iconOnly
-        aria-label={t("inventory.rowDrawer.openButton")}
+        aria-label={it.source_kind === "A_own" ? t("inventory.ownRowOpenButton") : t("inventory.rowDrawer.openButton")}
         data-testid={`inventory-raw-text-${it.id}`}
         onClick={() => onOpen(it)}
       >
-        <PAGE_ICONS.rawText size={ICON.md} aria-hidden="true" />
+        {it.source_kind === "A_own" ? (
+          <NAV_ICONS.inventory size={ICON.md} aria-hidden="true" />
+        ) : (
+          <PAGE_ICONS.rawText size={ICON.md} aria-hidden="true" />
+        )}
       </Button>
     ),
   };

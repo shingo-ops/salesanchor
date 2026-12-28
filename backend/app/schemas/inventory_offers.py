@@ -145,12 +145,14 @@ class InventoryRow(BaseModel):
     unit: str | None = None           # 形態（LINE 解析の unit_canonical をそのまま）
     offer_type: str | None = "in_stock"  # 区分 在庫/予約。status から写す。対応外の status は None
     ship_timing: str | None = None    # 常に None（発送は ship_ja）
-    supplier_id: int
+    source_kind: Literal["A_own", "B_feed"]  # 在庫の出どころ（A_own=自社在庫・B_feed=仕入元）
+    own_inventory_id: int | None = None      # 自社の行の own_inventory.id（仕入元の行は None）
+    supplier_id: int | None                  # 自社の行は None
     supplier_name: str | None = None  # 仕入元
-    unit_price: int                   # 単価
+    unit_price: int | None            # 単価（自社の行で未登録なら None）
     quantity: int | None = None       # 数量（空の行は None）
     work_code: str | None = None       # 作品の符号（products.work_id → type_master.code）
-    offered_at: datetime              # 掲載時間（LINE の投稿日時）
+    offered_at: datetime | None       # 掲載時間（LINE の投稿日時。自社の行は None）
     posted_at: datetime | None = None  # LINE の投稿日時（offered_at と同じ値）
     release_date: str | None = None   # 発売日
     note_ja: str | None = None        # 備考
