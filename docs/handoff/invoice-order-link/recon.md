@@ -86,7 +86,7 @@
 
 ## 変えると影響を受ける所
 
-- 請求書と見積は、商品行の部品 `frontend/src/pages/quote-create/LineItemsTable.tsx` と候補の読み込み `frontend/src/pages/quote-create/useDraftInventory.ts` を一緒に使う。
+- 請求書と見積は、商品行の部品 `frontend/src/pages/quote-create/LineItemsTable.tsx` と候補の読み込みの部品（調査の時点では同じ場所の useDraftInventory.ts。便1の画面で消し、`frontend/src/pages/quote-create/useItemCandidates.ts` に替えた）を一緒に使う。
 - 仕入れの入力は `frontend/src/components/PurchaseDetailPanel.tsx`、受注の画面は `frontend/src/pages/orders/`。
 - 仕入れの金額は `backend/app/routers/analytics.py`、`backend/app/routers/order_financials.py`、`backend/app/services/commission_calculator.py` が使う。
 
