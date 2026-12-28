@@ -22,6 +22,8 @@ ACCOUNT_TENANT = "tenant"
 ACCOUNT_SHARED = "shared"
 # 使用の記録で「誰のアカウントか分からない」値（番号を付けたのに account が返らない）
 BILLED_TO_UNKNOWN = "unknown"
+# 容器の /health を待つ上限（画面の一覧が容器を待って遅くならないように）
+HEALTH_TIMEOUT_SECONDS = 2.0
 
 
 class AgentCallError(Exception):
@@ -65,6 +67,17 @@ def _json_or_none(resp: httpx.Response) -> object:
         return resp.json()
     except ValueError:
         return None
+
+
+async def agent_health(url: str, timeout_seconds: float = HEALTH_TIMEOUT_SECONDS) -> dict | None:
+    """容器の /health を読む。200 で JSON の dict なら返す。返らない・届かない・形が違えば None。"""
+    try:
+        async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+            res = await client.get(f"{url}/health")
+        body = res.json() if res.status_code == 200 else None
+    except (httpx.HTTPError, ValueError):
+        return None
+    return body if isinstance(body, dict) else None
 
 
 async def post_to_agent(url: str, path: str, payload: bytes, timeout_seconds: float) -> dict:
@@ -130,9 +143,11 @@ __all__ = [
     "ACCOUNT_TENANT",
     "BILLED_TO_UNKNOWN",
     "AgentCallError",
+    "HEALTH_TIMEOUT_SECONDS",
     "SECRETARY_AGENT_URL",
     "SECRETARY_CODEX_URL",
     "account_of",
+    "agent_health",
     "agent_url",
     "billed_to_for",
     "call_accounts",

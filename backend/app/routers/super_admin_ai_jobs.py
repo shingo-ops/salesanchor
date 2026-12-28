@@ -3,6 +3,7 @@
 担当表の読み書きは app.services.ai_assignment の1か所（design.md §4-3）。ここは使用の記録
 （public.llm_usage_events）からログインの○×と回数を足して返すだけ。鍵の値・メールは返さない（K4）。
 会社ごとの翻訳（翻訳の3つをまとめて切り替える）は inbox-translation-chatgpt の design.md §3-4。
+会社の行の秘書の担当（会社の管理者が選ぶ。ここは見るだけ）は ai-tenant-choice の design.md §4-3。
 """
 
 from __future__ import annotations
@@ -10,10 +11,11 @@ from __future__ import annotations
 import os
 import re
 from collections import Counter
+from collections.abc import Mapping
 from datetime import datetime
+from types import MappingProxyType
 from typing import Literal, NamedTuple
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import text
@@ -37,15 +39,15 @@ from app.services.ai_assignment import (
     codex_allowed_tenants,
     list_ai_job_history,
     list_ai_jobs,
+    list_tenant_secretaries,
     list_tenant_translations,
 )
-from app.services.codex_agent import agent_url
+from app.services.codex_agent import HEALTH_TIMEOUT_SECONDS, agent_url
+from app.services.codex_agent import agent_health as _secretary_health
 from app.services.llm_budget import USAGE_SDKS_BY_PROVIDER
 
 router = APIRouter()
 
-# 秘書の容器の /health を待つ上限（design.md §6-1。GET 全体が容器を待って遅くならないように）
-HEALTH_TIMEOUT_SECONDS = 2.0
 _SECRETARY_JOB_KEY = "secretary_intent"
 
 # 1つの仕事の使用の記録の集計（purpose＝job_key・今の provider の sdk の集合。design.md §6 の①・§6-1 の数え方）
@@ -124,6 +126,13 @@ class AiTenantChoiceOut(BaseModel):
     reason: Literal["key_missing", "codex_not_allowed"] | None
 
 
+class AiTenantSecretaryOut(BaseModel):
+    provider: str
+    model: str
+    # 会社の行が無く、全社の設定で動いている
+    uses_global: bool
+
+
 class AiTenantTranslationOut(BaseModel):
     tenant_id: int
     tenant_name: str
@@ -144,6 +153,8 @@ class AiTenantTranslationOut(BaseModel):
     last_ok_at: datetime | None
     last_error_code: str | None
     last_error_at: datetime | None
+    # 秘書の入口が無い会社は null
+    secretary: AiTenantSecretaryOut | None = None
 
 
 class AiJobsOut(BaseModel):
@@ -200,17 +211,6 @@ def _gemini_key_present() -> bool:
 
 # codex の auth.json の last_refresh（例 2026-11-11T00:00:00.123456789Z）。秒の下は6桁に切ってから読む。
 _REFRESHED_RE = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})$")
-
-
-async def _secretary_health(url: str) -> dict | None:
-    """秘書の容器の /health を 2 秒で読む。200 で JSON の dict なら返す。返らない・届かない・形が違えば None。"""
-    try:
-        async with httpx.AsyncClient(timeout=HEALTH_TIMEOUT_SECONDS) as client:
-            res = await client.get(f"{url}/health")
-        body = res.json() if res.status_code == 200 else None
-    except (httpx.HTTPError, ValueError):
-        return None
-    return body if isinstance(body, dict) else None
 
 
 def _parse_refreshed(value: object) -> datetime | None:
@@ -273,11 +273,17 @@ class _TenantAccess(NamedTuple):
 
     keys: dict[int, frozenset[str]]
     codex_tenants: frozenset[int]
+    # 秘書の入口がある会社の今の担当（provider・model・全社の設定か）
+    secretaries: Mapping[int, tuple[str, str, bool]] = MappingProxyType({})
 
 
 async def _load_tenant_access(db: AsyncSession) -> _TenantAccess:
     """運営の文脈を張ってから呼ぶ（2つの表は FORCE RLS）。"""
-    return _TenantAccess(await ai_credentials.credential_tenants(db), await codex_allowed_tenants(db))
+    return _TenantAccess(
+        await ai_credentials.credential_tenants(db),
+        await codex_allowed_tenants(db),
+        await list_tenant_secretaries(db),
+    )
 
 
 class _ChatgptAccounts(NamedTuple):
@@ -355,6 +361,7 @@ async def _tenant_out(
             ready, refreshed_at = await _container_state(provider, seen)
         login_ok, login_reason = _login_state(provider, stats["newest_error_code"], gemini_key_present, ready)
     models = list(dict.fromkeys((j.provider, j.model) for j in row.jobs))
+    secretary = access.secretaries.get(row.tenant_id)
     return AiTenantTranslationOut(
         tenant_id=row.tenant_id,
         tenant_name=row.tenant_name,
@@ -370,6 +377,9 @@ async def _tenant_out(
         last_ok_at=stats["last_ok_at"],
         last_error_code=stats["last_error_code"],
         last_error_at=stats["last_error_at"],
+        secretary=None
+        if secretary is None
+        else AiTenantSecretaryOut(provider=secretary[0], model=secretary[1], uses_global=secretary[2]),
     )
 
 

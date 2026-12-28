@@ -120,6 +120,24 @@ async def credential_tenants(db: AsyncSession) -> dict[int, frozenset[str]]:
     return {tenant_id: frozenset(providers) for tenant_id, providers in out.items()}
 
 
+_IS_REGISTERED_SQL = """
+    SELECT COALESCE(current_setting('app.is_operator', true) = 'true'
+                    OR current_setting('app.tenant_id', true) = CAST(:tenant_text AS TEXT), FALSE) AS context_ok,
+           EXISTS (SELECT 1 FROM public.tenant_ai_credentials
+                    WHERE tenant_id = :tenant_id AND provider = :provider) AS registered
+"""
+
+
+async def is_registered(db: AsyncSession, tenant_id: int, provider: str) -> bool:
+    """会社の鍵の登録があるか（鍵の列は読まない）。運営の文脈か、その会社の文脈が要る。違えば RuntimeError。"""
+    safe_id = int(tenant_id)
+    params = {"tenant_id": safe_id, "tenant_text": str(safe_id), "provider": provider}
+    row = (await db.execute(text(_IS_REGISTERED_SQL), params)).first()
+    if row is None or row[0] is not True:
+        raise RuntimeError("tenant or operator context is not set for tenant_ai_credentials")
+    return bool(row[1])
+
+
 async def get_tenant_api_key(db: AsyncSession, tenant_id: int, provider: str) -> str | None:
     """会社の鍵。登録が無ければ None。文脈が違えば RuntimeError。使えなければ AiCredentialUnusable。"""
     for row in await _rows_of(db, tenant_id):
@@ -374,6 +392,7 @@ __all__ = [
     "delete_key",
     "gemini_verify_model",
     "get_tenant_api_key",
+    "is_registered",
     "list_status",
     "mark_verified",
     "normalize_key",

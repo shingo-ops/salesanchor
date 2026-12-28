@@ -410,6 +410,20 @@
           },
           "translation": {
             "$ref": "#/components/schemas/AiTranslationNowOut"
+          },
+          "uses": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AiUseOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uses"
           }
         },
         "required": [
@@ -887,6 +901,29 @@
         "title": "AiTenantChoiceOut",
         "type": "object"
       },
+      "AiTenantSecretaryOut": {
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "uses_global": {
+            "title": "Uses Global",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider",
+          "model",
+          "uses_global"
+        ],
+        "title": "AiTenantSecretaryOut",
+        "type": "object"
+      },
       "AiTenantTranslationChangeIn": {
         "properties": {
           "provider": {
@@ -1009,6 +1046,16 @@
             "title": "Provider",
             "type": "string"
           },
+          "secretary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiTenantSecretaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "tenant_id": {
             "title": "Tenant Id",
             "type": "integer"
@@ -1056,6 +1103,125 @@
           "model"
         ],
         "title": "AiTranslationNowOut",
+        "type": "object"
+      },
+      "AiUseChangeIn": {
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "model"
+        ],
+        "title": "AiUseChangeIn",
+        "type": "object"
+      },
+      "AiUseChoiceOut": {
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "codex_not_allowed",
+                  "key_missing",
+                  "not_ready"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "provider",
+          "model",
+          "reason"
+        ],
+        "title": "AiUseChoiceOut",
+        "type": "object"
+      },
+      "AiUseOut": {
+        "properties": {
+          "account": {
+            "enum": [
+              "own",
+              "own_unready",
+              "shared",
+              "none",
+              "unknown"
+            ],
+            "title": "Account",
+            "type": "string"
+          },
+          "changeable": {
+            "title": "Changeable",
+            "type": "boolean"
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/AiUseChoiceOut"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "use_key": {
+            "enum": [
+              "translation",
+              "secretary",
+              "secretary_voice",
+              "line_extraction"
+            ],
+            "title": "Use Key",
+            "type": "string"
+          },
+          "uses_default": {
+            "title": "Uses Default",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "use_key",
+          "provider",
+          "model",
+          "uses_default",
+          "account",
+          "changeable",
+          "choices"
+        ],
+        "title": "AiUseOut",
         "type": "object"
       },
       "AlertRuleCreate": {
@@ -54064,6 +54230,57 @@
           }
         ],
         "summary": "Test Ai Key",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/ai/uses/{use_key}": {
+      "put": {
+        "description": "翻訳かチャット秘書の AI を、ログイン中の会社の分だけ切り替える。",
+        "operationId": "put_ai_use_api_v1_integrations_ai_uses__use_key__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "use_key",
+            "required": true,
+            "schema": {
+              "title": "Use Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiUseChangeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Ai Use",
         "tags": [
           "integrations"
         ]
