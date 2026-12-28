@@ -1,6 +1,6 @@
 -- ADR-1052 段1: 相談係用の伏せたビュー ai_cloud を作る（冪等・1 トランザクション）。
 -- 一覧には載せない。run_all_migrations.sh の EXIT trap が、毎回の実行の最後に流す（ai_ro と同じ形）。
--- 1) 分類表 ai_cloud_meta.column_class を空にして下の 1191 行を入れ直す（このファイルが正本。行の足し引きはこの SQL の変更で行う）。
+-- 1) 分類表 ai_cloud_meta.column_class を空にして下の 1203 行を入れ直す（このファイルが正本。行の足し引きはこの SQL の変更で行う）。
 -- 2) ai_cloud を作り直す。3) ai_cloud_meta.build_views() で全ビューを作り、build_log に 1 行書く。
 -- 4) ai_reader_cloud に ai_cloud の USAGE と SELECT だけを付ける。
 -- 分類表の元: docs/handoff/cloud-case-ai/stage1-column-class.tsv（表ごと・class ごとにまとめて unnest で入れる）。
@@ -301,6 +301,7 @@ FROM (VALUES
   ('public','tenant_settings',ARRAY['default_currency','document_language'],'mask','値の決まりが無く自由に入る列のため伏せる（初期は最小）'),
   ('public','tenant_settings',ARRAY['duty_incoterms','inventory_agg_filter'],'mask',''),
   ('public','tenant_settings',ARRAY['issue_mode'],'allow','値の決まり issue_mode_check で値が限られる'),
+  ('public','tenant_settings',ARRAY['reservation_timing'],'allow','値の決まり tenant_settings_reservation_timing_check で値が限られる'),
   ('public','tenant_settings',ARRAY['spreadsheet_phase'],'mask',''),
   ('public','tenants',ARRAY['settings','tenant_code','tenant_name'],'mask',''),
   ('public','trainer_dex',ARRAY['era'],'allow','共用マスタ（運営が入れる一覧）。作品の時代区分'),
@@ -518,10 +519,16 @@ FROM (VALUES
   ('tenant_*','notification_logs',ARRAY['title'],'mask',''),
   ('tenant_*','order_commissions',ARRAY['notes','role'],'mask',''),
   ('tenant_*','order_financials',ARRAY['notes'],'mask',''),
+  ('tenant_*','order_financials',ARRAY['purchase_cost'],'mask','社外へ出さない値（D47）'),
+  ('tenant_*','order_item_allocations',ARRAY['source_kind'],'allow','値の決まり chk_order_item_allocations_kind で値が限られる'),
+  ('tenant_*','order_item_allocations',ARRAY['source_name','unit','unit_cost','subtotal'],'mask','社外へ出さない値（D47）'),
+  ('tenant_*','order_item_returns',ARRAY['disposition'],'allow','値の決まり chk_order_item_returns_disposition で値が限られる'),
+  ('tenant_*','order_item_returns',ARRAY['restock_condition','note'],'mask','社外へ出さない値（D47）'),
   ('tenant_*','order_items',ARRAY['condition','hs_code'],'mask','値の決まりが無く自由に入る列のため伏せる（初期は最小）'),
   ('tenant_*','order_items',ARRAY['name_en','product_name','sku'],'mask',''),
   ('tenant_*','order_items',ARRAY['unit'],'mask','値の決まりが無く自由に入る列のため伏せる（初期は最小）'),
   ('tenant_*','order_purchase_details',ARRAY['carrier_name','purchase_note','purchase_staff'],'mask',''),
+  ('tenant_*','order_purchase_details',ARRAY['purchase_amount'],'mask','社外へ出さない値（D47）'),
   ('tenant_*','order_purchase_details',ARRAY['purchase_status'],'allow','値の決まり order_purchase_details_purchase_status_check で値が限られる'),
   ('tenant_*','order_purchase_details',ARRAY['supplier_name','supplier_url','transaction_no','waybill_no'],'mask',''),
   ('tenant_*','order_shipping_details',ARRAY['address1','address2','address3'],'mask',''),
@@ -541,6 +548,7 @@ FROM (VALUES
   ('tenant_*','order_shipping_details',ARRAY['zip_code'],'mask_bare','短い個人の値で、長さだけでも絞り込みの手がかりになるため長さも出さない'),
   ('tenant_*','orders',ARRAY['currency'],'mask','値の決まりが無く自由に入る列のため伏せる（初期は最小）'),
   ('tenant_*','orders',ARRAY['notes','order_number'],'mask',''),
+  ('tenant_*','orders',ARRAY['reservation_timing'],'allow','値の決まり chk_orders_reservation_timing で値が限られる'),
   ('tenant_*','orders',ARRAY['shipping_carrier'],'mask','値の決まりが無く自由に入る列のため伏せる（初期は最小）'),
   ('tenant_*','orders',ARRAY['shipping_country'],'mask',''),
   ('tenant_*','orders',ARRAY['status'],'mask','値の決まりが無く自由に入る列のため伏せる（初期は最小）'),

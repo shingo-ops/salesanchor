@@ -472,7 +472,11 @@ CREATE TABLE IF NOT EXISTS {schema}.orders (
     paid_at TIMESTAMPTZ,
     notes TEXT,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW()
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    -- invoice-order-link 便2-DB（migrations/20261229_110000_add_order_item_allocations.sql と同じ）
+    reservation_timing VARCHAR(20) CONSTRAINT chk_orders_reservation_timing
+        CHECK (reservation_timing IS NULL OR reservation_timing IN ('on_issue','on_payment','on_purchase','none')),
+    CONSTRAINT uq_orders_order_number UNIQUE (order_number)
 );
 CREATE INDEX IF NOT EXISTS idx_orders_company_id ON {schema}.orders (company_id);
 CREATE INDEX IF NOT EXISTS idx_orders_contact_id ON {schema}.orders (contact_id);
@@ -939,7 +943,8 @@ CREATE TABLE IF NOT EXISTS {schema}.invoice_items (
     subtotal NUMERIC(15, 2) NOT NULL,
     hs_code VARCHAR(20),
     sort_order INTEGER DEFAULT 0,
-    bundle_size INTEGER CONSTRAINT chk_invoice_items_bundle_size CHECK (bundle_size IS NULL OR bundle_size >= 2)
+    bundle_size INTEGER CONSTRAINT chk_invoice_items_bundle_size CHECK (bundle_size IS NULL OR bundle_size >= 2),
+    CONSTRAINT uq_invoice_items_id_quantity_unit_price UNIQUE (id, quantity, unit_price)
 );
 
 CREATE TABLE IF NOT EXISTS {schema}.order_items (
@@ -961,7 +966,12 @@ CREATE TABLE IF NOT EXISTS {schema}.order_items (
     exchange_rate_usd NUMERIC(12, 4),
     sort_order INTEGER DEFAULT 0,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    bundle_size INTEGER CONSTRAINT chk_order_items_bundle_size CHECK (bundle_size IS NULL OR bundle_size >= 2),
+    invoice_item_id INTEGER,
+    CONSTRAINT uq_order_items_invoice_item_id UNIQUE (invoice_item_id),
+    CONSTRAINT order_items_invoice_item_fkey FOREIGN KEY (invoice_item_id, quantity, unit_price)
+        REFERENCES {schema}.invoice_items (id, quantity, unit_price) ON DELETE RESTRICT
 );
 CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON {schema}.order_items (order_id);
 
@@ -1325,6 +1335,87 @@ COMMENT ON COLUMN {schema}.invoices.internal_note IS '備考（社内用）。�
 COMMENT ON COLUMN {schema}.quote_items.bundle_size IS 'まとめの数。空はまとめ無し。数量はまとめ1つを1と数える。ADR-1027';
 COMMENT ON COLUMN {schema}.invoice_items.bundle_size IS 'まとめの数。空はまとめ無し。数量はまとめ1つを1と数える。ADR-1027';
 COMMENT ON COLUMN {schema}.own_inventory.unit_price IS '仕入れた値段（円）。売る値段ではない';
+-- invoice-order-link 便2-DB: 注文の商品行ごとの仕入元の割り当てと、返品の記録
+-- （migrations/20261229_110000_add_order_item_allocations.sql を当てた後と同じ形・同じ説明）
+CREATE TABLE IF NOT EXISTS {schema}.order_item_allocations (
+    id SERIAL PRIMARY KEY,
+    order_item_id INTEGER NOT NULL CONSTRAINT order_item_allocations_item_fkey REFERENCES {schema}.order_items(id) ON DELETE RESTRICT,
+    source_kind VARCHAR(10) NOT NULL,
+    supplier_id INTEGER CONSTRAINT order_item_allocations_supplier_fkey REFERENCES public.suppliers(id) ON DELETE RESTRICT,
+    own_inventory_id INTEGER CONSTRAINT order_item_allocations_own_inventory_fkey REFERENCES {schema}.own_inventory(id) ON DELETE RESTRICT,
+    source_name VARCHAR(255) NOT NULL,
+    quantity INTEGER NOT NULL,
+    unit_cost INTEGER,
+    feed_row_id UUID,
+    feed_posted_at TIMESTAMPTZ,
+    unit VARCHAR(50),
+    bundle_size INTEGER,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    subtotal BIGINT GENERATED ALWAYS AS (unit_cost::bigint * quantity) STORED,
+    reserved_qty INTEGER NOT NULL DEFAULT 0,
+    shipped_qty INTEGER NOT NULL DEFAULT 0,
+    confirmed_at TIMESTAMPTZ,
+    confirmed_by INTEGER CONSTRAINT order_item_allocations_confirmed_by_fkey REFERENCES public.users(id) ON DELETE SET NULL,
+    CONSTRAINT chk_order_item_allocations_kind CHECK (source_kind IN ('A_own','B_feed','C_manual')),
+    CONSTRAINT chk_order_item_allocations_name CHECK (btrim(source_name) <> ''),
+    CONSTRAINT chk_order_item_allocations_quantity CHECK (quantity >= 1),
+    CONSTRAINT chk_order_item_allocations_unit_cost CHECK (unit_cost IS NULL OR unit_cost >= 0),
+    CONSTRAINT chk_order_item_allocations_bundle_size CHECK (bundle_size IS NULL OR bundle_size >= 2),
+    CONSTRAINT chk_order_item_allocations_ref CHECK (
+        (source_kind = 'A_own' AND own_inventory_id IS NOT NULL AND supplier_id IS NULL
+            AND feed_row_id IS NULL AND feed_posted_at IS NULL)
+        OR (source_kind = 'B_feed' AND supplier_id IS NOT NULL AND feed_row_id IS NOT NULL
+            AND own_inventory_id IS NULL)
+        OR (source_kind = 'C_manual' AND own_inventory_id IS NULL AND feed_row_id IS NULL
+            AND feed_posted_at IS NULL)
+    ),
+    CONSTRAINT chk_order_item_allocations_reserved_qty CHECK (
+        reserved_qty >= 0 AND reserved_qty <= quantity AND (reserved_qty = 0 OR source_kind = 'A_own')
+    ),
+    CONSTRAINT chk_order_item_allocations_shipped_qty CHECK (
+        shipped_qty >= 0 AND shipped_qty <= quantity AND (shipped_qty = 0 OR source_kind = 'A_own')
+    ),
+    CONSTRAINT chk_order_item_allocations_confirmed CHECK (confirmed_by IS NULL OR confirmed_at IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_order_item_allocations_order_item_id ON {schema}.order_item_allocations (order_item_id);
+CREATE INDEX IF NOT EXISTS idx_order_item_allocations_supplier_id ON {schema}.order_item_allocations (supplier_id);
+CREATE INDEX IF NOT EXISTS idx_order_item_allocations_own_inventory_id ON {schema}.order_item_allocations (own_inventory_id);
+CREATE TABLE IF NOT EXISTS {schema}.order_item_returns (
+    id SERIAL PRIMARY KEY,
+    allocation_id INTEGER NOT NULL CONSTRAINT order_item_returns_allocation_fkey REFERENCES {schema}.order_item_allocations(id) ON DELETE RESTRICT,
+    quantity INTEGER NOT NULL,
+    disposition VARCHAR(20) NOT NULL,
+    restock_condition VARCHAR(50),
+    restock_own_inventory_id INTEGER CONSTRAINT order_item_returns_restock_fkey REFERENCES {schema}.own_inventory(id) ON DELETE RESTRICT,
+    inspected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    inspected_by INTEGER CONSTRAINT order_item_returns_inspected_by_fkey REFERENCES public.users(id) ON DELETE SET NULL,
+    note TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_order_item_returns_quantity CHECK (quantity >= 1),
+    CONSTRAINT chk_order_item_returns_disposition CHECK (disposition IN ('as_is','changed_condition','discard')),
+    CONSTRAINT chk_order_item_returns_restock CHECK (
+        (disposition = 'discard' AND restock_own_inventory_id IS NULL AND restock_condition IS NULL)
+        OR (disposition = 'as_is' AND restock_own_inventory_id IS NOT NULL)
+        OR (disposition = 'changed_condition' AND restock_own_inventory_id IS NOT NULL
+            AND restock_condition IS NOT NULL AND btrim(restock_condition) <> '')
+    )
+);
+CREATE INDEX IF NOT EXISTS idx_order_item_returns_allocation_id ON {schema}.order_item_returns (allocation_id);
+CREATE INDEX IF NOT EXISTS idx_order_item_returns_restock_own_inventory_id ON {schema}.order_item_returns (restock_own_inventory_id);
+COMMENT ON TABLE {schema}.order_item_allocations IS '注文の商品行ごとの仕入元の割り当て。請求書の控えから初期値を作り、仕入れ中ページで確定する。お客様の用紙には載せない。ADR-1098';
+COMMENT ON TABLE {schema}.order_item_returns IS '返品を検品した結果。検品した人が選んだとおりに自社在庫へ戻す。ADR-1098';
+COMMENT ON COLUMN {schema}.order_item_allocations.source_kind IS 'A_own=自社在庫、B_feed=在庫表の仕入元の行、C_manual=在庫表の行を選ばずに入れた仕入元';
+COMMENT ON COLUMN {schema}.order_item_allocations.unit_cost IS '1つあたりの払い（円）。自社在庫の行は、自社在庫の単価＝仕入れた値段';
+COMMENT ON COLUMN {schema}.order_item_allocations.feed_row_id IS '選んだ在庫表の行の番号の控え。在庫の行は入れ替わるので外部キーにしない';
+COMMENT ON COLUMN {schema}.order_item_allocations.subtotal IS '払いの小計（円）。1つあたりの払い×数。自動で計算する';
+COMMENT ON COLUMN {schema}.order_item_allocations.reserved_qty IS 'この行が自社在庫から取り置いている数。自社在庫の行だけに入る';
+COMMENT ON COLUMN {schema}.order_item_allocations.shipped_qty IS '発送で自社在庫から引いた数。自社在庫の行だけに入る';
+COMMENT ON COLUMN {schema}.order_item_returns.disposition IS 'as_is=そのまま戻す、changed_condition=状態を変えて戻す、discard=戻さない';
+COMMENT ON COLUMN {schema}.orders.reservation_timing IS '請求書を発行した時の、取り置きのタイミングの設定の控え';
+COMMENT ON COLUMN {schema}.order_items.bundle_size IS 'まとめの数。空はまとめ無し。数量はまとめ1つを1と数える。ADR-1027';
+COMMENT ON COLUMN {schema}.order_items.invoice_item_id IS '元の請求書の商品行。数と単価も一緒に結び、ずれを DB が断る';
 
 -- ADR-1061 2-2c1: 発行元の会社情報（国内用・海外用の 2 行まで）
 CREATE TABLE IF NOT EXISTS {schema}.tenant_issuer_profiles (
@@ -1593,6 +1684,26 @@ ALTER TABLE {schema}.orders
     ADD COLUMN IF NOT EXISTS shipped_at TIMESTAMPTZ,
     ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMPTZ,
     ADD COLUMN IF NOT EXISTS shipping_country VARCHAR(100);
+DO $orders_invoice_guard$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'uq_orders_invoice_id'
+          AND connamespace = (SELECT oid FROM pg_namespace WHERE nspname = '{schema_raw}')
+    ) THEN
+        ALTER TABLE {schema}.orders
+            ADD CONSTRAINT uq_orders_invoice_id UNIQUE (invoice_id);
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'orders_invoice_fkey'
+          AND connamespace = (SELECT oid FROM pg_namespace WHERE nspname = '{schema_raw}')
+    ) THEN
+        ALTER TABLE {schema}.orders
+            ADD CONSTRAINT orders_invoice_fkey
+            FOREIGN KEY (invoice_id) REFERENCES {schema}.invoices(id) ON DELETE RESTRICT;
+    END IF;
+END $orders_invoice_guard$;
 ALTER TABLE {schema}.company_discord
     ADD COLUMN IF NOT EXISTS guild_id character varying(50);
 ALTER TABLE {schema}.contact_contact_channels
@@ -2483,6 +2594,8 @@ ALTER TABLE {schema}.quote_item_sources ENABLE ROW LEVEL SECURITY;
 ALTER TABLE {schema}.invoices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE {schema}.invoice_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE {schema}.invoice_item_sources ENABLE ROW LEVEL SECURITY;
+ALTER TABLE {schema}.order_item_allocations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE {schema}.order_item_returns ENABLE ROW LEVEL SECURITY;
 ALTER TABLE {schema}.purchase_orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE {schema}.purchase_order_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE {schema}.team_members ENABLE ROW LEVEL SECURITY;
@@ -2655,6 +2768,25 @@ BEGIN
                 SELECT 1 FROM {schema}.invoice_items li
                 JOIN {schema}.invoices h ON h.id = li.invoice_id
                 WHERE li.id = invoice_item_sources.invoice_item_id
+                  AND h.tenant_id = current_setting('app.tenant_id', true)::INTEGER
+            ));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation_order_item_allocations' AND schemaname = '{schema_raw}') THEN
+        CREATE POLICY tenant_isolation_order_item_allocations ON {schema}.order_item_allocations
+            USING (EXISTS (
+                SELECT 1 FROM {schema}.order_items li
+                JOIN {schema}.orders h ON h.id = li.order_id
+                WHERE li.id = order_item_allocations.order_item_id
+                  AND h.tenant_id = current_setting('app.tenant_id', true)::INTEGER
+            ));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation_order_item_returns' AND schemaname = '{schema_raw}') THEN
+        CREATE POLICY tenant_isolation_order_item_returns ON {schema}.order_item_returns
+            USING (EXISTS (
+                SELECT 1 FROM {schema}.order_item_allocations a
+                JOIN {schema}.order_items li ON li.id = a.order_item_id
+                JOIN {schema}.orders h ON h.id = li.order_id
+                WHERE a.id = order_item_returns.allocation_id
                   AND h.tenant_id = current_setting('app.tenant_id', true)::INTEGER
             ));
     END IF;
