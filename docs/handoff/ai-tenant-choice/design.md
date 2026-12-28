@@ -20,7 +20,7 @@
 | 一番上のカード | 「今の翻訳に使う AI」の1行だけ | 使い所の表。使い所・今の AI・使うアカウント・「変更」 |
 | 翻訳の AI | 運営だけが変えられる | 会社の管理者も変えられる |
 | 秘書の AI | 全社で1つ | 会社ごとに選べる。選ばない会社は全社の設定のまま |
-| 在庫の解析 | 出ていない | 今の AI を表示。「全社で使うため、ここでは変えられません」 |
+| 在庫の解析 | 出ていない | 出さない（追補。運営だけが使うため） |
 | 秘書の声 | 出ていない | Google の読み上げと表示。変えられない |
 
 秘書の入口の印が無い会社には、秘書と秘書の声の行を出さない。
@@ -53,14 +53,14 @@
 
 | 欄 | 中身 |
 |---|---|
-| `use_key` | `translation`・`secretary`・`secretary_voice`・`line_extraction` |
+| `use_key` | `translation`・`secretary`・`secretary_voice` |
 | `provider`・`model` | 今の担当。声は `google`・null |
 | `uses_default` | 会社の行が無く、全社の設定で動いている時 true |
-| `account` | `own`・`own_unready`・`shared`・`none`・`unknown`。gemini と openai は鍵の状態、codex はログインの状態、claude・声・解析は `shared` |
+| `account` | `own`・`own_unready`・`shared`・`none`・`unknown`。gemini と openai は鍵の状態、codex はログインの状態、claude・声は `shared` |
 | `changeable` | 翻訳と秘書だけ true |
 | `choices` | `provider`・`model`・`reason`（選べる時は null） |
 
-- 翻訳の今の担当は、今と同じく受信の翻訳の行で代表する（3つは必ずまとめて変わる）。解析は担当表の全社の行を読む。モデル名をコードに書かない。
+- 翻訳の今の担当は、今と同じく受信の翻訳の行で代表する（3つは必ずまとめて変わる）。モデル名をコードに書かない。
 - 翻訳の `choices` は AI ごとに1つ。モデルは `change_tenant_translation` が実際に選ぶ物と同じ（gemini は全社の担当、ほかは最新の選択肢）。選ぶ規則は1つの関数にして、一覧と切り替えの両方が使う。全社の担当が gemini でない仕事が1つでもあれば gemini は出さない。
 - 秘書の `choices` は選択肢の表の全部。
 - 今の担当が `choices` に無い時は、先頭に足す（`reason` は null。選んでも何も変わらない）。
@@ -127,13 +127,61 @@
 | B5 秘書の行だけがある会社で、運営の「会社ごとの翻訳」の表示と切り替えの結果が、行が無い会社と同じ | 本物の PostgreSQL の試験 |
 | B6 秘書の行がある会社で openai の鍵の削除の可否が今と同じ | 本物の PostgreSQL の試験 |
 | B7 登録も選択もしていない会社の翻訳・秘書の動きが今と同じ | 今ある試験が全部合格 |
-| B8 秘書の印が無い会社の一覧は翻訳と解析の2行だけで、Claude の容器を呼ばない | 口の試験 |
+| B8 秘書の印が無い会社の一覧は翻訳の1行だけで、Claude の容器を呼ばない | 口の試験 |
 | B9 容器を待つ間に DB の取引が開いていない | commit の後に呼ぶことを見る試験 |
 | B10 一覧の翻訳のモデルと、選んだ後に実際に入るモデルが同じ | 本物の PostgreSQL の試験（同じ AI の選択肢が2つある状態で） |
 | B11 migration を2回流して結果が同じ。知らない job_key は今までどおり断る | 使い捨ての PostgreSQL の試験 |
 | B12 `uses` の無い答えでも画面が壊れない。日本語と英語のキーが同じ | 画面の試験と i18n の検査 |
-| B13 本番: 会社1の「AI アカウント」に4行が出て、値が DB と一致する | 本番の DB の読み取りと、PO の目視 |
+| B13 本番: 会社1の「AI アカウント」に3行が出て（追補の前は4行。PO が 2026-12-28 に目視）、値が DB と一致する | 本番の DB の読み取りと、PO の目視 |
 | B14 本番: 反映の後、1時間の記録に今回のコードの例外が0件 | 容器の記録 |
+
+## 追補（2026-12-28）: 解析の行を消し、表の余白を直す
+
+PO の言葉（本番の画面を見て）: 「在庫の解析…これはシステム管理者と私だけが使用するものなので個々で表示しなくていいから削除。テーブルは金型を使って開発したか？左詰めで表示していて見栄えが悪い」
+
+### 見える変化
+
+| | 変更前（本番 12/28） | 変更後 |
+|---|---|---|
+| 行（秘書がある会社） | 翻訳・チャット秘書・秘書の声・在庫の解析の4行 | 翻訳・チャット秘書・秘書の声の3行 |
+| 行（秘書が無い会社） | 翻訳・在庫の解析の2行 | 翻訳の1行 |
+| 表の左右の余白 | 0px。文字が枠の端に付く | 16px（`DataTable` の本来の値） |
+| 「変更」の列 | 左寄せ。右が大きく空く | 右寄せ |
+| 枠 | 古い `.card` クラス | 金型 `SectionCard`。枠と枠の間は金型 `Stack`（gap 4） |
+
+在庫の解析の担当は、運営の「AI の担当」の画面で今までどおり見る。解析の動き・担当の設定・DB は変えない。
+
+### 原因
+
+- 表は金型 `DataTable`。枠が古い `.card` で、`frontend/src/components.css` の `.card th` と `.card td` が左右の余白を 0 に上書きしていた。
+- `.card` の中に `DataTable` を置く画面は、ここだけ（画面のファイル 374 個を台本で照合）。
+
+### 直し方
+
+1. `backend/app/routers/ai_accounts.py`: `_uses()` の解析の行、`UseKey` の `line_extraction`、`_EXTRACTION_JOB_KEY` を消す。会社の画面に運営だけの情報を返さない。
+2. `frontend/src/pages/integrations/AiUsesSection.tsx`: 表の枠を `SectionCard`、`uses` が無い時の枠を `Card` にする。`USE_TEXT` に無い使い所は描く前に除く（配備の途中の古いサーバーが解析の行を返しても落ちない）。「変更」の列に `align: "right"`。
+3. `frontend/src/pages/integrations/AiAccountsPage.tsx`: 鍵とログインの枠も `SectionCard` にし、並びを `Stack` で包む。3種類の枠の余白をそろえるため。
+4. `frontend/src/components.css`: `.card th` と `.card td` を `.card :where(table:not(.comp-table__table)) th`（td も同じ）にする。`:where` は強さを変えないので、ほかの表の見た目は同じ。次に誰かが `.card` の中に `DataTable` を置いても崩れない。
+5. 使わなくなった文言3つ（`useExtraction`・`useExtractionHint`・`useExtractionFixed`）を ja と en の両方から消す。
+
+選ばなかった案: 画面だけ直して裏側は解析を返し続ける（使わない情報が会社の画面に届き続ける）。この画面専用の CSS を足す（金型の外の書き方が増える）。
+
+### 追補の受け入れ基準
+
+| 基準 | 検証方法 |
+|---|---|
+| T1 秘書がある会社は3行、無い会社は1行。答えのどこにも `line_extraction` が無い | `backend/tests/test_ai_uses_pg.py` |
+| T2 古いサーバーの答えに解析の行があっても、画面は落ちず、その行を出さない | `frontend/src/pages/integrations/AiAccountsPage.test.tsx` |
+| T3 768px と 1280px で、見出しとセルの左右の余白が 16px、「変更」の列が右寄せ | ブラウザで計算後の値を読む試験 `frontend/tests-e2e/visual-language/ai-accounts-table.spec.ts` |
+| T4 390px でカード表示になり、横にはみ出さない | 同上 |
+| T5 `.card` の中に置いた `DataTable` も左右 16px、普通の表は今と同じ左右 0px | 同上。画面に両方の表を差し込んで計算後の値を読む |
+| T6 この画面に `className="card"` が 0 件。日本語と英語のキーが同じ | 検索と i18n の検査 |
+| T7 今ある試験が全部合格 | 自動確認 |
+| T8 本番: 会社1の画面が3行で、余白がそろっている | PO の目視 |
+
+戻し方: この変更のコードを戻す。DB は触らないので戻す物が無い。
+
+追補の自己審査（同じ AI による）: APPROVE。DB の書き込みの道は変わらない。`uses` を読むのはこの2つの画面ファイルだけ。古い画面と新しいサーバーの組み合わせでは、行が1つ減るだけで落ちない。
 
 ## 技術 How・KPI
 
