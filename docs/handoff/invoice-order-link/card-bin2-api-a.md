@@ -168,7 +168,7 @@ mode: handoff
 | 合言葉 | HTTP | 文 |
 |---|---|---|
 | `order_status_changed` | 409 | ほかの人が先に状態を変えました。画面を開き直してください。 |
-| `order_status_not_allowed` | 409 | 今の状態では、この操作はできません。 |
+| `order_status_not_allowed` | 409 | 今の状態では、この操作はできません。画面を開き直して確認してください。 |
 | `order_already_exists` | 409 | この請求書の注文は、もうできています。 |
 | `order_item_count_mismatch` | 409 | 商品の数が合わないため、発行を止めました。もう一度開いて確かめてください。 |
 | `order_stock_short` | 409 | 自社在庫が足りません。数を減らすか、ほかの仕入元を選んでください。 |
@@ -176,7 +176,7 @@ mode: handoff
 | `order_allocation_cost_missing` | 409 | 払いが入っていない仕入元があります。 |
 | `order_allocation_confirmed` | 409 | 仕入れを確定した後は変えられません。先に確定を取り消してください。 |
 | `order_tracking_missing` | 409 | 追跡番号を入れてから、発送を記録してください。 |
-| `order_ship_stock_short` | 409 | 手持ちが足りないため、発送を記録できません。 |
+| `order_ship_stock_short` | 409 | 手持ちが足りないため、発送を記録できません。在庫の数を確認してください。 |
 | `order_create_by_invoice` | 409 | 注文は、請求書を発行すると自動でできます。 |
 | `order_delete_use_cancel` | 409 | 注文は消せません。キャンセルを使ってください。 |
 | `order_pay_by_invoice` | 409 | 入金は、請求書の画面で記録してください。 |
