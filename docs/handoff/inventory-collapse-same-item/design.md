@@ -58,27 +58,64 @@ public.tenant_settings.inventory_custom_conditions の各要素（backend/app/sc
 
 - 列を足す: unit text NULL（public.line_units.canonical の名前。空は単位なし）、bundle_size integer NULL（2 以上。空は1つ売り）。CHECK (bundle_size IS NULL OR bundle_size >= 2)。
 - 単位は書き込むときにサーバーが public.line_units と照合する（状態と同じ形・ADR-099 追記 2026-12-23）。自社在庫用の単位の一覧は作らない。
-- 一意の索引を (tenant_id, product_id, condition, unit, bundle_size) NULLS NOT DISTINCT に張り替える（migrations で新しい索引を作ってから古い索引を消す。backend/app/services/tenant.py:1230-1232 の新しい部屋の DDL も同じにする）。
+- 一意の索引を (tenant_id, product_id, condition, unit, bundle_size) NULLS NOT DISTINCT に張り替える。名前は今の uq_own_inventory_product_condition のまま（仮の名前で5列の索引を作る → 古い索引を消す → 元の名前に改名。既に5列なら何もしない）。名前を残すのは、全件流し直し（scripts/run_all_migrations.sh の full）で古い移行 20261223_143700 がまた走っても `IF NOT EXISTS` で素通りさせ、3列の索引を作り直させないため（審査の指摘1）。backend/app/services/tenant.py:1230-1232 の新しい部屋の DDL も同じ名前・5列にする。手順は card-bin1.md §3-1。
 - ADR-099 に追記: 自社在庫の1行は「会社×商品×状態×単位×セット数」で1つ。
 
 ## 5. 在庫表の計算（GET /inventory）
 
-backend/app/routers/inventory_offers.py:283-347 の1文の中で行う（動的ビュー・ADR-099 §4。保存しない）。
+backend/app/routers/inventory_offers.py:283-347 の1文の中で行う（動的ビュー・ADR-099 §4。保存しない）。配信行の定義 distribution_rows_parts（tcg_distribution_svc.py:303-381）の SQL 文字列は1文字も変えない（GAS に出す行と、固定 SHA の試験 test_inventory_distribution_rows.py:276-286 を守る。§9-H）。
 
-1. rows_x（:300-303）に自社在庫の行を UNION ALL で足す（rows_own）。配信行の定義 distribution_rows_parts は変えない（GAS に出さない）。
-   - 出す自社在庫: status='active' かつ available_qty >= 1。
-   - 列の当て方: product_id・condition・unit_canonical=unit・bundle_size・price_num=unit_price・qty_num=available_qty・status='In Stock'・note_ja=note_ja・posted_ts=updated_at・provider=NULL・supplier_id=NULL・source='own'（新しい列。配信行は 'supplier'）・row_key='own:<id>'・japanese_title は配信行と同じ式でセット数の呼び名を付ける（tcg_distribution_svc.py:265-276 の式を関数にして両方で使う）。
-   - 値段が空の自社在庫は「一番安い」「差○円以内」の候補にしない（行は collapse_show_own に従う）。
-2. rows_f（:307）の絞り込みは今のまま両方の行に掛ける。提供者の絞り込み（:217-221）は、候補に「自社在庫」（値 own）を足し、仕入元を選んでいて自社在庫を選んでいないときは自社在庫を出さない。仕入元の非表示（:223-227）は自社在庫に効かない。
-3. 新しい段 rows_c（rows_f と rows_pg の間）でまとめる。collapse_method='none' または条件未選択なら rows_c = rows_f。
-   - まとまり: PARTITION BY product_id, condition, status, COALESCE(bundle_size,0), COALESCE(unit_canonical,'')
+1. セットの数の取り方（審査の指摘3）: 配信行の最終 SELECT（tcg_distribution_svc.py:291-301）に bundle_size は無い。在庫表の側で `LEFT JOIN public.analysis_results arb ON arb.id::text = x.row_key` して `arb.bundle_size` を取る。row_key は `ar.id::text`（同:342）。同じ投稿をまとめた行の row_key は先頭の行の id で、まとめの鍵 gkey（同:347-349）に bundle_size が入っているので、まとめた行の中でセットの数は同じ。
+2. 足す列と合流の位置（審査の指摘5）: 新しい段 rows_u（rows_main と rows_own の UNION ALL）を作り、rows_x（:300-303）は rows_u から作る（cond_block の窓関数より前に合流する）。同じ投稿をまとめる設定が真のときは、rows_plain にも同じ形で rows_own を足した rows_pu を作り、rows_xp（絞り込み候補の元）は rows_pu から作る。
+   - 配信行の側に足す列: `'supplier'::text AS source`・`arb.bundle_size AS bundle_size`。
+   - rows_own は rows_main と同じ列を同じ並び・同じ型で全部出し、最後に source・bundle_size を足す。型は rows_main の列に CAST でそろえる。列ごとの値:
+
+| 列 | 自社在庫の値 |
+|---|---|
+| posted_at | `TO_CHAR(oi.updated_at AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI:SS')` |
+| mark | `COALESCE(p.mark, '')` |
+| japanese_title・english_title | bundle_title_sql()（同:262-280）をそのまま使う。oi を別名 ar で読み `oi.unit AS unit_canonical` を出す副問い合わせにし、lu は下の「単位の呼び名」の行 |
+| condition | `oi.condition` |
+| unit_price・quantity | `COALESCE(ROUND(oi.unit_price)::bigint::text, '')`・`COALESCE(oi.available_qty::text, '')` |
+| note_ja | `COALESCE(oi.note_ja, '')` |
+| status | `'In Stock'` |
+| release_date・series | `COALESCE(p.release_date::text, '')`・`COALESCE(ser.name_ja, '')`（配信行と同じ結合） |
+| provider | `''`（画面は source で「自社在庫」と出す） |
+| search_keywords | 配信行と同じ式。式は tcg_distribution_svc.py に関数として出し、配信行もその関数を使う（出来上がる配信行の文字列は変えない。固定 SHA の試験で確かめる） |
+| ship_ja | `''` |
+| posted_ts | `oi.updated_at` |
+| row_key | `'own:'` と `oi.id::text` をつないだもの |
+| product_id | `oi.product_id` |
+| supplier_id | `NULL`（配信行の型に CAST） |
+| unit_canonical | `COALESCE(oi.unit, '')` |
+| price_num・qty_num | `oi.unit_price`・`oi.available_qty`（配信行の型に CAST） |
+| merged_count | `1` |
+| sort_ord | `(SELECT COALESCE(MAX(m.sort_ord), 0) FROM rows_main m) + ROW_NUMBER() OVER (ORDER BY oi.id)`（配信行の後ろ） |
+| extraction_item_ids | 空の配列（配信行の型に CAST） |
+| source・bundle_size | `'own'`・`oi.bundle_size` |
+
+   - 単位の呼び名: card-bin1.md §3-2 の unit_options と同じ決まり（同じ canonical の中で自分の会社の行の name_ja、無ければ共用の行）。SQL の式は1つの関数に置き、unit_options と rows_own の両方で使う。
+   - 出す自社在庫: status='active' かつ available_qty >= 1（§9-E）。自社在庫は時間の枠（max_age_hours・24時間以内）で絞らない（仕入元の投稿の古さの決まりで、自社の持ち物には当たらないため）。
+   - 配信の期間 max_age_hours が未設定なら、今と同じく在庫表は何も出さない（:387-392 の早い返却をそのまま。本番の値は 48 で設定済み・2026-12-28 reader 鍵で読んだ）。
+3. 絞り込み（rows_f・:307）は今のまま両方の行に掛ける。提供者の絞り込み（審査の指摘4・§9-F）:
+   - 受け口に `supplier_include_own`（bool・既定 false）を足す。`supplier_ids` は今の整数だけの形のまま。
+   - 選ぶ側（:217-221）: `supplier_ids` に整数がある、または supplier_include_own が真なら `((d.source = 'own' AND :sel_own) OR d.supplier_id IN (…))`。整数が無いときは `IN` の部分を出さない。
+   - 非表示の側（:223-227）: `(d.supplier_id IS NULL OR d.supplier_id NOT IN (…))`。自社在庫は非表示の対象にならない。
+   - 保存の形: カスタム条件（inventory_settings.py:11-37）に `supplier_include_own: bool = False` を足す。`supplier_ids: list[int]` は変えない。「何か1つは条件を入れる」検査（:35）にも数える。
+   - 画面: InventoryConditionForm.tsx:194-203 の MultiSelect の候補の先頭に「自社在庫」（値 own）を足す。onChange で own を取り除いて supplier_include_own に、残りを Number にして supplier_ids に入れる（:202 の `ids.map(Number)` に own を通さない）。在庫表の絞り込みの欄も同じ。
+   - 絞り込み候補: facet の行に source を足す。仕入元の候補（InventorySupplierFacet、id は int のまま）は source='supplier' かつ supplier_id が空でない行だけから作る。応答に `has_own_stock: bool`（候補の元に自社在庫の行があるか）を足し、真のときだけ「自社在庫」の候補を出す。
+4. 印（審査の指摘7・§9-I・K9）: 新しい段 rows_b（rows_f から）で印を付ける。まとまりは §3 の5つ `PARTITION BY product_id, status, condition, COALESCE(bundle_size, 0), COALESCE(unit_canonical, '')`（:310-321 の3つを置き換える）。まとめる前に付けるので、1行にまとめた後も「同じ物の中で最安・在庫最多だった」印が残る。
+5. 新しい段 rows_c（rows_b から）でまとめる。collapse_method='none' または条件未選択なら rows_c = rows_b。
+   - まとまり: 印と同じ5つ。
    - 安い順: price_num ASC, qty_num DESC NULLS LAST, 自社在庫を先, provider ASC, row_key ASC（同点の扱い §9-D）
    - cheapest: 安い順の先頭1行。
    - balanced: 「price_num − 最安 ≦ collapse_price_diff かつ COALESCE(qty_num,0) − COALESCE(最安のqty,0) ≧ collapse_qty_diff かつ COALESCE(qty_num,0) > COALESCE(最安のqty,0)」の行があれば、在庫の多い順（qty DESC, price ASC, 自社在庫を先, provider, row_key）の先頭。無ければ最安。backend/app/services/inventory_aggregation.py:263-304 と同じ判定（数量が空は0として比べる）。
+   - 値段が空の行（自社在庫だけが該当）は候補にしない。その行は自社在庫の扱い（collapse_show_own）に従う。
    - 自社在庫が選ばれず collapse_show_own=true なら、その自社在庫の行も残す。
-4. 総数（:332）・ページ（:322-325）・印は rows_c から。印のまとまりも §3 の5つ（:310-321 の PARTITION を差し替え）。
-5. 受け口に問い合わせ値を足す: collapse（none|cheapest|balanced）・collapse_price_diff・collapse_qty_diff・collapse_show_own。画面はカスタム条件を選んだときに渡し、ほかの絞り込みを足しても保つ（#6000 の「カスタム条件＋足した条件」）。
-6. 行の型: InventoryRow.supplier_id を int | None に、source（"supplier"|"own"）を足す。frontend の api 型は生成し直す。原文タブ（extraction_item_ids）は自社在庫では空で、開く導線を出さない。
+6. 総数（:332）・ページ（:322-325）は rows_c から。rows_pg は rows_c を並べてページに切るだけにする（印は rows_b で付け済み）。
+7. 次に時間の枠から外れるまでの秒数（:326-330）は、source='supplier' の行だけで計算する（自社在庫の古い更新日時で負の秒数を出さない。審査の指摘6）。
+8. 受け口に問い合わせ値を足す: collapse（none|cheapest|balanced）・collapse_price_diff・collapse_qty_diff・collapse_show_own・supplier_include_own。画面はカスタム条件を選んだときに渡し、ほかの絞り込みを足しても保つ（#6000 の「カスタム条件＋足した条件」）。
+9. 行の型（審査の指摘6）: InventoryRow の supplier_id を int | None に、unit_price を int | None にする（:172 の `row["price_num"] or 0` をやめ、値段の空は空のまま返す。今の配信行は price_normalized IS NOT NULL なので仕入元の行は変わらない）。source（"supplier"|"own"）と bundle_size を足す。画面は値段の空を「-」と出す。frontend の api 型は生成し直す。原文タブ（extraction_item_ids）は自社在庫では空で、開く導線を出さない。
 
 ## 6. 画面（デザイントークン・金型だけ・i18n）
 
@@ -102,7 +139,9 @@ backend/app/routers/inventory_offers.py:283-347 の1文の中で行う（動的�
 | K8 条件なしは今と同じ | pytest: 条件なしの応答が自社在庫の行を除いて変更前と同じ（既存の在庫表の試験が全部通る） |
 | K9 印 | pytest: 1枚売りと束売りで印が別に付く |
 | GAS は変わらない | pytest: distribution_rows_parts の SQL 文字列が変更前と同じ（既存試験）・GAS 配信の受け口の試験が通る |
-| 移行の安全 | 本物 PostgreSQL で up→down→up。本番の自社在庫は0行（2026-12-28）なので値の書き換えは無い |
+| 移行の安全 | 本物 PostgreSQL で up→up（2回）・up のあと 20261223_143700 を流しても5列のまま（全件流し直しの再現）・down→down→up。本番の自社在庫は0行（2026-12-28）なので値の書き換えは無い |
+| 提供者の絞り込み | pytest: 自社在庫だけ選ぶ→自社在庫の行だけ／仕入元だけ選ぶ→自社在庫は出ない／仕入元を非表示→自社在庫は残る |
+| 1文が通る | pytest（本物 PostgreSQL）: 同じ投稿をまとめる設定の真偽の両方で、自社在庫の行がある状態の GET /inventory が 200（UNION の列と型がそろう） |
 
 ## 8. 弊害と対処
 
@@ -128,7 +167,7 @@ backend/app/routers/inventory_offers.py:283-347 の1文の中で行う（動的�
 
 | 便 | 中身 | 危険な道 | 戻し方 |
 |---|---|---|---|
-| 便1 | 自社在庫の単位・セット数（migration・tenant.py DDL・受け口・CSV・登録画面・一覧）・ADR-099 追記 | migrations/ あり → 委任 GO | down の migration（索引を戻して列を消す。本番0行） |
+| 便1 | 自社在庫の単位・セット数（migration・tenant.py DDL・受け口・CSV・登録画面・一覧）・ADR-099 追記 | migrations/ あり → 委任 GO | コードだけを戻す PR を作る。移行ファイルと run_all_migrations.sh の登録行は消さない・書き換えない（記録済みの手順が消えると recorded-but-not-target で本番反映が止まる・scripts/run_all_migrations.sh:166-169）。列も消すときは、新しい前進の移行を作るか、手動実行の down を PO の判断で流す |
 | 便2 | 在庫表に自社在庫の行・提供者の候補・行の型 | なし | PR を戻す |
 | 便3 | カスタム条件の4項目・まとめる段 rows_c・印の5つ・編集画面 | なし | PR を戻す（保存済みの4項目は無視されるだけ） |
 
@@ -147,4 +186,14 @@ backend/app/routers/inventory_offers.py:283-347 の1文の中で行う（動的�
 
 ## 12. 設計審査
 
-- 未実施（PO の §9 の確認のあと、クラウドで審査する）。
+- 第1回（2026-12-28・クラウドの審査役・読むだけ・HEAD 870747ddf）: REVISE。作る前に直す点7件。
+  1. 全件流し直しで古い移行が3列の索引を作り直す → 索引の名前を残して中身だけ5列にする（§4-2・card-bin1 §3-1）。
+  2. 便1の戻し方で移行ファイルを消すと本番反映が止まる → コードだけ戻す（§10・card-bin1 §3-1）。
+  3. セットの数が配信行の最終 SELECT に無い → 在庫表の側で analysis_results を row_key で結合（§5-1。GAS の SQL は変えない）。
+  4. 提供者の絞り込みで own が捨てられ、非表示の NOT IN が自社在庫を消す → supplier_include_own と NULL の扱い（§5-3）。
+  5. rows_own の列が足りず、合流の位置が窓関数の後 → 全列の表と rows_u（§5-2）。
+  6. 期限の秒数・値段の空・配信の期間が未設定 → 仕入元の行だけで計算・unit_price を空可に・未設定は今のまま何も出さない（本番は48で設定済み）（§5-2・§5-7・§5-9）。
+  7. 1行にまとめると印が消える → まとめる前の段 rows_b で印を付ける（§5-4）。
+  - 審査役が見ていない所: inventory_reservation.py:41-127・line_analysis_v102_svc.py:767-769。審査の返事の指摘7より後ろは記録が切れて読めなかった（第2回で全体を見直す）。
+- 直し（2026-12-28・Opus）: 上の7件を §4-2・§5・§7・§10・card-bin1.md §3-1/§3-2/§3-5 に入れた。PO に見える振る舞いで新しく決めたこと: 自社在庫は時間の枠で絞らない（§5-2）・値段の空は「-」と出す（§5-9）。どちらも §9-E（有効かつ売れる数1以上を出す）から導いた。
+- 第2回: 未実施（直しのあとクラウドで審査する）。

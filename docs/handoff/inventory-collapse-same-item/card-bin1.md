@@ -49,25 +49,35 @@ mode: handoff
 ### 3-1. 移行
 
 - 手本は `migrations/20261223_143700_add_own_inventory_unique.sql`（`DO` で `^tenant_\d+$` を回し、`to_regclass` で表の無い部屋は飛ばす）。
+- 索引の名前は今のまま `uq_own_inventory_product_condition` にする（中身だけ5列に変える）。理由: 全件流し直し（`MIGRATION_MODE=full`・`scripts/run_all_migrations.sh` の record/full の注釈）で古い移行 20261223_143700 がまた走っても、同じ名前の索引があれば `IF NOT EXISTS` で素通りし、3列の索引を作り直さない。
 - 部屋ごとに、次の順で流す。何度流しても同じ結果にする。値は書き換えない。
 
       ALTER TABLE %I.own_inventory ADD COLUMN IF NOT EXISTS unit VARCHAR(50)
       ALTER TABLE %I.own_inventory ADD COLUMN IF NOT EXISTS bundle_size INTEGER
       -- CHECK は名前 chk_own_inventory_bundle_size で、無いときだけ足す（pg_constraint で確かめる）
       --   CHECK (bundle_size IS NULL OR bundle_size >= 2)
-      CREATE UNIQUE INDEX IF NOT EXISTS uq_own_inventory_product_condition_unit_bundle
+      -- 索引 uq_own_inventory_product_condition が既に5列（pg_index.indnatts = 5）なら、ここで次の部屋へ
+      --   （そのとき仮の名前の索引が残っていれば DROP INDEX IF EXISTS %I.uq_own_inventory_pcub_tmp）
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_own_inventory_pcub_tmp
         ON %I.own_inventory (tenant_id, product_id, condition, unit, bundle_size) NULLS NOT DISTINCT
       DROP INDEX IF EXISTS %I.uq_own_inventory_product_condition
+      ALTER INDEX %I.uq_own_inventory_pcub_tmp RENAME TO uq_own_inventory_product_condition
 
-- 新しい索引を作ってから古い索引を消す（この順を変えない）。
-- `backend/app/services/tenant.py` の own_inventory の CREATE TABLE に2列と CHECK を足し、索引の定義（`uq_own_inventory_product_condition`）を新しい名前・5列に置き換える。注釈の移行ファイル名も新しいものにする。
+- 仮の名前で新しい索引を作る → 古い索引を消す → 新しい索引を元の名前に改名する（この順を変えない。1つの `DO` の中なので途中で落ちれば全部戻る）。
+- 5列かどうかは、`pg_index` と `pg_class`・`pg_namespace` で、その部屋の `uq_own_inventory_product_condition` の `indnatts` を読んで決める。
+- `backend/app/services/tenant.py` の own_inventory の CREATE TABLE に2列と CHECK を足し、索引 `uq_own_inventory_product_condition` の定義を5列に置き換える（名前は変えない）。注釈に新しい移行ファイル名も足す。
 - `scripts/run_all_migrations.sh` の `run_sql migrations/20261226_100000_add_openai_api_choices.sql` の行の後に、日本語の注釈と `run_sql migrations/20261228_150000_add_own_inventory_unit_bundle.sql` を足す。
-- 戻す用のファイル: 新しい索引を消し、古い索引を作り直し、CHECK と2列を消す。単位かセットの数に値が入った行があれば、`RAISE EXCEPTION` で止める（古い索引が作れなくなるため）。並びには入れず「手動実行のみ」と注釈する。
+- 戻す用のファイル（並びには入れず「手動実行のみ」と注釈する）。部屋ごとに、何度流しても同じ結果にする:
+  - 2列が無い部屋（`pg_attribute` で確かめる）は、列を読む問い合わせを流さずに次の部屋へ。
+  - 単位かセットの数に値が入った行があれば `RAISE EXCEPTION` で止める（3列の索引が作れなくなるため）。
+  - 索引が5列なら、仮の名前で3列の索引を作る → 5列の索引を消す → 元の名前に改名する。
+  - CHECK を `DROP CONSTRAINT IF EXISTS`、2列を `DROP COLUMN IF EXISTS` で消す。
+- 本番反映のあとに戻すときも、移行ファイルと `run_all_migrations.sh` の登録行は消さない・書き換えない（記録済みの手順が消えると `recorded-but-not-target` で本番反映が止まる）。戻すのはコードだけにする。
 
 ### 3-2. 受け口（backend）
 
 - `own_inventory_svc.py`:
-  - `UNIQUE_INDEX` を新しい索引名にする。
+  - `UNIQUE_INDEX` は今の名前のまま（変えない）。
   - `_SELECT` に `oi.unit, oi.bundle_size` を足す。
   - 単位の選択肢の関数 `unit_options(db, tenant_id)` を足す。`public.line_units` から、`is_active = TRUE` かつ（`tenant_id IS NULL` または自分の会社）の行を引き、`canonical` が同じものは1つにする。返す形は `{"value": canonical, "label": name_ja が空でなければ name_ja、空なら canonical}` の一覧。並びは `MIN(id)` の順（line_units に priority 列は無い。本番の列は id, code, canonical, kubun, is_active, created_at, updated_at, tenant_id, line_id, name_ja, name_en・2026-12-28 読み取り）。label は同じ canonical の中で自分の会社の行の name_ja を先、無ければ共用の行の name_ja。
   - CSV の列 `CSV_COLUMNS` に `unit`・`bundle_size` を `condition` の直後に足す。`_REQUIRED_COLUMNS` には入れない（古い表も読めるようにする）。見出しに無い列は空として扱う。
@@ -77,7 +87,7 @@ mode: handoff
 - `routers/own_inventory.py`:
   - 固定の道 `GET /own-inventory/unit-options` を `condition-options` のすぐ後に足す（番号の道より前）。権限は `condition-options` と同じ。
   - 追加・変更で、単位が空でなく `unit_options` に無ければ 422 `own_inventory_unit_unknown`。変更は値が変わるときだけ照合する（状態と同じ）。
-  - INSERT・UPDATE・取り込みの確定に2列を足す。重複の 409 `duplicate:own_inventory` は新しい索引名で見分ける。
+  - INSERT・UPDATE・取り込みの確定に2列を足す。重複の 409 `duplicate:own_inventory` は今の索引名のまま見分ける。
 - 引当・解除・発送の3つと `inventory_reservation.py` は変えない。
 
 ### 3-3. 画面（frontend）
@@ -94,8 +104,8 @@ mode: handoff
 
 ### 3-5. 試験
 
-- `test_own_inventory_pg.py` の既存の型に合わせる。`_INDEX` は新しい索引名にする。
-- 確かめること: (1) 移行を2回流せる・表の無い部屋で落ちない・古い索引が消え新しい索引がある (2) 同じ商品×状態で単位違い・セット数違いは別の行で登録できる (3) 5つが同じ2件目は 409。単位とセット数が NULL 同士でも断る (4) 名簿に無い単位は 422、セットの数 1 や 0 は 422 (5) 戻す用の移行は、値の入った行があると止まり、無ければ元の形に戻る (6) CSV の往復（2列あり）で全行 unchanged (7) 2列の無い古い CSV が読め、空として扱われる (8) CSV の単位違いの2行が別の行として入る (9) 引当・解除・発送が今までどおり動く。
+- `test_own_inventory_pg.py` の既存の型に合わせる。`_INDEX` は今の名前のまま。
+- 確かめること: (1) 移行を2回流せる・表の無い部屋で落ちない・索引 `uq_own_inventory_product_condition` が5列になり仮の名前の索引が残らない・新しい移行のあとに 20261223_143700 をもう一度流しても索引が5列のまま（全件流し直しの再現） (2) 同じ商品×状態で単位違い・セット数違いは別の行で登録できる (3) 5つが同じ2件目は 409。単位とセット数が NULL 同士でも断る (4) 名簿に無い単位は 422、セットの数 1 や 0 は 422 (5) 戻す用の移行は、値の入った行があると止まり、無ければ元の形（3列の索引・2列なし）に戻る。2回流しても落ちない (6) CSV の往復（2列あり）で全行 unchanged (7) 2列の無い古い CSV が読め、空として扱われる (8) CSV の単位違いの2行が別の行として入る (9) 引当・解除・発送が今までどおり動く。
 - 画面の試験: 単位とセットの数の欄が出て、送る値に入る。一覧に2列が出る。
 - 既存の試験は緑のまま。
 
