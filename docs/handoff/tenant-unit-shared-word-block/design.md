@@ -47,7 +47,7 @@ KGI: 会社の管理センターから、全社共通の単位と同じ語の単
 | 重なった会社の行を無効にする・区分だけ変える | — | 通す（名前と code が変わらず、無効→有効でもないとき trigger は照らさない） |
 | 運営が共通の呼び方を足し、既存の会社の単位と重なる | 何も出ない | 運営の単位の画面に一覧が出る（会社名・コード・名前・同じ語の共通単位） |
 | 会社の単位の code が他と重なる | 500 | 409 `conflict_constraint`（今ある理由コード。ついでに直す・recon §4） |
-| 書き出した CSV をそのまま取り込む（全社共通の行も入っている・units.py:214-219） | 共通の行で code が重なり 500 | 全社共通の行（code が共通単位と同じ）は取り込まずに飛ばし、下見と結果に飛ばした行数を出す |
+| 書き出した CSV をそのまま取り込む（全社共通の行も入っている・backend/app/routers/units.py:214-219） | 共通の行で code が重なり 500 | 全社共通の行（code が共通単位と同じ）は取り込まずに飛ばし、下見と結果に飛ばした行数を出す |
 | CSV で、重なった既存の会社の行を名前・code そのままで区分だけ変えて取り込む | — | 通す（画面の変更と同じ条件でだけ照らす） |
 
 ## 5. 作るもの
@@ -67,10 +67,10 @@ KGI: 会社の管理センターから、全社共通の単位と同じ語の単
 ### 5-2. サーバー（`backend/app/routers/units.py`）
 
 - 照らす部品 `_shared_word_conflict(db, words) -> dict | None` を足す。`SELECT word, shared_unit FROM public.unit_shared_word_match(:words)` を流し、1件あれば `{"detail": "unit_shared_word_conflict", "word": ..., "shared_unit": ...}` を返す。
-- 追加（POST）: INSERT の前に `[code, canonical]` を照らし、重なれば 409（detail は上の dict）。INSERT の IntegrityError は、trigger の check_violation（制約名 `unit_shared_word`）なら同じ 409、それ以外（code の重複）は 409 `conflict_constraint`。`log_hidden_error` を通す（super_admin_units.py:162 と同じ形）。
+- 追加（POST）: INSERT の前に `[code, canonical]` を照らし、重なれば 409（detail は上の dict）。INSERT の IntegrityError は、trigger の check_violation（制約名 `unit_shared_word`）なら同じ 409、それ以外（code の重複）は 409 `conflict_constraint`。`log_hidden_error` を通す（backend/app/routers/super_admin_units.py:162 と同じ形）。
 - 変更（PATCH）: 画面は code・canonical・kubun・is_active を毎回4つとも送る（UnitsPage.tsx:136-141）。だから「送られたか」では決めない。先に同じ会社の今の行（code・canonical・is_active）を読み、変更後の値（送られた値、無ければ今の値）と比べる。照らすのは「変更後が有効」かつ「code か canonical が今と違う、または今が無効」のときだけ（trigger と同じ条件）。照らす語は変更後の `[code, canonical]`。今の行が無い（他社の行・無い id）ときは、比べる前に今までどおり 404 `not_found:unit` を返す。IntegrityError は追加と同じ扱い。
 - trigger の断りから 409 の `word`・`shared_unit` を作る: trigger は DETAIL に語、HINT に共通単位の表示名を入れる（§5-1）。サーバーは `exc.orig.__cause__`（asyncpg の例外）の `detail`・`hint` から取る。取れないときは rollback の後に同じ値を照合の関数で照らし直して作る。CSV 確定で書いている最中に断られたときは、その行の `_line` を `line` に入れる。
-- CSV の共通の行を飛ばす: 書き出しは全社共通の行も含む（units.py:214-219）。下見と確定の両方で、code が全社共通の単位（`tenant_id IS NULL`）の code と文字どおり同じ行は、照らさず・書かずに飛ばす（`uq_units_code` と同じ比べ方）。飛ばした行数を下見は `skipped_shared`、確定は `skipped_shared` で返す。`inserts`・`updates`・`total` には数えない。
+- CSV の共通の行を飛ばす: 書き出しは全社共通の行も含む（backend/app/routers/units.py:214-219）。下見と確定の両方で、code が全社共通の単位（`tenant_id IS NULL`）の code と文字どおり同じ行は、照らさず・書かずに飛ばす（`uq_units_code` と同じ比べ方）。飛ばした行数を下見は `skipped_shared`、確定は `skipped_shared` で返す。`inserts`・`updates`・`total` には数えない。
 - CSV 下見: 飛ばさない各行について、照らすかどうかを変更（PATCH）と同じ条件で決める。同じ会社に同じ code の行が無い（追加）なら、有効な行だけ照らす。ある（更新）なら、変更後が有効かつ「canonical が今と違う、または今が無効」のときだけ照らす。重なりを `conflicts: [{line, word, shared_unit}]` として返す。`errors` には入れない（英語の文の列と分ける）。
 - CSV 確定: 書く前に下見と同じ規則で照らし、1件でも重なれば 409 `{"detail": "unit_shared_word_conflict", "word", "shared_unit", "line"}` で何も書かない。書いている最中の trigger の断りも同じ 409（rollback 済み）。それ以外の失敗は今までどおり 500 `UNIT_IMPORT_COMMIT_ERROR`。
 - 運営の一覧 `GET /super-admin/units/shared-word-conflicts`（`backend/app/routers/super_admin_units.py`・`require_super_admin`）: 有効な会社独自の単位を全部読み、`unit_shared_word_match(ARRAY[canonical, code])` を LATERAL で当て、重なる行だけ返す。`public.tenants t ON t.id = u.tenant_id` で会社名（`t.tenant_name`）。返す形 `[{tenant_id, tenant_name, unit_id, code, canonical, word, shared_unit}]`、並びは tenant_id・unit_id。
@@ -86,10 +86,10 @@ KGI: 会社の管理センターから、全社共通の単位と同じ語の単
   - 列の名前 `colTenant`「会社」・`colCode`「コード」・`colName`「名前」・`colShared`「同じ語の全社共通の単位」（en も同じキー）。
   - `skippedShared`: 「全社共通の単位 {{count}} 行は取り込まずに飛ばします。」／ "{{count}} shared unit rows will be skipped."（下見と結果の両方で、1以上のときだけ出す）
 - 部品 `frontend/src/pages/units/unitSharedWord.ts`: `sharedWordConflictMessage(err: unknown, t): string | null`。`ApiError` で `responseDetail.detail === "unit_shared_word_conflict"` のときだけ文を返す（`line` があれば `conflictLine`）。
-- `UnitsPage.tsx`: ページ本文の誤り表示（:222）は追加・変更の Modal の背面になり見えない。だから断りの文は Modal の中（form の上）に出す。追加用と変更用にそれぞれ Modal 内の誤りの状態を持ち、この部品の文があればそれを、無ければ今までどおり `e.message` を Modal 内に出す。Modal を閉じる・開き直すと消す。表示は今の `error-message` の金型の class を使う。
-- `UnitImportPage.tsx`: 下見の `conflicts` を `errors` の下に1行ずつ `conflictLine` で出す。`conflicts` が1件以上なら確定を押せない（`errors` と同じ扱い）。`skipped_shared` が1以上なら `skippedShared` を出す。確定の失敗（:61-67）は、先にこの部品で文を作り、文があれば `setPreview(null)`・`setFile(null)` のうえでその文を `setError` する（今の 409 → `digestMismatch` の枝より前に置く）。文が無い 409 は今までどおり `digestMismatch`。誤りの文は下見の画面に描かれないので、ファイル選びの画面へ戻して出す。
-- `UnitMasterPanel.tsx`: 一覧の取得が1件以上のときだけ、表の上に `Callout`（warning・`adminTitle`・本文 `adminBody`）と `DataTable`（4列）を出す。0件なら何も出さない。生の table・色の直値は使わない。一覧は画面を開いたときと、同じ画面で単位・呼び方の追加・変更・削除が成功した後に取り直す（今の単位の一覧の取り直しと同じ所で呼ぶ）。
-- `frontend/api-contract/openapi.json`・`frontend/src/api/generated/schema.d.ts` は生成だけ。
+- `frontend/src/pages/units/UnitsPage.tsx`: ページ本文の誤り表示（:222）は追加・変更の Modal の背面になり見えない。だから断りの文は Modal の中（form の上）に出す。追加用と変更用にそれぞれ Modal 内の誤りの状態を持ち、この部品の文があればそれを、無ければ今までどおり `e.message` を Modal 内に出す。Modal を閉じる・開き直すと消す。表示は今の `error-message` の金型の class を使う。
+- `frontend/src/pages/units/UnitImportPage.tsx`: 下見の `conflicts` を `errors` の下に1行ずつ `conflictLine` で出す。`conflicts` が1件以上なら確定を押せない（`errors` と同じ扱い）。`skipped_shared` が1以上なら `skippedShared` を出す。確定の失敗（:61-67）は、先にこの部品で文を作り、文があれば `setPreview(null)`・`setFile(null)` のうえでその文を `setError` する（今の 409 → `digestMismatch` の枝より前に置く）。文が無い 409 は今までどおり `digestMismatch`。誤りの文は下見の画面に描かれないので、ファイル選びの画面へ戻して出す。
+- `frontend/src/pages/super-admin/components/UnitMasterPanel.tsx`: 一覧の取得が1件以上のときだけ、表の上に `Callout`（warning・`adminTitle`・本文 `adminBody`）と `DataTable`（4列）を出す。0件なら何も出さない。生の table・色の直値は使わない。一覧は画面を開いたときと、同じ画面で単位・呼び方の追加・変更・削除が成功した後に取り直す（今の単位の一覧の取り直しと同じ所で呼ぶ）。
+- `frontend/api-contract/openapi.json` は生成だけ。
 
 ## 6. 受け入れ基準と検証方法
 
@@ -127,6 +127,7 @@ KGI: 会社の管理センターから、全社共通の単位と同じ語の単
 - 「同じ語」の決めは DB の関数 `unit_word_norm` 1つ。変えるときは ADR-1099 を直し、試験 K1・K2 を直す。
 - アプリを通らない書き込みも trigger が断る。
 - 運営が共通単位を増やしたときの重なりは、運営の画面の一覧で毎回見える。
+- 守り手: DB の trigger（`trg_line_units_shared_word`）と試験 `backend/tests/test_tenant_unit_shared_word_pg.py`（CI の pytest で毎回走る）。
 
 ## 9. 分け方と戻し方
 
@@ -142,7 +143,7 @@ KGI: 会社の管理センターから、全社共通の単位と同じ語の単
 ## 11. 設計審査（Opus 自己審査・同じ AI による）
 
 結果: APPROVE（下の点を確かめた）。
-- 書き込みの道は recon §4 の11か所で全部。会社の行は units.py の5か所だけで、全部に照らしを置く。DB の trigger が残りを塞ぐ。
+- 書き込みの道は recon §4 の11か所で全部。会社の行は backend/app/routers/units.py の5か所だけで、全部に照らしを置く。DB の trigger が残りを塞ぐ。
 - 表の制約（`uq_units_code`・外部キー）と trigger がぶつからない。UNIQUE の違反は 23505、trigger は 23514 で見分けられる。
 - view `public.units` 経由の書き込みでも実体の表の trigger が動く（PostgreSQL 文書）。
 - 本番に重なった行は0件なので、移行で既存の行を照らさなくても穴は無い。

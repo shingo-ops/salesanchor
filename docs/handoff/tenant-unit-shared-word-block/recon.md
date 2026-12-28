@@ -10,7 +10,7 @@ mode: handoff
 
 - `git grep -il "unit" docs/adr/` と `docs/adr/FEATURE-INDEX.md` を見た。単位の正本の決めは `docs/handoff/unit-master/design.md`（tenant_id が NULL＝全社共通、値あり＝その会社だけ）。
 - ADR-1027（共用マスタは public に1つ）、ADR-1067（共用マスタの区分）。会社独自の単位の名前の重なりを決めた ADR は無い → 新しく ADR-1099 を起こす。
-- 最新の ADR 番号は ADR-1098（`docs/adr/ADR-1098-*.md`）。
+- 最新の ADR 番号は ADR-1098（`docs/adr/ADR-1098-invoice-order-allocation-link.md`）。
 
 ## 2. 表の形（本番の目録・2026-12-29）
 
@@ -43,12 +43,12 @@ mode: handoff
 | `backend/app/routers/super_admin_units.py:270` | 運営の呼び方の追加 | いいえ（共通単位の呼び方） |
 
 - 自動で会社独自の単位を作る道（解析・取り込み・種まき）は見つからない。
-- CSV の下見（`units.py:249-284`）は `_parse_units`（同:54-84）の英語の文を `errors` に返す。画面 `frontend/src/pages/units/UnitImportPage.tsx:86-89` がそのまま出す。誤りが1件でもあれば確定のボタンを押せない（同:57）。
+- CSV の下見（`backend/app/routers/units.py:249-284`）は `_parse_units`（同:54-84）の英語の文を `errors` に返す。画面 `frontend/src/pages/units/UnitImportPage.tsx:86-89` がそのまま出す。誤りが1件でもあれば確定のボタンを押せない（同:57）。
 
 ## 5. 画面と失敗の文の仕組み
 
 - 会社の単位の画面 `frontend/src/pages/units/UnitsPage.tsx`: 保存の失敗は `setError(e.message)`（:127・:148 ほか）。
-- `frontend/src/lib/api.ts:125` `errorMessageFromDetail`: detail が文字列で `frontend/src/lib/apiErrorReason.ts:11` の表にあれば i18n の文。dict なら `detail.detail`。`ApiError.responseDetail` に dict が残る（`api.ts:177`）。dict を画面で読む前例: `frontend/src/pages/admin/PaymentMethodList.tsx:87`。
+- `frontend/src/lib/api.ts:125` `errorMessageFromDetail`: detail が文字列で `frontend/src/lib/apiErrorReason.ts:11` の表にあれば i18n の文。dict なら `detail.detail`。`ApiError.responseDetail` に dict が残る（`frontend/src/lib/api.ts:177`）。dict を画面で読む前例: `frontend/src/pages/admin/PaymentMethodList.tsx:87`。
 - 運営の単位の画面 `frontend/src/pages/super-admin/components/UnitMasterPanel.tsx`（DataTable・EmptyState・Modal の金型を使用）。
 - 注意の枠の金型 `frontend/src/components/Callout.tsx`（warning / info）。
 - アプリに問い合わせの画面は無い（App.tsx に支援の道が無い）。「運営に問い合わせてください」は既存の文 `frontend/src/locales/ja.json:745` に前例がある。
