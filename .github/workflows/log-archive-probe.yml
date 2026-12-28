@@ -1,0 +1,70 @@
+name: Log archive probe (read-only)
+
+# 記録の保管 便0（ADR-1097・docs/handoff/log-retention-archive/design.md 計画票「便0」）
+# prod2 の作業係で、書き出しに要る道具・権限・空きを読むだけ。何も書き込まない
+# 公開リポジトリの self-hosted runner なので workflow_dispatch だけで動かす。secrets は使わない
+# 記録に出すのは名前・有無・数・版だけ（design.md §3-1）
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: log-archive-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: 作業係の道具と権限を読む
+    runs-on: [self-hosted, salesanchor-vps]
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: 利用者・OS・道具
+        run: |
+          echo "user=$(id -un)"
+          echo "groups=$(id -Gn)"
+          echo "arch=$(uname -m)"
+          echo "os=$(. /etc/os-release && echo "$PRETTY_NAME")"
+          for c in age logcli gzip sha256sum python3 curl jq docker; do
+            if command -v "$c" >/dev/null 2>&1; then echo "cmd_$c=yes"; else echo "cmd_$c=no"; fi
+          done
+          echo "python3_version=$(python3 --version 2>&1 || echo none)"
+          if sudo -n true >/dev/null 2>&1; then echo "sudo_nopass=yes"; else echo "sudo_nopass=no"; fi
+          if docker version --format '{{.Server.Version}}' >/dev/null 2>&1; then
+            echo "docker_access=yes"
+            echo "docker_server=$(docker version --format '{{.Server.Version}}')"
+            echo "containers=$(docker ps --format '{{.Names}}' | grep -E 'loki|prometheus|pushgateway' | sort | tr '\n' ' ')"
+          else
+            echo "docker_access=no"
+          fi
+
+      - name: 書ける場所と空き
+        run: |
+          for d in /var/lib /var/lib/salesanchor-log-archive /opt/salesanchor-monitoring /opt/salesanchor-monitoring/monitoring/prometheus "$HOME"; do
+            if [ -e "$d" ]; then e=yes; else e=no; fi
+            if [ -w "$d" ]; then w=yes; else w=no; fi
+            echo "path=$d exists=$e writable=$w"
+          done
+          for f in /opt/salesanchor-monitoring /opt/salesanchor-monitoring/monitoring/prometheus/prometheus.yml; do
+            if [ -e "$f" ]; then echo "owner $f $(stat -c '%U:%G %a' "$f")"; fi
+          done
+          echo "home=$HOME"
+          df -BG --output=target,size,used,avail / /var/lib /opt "$HOME" 2>/dev/null || true
+          free -m | head -2
+
+      - name: Loki と Prometheus の口
+        run: |
+          echo "loki_ready=$(curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/ready || echo fail)"
+          curl -s -m 5 http://127.0.0.1:3100/loki/api/v1/status/buildinfo \
+            | python3 -c "import sys,json; print('loki_version=' + json.load(sys.stdin).get('version','?'))" || echo "loki_version=fail"
+          echo "prometheus_ready=$(curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:9090/-/ready || echo fail)"
+          curl -s -m 5 http://127.0.0.1:9090/api/v1/status/flags \
+            | python3 -c "import sys,json; d=json.load(sys.stdin)['data']; print('prometheus_lifecycle=' + d.get('web.enable-lifecycle','?'))" || echo "prometheus_lifecycle=fail"

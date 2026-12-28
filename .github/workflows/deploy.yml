@@ -282,6 +282,7 @@ jobs:
       #     3. Finalize (health check + cleanup)
       # ============================================
       - name: Deploy to VPS (code + env + docker compose)
+        id: deploy_vps
         env:
           GHCR_USER: ${{ vars.GHCR_USER }}
           GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
@@ -567,7 +568,8 @@ jobs:
             docker compose up -d --no-build --no-deps --remove-orphans frontend celery-worker celery-beat discord-gateway gemini-egress
             bash scripts/deploy/app-services-plan.sh --verify || true
             echo "Step 3d: Ensuring monitoring collectors are up..."
-            docker compose up -d --no-build --no-deps node-exporter promtail
+            # promtail は「Apply promtail」の段で反映する（ADR-1097 便1a。控えの引っ越しの前に作り直さないため）
+            docker compose up -d --no-build --no-deps node-exporter
 
             echo "Step 4: Backend is already healthy (confirmed by blue-green cutover)."
             echo "Step 4b: nginx reload already done inside blue-green-cutover.sh."
@@ -1363,7 +1365,10 @@ jobs:
                   for _svc in backend frontend celery-worker celery-beat discord-gateway; do
                     docker ps -a --filter "name=astro-webapp-${_svc}" --filter "label=com.docker.compose.oneoff=False" --format "{{.ID}}" | xargs -r docker rm -f 2>/dev/null || true
                   done
-                  docker compose up -d --no-build --remove-orphans
+                  # promtail は起こさない（ADR-1097 便1a。作り直すと控えの読み直しが起きる。design §1-3 の 2.）
+                  _rb_svcs=$(docker compose config --services 2>/dev/null | grep -vx promtail | tr '\n' ' ')
+                  [ -n "${_rb_svcs// /}" ] || echo "::warning::rollback: compose の係の一覧を読めず、promtail を含む全部の係を起こします"
+                  docker compose up -d --no-build --remove-orphans ${_rb_svcs}
 
                   # 旧コンテナが healthy になるまで最大 180s 待つ（backend 起動 ~120s + 60s margin）
                   echo "Waiting for rollback to stabilize (max 180s)..."
@@ -1436,6 +1441,24 @@ jobs:
             echo "============================================"
             echo "Deployment completed successfully!"
             echo "============================================"
+
+      # ADR-1097 便1a: promtail は専用の段で反映する（design §1-3）。読んだ位置の控えを名前付きの置き場へ移し、
+      # 設定・像・compose の定義が変わったときだけ作り直す。失敗してもアプリの反映は止めない（continue-on-error）。
+      # 失敗は job の最後の「Notify promtail apply failed」が ::warning:: と Discord で知らせる。
+      - name: Apply promtail (positions volume + config)
+        id: promtail_apply
+        if: ${{ always() && steps.deploy_vps.outcome == 'success' }}
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          command_timeout: 10m
+          script: |
+            set -e
+            cd /home/ubuntu/salesanchor
+            timeout 8m bash monitoring/scripts/promtail_apply.sh
 
       # ADR-1052 段2 #9 の 1b: Recreate nginx は continue-on-error で後ろの手順（Bootstrap・移行・smoke・Finalize）を
       # 今と同じに流す。その代わり、Finalize の後ここで止めて、デプロイ全体を失敗の表示にする（Verify は動かない）。
@@ -1737,3 +1760,17 @@ jobs:
           echo "Deployment failed!"
           echo "Please check the logs above for details."
           exit 1
+
+      # ADR-1097 便1a: promtail の反映の失敗は実行全体を失敗にしない。ここで知らせるだけ（design §1-3 の 4.）
+      - name: Notify promtail apply failed
+        if: ${{ always() && steps.promtail_apply.outcome == 'failure' }}
+        env:
+          ROLLBACK_DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_OWNER_PING }}
+        run: |
+          echo "::warning::記録を集める仕組み（promtail）の反映に失敗しました。アプリは動いています（ADR-1097 便1a）"
+          if [ -n "${ROLLBACK_DISCORD_WEBHOOK:-}" ]; then
+            curl -s -o /dev/null -X POST "${ROLLBACK_DISCORD_WEBHOOK}" \
+              -H "Content-Type: application/json" \
+              -d '{"content":"⚠️ 記録を集める仕組みの反映に失敗。アプリは動いています（ADR-1097 便1a）","username":"Deploy Bot"}' \
+              || true
+          fi

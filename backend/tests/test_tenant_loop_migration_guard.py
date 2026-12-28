@@ -230,6 +230,11 @@ _REVIEWED: dict[str, tuple[str, str, frozenset[str]]] = {
         "文字として読むだけ",
         frozenset({"063_tenant_rbac_extensions.sql", "069_create_tenant_profile.sql"}),
     ),
+    "test_inventory_sources_pg.py": (
+        "own_database",
+        "試験ごとに使い捨ての DB を作り、その中の tenant_961 / 962 に流す",
+        frozenset({"20261225_150000_add_own_inventory_source_kind.sql"}),
+    ),
     "test_inventory_sprint8_migrations.py": (
         "pg_url_only",
         "TEST_PG_URL があるときだけ動く（CI では skip）",

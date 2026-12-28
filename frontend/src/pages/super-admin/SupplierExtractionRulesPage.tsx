@@ -22,18 +22,13 @@ import { DashboardIcons, SCHEDULE_SETTINGS_ICONS } from "../../constants/icons";
 import { ICON } from "../../constants/iconSizes";
 import "./SupplierExtractionRulesPage.css";
 import { LoadingBlock } from "../../components/loading";
+import type { components } from "../../api/generated/schema";
 
 // ---------------------------------------------------------------------------
 // 型定義
 // ---------------------------------------------------------------------------
 
-interface SupplierOverviewItem {
-  supplier_id: number;
-  name: string;
-  total_items: number;
-  unit_ng_count: number;
-  has_extraction_rules: boolean;
-}
+type SupplierOverviewItem = components["schemas"]["SupplierExtractionOverviewItem"];
 
 interface SupplierExtractionDetail {
   supplier_id: number;
