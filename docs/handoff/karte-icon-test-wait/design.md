@@ -1,7 +1,7 @@
 # design: カルテの絵柄の画面検査に、待つ1行を足す
 
 状態: 設計審査済み（Opus 自己審査・[review-opus.md](./review-opus.md)）。実装の承認は PO 2026-12-28 の「不具合とエラー部分を省略せずに確認をして…安全に進めてくれ」と、同日の本番反映まで完走する指示の範囲。実装済み（`cb5c1edc9`）。K1〜K3 は合格（値は recon.md）、K4 は PR の CI で確かめる。
-参照: [docs/handoff/karte-icon-test-wait/recon.md](./recon.md)、ADR-067（画面検査の置き場）、ADR-1015（区分）
+参照: [docs/handoff/karte-icon-test-wait/recon.md](./recon.md)、ADR-1015（区分 B-3）
 
 ## 1. 目的（KGI）
 この試験が、製品に問題が無いのに落ちることを無くす。**KGI: 直した版を 300 回流して、対象の文での不合格が 0 回。**（直す前は 300 回で 8 回）
