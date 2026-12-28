@@ -166,6 +166,10 @@ _REVIEWED: dict[str, tuple[str, str]] = {
         "own_database",
         "_fresh()（:67）、使用 :189",
     ),
+    "test_line_analysis_v102_pg.py::remove_assignment": (
+        "own_database",
+        "pg fixture（:27 の import → test_tcg_work_matching_integration.py:385）。担当の行を外すのは pg[0]（:306）",
+    ),
     "test_llm_usage_events_migration_pg.py::test_extraction_shadow_run_id_has_no_fk": (
         "own_database",
         "pg fixture（:22 の import → test_tcg_work_matching_integration.py:398）。表を消すのは pg の接続（:69-71）",
