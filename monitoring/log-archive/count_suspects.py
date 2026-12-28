@@ -49,13 +49,31 @@ RULES = [
 ]
 
 _COMPILED = [(rule, rx.go_compat(pattern)) for rule, pattern in RULES]
-_AFTER_DELIM = re.compile(r'''([:=])(?!/)[^\t\n\f\r "',&}<>#]+''')
 _LONG_ALNUM = re.compile(r"[A-Za-z0-9]{8,}")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+_TOKEN = re.compile(r'''[^\t\n\f\r :="'{}\[\](),;&<>#]+''')
+_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{0,31}")
+_KEY_BEFORE = "\t\n\f\r {([,;&\"'"
+_KEY_AFTER = re.compile(r'''[ "']*[:=]''')
+
+
+def _mask_tokens(text: str) -> str:
+    # design.md §2-2 第 7.3 版の段②: 名前の形で前が区切りの始まり、後ろが : か = の語だけ残し、ほかの語は # にする
+    def repl(match):
+        token = match.group(0)
+        if (
+            _KEY.fullmatch(token)
+            and (match.start() == 0 or text[match.start() - 1] in _KEY_BEFORE)
+            and _KEY_AFTER.match(text, match.end())
+        ):
+            return token
+        return "#"
+
+    return _TOKEN.sub(repl, text)
 
 
 def _mask_prefix(prefix: str, spans) -> str:
-    # design.md §2-2 第 7.2 版の 4 段: 当てた値の範囲 → 区切りの後ろ → 8 文字以上の英数字 → 後ろ 40 文字と制御文字
+    # design.md §2-2 第 7.3 版の 4 段: 当てた値の範囲 → 名前でない語 → 8 文字以上の英数字 → 後ろ 40 文字と制御文字
     covered = [False] * len(prefix)
     for start, end in spans:
         for index in range(max(start, 0), min(end, len(prefix))):
@@ -70,7 +88,7 @@ def _mask_prefix(prefix: str, spans) -> str:
         else:
             parts.append(prefix[index])
             index += 1
-    masked = _AFTER_DELIM.sub(r"\1#", "".join(parts))
+    masked = _mask_tokens("".join(parts))
     masked = _LONG_ALNUM.sub("#", masked)[-40:]
     return _CONTROL.sub("?", masked)
 

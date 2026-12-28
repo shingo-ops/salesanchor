@@ -202,6 +202,25 @@ class CountSuspectsTest(unittest.TestCase):
         for index, (line, expected) in enumerate(cases):
             self.assertEqual(count_suspects.scan_line(line), expected, f"case[{index}]")
 
+    def test_prefix_mask_no_value_leak(self):
+        # design.md §2-2 第 7.3 版: 区切りの後の空白・引用符、=/、C9 の後ろ、短い Bearer の値も前の部分に残さない
+        cases = [
+            ("id: ab12 password=Hunter2xyz", [("C1", "id: # #=", 10, "ad")]),
+            ("{'sid': 'q/1z', 'password': 'Hunter2xyz'}", [("C1", "{'sid': '#', '#': '", 10, "ad")]),
+            ('{"sid": "q/1z", "password": "Hunter2xyz"}', [("C1", '{"sid": "#", "#": "', 10, "ad")]),
+            ("sid = q/1z password=Hunter2xyz", [("C1", "sid = # #=", 10, "ad")]),
+            ("pw=/a1b2 password=Hunter2xyz", [("C1", "pw=# #=", 10, "ad")]),
+            (
+                "(b'cookie', b'q/1z') password=Hunter2xyz",
+                [("C1", "(##') #=", 10, "ad"), ("C9", "(", 13, "as")],
+            ),
+            ("Bearer ab/12+c password=Hunter2xyz", [("C1", "# # #=", 10, "ad")]),
+            ("pw=ab#12 password=Hunter2xyz", [("C1", "pw=### #=", 10, "ad")]),
+            ("pw=ab,c1 password=Hunter2xyz", [("C1", "pw=#,# #=", 10, "ad")]),
+        ]
+        for index, (line, expected) in enumerate(cases):
+            self.assertEqual(count_suspects.scan_line(line), expected, f"case[{index}]")
+
     def test_go_compat_space(self):
         single = rx.go_compat(r"a\sb")
         for index, text in enumerate(["a b", "a\tb"]):
