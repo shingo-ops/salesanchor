@@ -448,6 +448,7 @@ public	tenant_settings	document_language	mask	値の決まりが無く自由に�
 public	tenant_settings	duty_incoterms	mask		character varying
 public	tenant_settings	inventory_agg_filter	mask		character varying
 public	tenant_settings	issue_mode	allow	値の決まり issue_mode_check で値が限られる	character varying
+public	tenant_settings	reservation_timing	allow	値の決まり tenant_settings_reservation_timing_check で値が限られる	character varying
 public	tenant_settings	spreadsheet_phase	mask		text
 public	tenants	settings	mask		jsonb
 public	tenants	tenant_code	mask		character varying
@@ -836,6 +837,15 @@ tenant_*	notification_logs	title	mask		character varying
 tenant_*	order_commissions	notes	mask		text
 tenant_*	order_commissions	role	mask		text
 tenant_*	order_financials	notes	mask		text
+tenant_*	order_financials	purchase_cost	mask	社外へ出さない値（D47）	numeric
+tenant_*	order_item_allocations	source_kind	allow	値の決まり chk_order_item_allocations_kind で値が限られる	character varying
+tenant_*	order_item_allocations	source_name	mask	社外へ出さない値（D47）	character varying
+tenant_*	order_item_allocations	subtotal	mask	社外へ出さない値（D47）	bigint
+tenant_*	order_item_allocations	unit	mask	社外へ出さない値（D47）	character varying
+tenant_*	order_item_allocations	unit_cost	mask	社外へ出さない値（D47）	integer
+tenant_*	order_item_returns	disposition	allow	値の決まり chk_order_item_returns_disposition で値が限られる	character varying
+tenant_*	order_item_returns	note	mask	社外へ出さない値（D47）	text
+tenant_*	order_item_returns	restock_condition	mask	社外へ出さない値（D47）	character varying
 tenant_*	order_items	condition	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying
 tenant_*	order_items	hs_code	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying
 tenant_*	order_items	name_en	mask		character varying
@@ -843,6 +853,7 @@ tenant_*	order_items	product_name	mask		character varying
 tenant_*	order_items	sku	mask		character varying
 tenant_*	order_items	unit	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying
 tenant_*	order_purchase_details	carrier_name	mask		text
+tenant_*	order_purchase_details	purchase_amount	mask	社外へ出さない値（D47）	numeric
 tenant_*	order_purchase_details	purchase_note	mask		text
 tenant_*	order_purchase_details	purchase_staff	mask		text
 tenant_*	order_purchase_details	purchase_status	allow	値の決まり order_purchase_details_purchase_status_check で値が限られる	text
@@ -880,6 +891,7 @@ tenant_*	order_shipping_details	zip_code	mask_bare	短い個人の値で、長�
 tenant_*	orders	currency	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying
 tenant_*	orders	notes	mask		text
 tenant_*	orders	order_number	mask		character varying
+tenant_*	orders	reservation_timing	allow	値の決まり chk_orders_reservation_timing で値が限られる	character varying
 tenant_*	orders	shipping_carrier	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying
 tenant_*	orders	shipping_country	mask		character varying
 tenant_*	orders	status	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying
