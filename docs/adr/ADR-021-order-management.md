@@ -349,3 +349,7 @@ VPS 適用は別 runbook：
 ```bash
 docker compose exec backend python /app/scripts/migrate_adr021_remove_confirmed_status.py
 ```
+
+## 追記（2026-12-28）: 請求書と注文の連動（ADR-1098）
+
+受注は請求書の発行で自動で作り、受注画面での手での新規登録・削除と、商品・数・金額の編集は無くす。仕入元名・仕入金額・数量の正本は `order_item_allocations` に移す。詳細は docs/handoff/invoice-order-link/design.md。実装が本番に入るまでは今の動きのまま。
