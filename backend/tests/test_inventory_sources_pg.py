@@ -49,7 +49,7 @@ def _own_statements(schema: str) -> list[str]:
     """tenant.py の定義から own_inventory の表・索引・説明の文だけを取り出す。"""
     statements = tenant_svc.split_sql_preserving_do_blocks(tenant_svc.get_tenant_tables_sql(schema, _TID))
     found = [s for s in statements if re.search(rf"(TABLE IF NOT EXISTS|ON|ON TABLE|ON COLUMN)\s+{schema}\.own_inventory", s)]
-    assert len(found) == 4, [s[:80] for s in found]
+    assert len(found) == 5, [s[:80] for s in found]
     return found
 
 
