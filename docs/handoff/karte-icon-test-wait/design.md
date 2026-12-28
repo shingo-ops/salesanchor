@@ -1,7 +1,7 @@
 # design: カルテの絵柄の画面検査に、待つ1行を足す
 
 状態: 設計審査済み（Opus 自己審査・[review-opus.md](./review-opus.md)）。実装の承認は PO 2026-12-28 の「不具合とエラー部分を省略せずに確認をして…安全に進めてくれ」と、同日の本番反映まで完走する指示の範囲。実装済み（`cb5c1edc9`）。K1〜K3 は合格（値は recon.md）、K4 は PR の CI で確かめる。
-参照: [recon.md](./recon.md)、ADR-067（画面検査の置き場）、ADR-1015（区分）
+参照: [docs/handoff/karte-icon-test-wait/recon.md](./recon.md)、ADR-067（画面検査の置き場）、ADR-1015（区分）
 
 ## 1. 目的（KGI）
 この試験が、製品に問題が無いのに落ちることを無くす。**KGI: 直した版を 300 回流して、対象の文での不合格が 0 回。**（直す前は 300 回で 8 回）
@@ -44,7 +44,8 @@ const oldIcon = await readIcon(".karte-toggle-btn");
 不要。理由: 原因も効き目も自社の実測で確かめた（recon.md の表）。外部の事例を成功の証明に使わない。
 
 ## 8. 維持の仕組み
-- 守り手: 必須 CI の画面検査。原因が戻れば、この試験がまた落ちて分かる。
+- 守り手: frontend/tests-e2e/visual-language/inbox-single-column.spec.ts
+- 流れる時: `frontend/` などに変更がある PR（`.github/workflows/e2e.yml` の visual-language-run）。原因が戻れば、この試験がまた落ちて分かる。
 
 ## 9. 触る場所
 [card.md](./card.md)
