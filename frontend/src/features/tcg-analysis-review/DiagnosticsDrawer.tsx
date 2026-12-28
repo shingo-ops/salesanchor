@@ -78,7 +78,7 @@ function DiagnosticsSection({ diagKey, titleKey, open, highlight, onRetry }: Sec
           style={{
             fontSize: "0.8125rem",
             fontWeight: 600,
-            color: "var(--color-text-sub)",
+            color: "var(--text-secondary)",
             textTransform: "uppercase",
             letterSpacing: "0.04em",
             margin: 0,
@@ -106,7 +106,7 @@ function DiagnosticsSection({ diagKey, titleKey, open, highlight, onRetry }: Sec
       )}
 
       {!loading && !error && rows.length === 0 && (
-        <p style={{ color: "var(--color-text-sub)", fontSize: "0.875rem" }}>
+        <p style={{ color: "var(--text-secondary)", fontSize: "0.875rem" }}>
           {t("superAdmin.diagnostics.noRows")}
         </p>
       )}
@@ -129,7 +129,7 @@ function DiagnosticsSection({ diagKey, titleKey, open, highlight, onRetry }: Sec
                       textAlign: "left",
                       padding: "0.25rem 0.5rem",
                       borderBottom: "1px solid var(--border)",
-                      color: "var(--color-text-sub)",
+                      color: "var(--text-secondary)",
                       fontWeight: 600,
                       whiteSpace: "nowrap",
                     }}

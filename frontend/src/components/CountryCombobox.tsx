@@ -194,7 +194,7 @@ export function CountryCombobox({
                   textAlign: "left",
                   padding: "var(--space-2) var(--space-3)",
                   border: 0,
-                  background: country.code === value ? "var(--bg-muted)" : "transparent",
+                  background: country.code === value ? "var(--bg-hover)" : "transparent",
                   color: "var(--text-primary)",
                   cursor: "pointer",
                 }}
