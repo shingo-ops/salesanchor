@@ -82,7 +82,7 @@
 - 2026-12-28 12:39 JST に、テナント 001・003・004・005・006 で `orders`・`order_purchase_details`・`purchase_orders`・`invoices` を数えた。すべて0件。古いデータの移し替えは要らない。
 - 2026-12-28 13:10 JST に、保管中を除く `public.products` 1,473件の分類の埋まり具合を数えた。大分類 `product_kind_id` 1,473、中分類 `work_id` 1,473、小分類 `product_line_id` 1,345、細分類 `product_format_id` 1,303、発売日 1,308、メーカー `manufacturer_id` 534。
 - 2026-12-28 14:13 JST に、`public.analysis_results` のうち現行で商品が決まっている行の単位を数えた。値段などの配信の条件は掛けていない。同じ状態の番号14でも、単位は Box 4,288・Set 101・個 17・点 1 と混ざる。状態の番号19は単位の空欄が 640。まとめ売り（`bundle_size` あり）は43行で、番号46の Piece はまとめ無し49行とまとめ売り37行が並ぶ。同じ商品・同じ状態で、単位かまとめの数が2通り以上ある組は264。
-- 自社在庫 `own_inventory` に単位の列は無い（`backend/app/services/tenant.py:1212`）。
+- 自社在庫 `own_inventory` に単位の列は無い（`backend/app/services/tenant.py:1212`、origin/main）。PR 6016（未マージ、2026-12-28 時点の HEAD bef32925d）が `unit` と `bundle_size` を足し、一意の守りを 会社・商品・状態・単位・まとめの数 に広げる。
 
 ## 変えると影響を受ける所
 
@@ -97,3 +97,4 @@
 | U1（確認済み） | 在庫表の絞り込みのうち、画面側だけで行うものが残っているか | 行を捨てる処理は画面側に無い。ただし、一覧の条件と各欄の重ね合わせは画面側で計算してから受け口へ渡し、重なりが空なら問い合わせずに0件にする（`frontend/src/pages/inventory/inventoryEffectiveFilters.ts:36`、`frontend/src/pages/inventory/InventoryPage.tsx:213-262`）。候補も同じ関数と同じ引数の作り方を使う |
 | U2（確認済み） | 在庫表の行で、商品が決まっていないものが候補に混ざるか | 仕組みの上では混ざりうる（`backend/app/services/tcg_distribution_svc.py:365` は LEFT JOIN で、商品の有無を条件にしない）。本番で商品が空・単位と単価あり・除外でない行は31行。投稿日は2026-09-10〜09-20（2026-12-28 に読み取り）。在庫表の受け口は番号が空だと失敗する（PR 5988 の枝の `backend/app/routers/inventory_offers.py:174`）。扱いは design の D43 |
 | U3 | 自社在庫を在庫表に出す変更（PR 5988）が本番に入る日 | 便1は、その合流の後に始める |
+| U4 | 自社在庫に単位とまとめの数を足す変更（PR 6016）が本番に入る日 | PR 5988 の本番反映の後に入る順番で、相手の担当と合意した。便1は、その後に始める |
