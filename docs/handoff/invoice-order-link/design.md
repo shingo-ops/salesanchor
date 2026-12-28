@@ -70,10 +70,10 @@ mode: handoff
 
 `quote_item_sources`・`invoice_item_sources`・`order_item_allocations` に共通の列:
 
-- `source_kind`: `A_own`（自社）、`B_feed`（在庫表の仕入元）、`C_manual`（在庫表に無い仕入元）。前の2つは `backend/app/services/inventory_sources.py` の定数を使う。
+- `source_kind`: `A_own`（自社）、`B_feed`（在庫表の仕入元）、`C_manual`（在庫表の行を選ばずに入れた仕入元）。前の2つは `backend/app/services/inventory_sources.py` の定数を使う。
 - `supplier_id`、`own_inventory_id`、`source_name`（その時の名前の控え）、`quantity`（1以上）、`unit_cost`（整数の円、0以上、空も可）。
 - 在庫表の仕入元の行だけに入る控え: `feed_row_id`（在庫表の行の番号）、`feed_posted_at`（投稿の時刻）、`unit`（単位）、`pack_size`（まとめの数）。数と値段の意味は ADR-1027 に従う。`feed_row_id` は外部キーにしない（在庫の行は入れ替わるため）。
-- CHECK: 自社なら `own_inventory_id` だけ、仕入元なら `supplier_id` だけ、手入力なら名前だけが入る。
+- CHECK: 自社なら `own_inventory_id` だけ、在庫表の仕入元なら `supplier_id` と `feed_row_id` が入る。手入力なら、登録済みの仕入元を選んだ時は `supplier_id`、登録の無い相手は空にする。どの行も `source_name` は必須。
 
 `order_item_allocations` だけの列:
 
