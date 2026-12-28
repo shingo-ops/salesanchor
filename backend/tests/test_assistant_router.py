@@ -39,8 +39,10 @@ def allowed(client, monkeypatch):
     使用の記録は AsyncMock に差し替える（試験からは assistant.record_usage_isolated で見る）。
     """
 
-    async def _assignment(db, job_key):
+    async def _assignment(db, job_key, tenant_id):
         assert job_key == "secretary_intent"
+        # ADR-1096 追記: 担当はログイン中の会社の番号を渡して読む
+        assert tenant_id is not None
         return AiAssignment("claude", "sonnet")
 
     monkeypatch.setattr(assistant, "get_ai_assignment", _assignment)
@@ -470,7 +472,7 @@ def _codex_envelope(**over) -> dict:
 
 @pytest.fixture
 def codex(allowed, monkeypatch):
-    async def _assignment(db, job_key):
+    async def _assignment(db, job_key, tenant_id):
         return AiAssignment("codex", "gpt-5.6-luna")
 
     monkeypatch.setattr(assistant, "get_ai_assignment", _assignment)
@@ -664,3 +666,30 @@ async def test_codex_unreachable_is_not_ready(codex, monkeypatch):
     assert resp.json()["detail"] == {"code": "not_ready"}
     kwargs = assistant.record_usage_isolated.await_args.kwargs
     assert (kwargs["error_code"], kwargs["sdk"]) == ("not_ready", "codex-cli")
+
+
+@pytest.mark.asyncio
+async def test_secretary_uses_login_company_assignment(codex, monkeypatch):
+    """B1: ログイン中の会社の担当で、行き先とモデルが決まる。"""
+    seen: list[tuple] = []
+
+    async def _assignment(db, job_key, tenant_id):
+        seen.append((job_key, tenant_id))
+        return AiAssignment("claude", "sonnet")
+
+    monkeypatch.setattr(assistant, "get_ai_assignment", _assignment)
+    sent = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.update(json.loads(request.content))
+        sent["url"] = str(request.url)
+        return httpx.Response(200, json=_fixture("envelope-invoice.json"))
+
+    _mock_agent(monkeypatch, handler)
+    resp = await codex.post(URL, json={"text": "a"})
+    assert resp.status_code == 200, resp.text
+    assert (sent["url"], sent["model"]) == ("http://agent.test/intent", "sonnet")
+    from app.auth.dependencies import get_current_tenant
+    from app.main import app
+
+    assert seen == [("secretary_intent", await app.dependency_overrides[get_current_tenant]())]

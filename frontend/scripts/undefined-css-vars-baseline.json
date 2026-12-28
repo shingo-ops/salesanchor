@@ -1,16 +1,6 @@
 {
-  "src/components/ChannelTypeCombobox.tsx": {
-    "--bg-muted": 1
-  },
   "src/components/ColorSwatchPicker.test.tsx": {
     "--event-color-c1": 1
-  },
-  "src/components/ContactChannelLinks.tsx": {
-    "--text-sm": 2,
-    "--text-xs": 1
-  },
-  "src/components/CountryCombobox.tsx": {
-    "--bg-muted": 1
   },
   "src/components/DesktopShell.stories.tsx": {
     "--sidebar-item-bg-active": 1,
@@ -40,82 +30,20 @@
   "src/components/Sheet.stories.tsx": {
     "--bg-canvas": 3
   },
-  "src/features/tcg-analysis-review/DiagnosticsDrawer.tsx": {
-    "--color-text-sub": 3
-  },
-  "src/features/tcg-analysis-review/review-item-drawer.css": {
-    "--font-size-sm": 1
-  },
   "src/features/tcg-distribution/distribution.css": {
-    "--bg-page": 2,
-    "--font-mono": 2,
     "--z-dialog": 1
-  },
-  "src/features/tcg-import-review/ReviewSection.tsx": {
-    "--bg-secondary": 1
-  },
-  "src/pages/buyback-prices/BuybackAlertModal.tsx": {
-    "--font-size-sm": 5
-  },
-  "src/pages/conditions/ConditionsPage.tsx": {
-    "--text-sm": 1,
-    "--text-xs": 1
   },
   "src/pages/dashboard/DashboardPage.css": {
     "--dashboard-stat-min-w": 1
   },
-  "src/pages/design-preview/DesignPreviewPage.css": {
-    "--font-mono": 4
-  },
   "src/pages/inbox/InboxPage.css": {
-    "--bg-accent-subtle": 1,
     "--color-warning-subtle": 1,
-    "--color-warning-text": 1,
-    "--text": 9
+    "--color-warning-text": 1
   },
   "src/pages/invoice-detail/InvoiceDetailPage.tsx": {
     "--danger-border": 1
   },
   "src/pages/super-admin/ExtractionPromptConfigTab.tsx": {
-    "--font-weight-semibold": 1,
-    "--surface": 1,
-    "--surface-alt": 1,
     "--text-success": 1
-  },
-  "src/pages/super-admin/SupplierExtractionRulesPage.css": {
-    "--font-mono": 2,
-    "--font-size-lg": 1,
-    "--font-size-sm": 4,
-    "--font-weight-semibold": 1,
-    "--surface-secondary": 1
-  },
-  "src/pages/super-admin/SupplierExtractionRulesPage.tsx": {
-    "--color-bg-subtle": 1,
-    "--color-text-muted": 7
-  },
-  "src/pages/super-admin/components/AnalysisDashboardPanel.css": {
-    "--color-primary-subtle": 1,
-    "--color-surface-hover": 1,
-    "--font-size-md": 1,
-    "--font-size-sm": 1,
-    "--font-weight-semibold": 2,
-    "--surface-primary": 2,
-    "--surface-secondary": 1
-  },
-  "src/pages/super-admin/components/DistributionSettingsDrawer.tsx": {
-    "--color-text-secondary": 1,
-    "--font-size-sm": 2,
-    "--space-lg": 1,
-    "--space-sm": 1,
-    "--space-xs": 1
-  },
-  "src/pages/super-admin/components/PipelineMapPanel.css": {
-    "--shadow-card": 3
-  },
-  "src/pages/super-admin/components/RuleTestPanel.tsx": {
-    "--font-semibold": 2
-  },
-  "src/pages/viewer/viewer.css": {
-    "--font-mono": 1
   }
 }

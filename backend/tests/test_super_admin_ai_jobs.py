@@ -552,3 +552,20 @@ async def test_history_has_company(wired):
     async with _client(_app(_FakeDb(), _user(super_admin=True, role="admin"))) as c:
         r = await c.get("/api/v1/super-admin/ai-jobs/history")
     assert [(i["tenant_id"], i["tenant_name"]) for i in r.json()["items"]] == [(None, None), (1, "会社1"), (9, None)]
+
+
+async def test_tenant_rows_show_secretary(wired, monkeypatch):
+    """会社が自分で選んだ秘書の AI を運営が見られる。秘書の入口が無い会社は null。"""
+    monkeypatch.setattr(mod, "list_tenant_translations", AsyncMock(return_value=[_tenant(1, "gemini"), _tenant(2, "gemini")]))
+    monkeypatch.setattr(mod, "_chatgpt_accounts", AsyncMock(return_value=None))
+    monkeypatch.setattr(mod, "set_operator_context", AsyncMock())
+    monkeypatch.setattr(mod, "reset_operator_context", AsyncMock())
+    access = mod._TenantAccess({}, frozenset({1}), {1: ("claude", "sonnet", False)})
+    monkeypatch.setattr(mod, "_load_tenant_access", AsyncMock(return_value=access))
+    async with _client(_app(_FakeDb(), _user(super_admin=True, role="admin"))) as c:
+        r = await c.get("/api/v1/super-admin/ai-jobs")
+    assert r.status_code == 200, r.text
+    assert [t["secretary"] for t in r.json()["tenants"]] == [
+        {"provider": "claude", "model": "sonnet", "uses_global": False},
+        None,
+    ]

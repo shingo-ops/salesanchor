@@ -31,6 +31,9 @@
   --font-weight-semi:   600;
   --font-weight-bold:   700;
 
+  /* ---- Typography: font-family ---- */
+  --font-mono: monospace;  /* 等幅の文字。規則の文や番号に使う */
+
   /* ---- Typography: line-height ---- */
   --line-height-tight:  1.25;
   --line-height-base:   1.5;

@@ -88,7 +88,7 @@ function AlertRuleForm({ onSave, onCancel }: AlertRuleFormProps) {
 
           <div style={{ display: "flex", gap: "var(--space-3)", flexWrap: "wrap" }}>
             <div style={{ flex: "1 1 160px" }}>
-              <label style={{ display: "block", fontSize: "var(--font-size-sm)", color: "var(--text-secondary)", marginBottom: "var(--space-1)" }}>
+              <label style={{ display: "block", fontSize: "var(--font-sm)", color: "var(--text-secondary)", marginBottom: "var(--space-1)" }}>
                 {t("buybackPrices.alertDirection")}
               </label>
               <SelectControl
@@ -115,7 +115,7 @@ function AlertRuleForm({ onSave, onCancel }: AlertRuleFormProps) {
             </div>
 
             <div style={{ flex: "1 1 120px" }}>
-              <label style={{ display: "block", fontSize: "var(--font-size-sm)", color: "var(--text-secondary)", marginBottom: "var(--space-1)" }}>
+              <label style={{ display: "block", fontSize: "var(--font-sm)", color: "var(--text-secondary)", marginBottom: "var(--space-1)" }}>
                 {t("buybackPrices.alertGrade")}
               </label>
               <SelectControl
@@ -129,7 +129,7 @@ function AlertRuleForm({ onSave, onCancel }: AlertRuleFormProps) {
 
           <div style={{ display: "flex", gap: "var(--space-3)", flexWrap: "wrap" }}>
             <div style={{ flex: "1 1 160px" }}>
-              <label style={{ display: "block", fontSize: "var(--font-size-sm)", color: "var(--text-secondary)", marginBottom: "var(--space-1)" }}>
+              <label style={{ display: "block", fontSize: "var(--font-sm)", color: "var(--text-secondary)", marginBottom: "var(--space-1)" }}>
                 {t("buybackPrices.alertCardGame")}
               </label>
               <SelectControl
@@ -141,7 +141,7 @@ function AlertRuleForm({ onSave, onCancel }: AlertRuleFormProps) {
             </div>
 
             <div style={{ flex: "1 1 160px" }}>
-              <label style={{ display: "block", fontSize: "var(--font-size-sm)", color: "var(--text-secondary)", marginBottom: "var(--space-1)" }}>
+              <label style={{ display: "block", fontSize: "var(--font-sm)", color: "var(--text-secondary)", marginBottom: "var(--space-1)" }}>
                 {t("buybackPrices.alertShop")}
               </label>
               <SelectControl
@@ -281,7 +281,7 @@ export function BuybackAlertModal({ open, onClose }: BuybackAlertModalProps) {
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "var(--space-2)" }}>
                 <div>
                   <strong>{rule.name}</strong>
-                  <p style={{ color: "var(--text-secondary)", fontSize: "var(--font-size-sm)", margin: 0 }}>
+                  <p style={{ color: "var(--text-secondary)", fontSize: "var(--font-sm)", margin: 0 }}>
                     {rule.direction === "down"
                       ? t("buybackPrices.alertDirectionDown")
                       : rule.direction === "up"

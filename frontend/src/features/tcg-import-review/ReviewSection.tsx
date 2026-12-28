@@ -225,7 +225,7 @@ export function ReviewSection({ importJobId, unresolvedNames, onCommitSuccess }:
                 padding: "0.75rem 1rem",
                 border: `1px solid ${isResolved ? "var(--color-success-border)" : "var(--border-color)"}`,
                 borderRadius: "6px",
-                background: isResolved ? "var(--color-success-bg)" : "var(--bg-secondary)",
+                background: isResolved ? "var(--color-success-bg)" : "var(--bg-subtle)",
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: isResolved ? 0 : "0.5rem" }}>

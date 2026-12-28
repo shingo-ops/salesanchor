@@ -1624,7 +1624,7 @@ input[type="date"].karte-field-empty:not(:focus)::-webkit-datetime-edit { color:
   display: flex; align-items: center; justify-content: space-between;
 }
 .outbound-translation-title {
-  font-size: var(--font-sm); font-weight: 600; color: var(--text);
+  font-size: var(--font-sm); font-weight: 600; color: var(--text-primary);
 }
 .outbound-translation-close {
   background: transparent; border: none; cursor: pointer;
@@ -1639,7 +1639,7 @@ input[type="date"].karte-field-empty:not(:focus)::-webkit-datetime-edit { color:
   display: flex; align-items: center; gap: var(--space-2);
 }
 .outbound-translation-original {
-  font-size: var(--font-sm); color: var(--text);
+  font-size: var(--font-sm); color: var(--text-primary);
   background: var(--bg-subtle); border-radius: var(--radius-sm);
   padding: var(--space-3); white-space: pre-wrap; line-height: 1.5;
 }
@@ -1656,7 +1656,7 @@ input[type="date"].karte-field-empty:not(:focus)::-webkit-datetime-edit { color:
 .outbound-translation-flags-title {
   font-size: var(--font-xs); font-weight: 600; color: var(--warning-text);
 }
-.outbound-translation-flag-item { font-size: var(--font-xs); color: var(--text); }
+.outbound-translation-flag-item { font-size: var(--font-xs); color: var(--text-primary); }
 .outbound-translation-flag-term { font-weight: 600; }
 .outbound-translation-flag-reason { color: var(--text-muted); }
 .outbound-translation-meta {
@@ -1669,7 +1669,7 @@ input[type="date"].karte-field-empty:not(:focus)::-webkit-datetime-edit { color:
 .outbound-translation-regenerate-btn {
   padding: var(--space-2) var(--space-4);
   border: 1px solid var(--border); border-radius: var(--radius-sm);
-  background: var(--bg-surface); color: var(--text); font-size: var(--font-sm);
+  background: var(--bg-surface); color: var(--text-primary); font-size: var(--font-sm);
   cursor: pointer; transition: opacity var(--transition-micro);
 }
 .outbound-translation-preview-btn:disabled,
@@ -1705,7 +1705,7 @@ input[type="date"].karte-field-empty:not(:focus)::-webkit-datetime-edit { color:
   border-radius: var(--radius-sm);
   padding: var(--space-1) var(--space-2);
   font-size: var(--font-sm);
-  color: var(--text);
+  color: var(--text-primary);
   min-height: var(--size-icon-btn-sm);
 }
 
@@ -1742,11 +1742,11 @@ input[type="date"].karte-field-empty:not(:focus)::-webkit-datetime-edit { color:
   padding: var(--space-2) var(--space-3);
   cursor: pointer;
   font-size: var(--font-sm);
-  color: var(--text);
+  color: var(--text-primary);
 }
 
 .sales-form-option:hover {
-  background: var(--bg-hover, var(--bg-accent-subtle));
+  background: var(--bg-hover);
 }
 
 .sales-form-option--checked {
@@ -1789,7 +1789,7 @@ input[type="date"].karte-field-empty:not(:focus)::-webkit-datetime-edit { color:
 .send-guard-title {
   font-size: var(--font-md);
   font-weight: 700;
-  color: var(--text);
+  color: var(--text-primary);
   margin: 0;
 }
 .send-guard-body {
@@ -1818,7 +1818,7 @@ input[type="date"].karte-field-empty:not(:focus)::-webkit-datetime-edit { color:
 }
 .send-guard-btn--asis {
   background: var(--bg-hover);
-  color: var(--text);
+  color: var(--text-primary);
   border: 1px solid var(--border);
 }
 .send-guard-btn--cancel {
@@ -1829,7 +1829,7 @@ input[type="date"].karte-field-empty:not(:focus)::-webkit-datetime-edit { color:
 
 :root.force-dark .send-guard-btn--asis {
   background: var(--bg-hover);
-  color: var(--text);
+  color: var(--text-primary);
 }
 
 /* ======= Discord リアクション（ハート方式） ======= */
