@@ -266,4 +266,8 @@ K8 のために期待値を作り直す試験（審査 第2回の指摘3。作�
 - 第6回（2026-12-28・クラウドの審査役・読むだけ・HEAD b788bc243・cse_01HHUUpQJoxBzMp9JQDG3BHA。1回目 cse_01HHUUpRqJnoP7ATd18bYRdr は審査役の検索語が見張りに止まりやり直し）: REVISE。指摘25〜27は直ったと判定:
   28.【作れない】§5-2 の単位の呼び名が `line_units.tenant_id` を読むが、試験 DB の単位の表にこの列が無く、本物 PostgreSQL の在庫表の試験が落ちる → §7 に `apply_bundle_sale_columns` で列を足すと書いた。同じ原因で、便1 の `unit_options` の試験（test_own_inventory_pg.py の `_setup_database`）にも line_units が無いので、card-bin1 §3-5 に試験の表の作り方を足した（Opus が実物で確かめて広げた）。
 - 直し（2026-12-28・Opus）: 上を §7・card-bin1 に入れた。PO に見える振る舞いで新しく決めたことは無い。
-- 第7回: 未実施。
+- 第7回（2026-12-28・クラウドの審査役・読むだけ・HEAD 5eb633994・cse_01HHUUpQRL7oBFQ3A6U859fA）: APPROVE。指摘28は直ったと判定。【作れない】は無し。便1 のカードに【直すとよい】3件:
+  29.【直すとよい】単位の `""` が NULL と別の値として保存され、同じ物が2行できる → card-bin1 §3-2 で `""`・空白を None に直すと書き、§3-5 に (11)。
+  30.【直すとよい】変更の受け口の `_UPDATABLE` に2列を足すことが書かれていない → card-bin1 §3-2 に書き、§3-5 に (12)。
+  31.【直すとよい】取り込みの並べ順に空の鍵が混ざると 500 → 並べ順は `unit or ""`・`bundle_size or 0` と書き、§3-5 に (13)。「5つの鍵」の書き違いも4つに直した。
+- 直し（2026-12-28・Opus）: 上を card-bin1 に入れた。Opus が実物（own_inventory_svc.py:407・routers/own_inventory.py:59・:327・card-bin1.md:62 の索引）で3件とも成り立つことを確かめた。設計の中身は変えていない。PO に見える振る舞いで新しく決めたことは無い。設計審査はここで合格とし、便1 の実装へ進む。

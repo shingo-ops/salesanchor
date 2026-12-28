@@ -81,13 +81,14 @@ mode: handoff
   - `_SELECT` に `oi.unit, oi.bundle_size` を足す。
   - 単位の選択肢の関数 `unit_options(db, tenant_id)` を足す。`public.line_units` から、`is_active = TRUE` かつ（`tenant_id IS NULL` または自分の会社）の行を引き、`canonical` が同じものは1つにする。返す形は `{"value": canonical, "label": name_ja が空でなければ name_ja、空なら canonical}` の一覧。並びは `MIN(id)` の順（line_units に priority 列は無い。本番の列は id, code, canonical, kubun, is_active, created_at, updated_at, tenant_id, line_id, name_ja, name_en・2026-12-28 読み取り）。label は同じ canonical の中で「自分の会社の行 → 共用の行 → id の小さい順」の先頭の行の name_ja（design.md §5-2 の単位の呼び名と同じ並び）。
   - CSV の列 `CSV_COLUMNS` に `unit`・`bundle_size` を `condition` の直後に足す。`_REQUIRED_COLUMNS` には入れない（古い表も読めるようにする）。見出しに無い列は空として扱う。
-  - 取り込みの判定: 単位は空か `unit_options` の value にあるもの（無ければ誤りコード `unit_unknown`）。セットの数は空か2以上の整数（だめなら `bundle_size_invalid`）。既存行と同じ行かどうかの鍵を `(product_id, condition, unit, bundle_size)` にする（`_load_existing`・`seen`・`duplicate_row`・`inserts` の並べ順も同じ鍵）。既存行にある値なら、名簿から外れた単位でも受け付ける（状態と同じ扱い）。
-  - 2列の無い古い CSV（審査 第3回の指摘15）: 見出しに `unit` も `bundle_size` も無い表では、単位・セットの数が入った既存行を別の行として二重に足さない。その表の1行は、同じ商品×状態の既存行が1件だけならその行（単位・セットの数はそのまま残す）を更新する。0件なら単位なし・1つ売りの行として足す。2件以上なら、どれを更新するか決められないので誤りコード `unit_column_required`（「この商品は単位違いの行が複数あります。unit と bundle_size の列を足した表で取り込み直してください」）にする。見出しに2列のどちらかがあれば、上の5つの鍵で突き合わせる。
+  - 取り込みの判定: 単位は空か `unit_options` の value にあるもの（無ければ誤りコード `unit_unknown`）。セットの数は空か2以上の整数（だめなら `bundle_size_invalid`）。既存行と同じ行かどうかの鍵を `(product_id, condition, unit, bundle_size)` にする（`_load_existing`・`seen`・`duplicate_row` も同じ鍵）。`inserts` の並べ順（own_inventory_svc.py:407）は `(product_id, condition, unit or "", bundle_size or 0)` にする（空と値の行が混ざっても None と値を比べて 500 にしないため。審査 第7回の指摘31）。CSV の単位の空欄・空白だけは NULL として扱う。既存行にある値なら、名簿から外れた単位でも受け付ける（状態と同じ扱い）。
+  - 2列の無い古い CSV（審査 第3回の指摘15）: 見出しに `unit` も `bundle_size` も無い表では、単位・セットの数が入った既存行を別の行として二重に足さない。その表の1行は、同じ商品×状態の既存行が1件だけならその行（単位・セットの数はそのまま残す）を更新する。0件なら単位なし・1つ売りの行として足す。2件以上なら、どれを更新するか決められないので誤りコード `unit_column_required`（「この商品は単位違いの行が複数あります。unit と bundle_size の列を足した表で取り込み直してください」）にする。見出しに2列のどちらかがあれば、上の4つの鍵で突き合わせる。
   - 書き出しに2列を足す（`escape_cell` を通す。セットの数が空なら空文字）。
   - 読み出しの SQL にも2列を足す（審査 第4回の指摘24）: `lock_row`（own_inventory_svc.py:100-110。変更・削除の受け口 routers/own_inventory.py:321・:385 が前の値として使う）と `_load_existing`（同:290-301）の SELECT に `unit, bundle_size` を足す。`_load_existing` の辞書の鍵は `(product_id, condition, unit, bundle_size)` の4つ（PO の言う「同じ物」の5つの鍵のうち、在庫あり/予約は自社在庫では常に在庫ありなので4つ）。2列の無い古い CSV の照合（下）のために、`(product_id, condition)` ごとの既存行の一覧も同じ読み出しから作る。`_same`（同:304-311）は単位・セットの数を比べない（鍵に入っているため）。状態の照合の2か所（同:349 と :355 の `(product_id, condition) not in existing`。「同じ商品・同じ名前の状態の既存行があれば名簿外でも受け付ける」判定）は、4つの鍵の辞書でなく、この `(product_id, condition)` ごとの一覧に当てる（4つの鍵の辞書に2つの組で聞くと常に「無い」になり、名簿外の状態を持つ既存行が `condition_unknown` になるため。審査 第5回の指摘27）。
-- `schemas/own_inventory.py`: `OwnInventoryCreate` と `OwnInventoryUpdate` に `unit: str | None`（max_length 50）と `bundle_size: int | None`（ge 2・le INT_MAX）を足す。`OwnInventoryResponse` にも2つ足す。PATCH で明示の null は「空（単位なし・1つ売り）」として受ける。
+- `schemas/own_inventory.py`: `OwnInventoryCreate` と `OwnInventoryUpdate` に `unit: str | None`（max_length 50）と `bundle_size: int | None`（ge 2・le INT_MAX）を足す。`OwnInventoryResponse` にも2つ足す。PATCH で明示の null は「空（単位なし・1つ売り）」として受ける。単位の `""`・空白だけは検証の前に None に直す（索引は NULLS NOT DISTINCT で NULL と `""` を別の値と数えるので、直さないと同じ物が2行できる。審査 第7回の指摘29）。
 - `routers/own_inventory.py`:
   - 固定の道 `GET /own-inventory/unit-options` を `condition-options` のすぐ後に足す（番号の道より前）。権限は `condition-options` と同じ。
+  - 変更の受け口が通す項目の組 `_UPDATABLE`（routers/own_inventory.py:59）に `unit`・`bundle_size` を足す（足さないと変更が黙って捨てられる。審査 第7回の指摘30）。
   - 追加・変更で、単位が空でなく `unit_options` に無ければ 422 `own_inventory_unit_unknown`。変更は値が変わるときだけ照合する（状態と同じ）。
   - INSERT・UPDATE・取り込みの確定に2列を足す。重複の 409 `duplicate:own_inventory` は今の索引名のまま見分ける。
 - 引当・解除・発送の3つと `inventory_reservation.py` は変えない。
@@ -108,7 +109,7 @@ mode: handoff
 
 - `test_own_inventory_pg.py` の既存の型に合わせる。`_INDEX` は今の名前のまま。
 - 試験の単位の表（design.md §12 指摘28）: `_setup_database`（test_own_inventory_pg.py:79-）は 20260919_020000 を当てるので public.units はあるが、`line_units` の名前も `tenant_id`・`name_ja`・`name_en` の列も無い。状態の表（:83-90 の `RENAME TO line_conditions` と `ADD COLUMN tenant_id`）と同じ形で、`ALTER TABLE public.units RENAME TO line_units`（本番の 20260922_080000 と同じ名前替え）のあと `ALTER TABLE public.line_units ADD COLUMN IF NOT EXISTS tenant_id INTEGER, ADD COLUMN IF NOT EXISTS name_ja TEXT, ADD COLUMN IF NOT EXISTS name_en TEXT` を流し、試験の単位を入れる: 共用で有効な `Box`（name_ja あり）・共用で有効な `Case`（name_ja 空）・共用で無効な `Old unit`・会社 B だけの `Only B`・会社 A の行と共用の行で canonical が同じ `Box`（name_ja が違う）。
-- 確かめること: (1) 移行を2回流せる・表の無い部屋で落ちない・索引 `uq_own_inventory_product_condition` が5列になり仮の名前の索引が残らない・新しい移行のあとに 20261223_143700 をもう一度流しても索引が5列のまま（全件流し直しの再現） (2) 同じ商品×状態で単位違い・セット数違いは別の行で登録できる (3) 5つが同じ2件目は 409。単位とセット数が NULL 同士でも断る (4) 名簿に無い単位は 422、セットの数 1 や 0 は 422 (5) 戻す用の移行は、値の入った行があると止まり、無ければ元の形（3列の索引・2列なし）に戻る。2回流しても落ちない (6) CSV の往復（2列あり）で全行 unchanged (7) 2列の無い古い CSV が読め、同じ商品×状態の既存行が1件ならその行を更新（単位・セット数は残る）・0件なら空で追加・2件以上なら `unit_column_required` (8) CSV の単位違いの2行が別の行として入る (9) 引当・解除・発送が今までどおり動く。 (10) `unit_options` が、無効の単位と他社の単位を返さず、同じ canonical を1つにし、label は自社の行の name_ja を先に、name_ja が空なら canonical を返す。
+- 確かめること: (1) 移行を2回流せる・表の無い部屋で落ちない・索引 `uq_own_inventory_product_condition` が5列になり仮の名前の索引が残らない・新しい移行のあとに 20261223_143700 をもう一度流しても索引が5列のまま（全件流し直しの再現） (2) 同じ商品×状態で単位違い・セット数違いは別の行で登録できる (3) 5つが同じ2件目は 409。単位とセット数が NULL 同士でも断る (4) 名簿に無い単位は 422、セットの数 1 や 0 は 422 (5) 戻す用の移行は、値の入った行があると止まり、無ければ元の形（3列の索引・2列なし）に戻る。2回流しても落ちない (6) CSV の往復（2列あり）で全行 unchanged (7) 2列の無い古い CSV が読め、同じ商品×状態の既存行が1件ならその行を更新（単位・セット数は残る）・0件なら空で追加・2件以上なら `unit_column_required` (8) CSV の単位違いの2行が別の行として入る (9) 引当・解除・発送が今までどおり動く。 (10) `unit_options` が、無効の単位と他社の単位を返さず、同じ canonical を1つにし、label は自社の行の name_ja を先に、name_ja が空なら canonical を返す。 (11) 追加で単位 `""` を送ると NULL で保存され、同じ商品×状態の単位なしの行があれば 409 (12) 変更（PATCH）で単位とセットの数を変えると保存され、null で空に戻る (13) 同じ商品×状態で単位なしと Box の2行（セットの数の空と3も）を1つの CSV で足しても 500 にならず、2行とも入る。
 - 画面の試験: 単位とセットの数の欄が出て、送る値に入る。一覧に2列が出る。
 - 既存の試験は緑のまま。
 
@@ -166,7 +167,7 @@ mode: handoff
 ## 6. 報告
 
 - 受領確認: 最初に「カード 便1 を受領」と1行書く。
-- 完了報告の冒頭に「本報告はカード 便1（自社在庫の単位とセットの数）の実行結果である」と書き、手順3〜7 の生出力を本文に含める。§3-5 の(1)〜(10)と試験の名前の対応表を書く。
+- 完了報告の冒頭に「本報告はカード 便1（自社在庫の単位とセットの数）の実行結果である」と書き、手順3〜7 の生出力を本文に含める。§3-5 の(1)〜(13)と試験の名前の対応表を書く。
 - 止まったときは、止まった手順の番号・最後に実行したコマンド・止まった理由の原文を書く。
 - 最後の行は `DONE`、`BLOCKED: 理由`、`NEEDS_DECISION: 内容` のどれか。
 
