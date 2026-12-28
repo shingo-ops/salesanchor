@@ -87,6 +87,17 @@ def test_table_rows_are_read():
         "unit_unknown",
         "bundle_size_invalid",
         "unit_column_required",
+        "item_source_row_gone",
+        "item_source_not_allowed",
+        "item_source_unit_mismatch",
+        "item_source_quantity_over",
+        "item_source_total_over",
+        "item_source_duplicate",
+        "item_price_required",
+        "quote_already_invoiced",
+        "archive_not_supported",
+        "own_inventory_in_use",
+        "supplier_names_hidden",
     ]
 
 

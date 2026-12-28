@@ -43,6 +43,8 @@ from app.schemas.invoice import (
     InvoiceCreate,
     InvoiceDetailResponse,
     InvoiceItemResponse,
+    InvoiceItemSourcesUpdate,
+    InvoiceNoteResponse,
     InvoicePreviewRequest,
     InvoicePreviewResponse,
     InvoiceResponse,
@@ -50,7 +52,7 @@ from app.schemas.invoice import (
     VoidRequest,
 )
 from app.schemas.shipping import ShippingCalcResponse
-from app.services import invoice_payment_methods, invoice_totals, paypal_payments
+from app.services import invoice_payment_methods, invoice_totals, item_sources, paypal_payments
 from app.services.audit import record_audit_log
 from app.services.customer_conversion import promote_lead_if_customer
 from app.services.fx_currencies import list_invoice_currencies
@@ -162,14 +164,22 @@ _INVOICE_COLUMNS = """
     payment_fee_charged, payment_fee_snapshot
 """
 
-_UPDATABLE_COLUMNS = {"due_date", "notes"}
+_UPDATABLE_COLUMNS = {"due_date", "notes", "internal_note"}
+
+# 社内用の備考は詳細と更新の応答だけに付ける（一覧・PDF・監査の本文には入れない）
+_INVOICE_DETAIL_COLUMNS = f"{_INVOICE_COLUMNS.rstrip()}, internal_note"
+
+
+def _audit_values(values) -> dict:
+    """監査の本文には社内用の備考を書かない。"""
+    return {k: v for k, v in dict(values).items() if k != "internal_note"}
 
 
 async def _get_invoice_items(db: AsyncSession, invoice_id: int) -> list[dict]:
     result = await db.execute(
         text("""
             SELECT id, product_id, product_name, name_en, condition, unit,
-                   quantity, unit_price, weight, subtotal, sort_order, hs_code
+                   quantity, unit_price, weight, subtotal, sort_order, hs_code, bundle_size
             FROM invoice_items WHERE invoice_id = :iid ORDER BY sort_order, id
         """),
         {"iid": invoice_id},
@@ -208,6 +218,42 @@ _RECOMPUTE_SET_SQL = """
     tax_rate_percent = :tax_rate_percent, shipping_snapshot = :shipping_snapshot,
     payment_fee_charged = :payment_fee_charged, payment_fee_snapshot = :payment_fee_snapshot
 """
+
+
+async def _invoice_detail(
+    db: AsyncSession, tenant_id: int, invoice_id: int, *, with_label: bool = False,
+) -> InvoiceDetailResponse | None:
+    """詳細の応答（仕入元の控えつき。下書きには知らせも付ける）。"""
+    result = await db.execute(
+        text(f"SELECT {_INVOICE_DETAIL_COLUMNS} FROM invoices WHERE id = :id"), {"id": invoice_id}
+    )
+    row = result.mappings().first()
+    if not row:
+        return None
+    items = await item_sources.attach_sources(
+        db, tenant_id, "invoice", await _get_invoice_items(db, invoice_id), with_changes=row["status"] == "draft",
+    )
+    label = (
+        await invoice_payment_methods.load_payment_label(db, tenant_id, row["payment_method_id"])
+        if with_label else None
+    )
+    return InvoiceDetailResponse(
+        **dict(row), items=[InvoiceItemResponse(**i) for i in items],
+        payment_method_display_name=(label or {}).get("display_name"),
+        payment_method_type=(label or {}).get("method_type"),
+    )
+
+
+async def _assign_invoice_number(db: AsyncSession, invoice_id: int, internal_note: str | None) -> str:
+    """請求書番号は入れた後の id から作る（同時に作っても重ならない）。"""
+    invoice_number = f"IN-{invoice_id:04d}-01"
+    await db.execute(
+        text(
+            "UPDATE invoices SET invoice_number = :num, erp_key = :erp, internal_note = :note WHERE id = :id"
+        ),
+        {"num": invoice_number, "erp": str(uuid.uuid4())[:8].upper(), "note": internal_note, "id": invoice_id},
+    )
+    return invoice_number
 
 
 def _load_snapshot(value):
@@ -513,17 +559,10 @@ async def get_invoice(
     tenant_id: int = Depends(get_current_tenant),
     current_user: User = Depends(get_current_user),
 ):
-    result = await db.execute(text(f"SELECT {_INVOICE_COLUMNS} FROM invoices WHERE id = :id"), {"id": invoice_id})
-    row = result.mappings().first()
-    if not row:
+    detail = await _invoice_detail(db, tenant_id, invoice_id, with_label=True)
+    if detail is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:invoice")
-    items = await _get_invoice_items(db, invoice_id)
-    label = await invoice_payment_methods.load_payment_label(db, tenant_id, row["payment_method_id"])
-    return InvoiceDetailResponse(
-        **dict(row), items=[InvoiceItemResponse(**i) for i in items],
-        payment_method_display_name=(label or {}).get("display_name"),
-        payment_method_type=(label or {}).get("method_type"),
-    )
+    return detail
 
 
 @router.post(
@@ -551,11 +590,12 @@ async def create_invoice_from_quote(
     if q["status"] != "approved":
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="承認済みの見積もりのみ請求書に変換できます")
 
-    # 請求番号生成
-    max_result = await db.execute(text("SELECT COALESCE(MAX(id), 0) + 1 AS next_id FROM invoices"))
-    next_id = max_result.scalar()
-    invoice_number = f"IN-{next_id:04d}-01"
-    erp_key = str(uuid.uuid4())[:8].upper()
+    # D44: 取り消していない請求書がある見積は、もう一度変換できない（見積の行の鍵を取った後に数える）
+    existing = await db.execute(
+        text("SELECT COUNT(*) FROM invoices WHERE quote_id = :qid AND status <> 'voided'"), {"qid": quote_id}
+    )
+    if existing.scalar():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="quote_already_invoiced")
 
     # スナップショット取得
     company_id = q.get("company_id")
@@ -586,11 +626,11 @@ async def create_invoice_from_quote(
     inv_result = await db.execute(
         text(_INSERT_INVOICE_SQL),
         {
-            "tid": tenant_id, "inv_num": invoice_number, "qid": quote_id,
+            "tid": tenant_id, "inv_num": None, "qid": quote_id,
             "company_id": company_id, "contact_id": q.get("contact_id"),
             "currency": currency,
             "payment": None, "payment_method_id": None,
-            "erp_key": erp_key, "due_date": None, "notes": q["notes"], "created_by": current_user.id,
+            "erp_key": None, "due_date": None, "notes": q["notes"], "created_by": current_user.id,
             "ship_to": json.dumps(ship_to_snap) if ship_to_snap else None,
             "bill_to": json.dumps(bill_to_snap) if bill_to_snap else None,
             "issuer_region": issuer_region,
@@ -598,20 +638,25 @@ async def create_invoice_from_quote(
         },
     )
     invoice_id = inv_result.scalar_one()
+    invoice_number = await _assign_invoice_number(db, invoice_id, q.get("internal_note"))
 
-    # 見積明細をコピー（hs_code を含む）
+    # 見積明細をコピー（hs_code を含む）。行ごとに新しい番号を受け取り、その行の仕入元の控えを写す
     quote_items = await db.execute(
-        text("SELECT product_id, product_name, name_en, condition, unit, quantity, unit_price, weight, subtotal, sort_order, hs_code FROM quote_items WHERE quote_id = :qid ORDER BY sort_order"),
+        text("SELECT id, product_id, product_name, name_en, condition, unit, quantity, unit_price, weight, subtotal, sort_order, hs_code, bundle_size FROM quote_items WHERE quote_id = :qid ORDER BY sort_order, id"),
         {"qid": quote_id},
     )
     for item in quote_items.mappings().all():
-        await db.execute(
+        values = dict(item)
+        quote_item_id = values.pop("id")
+        inserted = await db.execute(
             text("""
-                INSERT INTO invoice_items (invoice_id, product_id, product_name, name_en, condition, unit, quantity, unit_price, weight, subtotal, sort_order, hs_code)
-                VALUES (:iid, :product_id, :product_name, :name_en, :condition, :unit, :quantity, :unit_price, :weight, :subtotal, :sort_order, :hs_code)
+                INSERT INTO invoice_items (invoice_id, product_id, product_name, name_en, condition, unit, quantity, unit_price, weight, subtotal, sort_order, hs_code, bundle_size)
+                VALUES (:iid, :product_id, :product_name, :name_en, :condition, :unit, :quantity, :unit_price, :weight, :subtotal, :sort_order, :hs_code, :bundle_size)
+                RETURNING id
             """),
-            {"iid": invoice_id, **dict(item)},
+            {"iid": invoice_id, **values},
         )
+        await item_sources.copy_quote_sources(db, quote_item_id, inserted.scalar_one())
 
     await record_audit_log(
         db=db, tenant_id=tenant_id, user_id=current_user.id,
@@ -622,10 +667,7 @@ async def create_invoice_from_quote(
     await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
     await invalidate_dashboard_cache(tenant_id)
 
-    fetched = await db.execute(text(f"SELECT {_INVOICE_COLUMNS} FROM invoices WHERE id = :id"), {"id": invoice_id})
-    row = fetched.mappings().first()
-    items = await _get_invoice_items(db, invoice_id)
-    return InvoiceDetailResponse(**dict(row), items=[InvoiceItemResponse(**i) for i in items])
+    return await _invoice_detail(db, tenant_id, invoice_id)
 
 
 @router.post(
@@ -684,19 +726,24 @@ async def create_invoice(
     )
     _raise_if_blocked(totals)
 
-    max_result = await db.execute(text("SELECT COALESCE(MAX(id), 0) + 1 AS next_id FROM invoices"))
-    next_id = max_result.scalar()
-    invoice_number = f"IN-{next_id:04d}-01"
-    erp_key = str(uuid.uuid4())[:8].upper()
+    # 仕入元は、何も保存する前に全部確かめる（1つでも外れたら全部断る）
+    stock = await item_sources.Stock.load(db, tenant_id, inputs=[s for item in data.items for s in item.sources])
+    resolved = [
+        item_sources.resolve_sources(
+            item_sources.Item(item.product_id, item.condition, item.unit, item.bundle_size, item.quantity, item.unit_price),
+            item.sources, stock, creating=True,
+        )
+        for item in data.items
+    ]
 
     inv_result = await db.execute(
         text(_INSERT_INVOICE_SQL),
         {
-            "tid": tenant_id, "inv_num": invoice_number, "qid": None,
+            "tid": tenant_id, "inv_num": None, "qid": None,
             "company_id": data.company_id, "contact_id": data.contact_id,
             "currency": currency,
             "payment": payment_text, "payment_method_id": payment_method_id,
-            "erp_key": erp_key, "due_date": data.due_date, "notes": data.notes, "created_by": current_user.id,
+            "erp_key": None, "due_date": data.due_date, "notes": data.notes, "created_by": current_user.id,
             "ship_to": json.dumps(ship_to_snap) if ship_to_snap else None,
             "bill_to": json.dumps(bill_to_snap) if bill_to_snap else None,
             "issuer_region": issuer_region,
@@ -704,21 +751,24 @@ async def create_invoice(
         },
     )
     invoice_id = inv_result.scalar_one()
+    invoice_number = await _assign_invoice_number(db, invoice_id, data.internal_note)
 
-    for i, item in enumerate(data.items):
+    for i, (item, (sources, target)) in enumerate(zip(data.items, resolved)):
         line_subtotal = item.quantity * item.unit_price
-        await db.execute(
+        inserted = await db.execute(
             text("""
-                INSERT INTO invoice_items (invoice_id, product_id, product_name, name_en, condition, unit, quantity, unit_price, weight, subtotal, sort_order)
-                VALUES (:iid, :pid, :pname, :name_en, :condition, :unit, :qty, :price, :weight, :sub, :sort)
+                INSERT INTO invoice_items (invoice_id, product_id, product_name, name_en, condition, unit, quantity, unit_price, weight, subtotal, sort_order, bundle_size)
+                VALUES (:iid, :pid, :pname, :name_en, :condition, :unit, :qty, :price, :weight, :sub, :sort, :bundle_size)
+                RETURNING id
             """),
             {
                 "iid": invoice_id, "pid": item.product_id, "pname": item.product_name,
-                "name_en": item.name_en, "condition": item.condition, "unit": item.unit,
+                "name_en": item.name_en, "condition": item.condition, "unit": target.unit,
                 "qty": item.quantity, "price": item.unit_price, "weight": item.weight,
-                "sub": line_subtotal, "sort": i,
+                "sub": line_subtotal, "sort": i, "bundle_size": target.bundle_size,
             },
         )
+        await item_sources.insert_sources(db, "invoice", inserted.scalar_one(), sources)
 
     await record_audit_log(
         db=db, tenant_id=tenant_id, user_id=current_user.id,
@@ -734,15 +784,12 @@ async def create_invoice(
     await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
     await invalidate_dashboard_cache(tenant_id)
 
-    fetched = await db.execute(text(f"SELECT {_INVOICE_COLUMNS} FROM invoices WHERE id = :id"), {"id": invoice_id})
-    row = fetched.mappings().first()
-    items = await _get_invoice_items(db, invoice_id)
-    return InvoiceDetailResponse(**dict(row), items=[InvoiceItemResponse(**i) for i in items])
+    return await _invoice_detail(db, tenant_id, invoice_id)
 
 
 @router.patch(
     "/invoices/{invoice_id}",
-    response_model=InvoiceResponse,
+    response_model=InvoiceNoteResponse,
     dependencies=[Depends(require_permission("invoices.update"))],
 )
 async def update_invoice(
@@ -799,23 +846,23 @@ async def update_invoice(
     params = {**update_data, **recompute, "id": invoice_id}
 
     result = await db.execute(
-        text(f"UPDATE invoices SET {set_clauses}, updated_at = NOW() WHERE id = :id AND status = 'draft' RETURNING {_INVOICE_COLUMNS}"),
+        text(f"UPDATE invoices SET {set_clauses}, updated_at = NOW() WHERE id = :id AND status = 'draft' RETURNING {_INVOICE_DETAIL_COLUMNS}"),
         params,
     )
     row = result.mappings().first()
     if not row:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invoice_not_draft")
 
-    audit_new = dict(update_data)
+    audit_new = _audit_values(update_data)
     if recompute:
         audit_new["total_amount"] = str(totals.total_amount)
         audit_new["payment_fee_charged"] = str(totals.payment_fee)
     await record_audit_log(db=db, tenant_id=tenant_id, user_id=current_user.id,
                            action="update", table_name="invoices", record_id=invoice_id,
-                           old_data=dict(old_row), new_data=audit_new)
+                           old_data=_audit_values(old_row), new_data=audit_new)
     await db.commit()
     await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
-    return InvoiceResponse(**dict(row))
+    return InvoiceNoteResponse(**dict(row))
 
 
 @router.post(
@@ -847,6 +894,17 @@ async def issue_invoice(
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="payment_method")
 
     items = await _get_invoice_items(db, invoice_id)
+    # D32・D33: 仕入元の控えを確かめる（払いは引き直さない）
+    stored = await item_sources.load_sources(db, "invoice", [i["id"] for i in items])
+    if stored:
+        stock = await item_sources.Stock.load(db, tenant_id, stored=[s for rows in stored.values() for s in rows])
+        for i in items:
+            item_sources.check_issue(
+                item_sources.Item(
+                    i["product_id"], i["condition"], i["unit"], i["bundle_size"], i["quantity"], i["unit_price"],
+                ),
+                stored.get(i["id"], []), stock,
+            )
     totals = await _compute(
         db, tenant_id, currency=old["currency"],
         items=[invoice_totals.TotalsItem(quantity=i["quantity"], unit_price=Decimal(i["unit_price"])) for i in items],
@@ -876,6 +934,48 @@ async def issue_invoice(
     await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
     await invalidate_dashboard_cache(tenant_id)
     return InvoiceResponse(**dict(row))
+
+
+@router.put(
+    "/invoices/{invoice_id}/items/{item_id}/sources",
+    response_model=InvoiceDetailResponse,
+    dependencies=[Depends(require_permission("invoices.create"))],
+)
+async def replace_invoice_item_sources(
+    invoice_id: int,
+    item_id: int,
+    data: InvoiceItemSourcesUpdate,
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+    current_user: User = Depends(get_current_user),
+):
+    """下書きの仕入元の選び直し（D22）。商品行の数・単価・単位・まとめの数は変えず、請求も計算し直さない。"""
+    cur = await db.execute(text("SELECT status FROM invoices WHERE id = :id FOR UPDATE"), {"id": invoice_id})
+    invoice = cur.mappings().first()
+    if not invoice:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:invoice")
+    if invoice["status"] != "draft":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invoice_not_draft")
+    item = next((i for i in await _get_invoice_items(db, invoice_id) if i["id"] == item_id), None)
+    if item is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:invoice")
+
+    stored = (await item_sources.load_sources(db, "invoice", [item_id])).get(item_id, [])
+    stock = await item_sources.Stock.load(db, tenant_id, inputs=data.sources, stored=stored)
+    resolved, _ = item_sources.resolve_sources(
+        item_sources.Item(
+            item["product_id"], item["condition"], item["unit"], item["bundle_size"],
+            item["quantity"], item["unit_price"],
+        ),
+        data.sources, stock, stored=stored, creating=False,
+    )
+    await item_sources.replace_sources(db, "invoice", item_id, resolved, stored)
+    await record_audit_log(db=db, tenant_id=tenant_id, user_id=current_user.id,
+                           action="update_sources", table_name="invoices", record_id=invoice_id,
+                           new_data={"invoice_item_id": item_id, "sources_count": len(resolved)})
+    await db.commit()
+    await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
+    return await _invoice_detail(db, tenant_id, invoice_id)
 
 
 @router.post(

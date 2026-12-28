@@ -6994,7 +6994,18 @@
     "ownInventoryUnitUnknown": "This unit cannot be selected. Reload the page and choose a unit from the list.",
     "ownInventoryCsvUnitUnknown": "The file has a unit that is not on the list. Use a listed unit or leave it blank, then preview again.",
     "ownInventoryCsvBundleSizeInvalid": "The file has an invalid set count. Use a whole number of 2 or more or leave it blank, then preview again.",
-    "ownInventoryCsvUnitColumnRequired": "This product has several rows with different units. Import again with a file that has the unit and bundle_size columns."
+    "ownInventoryCsvUnitColumnRequired": "This product has several rows with different units. Import again with a file that has the unit and bundle_size columns.",
+    "itemSourceRowGone": "The stock you selected is no longer available. Please choose again from the candidates.",
+    "itemSourceNotAllowed": "The selected supplier does not match the product or condition. Please choose again from the candidates.",
+    "itemSourceUnitMismatch": "The unit is different. Please use a separate line item.",
+    "itemSourceQuantityOver": "The supplier quantity exceeds the available stock. Please reduce the quantity.",
+    "itemSourceTotalOver": "The total of supplier quantities exceeds the billed quantity. Please correct the quantities.",
+    "itemSourceDuplicate": "The same supplier is selected twice. Please combine them into one.",
+    "itemPriceRequired": "Some items have no unit price. Please enter the unit price.",
+    "quoteAlreadyInvoiced": "An invoice for this quote already exists. To recreate it, void that invoice first.",
+    "archiveNotSupported": "This record cannot be archived or restored.",
+    "ownInventoryInUse": "This item is referenced by a quote or invoice and cannot be deleted. Deactivate it instead.",
+    "supplierNamesHidden": "Supplier names are hidden by your settings, so you cannot search by name."
   },
   "paymentMethods": {
     "sectionTitle": "Payment accounts",

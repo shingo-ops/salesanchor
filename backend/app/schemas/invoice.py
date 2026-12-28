@@ -17,6 +17,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.services.item_sources import MAX_SOURCES_PER_ITEM, ItemSourceInput, ItemSourceResponse
+
 
 class InvoiceStatus(str, Enum):
     draft = "draft"
@@ -36,6 +38,8 @@ class InvoiceItemInput(BaseModel):
     quantity: int = Field(ge=1)
     unit_price: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
     weight: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=3)
+    bundle_size: int | None = Field(default=None, ge=2, le=2147483647, description="まとめの数（空はまとめ無し）")
+    sources: list[ItemSourceInput] = Field(default_factory=list, max_length=MAX_SOURCES_PER_ITEM, description="仕入元の控え")
 
 
 class PaymentMethodRef(BaseModel):
@@ -82,6 +86,7 @@ class InvoiceCreate(BaseModel):
     payment_method_ref: PaymentMethodRef | None = None
     due_date: date | None = None
     notes: str | None = Field(default=None, max_length=5000)
+    internal_note: str | None = Field(default=None, max_length=2000, description="備考（社内用）。お客様の用紙には載せない")
     items: list[InvoiceItemInput] = Field(min_length=1)
 
 
@@ -174,6 +179,7 @@ class InvoiceUpdate(BaseModel):
     payment_method_ref: PaymentMethodRef | None = None
     due_date: date | None = None
     notes: str | None = Field(default=None, max_length=5000)
+    internal_note: str | None = Field(default=None, max_length=2000, description="備考（社内用）。お客様の用紙には載せない")
 
 
 class VoidRequest(BaseModel):
@@ -193,6 +199,8 @@ class InvoiceItemResponse(BaseModel):
     weight: Decimal | None
     subtotal: Decimal
     sort_order: int
+    bundle_size: int | None = None
+    sources: list[ItemSourceResponse] = []
     # C-6: HS コード（輸出用）
     hs_code: str | None = None
 
@@ -277,7 +285,18 @@ class InvoiceResponse(BaseModel):
         return v
 
 
-class InvoiceDetailResponse(InvoiceResponse):
+class InvoiceNoteResponse(InvoiceResponse):
+    """社内用の備考つきの請求書（詳細と更新の応答だけ。一覧には足さない）。"""
+    internal_note: str | None = None
+
+
+class InvoiceItemSourcesUpdate(BaseModel):
+    """下書きの仕入元の選び直し。商品行の控えを全部入れ替える。"""
+    model_config = ConfigDict(extra="forbid")
+    sources: list[ItemSourceInput] = Field(max_length=MAX_SOURCES_PER_ITEM, description="残す行は source_id で送る")
+
+
+class InvoiceDetailResponse(InvoiceNoteResponse):
     items: list[InvoiceItemResponse] = []
     # 便C: payment_method_id の版の表示（口座番号は返さない。design.md §3-4）
     payment_method_display_name: str | None = None

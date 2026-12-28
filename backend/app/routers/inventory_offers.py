@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import unicodedata
+from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -33,8 +34,14 @@ from app.schemas.inventory_offers import (
     InventoryRawTextsResponse,
     InventoryRow,
     InventorySupplierFacet,
+    ItemCandidateDefaultPriceResponse,
+    ItemCandidateListResponse,
+    ItemCandidateRow,
 )
+from app.services import item_sources
 from app.services import tcg_distribution_svc as _distribution
+from app.services.inventory_aggregated_service import _load_draft_product_extras
+from app.services.inventory_aggregation import aggregate_inventory_offers, load_aggregation_rules
 from app.services.inventory_axes import (
     build_condition_filter_clause,
     log_axis_isolation,
@@ -415,6 +422,163 @@ def _build_inventory_view_sql(
     return head + ",\n" + ",\n".join(ctes) + f"\n{q_total}\nUNION ALL\n{q_page}\nUNION ALL\n{q_facet}"
 
 
+@dataclass(frozen=True)
+class InventoryViewResult:
+    """在庫表の1回分の読み。page_rows は投影の前の生の行。"""
+
+    total: int
+    expiry_s: int | None
+    page_rows: list[dict]
+    facet_rows: list[dict]
+    max_age_hours: int | None
+
+
+async def read_inventory_view(
+    db: AsyncSession,
+    tenant_id: int,
+    *,
+    q: str | None = None,
+    work_code: str | None = None,
+    category: str | None = None,
+    offer_type: str | None = None,
+    hide_supplier_ids: str | None = None,
+    supplier_ids: str | None = None,
+    hide_categories: str | None = None,
+    condition: str | None = None,
+    condition_in: str | None = None,
+    unit_in: str | None = None,
+    offer_type_in: str | None = None,
+    qty_min: int | None = None,
+    qty_max: int | None = None,
+    price_min: int | None = None,
+    price_max: int | None = None,
+    merge_same_post: bool = False,
+    fresh_only: bool = False,
+    sort: str = "release_date",
+    order: str = "desc",
+    page: int = 1,
+    per_page: int | None = 50,
+    product_id: int | None = None,
+    row_keys: list[str] | None = None,
+    active_suppliers_only: bool = False,
+) -> InventoryViewResult:
+    """在庫表と請求の候補が同じ行を読むための部品（invoice-order-link D7・D43）。
+
+    行の定義は tcg_distribution_svc.distribution_rows_sql の1か所だけ（ここに配信の WHERE は書かない）。
+    product_id・row_keys・active_suppliers_only は、候補と控えの確かめが絞る時だけ使う。per_page=None は全部。
+    """
+    settings = await load_distribution_settings(db)
+    max_age_hours = _max_age_hours(settings)
+    include_flag_single = settings.get("include_flag_single", "false").lower() == "true"
+    window_hours = max_age_hours
+    if fresh_only and max_age_hours is not None:  # 「24時間以内」は配信行の計算の内側で絞る（便2・ADR-1014 改訂 2026-10-18（3））
+        # 0 は「絞らない」なので 24h にする
+        window_hours = min(max_age_hours, FRESH_WINDOW_HOURS) if max_age_hours else FRESH_WINDOW_HOURS
+    if max_age_hours is None:  # 配信しない設定: 仕入元の行は0件にする。自社の行は出す
+        age_condition, age_params = " AND FALSE", {}
+    else:
+        age_condition, age_params = _age_window(window_hours)
+
+    conditions, filter_params = _build_view_filters(
+        q=q, work_code=work_code, category=category, offer_type=offer_type,
+        hide_supplier_ids=hide_supplier_ids, hide_categories=hide_categories, condition=condition,
+        condition_in=condition_in, unit_in=unit_in, offer_type_in=offer_type_in,
+        qty_min=qty_min, qty_max=qty_max, price_min=price_min, price_max=price_max,
+        supplier_ids=supplier_ids, own_enabled=True,
+    )
+    # 商品が決まっていない行は、件数・ページ・一覧に出さない（D43）
+    conditions.append("d.product_id IS NOT NULL")
+    if product_id is not None:
+        conditions.append("d.product_id = :product_id")
+        filter_params["product_id"] = product_id
+    if row_keys is not None:
+        placeholders = ", ".join(f":rk{i}" for i in range(len(row_keys)))
+        conditions.append(f"d.row_key IN ({placeholders})" if row_keys else "FALSE")
+        filter_params.update({f"rk{i}": key for i, key in enumerate(row_keys)})
+    if active_suppliers_only:  # 無効にした仕入元の行は、新しく選ぶ候補に出さない（D49）
+        conditions.append(
+            "NOT EXISTS (SELECT 1 FROM public.suppliers s WHERE s.id = d.supplier_id AND s.is_active IS NOT TRUE)"
+        )
+    where = "WHERE " + " AND ".join(conditions)
+    params = {**age_params, **filter_params, "own_tenant_id": tenant_id}
+    expiry = bool(window_hours)  # 実効の窓（応答の window_hours とは別）。0 は絞らないので期限なし
+    if expiry:
+        params["expiry_hours"] = window_hours
+    order_dir = "ASC" if order == "asc" else "DESC"
+    sort_col = _SORT_COLUMNS.get(sort, "d.japanese_title")
+    head, final_main = distribution_rows_parts(
+        include_flag_single=include_flag_single, age_condition=age_condition, merge_same_post=merge_same_post,
+    )
+    sql = _build_inventory_view_sql(
+        head=head, final_main=final_main, merge=merge_same_post, where=where, sort_col=sort_col, order_dir=order_dir,
+        expiry=expiry, own_select=own_inventory_rows_select(),
+    )
+    result = await db.execute(
+        text(sql), {**params, "limit": per_page, "offset": 0 if per_page is None else (page - 1) * per_page},
+    )
+    total = 0
+    expiry_s: int | None = None
+    page_rows: list[tuple[int, dict]] = []
+    facet_rows: list[dict] = []
+    for r in result.mappings().all():
+        row = dict(r)
+        kind = row["__kind"]
+        if kind == "total":
+            total = int(row["__total"] or 0)
+            expiry_s = int(row["__expiry_s"]) if row["__expiry_s"] is not None else None
+        elif kind == "page":
+            page_rows.append((row["__ord"], {
+                **{k: v for k, v in row.items() if not k.startswith("__")},
+                "badge_cheapest": bool(row["__badge_cheapest"]),
+                "badge_most_stock": bool(row["__badge_most_stock"]),
+            }))
+        elif kind == "facet":
+            facet_rows.append({
+                "supplier_id": row["__f_supplier_id"], "provider": row["__f_provider"],
+                "category": row["__f_category"], "condition": row["__f_condition"],
+                "unit_canonical": row["__f_unit"],
+            })
+    page_rows.sort(key=lambda t: t[0])
+    return InventoryViewResult(
+        total=total, expiry_s=expiry_s, page_rows=[r for _, r in page_rows],
+        facet_rows=facet_rows, max_age_hours=max_age_hours,
+    )
+
+
+async def load_bundle_sizes(db: AsyncSession, tenant_id: int, rows: list[dict]) -> dict[str, int | None]:
+    """ページに出る行のまとめの数だけを引く（配信の部品は変えない）。鍵は在庫表の行の番号。"""
+    feed_ids = [str(r["row_key"]) for r in rows if (r.get("source_kind") or SOURCE_KIND_FEED) == SOURCE_KIND_FEED]
+    own_ids = [int(r["own_inventory_id"]) for r in rows if r.get("own_inventory_id") is not None]
+    if not feed_ids and not own_ids:
+        return {}
+    result = await db.execute(
+        text(
+            f"SELECT id::text AS row_key, bundle_size FROM {_distribution.TCG_SCHEMA}.analysis_results "
+            "WHERE id = ANY(CAST(:feed_ids AS uuid[])) "
+            "UNION ALL SELECT CONCAT('own-', id), bundle_size FROM own_inventory "
+            "WHERE tenant_id = :tenant_id AND id = ANY(CAST(:own_ids AS integer[]))"
+        ),
+        {"feed_ids": feed_ids, "own_ids": own_ids, "tenant_id": tenant_id},
+    )
+    return {r["row_key"]: r["bundle_size"] for r in result.mappings().all()}
+
+
+def _facet_values(facet_rows: list[dict]) -> tuple[list[InventorySupplierFacet], list[str], list[str], list[str]]:
+    """フィルタ UI の候補は、まとめなし・絞り込みなしの配信行から作る（非表示にした候補も残る）。
+
+    自社の行は supplier_id が無いので、仕入元の候補には入れない。
+    """
+    supplier_names = {r["supplier_id"]: r["provider"] or None for r in facet_rows if r["supplier_id"] is not None}
+    suppliers = [
+        InventorySupplierFacet(id=sid, name=name)
+        for sid, name in sorted(supplier_names.items(), key=lambda kv: (kv[1] is None, kv[1] or ""))
+    ]
+    categories = sorted({r["category"] for r in facet_rows if r["category"]})
+    conditions = sorted({r["condition"] for r in facet_rows if r["condition"]})
+    units = sorted({r["unit_canonical"] for r in facet_rows if r["unit_canonical"]})
+    return suppliers, categories, conditions, units
+
+
 @router.get(
     "/inventory",
     response_model=InventoryListResponse,
@@ -458,90 +622,196 @@ async def list_inventory_view(
       自社在庫の行は出す（own-inventory-in-list）。
     - merge_same_post=true で、同じ投稿のランク違いの行を1行にまとめる（数量は合計・単価は最大）。
     """
-    settings = await load_distribution_settings(db)
-    max_age_hours = _max_age_hours(settings)
-    include_flag_single = settings.get("include_flag_single", "false").lower() == "true"
-    window_hours = max_age_hours
-    if fresh_only and max_age_hours is not None:  # 「24時間以内」は配信行の計算の内側で絞る（便2・ADR-1014 改訂 2026-10-18（3））
-        # 0 は「絞らない」なので 24h にする
-        window_hours = min(max_age_hours, FRESH_WINDOW_HOURS) if max_age_hours else FRESH_WINDOW_HOURS
-    if max_age_hours is None:  # 配信しない設定: 仕入元の行は0件にする。自社の行は出す
-        age_condition, age_params = " AND FALSE", {}
-    else:
-        age_condition, age_params = _age_window(window_hours)
-
-    conditions, filter_params = _build_view_filters(
-        q=q, work_code=work_code, category=category, offer_type=offer_type,
-        hide_supplier_ids=hide_supplier_ids, hide_categories=hide_categories, condition=condition,
-        condition_in=condition_in, unit_in=unit_in, offer_type_in=offer_type_in,
+    view = await read_inventory_view(
+        db, tenant_id, q=q, work_code=work_code, category=category, offer_type=offer_type,
+        hide_supplier_ids=hide_supplier_ids, supplier_ids=supplier_ids, hide_categories=hide_categories,
+        condition=condition, condition_in=condition_in, unit_in=unit_in, offer_type_in=offer_type_in,
         qty_min=qty_min, qty_max=qty_max, price_min=price_min, price_max=price_max,
-        supplier_ids=supplier_ids, own_enabled=True,
+        merge_same_post=merge_same_post, fresh_only=fresh_only, sort=sort, order=order, page=page, per_page=per_page,
     )
-    where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
-    params = {**age_params, **filter_params, "own_tenant_id": tenant_id}
-    expiry = bool(window_hours)  # 実効の窓（応答の window_hours とは別）。0 は絞らないので期限なし
-    if expiry:
-        params["expiry_hours"] = window_hours
-    order_dir = "ASC" if order == "asc" else "DESC"
-    sort_col = _SORT_COLUMNS.get(sort, "d.japanese_title")
-    head, final_main = distribution_rows_parts(
-        include_flag_single=include_flag_single, age_condition=age_condition, merge_same_post=merge_same_post,
-    )
-    sql = _build_inventory_view_sql(
-        head=head, final_main=final_main, merge=merge_same_post, where=where, sort_col=sort_col, order_dir=order_dir,
-        expiry=expiry, own_select=own_inventory_rows_select(),
-    )
-    result = await db.execute(
-        text(sql), {**params, "limit": per_page, "offset": (page - 1) * per_page},
-    )
-    total = 0
-    expiry_s: int | None = None
-    page_rows: list[tuple[int, dict]] = []
-    facet_rows: list[dict] = []
-    for r in result.mappings().all():
-        row = dict(r)
-        kind = row["__kind"]
-        if kind == "total":
-            total = int(row["__total"] or 0)
-            expiry_s = int(row["__expiry_s"]) if row["__expiry_s"] is not None else None
-        elif kind == "page":
-            page_rows.append((row["__ord"], {
-                **{k: v for k, v in row.items() if not k.startswith("__")},
-                "badge_cheapest": bool(row["__badge_cheapest"]),
-                "badge_most_stock": bool(row["__badge_most_stock"]),
-            }))
-        elif kind == "facet":
-            facet_rows.append({
-                "supplier_id": row["__f_supplier_id"], "provider": row["__f_provider"],
-                "category": row["__f_category"], "condition": row["__f_condition"],
-                "unit_canonical": row["__f_unit"],
-            })
-    page_rows.sort(key=lambda t: t[0])
-    items = _project_inventory_rows([r for _, r in page_rows])
-
-    # フィルタ UI の候補は、まとめなし・絞り込みなしの配信行から作る（非表示にした候補も残る）。
-    # 自社の行は supplier_id が無いので、仕入元の候補には入れない
-    supplier_names = {r["supplier_id"]: r["provider"] or None for r in facet_rows if r["supplier_id"] is not None}
-    suppliers = [
-        InventorySupplierFacet(id=sid, name=name)
-        for sid, name in sorted(supplier_names.items(), key=lambda kv: (kv[1] is None, kv[1] or ""))
-    ]
-    categories = sorted({r["category"] for r in facet_rows if r["category"]})
-    condition_facet = sorted({r["condition"] for r in facet_rows if r["condition"]})
-    unit_facet = sorted({r["unit_canonical"] for r in facet_rows if r["unit_canonical"]})
+    items = _project_inventory_rows(view.page_rows)
+    bundles = await load_bundle_sizes(db, tenant_id, view.page_rows)
+    items = [item.model_copy(update={"bundle_size": bundles.get(item.id)}) for item in items]
+    suppliers, categories, condition_facet, unit_facet = _facet_values(view.facet_rows)
     return InventoryListResponse(
         items=items,
-        total=total,
+        total=view.total,
         page=page,
         per_page=per_page,
         suppliers=suppliers,
         categories=categories,
         conditions=condition_facet,
         units=unit_facet,
-        window_hours=max_age_hours,
+        window_hours=view.max_age_hours,
         fresh_window_hours=FRESH_WINDOW_HOURS,
-        next_expiry_in_seconds=expiry_s,
+        next_expiry_in_seconds=view.expiry_s,
     )
+
+
+_CANDIDATE_PERMISSION = require_permission("invoices.create", "quotes.create")
+
+
+@router.get(
+    "/inventory/item-candidates",
+    response_model=ItemCandidateListResponse,
+    dependencies=[Depends(_CANDIDATE_PERMISSION)],
+)
+async def list_item_candidates(
+    q: str | None = Query(default=None, max_length=255, description="日本語名/英語名/型番/検索ワード（NFKC・かな同一視・空白区切りAND）"),
+    work_code: str | None = Query(default=None, max_length=50, description="作品の符号（products.work_id → type_master.code）"),
+    category: str | None = Query(default=None, max_length=100, description="カテゴリー絞り込み (public.products.category)"),
+    offer_type: str | None = Query(default=None, pattern="^(in_stock|pre_order)$", description="区分: in_stock(在庫) / pre_order(予約)"),
+    hide_supplier_ids: str | None = Query(default=None, max_length=2000, description="非表示にする仕入元IDのCSV（ユーザー別フィルタ用）"),
+    supplier_ids: str | None = Query(default=None, max_length=2000, description="表示する仕入元IDのCSV（選んだ仕入元だけ。own は自社在庫）"),
+    hide_categories: str | None = Query(default=None, max_length=2000, description="非表示にするカテゴリーのCSV（ユーザー別フィルタ用）"),
+    # 状態/形態/区分の複数選択（CSV → IN）。未指定なら絞り込まない。
+    condition: str | None = Query(default=None, max_length=2000, description="表示する状態(condition)の単一指定"),
+    condition_in: str | None = Query(default=None, max_length=2000, description="表示する状態(condition)のCSV"),
+    unit_in: str | None = Query(default=None, max_length=2000, description="表示する形態(unit)のCSV"),
+    offer_type_in: str | None = Query(default=None, max_length=100, description="表示する区分(offer_type)のCSV"),
+    qty_min: int | None = Query(default=None, ge=0, description="数量の下限（以上）"),
+    qty_max: int | None = Query(default=None, ge=0, description="数量の上限（以下）"),
+    price_min: int | None = Query(default=None, ge=0, description="単価の下限（以上）"),
+    price_max: int | None = Query(default=None, ge=0, description="単価の上限（以下）"),
+    fresh_only: bool = Query(default=False, description="LINE 投稿が24時間以内の行だけ出す"),
+    sort: str = Query(
+        default="release_date",
+        pattern="^(name|category|mark|condition|unit|offer_type|quantity|unit_price|supplier|offered_at|release_date)$",
+        description="ソート列。全列対応（ADR-093 在庫表改修）",
+    ),
+    order: str = Query(default="desc", pattern="^(asc|desc)$"),
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=50, ge=1, le=200),
+    product_id: int | None = Query(default=None, ge=1, description="この商品の行だけ（仕入元を追加する時）"),
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+):
+    """見積と請求書の商品の候補。在庫表と同じ部品から読み、同じ行を返す（D7・D59）。
+
+    投稿のまとめ（merge_same_post）はしない。無効の仕入元の行は出さない（D49）。
+    """
+    view = await read_inventory_view(
+        db, tenant_id, q=q, work_code=work_code, category=category, offer_type=offer_type, hide_supplier_ids=hide_supplier_ids, supplier_ids=supplier_ids, hide_categories=hide_categories, condition=condition, condition_in=condition_in, unit_in=unit_in, offer_type_in=offer_type_in, qty_min=qty_min, qty_max=qty_max, price_min=price_min, price_max=price_max, fresh_only=fresh_only,
+        sort=sort, order=order, page=page, per_page=per_page, product_id=product_id, active_suppliers_only=True,
+    )
+    show_names = (await item_sources.load_supplier_name_settings(db, tenant_id))[0]
+    rows = _project_inventory_rows(view.page_rows)
+    bundles = await load_bundle_sizes(db, tenant_id, view.page_rows)
+    extras = await _load_draft_product_extras(db, sorted({r.product_id for r in rows}))
+    items = []
+    for raw, row in zip(view.page_rows, rows):
+        price = raw.get("price_num")
+        extra = extras.get(row.product_id, {})
+        own = row.source_kind == SOURCE_KIND_OWN
+        items.append(ItemCandidateRow(
+            row_id=row.id,
+            source_kind=row.source_kind,
+            supplier_id=row.supplier_id if show_names else None,
+            own_inventory_id=row.own_inventory_id if show_names else None,
+            source_name=row.supplier_name if show_names and not own else None,
+            quantity=row.quantity,
+            unit_price=None if price is None else round_half_up(price),
+            product_id=row.product_id,
+            product_name=row.product_name,
+            name_en=row.name_en,
+            category=row.category,
+            mark=row.mark,
+            work_code=row.work_code,
+            condition=row.condition,
+            unit=row.unit,
+            bundle_size=bundles.get(row.id),
+            offered_at=row.offered_at,
+            box_weight_kg=extra.get("box_weight_kg"),
+            case_weight_kg=extra.get("case_weight_kg"),
+        ))
+    suppliers, categories, conditions, units = _facet_values(view.facet_rows)
+    if show_names:
+        inactive = await _inactive_supplier_ids(db, [s.id for s in suppliers])
+        suppliers = [s for s in suppliers if s.id not in inactive]
+    else:
+        suppliers = []
+    return ItemCandidateListResponse(
+        items=items, total=view.total, page=page, per_page=per_page, suppliers=suppliers,
+        categories=categories, conditions=conditions, units=units, show_supplier_names=show_names,
+    )
+
+
+async def _inactive_supplier_ids(db: AsyncSession, supplier_ids: list[int]) -> set[int]:
+    if not supplier_ids:
+        return set()
+    result = await db.execute(
+        text("SELECT id FROM public.suppliers WHERE id = ANY(:ids) AND is_active IS NOT TRUE"),
+        {"ids": supplier_ids},
+    )
+    return {int(r["id"]) for r in result.mappings().all()}
+
+
+@router.get(
+    "/inventory/item-candidates/default-price",
+    response_model=ItemCandidateDefaultPriceResponse,
+    dependencies=[Depends(_CANDIDATE_PERMISSION)],
+)
+async def get_item_candidate_default_price(
+    row_id: str = Query(..., min_length=1, max_length=64, description="最初に選んだ行の番号"),
+    product_id: int = Query(..., ge=1, description="選んだ行の商品"),
+    q: str | None = Query(default=None, max_length=255, description="日本語名/英語名/型番/検索ワード（NFKC・かな同一視・空白区切りAND）"),
+    work_code: str | None = Query(default=None, max_length=50, description="作品の符号（products.work_id → type_master.code）"),
+    category: str | None = Query(default=None, max_length=100, description="カテゴリー絞り込み (public.products.category)"),
+    offer_type: str | None = Query(default=None, pattern="^(in_stock|pre_order)$", description="区分: in_stock(在庫) / pre_order(予約)"),
+    hide_supplier_ids: str | None = Query(default=None, max_length=2000, description="非表示にする仕入元IDのCSV（ユーザー別フィルタ用）"),
+    supplier_ids: str | None = Query(default=None, max_length=2000, description="表示する仕入元IDのCSV（選んだ仕入元だけ。own は自社在庫）"),
+    hide_categories: str | None = Query(default=None, max_length=2000, description="非表示にするカテゴリーのCSV（ユーザー別フィルタ用）"),
+    # 状態/形態/区分の複数選択（CSV → IN）。未指定なら絞り込まない。
+    condition: str | None = Query(default=None, max_length=2000, description="表示する状態(condition)の単一指定"),
+    condition_in: str | None = Query(default=None, max_length=2000, description="表示する状態(condition)のCSV"),
+    unit_in: str | None = Query(default=None, max_length=2000, description="表示する形態(unit)のCSV"),
+    offer_type_in: str | None = Query(default=None, max_length=100, description="表示する区分(offer_type)のCSV"),
+    qty_min: int | None = Query(default=None, ge=0, description="数量の下限（以上）"),
+    qty_max: int | None = Query(default=None, ge=0, description="数量の上限（以下）"),
+    price_min: int | None = Query(default=None, ge=0, description="単価の下限（以上）"),
+    price_max: int | None = Query(default=None, ge=0, description="単価の上限（以下）"),
+    fresh_only: bool = Query(default=False, description="LINE 投稿が24時間以内の行だけ出す"),
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+):
+    """請求単価の初めの値（D35）。自社の行は null（売る値段は担当者が入れる）。
+
+    仕入元の行は、同じ条件で見えている行のうち、商品・状態・単位・まとめの数が同じ組を今の集計の決まりで
+    まとめた値段。自社の行と値段の無い行は集計に入れない。ページで切らない。
+    """
+    if row_id.startswith("own-"):
+        return ItemCandidateDefaultPriceResponse(unit_price=None)
+    view = await read_inventory_view(
+        db, tenant_id, q=q, work_code=work_code, category=category, offer_type=offer_type, hide_supplier_ids=hide_supplier_ids, supplier_ids=supplier_ids, hide_categories=hide_categories, condition=condition, condition_in=condition_in, unit_in=unit_in, offer_type_in=offer_type_in, qty_min=qty_min, qty_max=qty_max, price_min=price_min, price_max=price_max, fresh_only=fresh_only,
+        per_page=None, product_id=product_id, active_suppliers_only=True,
+    )
+    chosen = next((r for r in view.page_rows if str(r["row_key"]) == row_id), None)
+    if chosen is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="item_source_row_gone")
+    feed = [r for r in view.page_rows if r.get("source_kind") == SOURCE_KIND_FEED]
+    bundles = await load_bundle_sizes(db, tenant_id, feed)
+
+    def _group(row: dict) -> tuple:
+        return (row.get("condition") or "", row.get("unit_canonical") or "", bundles.get(str(row["row_key"])))
+
+    offers = [
+        {
+            "product_id": product_id,
+            "series": str(product_id),
+            "condition": r.get("condition") or "",
+            "quantity": 0 if r.get("qty_num") is None else round_half_up(r["qty_num"]),
+            "unit_price": round_half_up(r["price_num"]),
+            "status": r.get("status") or "",
+            "supplier_name": r.get("provider") or None,
+        }
+        for r in feed
+        if _group(r) == _group(chosen) and r.get("price_num") is not None and r.get("condition")
+    ]
+    results = aggregate_inventory_offers(offers, await load_aggregation_rules(db)) if offers else []
+    if results:
+        return ItemCandidateDefaultPriceResponse(unit_price=results[0].unit_price)
+    price = chosen.get("price_num")
+    return ItemCandidateDefaultPriceResponse(unit_price=None if price is None else round_half_up(price))
 
 
 @router.get(

@@ -50,6 +50,7 @@ from app.schemas.order_purchase_detail import (
     compute_derived,
 )
 from app.services.audit import record_audit_log
+from app.services.item_sources import load_supplier_name_settings
 
 router = APIRouter()
 
@@ -412,6 +413,14 @@ async def list_purchase_by_supplier(
 
     sanitized = _sanitize_search(supplier_name)
 
+    # D40: 受注管理で仕入元名を出さない会社は、名前を返さず、名前での検索と並べ替えも断る
+    show_names = (await load_supplier_name_settings(db, tenant_id))[1]
+    if not show_names and (sanitized or sort_by == "supplier_name"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="supplier_names_hidden",
+        )
+
     where_parts: list[str] = []
     params: dict = {}
     if sanitized:
@@ -455,6 +464,8 @@ async def list_purchase_by_supplier(
     """)
     res = await db.execute(list_sql, list_params)
     rows = [dict(r) for r in res.mappings().all()]
+    if not show_names:
+        rows = [{**r, "supplier_name": None, "supplier_url": None} for r in rows]
 
     items = [PurchaseBySupplierItem(**r) for r in rows]
     return PurchaseBySupplierResponse(

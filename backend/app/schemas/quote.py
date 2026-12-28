@@ -15,6 +15,8 @@ from enum import Enum
 
 from pydantic import BaseModel, Field
 
+from app.services.item_sources import MAX_SOURCES_PER_ITEM, ItemSourceInput, ItemSourceResponse
+
 
 class QuoteStatus(str, Enum):
     draft = "draft"
@@ -34,6 +36,8 @@ class QuoteItemInput(BaseModel):
     quantity: int = Field(ge=1)
     unit_price: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
     weight: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=3)
+    bundle_size: int | None = Field(default=None, ge=2, le=2147483647, description="まとめの数（空はまとめ無し）")
+    sources: list[ItemSourceInput] = Field(default_factory=list, max_length=MAX_SOURCES_PER_ITEM, description="仕入元の控え")
 
 
 class QuoteCreate(BaseModel):
@@ -47,6 +51,7 @@ class QuoteCreate(BaseModel):
     shipping_carrier: str | None = Field(default=None, max_length=50)
     delivery_info: str | None = Field(default=None, max_length=5000)
     notes: str | None = Field(default=None, max_length=5000)
+    internal_note: str | None = Field(default=None, max_length=2000, description="備考（社内用）。お客様の用紙には載せない")
     validity_days: int = Field(default=30, ge=1, le=365)
     items: list[QuoteItemInput] = Field(min_length=1)
 
@@ -59,6 +64,7 @@ class QuoteUpdate(BaseModel):
     shipping_carrier: str | None = Field(default=None, max_length=50)
     delivery_info: str | None = Field(default=None, max_length=5000)
     notes: str | None = Field(default=None, max_length=5000)
+    internal_note: str | None = Field(default=None, max_length=2000, description="備考（社内用）。お客様の用紙には載せない")
 
 
 class QuoteItemResponse(BaseModel):
@@ -74,6 +80,8 @@ class QuoteItemResponse(BaseModel):
     weight: Decimal | None
     subtotal: Decimal
     sort_order: int
+    bundle_size: int | None = None
+    sources: list[ItemSourceResponse] = []
 
     model_config = {"from_attributes": True}
 
@@ -116,5 +124,10 @@ class QuoteResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class QuoteDetailResponse(QuoteResponse):
+class QuoteNoteResponse(QuoteResponse):
+    """社内用の備考つきの見積（詳細と更新の応答だけ。一覧には足さない）。"""
+    internal_note: str | None = None
+
+
+class QuoteDetailResponse(QuoteNoteResponse):
     items: list[QuoteItemResponse] = []
