@@ -56,16 +56,21 @@ const rows = [
   {
     ...base, id: 5, product_id: 77, product_code: "P-077", product_name_ja: "NAME-JA Blue", product_name_en: "Blue Box",
     physical_qty: 10, reserved_qty: 3, available_qty: 7, unit_price: "1200.00", condition: "Cond A", status: "active",
+    unit: "Box", bundle_size: 6,
   },
   {
     ...base, id: 4, product_id: 78, product_code: "P-078", product_name_ja: "NAME-JA Red", product_name_en: null,
     physical_qty: 2, reserved_qty: 0, available_qty: 2, unit_price: null, condition: "Old Cond", status: "sold_out",
+    unit: null, bundle_size: null,
   },
 ];
 
 const getSpy = () =>
   vi.spyOn(api, "get").mockImplementation(async (path: string) => {
     if (path === "/own-inventory/condition-options") return ["Cond A", "Cond B"] as never;
+    if (path === "/own-inventory/unit-options") {
+      return [{ value: "Box", label: "Box label" }, { value: "Case", label: "Case label" }] as never;
+    }
     if (path.startsWith("/products?")) return [{ id: 90, name_ja: "NAME-JA Green", name_en: "Green Box", product_code: "P-090" }] as never;
     if (path.startsWith("/own-inventory?")) return rows as never;
     return [] as never;
@@ -132,13 +137,14 @@ describe("OwnInventoryPage", () => {
     getSpy();
     view();
     const row = (await screen.findByText("Blue Box")).closest("tr") as HTMLElement;
-    for (const text of ["P-077", "Cond A", "10", "3", "7", "1,200", "Active"]) {
+    for (const text of ["P-077", "Cond A", "10", "3", "7", "1,200", "Active", "6"]) {
       expect(within(row).getByText(text)).toBeTruthy();
     }
-    // 英語名が無い行は日本語名
+    expect(await within(row).findByText("Box label")).toBeTruthy();
+    // 英語名が無い行は日本語名。単価・単位・セットの数が空の3つは "-"
     const second = screen.getByText("NAME-JA Red").closest("tr") as HTMLElement;
     expect(within(second).getByText("Sold out")).toBeTruthy();
-    expect(within(second).getByText("-")).toBeTruthy();
+    expect(within(second).getAllByText("-")).toHaveLength(3);
   });
 
   it("(3) shows the Japanese name in Japanese", async () => {
@@ -167,6 +173,9 @@ describe("OwnInventoryPage", () => {
     expect(get).toHaveBeenCalledWith(`/products?search=${encodeURIComponent("green & box")}&per_page=20`);
     fireEvent.click(screen.getByRole("option", { name: "Green Box (P-090)" }));
     fill("Condition", "Cond B");
+    await within(createDialog()).findByRole("option", { name: "Case label" });
+    fill("Unit", "Case");
+    fill("Set count", "3");
     fill("Physical Qty", "4");
     fill("Unit Price", "99.5");
     fill("Note (English)", "memo");
@@ -179,8 +188,35 @@ describe("OwnInventoryPage", () => {
     expect(post).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledWith("/own-inventory", {
       product_id: 90, physical_qty: 4, unit_price: "99.5", condition: "Cond B", status: "active",
-      note_ja: null, note_en: "memo",
+      unit: "Case", bundle_size: 3, note_ja: null, note_en: "memo",
     });
+  });
+
+  it("(4) does not post a set count below 2", async () => {
+    getSpy();
+    const post = vi.spyOn(api, "post").mockResolvedValue({} as never);
+    view();
+    await openCreate();
+    await searchProduct();
+    fireEvent.click(screen.getByRole("option", { name: "Green Box (P-090)" }));
+    fill("Condition", "Cond A");
+    fill("Set count", "1");
+    fireEvent.click(within(createDialog()).getByRole("button", { name: "Register" }));
+    expect(screen.getByText("Enter a whole number of 2 or more, or leave it blank")).toBeTruthy();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("(5) sends null when the unit and set count are cleared", async () => {
+    getSpy();
+    const patch = vi.spyOn(api, "patch").mockResolvedValue({} as never);
+    view();
+    const drawer = await openRow();
+    await within(drawer).findByRole("option", { name: "Box label" });
+    fill("Unit", "", drawer);
+    fill("Set count", "", drawer);
+    fireEvent.click(within(drawer).getByRole("button", { name: "Update" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    expect(patch).toHaveBeenCalledWith("/own-inventory/5", { unit: null, bundle_size: null });
   });
 
   it("(4) does not post without a selected product", async () => {

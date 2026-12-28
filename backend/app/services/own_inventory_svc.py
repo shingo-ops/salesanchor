@@ -31,16 +31,18 @@ _SELECT = """
            oi.physical_qty, oi.reserved_qty, oi.available_qty,
            oi.unit_price, oi.condition, oi.status,
            oi.note_ja, oi.note_en, oi.antique_ledger_id,
-           oi.created_at, oi.updated_at
+           oi.created_at, oi.updated_at, oi.unit, oi.bundle_size
     FROM own_inventory oi
     LEFT JOIN public.products prod ON prod.id = oi.product_id
 """
 
 CSV_COLUMNS = [
-    "product_id", "product_code", "product_name", "condition", "physical_qty",
-    "unit_price", "status", "note_ja", "note_en",
+    "product_id", "product_code", "product_name", "condition", "unit", "bundle_size",
+    "physical_qty", "unit_price", "status", "note_ja", "note_en",
 ]
-_REQUIRED_COLUMNS = [c for c in CSV_COLUMNS if c != "product_name"]
+# 単位とセットの数の列が無い古い表も読めるようにする
+_VARIANT_COLUMNS = ("unit", "bundle_size")
+_REQUIRED_COLUMNS = [c for c in CSV_COLUMNS if c not in ("product_name", *_VARIANT_COLUMNS)]
 MAX_CSV_BYTES = 2 * 1024 * 1024
 MAX_CSV_ROWS = 5000
 _STATUSES = ("active", "inactive", "sold_out")
@@ -101,7 +103,7 @@ async def lock_row(db: AsyncSession, tenant_id: int, own_inventory_id: int) -> d
     result = await db.execute(
         text(
             "SELECT id, tenant_id, product_id, physical_qty, reserved_qty, unit_price, condition,"
-            " status, note_ja, note_en, antique_ledger_id"
+            " status, note_ja, note_en, antique_ledger_id, unit, bundle_size"
             " FROM own_inventory WHERE id = :id AND tenant_id = :tenant_id FOR UPDATE"
         ),
         {"id": own_inventory_id, "tenant_id": tenant_id},
@@ -133,6 +135,25 @@ async def condition_options(db: AsyncSession, tenant_id: int) -> list[str]:
         {"tenant_id": tenant_id, "flag_single": FLAG_SINGLE_CANONICAL},
     )
     return [row[0] for row in result.fetchall()]
+
+
+async def unit_options(db: AsyncSession, tenant_id: int) -> list[dict[str, str]]:
+    """単位の選択肢。有効で、共用か自社のもの。同じ名前（canonical）は1つ。
+
+    呼び名は「自社の行 → 共用の行 → id の小さい順」の先頭の name_ja。空なら canonical。
+    """
+    result = await db.execute(
+        text(
+            "SELECT l.canonical,"
+            " (ARRAY_AGG(l.name_ja ORDER BY (l.tenant_id IS NULL), l.id))[1] AS name_ja"
+            " FROM public.line_units l"
+            " WHERE l.is_active = TRUE AND (l.tenant_id IS NULL OR l.tenant_id = :tenant_id)"
+            " GROUP BY l.canonical"
+            " ORDER BY MIN(l.id)"
+        ),
+        {"tenant_id": tenant_id},
+    )
+    return [{"value": row[0], "label": row[1] or row[0]} for row in result.fetchall()]
 
 
 # ── 整合性の誤りの見分け ────────────────────────────────────────────────────
@@ -173,6 +194,8 @@ async def export_csv(db: AsyncSession, tenant_id: int) -> bytes:
             escape_cell(row["product_code"] or ""),
             escape_cell(row["product_name_ja"] or ""),
             escape_cell(row["condition"] or ""),
+            escape_cell(row["unit"] or ""),
+            "" if row["bundle_size"] is None else str(row["bundle_size"]),
             row["physical_qty"],
             "" if row["unit_price"] is None else str(row["unit_price"]),
             row["status"],
@@ -287,18 +310,24 @@ async def _load_products(
     return by_id, by_code
 
 
-async def _load_existing(
-    db: AsyncSession, tenant_id: int, *, lock: bool
-) -> dict[tuple[int, str | None], dict[str, Any]]:
+_RowKey = tuple[int, str | None, str | None, int | None]
+
+
+async def _load_existing(db: AsyncSession, tenant_id: int, *, lock: bool) -> dict[_RowKey, dict[str, Any]]:
+    """既存の行を (商品, 状態, 単位, セットの数) で引けるようにする。"""
     suffix = " FOR UPDATE" if lock else ""
     result = await db.execute(
         text(
-            "SELECT id, product_id, physical_qty, reserved_qty, unit_price, condition, status, note_ja, note_en"
+            "SELECT id, product_id, physical_qty, reserved_qty, unit_price, condition, status, note_ja, note_en,"
+            " unit, bundle_size"
             f" FROM own_inventory WHERE tenant_id = :tenant_id ORDER BY id{suffix}"
         ),
         {"tenant_id": tenant_id},
     )
-    return {(row["product_id"], row["condition"]): dict(row) for row in result.mappings().all()}
+    return {
+        (row["product_id"], row["condition"], row["unit"], row["bundle_size"]): dict(row)
+        for row in result.mappings().all()
+    }
 
 
 def _same(old: dict[str, Any], new: dict[str, Any]) -> bool:
@@ -320,7 +349,13 @@ async def build_plan(db: AsyncSession, tenant_id: int, raw: bytes, *, lock: bool
         return plan
     by_id, by_code = await _load_products(db, rows)
     options = set(await condition_options(db, tenant_id))
-    seen: set[tuple[int, str]] = set()
+    units = {option["value"] for option in await unit_options(db, tenant_id)}
+    by_product_condition: dict[tuple[int, str | None], list[dict[str, Any]]] = {}
+    for old_row in existing.values():
+        by_product_condition.setdefault((old_row["product_id"], old_row["condition"]), []).append(old_row)
+    # 単位とセットの数の列がどちらも無い古い表は、商品と状態で突き合わせる
+    has_variant_columns = bool(rows) and any(column in rows[0][1] for column in _VARIANT_COLUMNS)
+    seen: set[tuple] = set()
 
     for number, cells in rows:
         errors: list[dict[str, Any]] = []
@@ -346,14 +381,35 @@ async def build_plan(db: AsyncSession, tenant_id: int, raw: bytes, *, lock: bool
 
         # 状態: 同じ商品・同じ名前の行があれば、正本から外れた名前でも受け付ける
         condition = unescape_cell(cells["condition"])
-        if (product_id, condition) not in existing:
+        if (product_id, condition) not in by_product_condition:
             condition = condition.strip()
         if not condition:
             errors.append(_error(number, "condition_required", "condition"))
         elif len(condition) > _CONDITION_MAX:
             errors.append(_error(number, "text_too_long", "condition", condition))
-        elif condition not in options and (product_id, condition) not in existing:
+        elif condition not in options and (product_id, condition) not in by_product_condition:
             errors.append(_error(number, "condition_unknown", "condition", condition))
+        same_product_condition = by_product_condition.get((product_id, condition), [])
+
+        # 単位: 空・空白だけは単位なし。既存の行にある値は、名簿から外れていても受け付ける
+        unit: str | None = unescape_cell(cells.get("unit", ""))
+        variant_ok = True
+        if not unit.strip():
+            unit = None
+        elif not any(row["unit"] == unit for row in same_product_condition):
+            unit = unit.strip()
+            if unit not in units:
+                errors.append(_error(number, "unit_unknown", "unit", unit))
+                variant_ok = False
+
+        # セットの数: 空は1つ売り。入れるなら2以上の整数
+        bundle_text = cells.get("bundle_size", "").strip()
+        bundle_size: int | None = None
+        if bundle_text:
+            bundle_size = _qty_cell(bundle_text)
+            if bundle_size is None or bundle_size < 2:
+                errors.append(_error(number, "bundle_size_invalid", "bundle_size", bundle_text))
+                variant_ok = False
 
         qty_text = cells["physical_qty"].strip()
         qty = _qty_cell(qty_text)
@@ -377,12 +433,21 @@ async def build_plan(db: AsyncSession, tenant_id: int, raw: bytes, *, lock: bool
             notes[column] = value or None
 
         old: dict[str, Any] | None = None
-        if product_id is not None and condition:
-            key = (product_id, condition)
+        if product_id is not None and condition and variant_ok:
+            if has_variant_columns:
+                key: tuple = (product_id, condition, unit, bundle_size)
+                old = existing.get(key)
+            else:
+                # 古い表: 同じ商品・状態の行が1件ならその行（単位・セットの数は残す）、2件以上は決められない
+                key = (product_id, condition)
+                if len(same_product_condition) > 1:
+                    errors.append(_error(number, "unit_column_required", "unit"))
+                elif same_product_condition:
+                    old = same_product_condition[0]
+                    unit, bundle_size = old["unit"], old["bundle_size"]
             if key in seen:
                 errors.append(_error(number, "duplicate_row", "condition", condition))
             seen.add(key)
-            old = existing.get(key)
             if old is not None and qty is not None and qty < old["reserved_qty"]:
                 errors.append(_error(number, "qty_below_reserved", "physical_qty", qty_text))
 
@@ -392,6 +457,8 @@ async def build_plan(db: AsyncSession, tenant_id: int, raw: bytes, *, lock: bool
         new = {
             "product_id": product_id,
             "condition": condition,
+            "unit": unit,
+            "bundle_size": bundle_size,
             "physical_qty": qty,
             "unit_price": price,
             "status": status_text,
@@ -404,5 +471,7 @@ async def build_plan(db: AsyncSession, tenant_id: int, raw: bytes, *, lock: bool
         else:
             plan.updates.append((old, new))
     # 同時の取り込みが一意の索引で互いに待ち合わないよう、追加の順番をそろえる
-    plan.inserts.sort(key=lambda new: (new["product_id"], new["condition"]))
+    plan.inserts.sort(
+        key=lambda new: (new["product_id"], new["condition"], new["unit"] or "", new["bundle_size"] or 0)
+    )
     return plan

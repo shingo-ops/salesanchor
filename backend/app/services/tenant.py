@@ -1225,11 +1225,15 @@ CREATE TABLE IF NOT EXISTS {schema}.own_inventory (
     antique_ledger_id INTEGER,
     created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     updated_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-    CONSTRAINT chk_reserved_le_physical CHECK (reserved_qty <= physical_qty)
+    unit              VARCHAR(50),
+    bundle_size       INTEGER,
+    CONSTRAINT chk_reserved_le_physical CHECK (reserved_qty <= physical_qty),
+    CONSTRAINT chk_own_inventory_bundle_size CHECK (bundle_size IS NULL OR bundle_size >= 2)
 );
--- 同じ商品・同じ状態は 1 行（migrations/20261223_143700_add_own_inventory_unique.sql と同じ索引）
+-- 同じ商品・状態・単位・セットの数は 1 行（migrations/20261223_143700_add_own_inventory_unique.sql と
+-- migrations/20261228_150000_add_own_inventory_unit_bundle.sql を当てた後と同じ索引）
 CREATE UNIQUE INDEX IF NOT EXISTS uq_own_inventory_product_condition
-    ON {schema}.own_inventory (tenant_id, product_id, condition) NULLS NOT DISTINCT;
+    ON {schema}.own_inventory (tenant_id, product_id, condition, unit, bundle_size) NULLS NOT DISTINCT;
 
 -- ADR-1061 2-2c1: 発行元の会社情報（国内用・海外用の 2 行まで）
 CREATE TABLE IF NOT EXISTS {schema}.tenant_issuer_profiles (

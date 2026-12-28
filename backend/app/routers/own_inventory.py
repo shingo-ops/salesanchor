@@ -6,6 +6,7 @@ from __future__ import annotations
 ADR SA-04/05: A在庫（テナント専用スキーマ）の管理エンドポイント。
   - GET    /own-inventory                    — 一覧（ページング・検索）
   - GET    /own-inventory/condition-options  — 状態の選択肢
+  - GET    /own-inventory/unit-options       — 単位の選択肢
   - GET    /own-inventory/export             — CSV 書き出し
   - POST   /own-inventory/import/preview     — CSV 取り込みの下見
   - POST   /own-inventory/import/commit      — CSV 取り込みの確定
@@ -23,6 +24,7 @@ ADR-072: db.commit() 直後に reset_tenant_context() 必須。
 変更履歴:
   2026-06-04: 初版作成（SA-Foundation PR#6）
   2026-12-23: 検索・商品名・削除・CSV の往復・重複の拒否を追加（own-inventory-menu 便1）
+  2026-12-28: 単位とセットの数を追加（inventory-collapse-same-item 便1）
 """
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
@@ -43,6 +45,7 @@ from app.schemas.own_inventory import (
     OwnInventoryImportPreview,
     OwnInventoryImportResult,
     OwnInventoryResponse,
+    OwnInventoryUnitOption,
     OwnInventoryUpdate,
     QtyRequest,
 )
@@ -58,7 +61,16 @@ router = APIRouter()
 
 _UPDATABLE = {
     "physical_qty", "unit_price", "condition", "status", "note_ja", "note_en", "antique_ledger_id",
+    "unit", "bundle_size",
 }
+
+
+async def _check_unit(db: AsyncSession, tenant_id: int, unit: str) -> None:
+    if unit not in {option["value"] for option in await svc.unit_options(db, tenant_id)}:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="own_inventory_unit_unknown",
+        )
 
 
 async def _raise_integrity(db: AsyncSession, tenant_id: int, exc: IntegrityError) -> None:
@@ -107,6 +119,19 @@ async def list_own_inventory_condition_options(
     current_user: User = Depends(get_current_user),
 ) -> list[str]:
     return await svc.condition_options(db, tenant_id)
+
+
+@router.get(
+    "/own-inventory/unit-options",
+    response_model=list[OwnInventoryUnitOption],
+    dependencies=[Depends(require_permission("products.view"))],
+)
+async def list_own_inventory_unit_options(
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+    current_user: User = Depends(get_current_user),
+) -> list[OwnInventoryUnitOption]:
+    return [OwnInventoryUnitOption(**option) for option in await svc.unit_options(db, tenant_id)]
 
 
 @router.get(
@@ -181,9 +206,10 @@ async def commit_own_inventory_import(
             inserted = await db.execute(
                 text(
                     "INSERT INTO own_inventory"
-                    " (tenant_id, product_id, physical_qty, unit_price, condition, status, note_ja, note_en)"
+                    " (tenant_id, product_id, physical_qty, unit_price, condition, status, note_ja, note_en,"
+                    "  unit, bundle_size)"
                     " VALUES (:tenant_id, :product_id, :physical_qty, :unit_price, :condition,"
-                    "         :status, :note_ja, :note_en)"
+                    "         :status, :note_ja, :note_en, :unit, :bundle_size)"
                     " RETURNING id"
                 ),
                 {"tenant_id": tenant_id, **new},
@@ -197,13 +223,19 @@ async def commit_own_inventory_import(
             await db.execute(
                 text(
                     "UPDATE own_inventory SET physical_qty = :physical_qty, unit_price = :unit_price,"
-                    " status = :status, note_ja = :note_ja, note_en = :note_en, updated_at = NOW()"
+                    " status = :status, note_ja = :note_ja, note_en = :note_en,"
+                    " unit = :unit, bundle_size = :bundle_size, updated_at = NOW()"
                     " WHERE id = :id AND tenant_id = :tenant_id"
                 ),
                 {
                     "id": old["id"],
                     "tenant_id": tenant_id,
-                    **{k: new[k] for k in ("physical_qty", "unit_price", "status", "note_ja", "note_en")},
+                    **{
+                        k: new[k]
+                        for k in (
+                            "physical_qty", "unit_price", "status", "note_ja", "note_en", "unit", "bundle_size",
+                        )
+                    },
                 },
             )
             await record_audit_log(
@@ -242,6 +274,8 @@ async def create_own_inventory(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="own_inventory_condition_unknown",
         )
+    if data.unit is not None:
+        await _check_unit(db, tenant_id, data.unit)
     if not await svc.product_is_visible(db, data.product_id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -253,9 +287,10 @@ async def create_own_inventory(
             text(
                 "INSERT INTO own_inventory"
                 " (tenant_id, product_id, physical_qty, reserved_qty,"
-                "  unit_price, condition, status, note_ja, note_en, antique_ledger_id)"
+                "  unit_price, condition, status, note_ja, note_en, antique_ledger_id, unit, bundle_size)"
                 " VALUES (:tenant_id, :product_id, :physical_qty, :reserved_qty,"
-                "         :unit_price, :condition, :status, :note_ja, :note_en, :antique_ledger_id)"
+                "         :unit_price, :condition, :status, :note_ja, :note_en, :antique_ledger_id,"
+                "         :unit, :bundle_size)"
                 " RETURNING id"
             ),
             {
@@ -269,6 +304,8 @@ async def create_own_inventory(
                 "note_ja": data.note_ja,
                 "note_en": data.note_en,
                 "antique_ledger_id": data.antique_ledger_id,
+                "unit": data.unit,
+                "bundle_size": data.bundle_size,
             },
         )
     except IntegrityError as exc:
@@ -348,6 +385,9 @@ async def update_own_inventory(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="own_inventory_condition_unknown",
             )
+    # 単位も変わるときだけ照合する
+    if update_data.get("unit") is not None and update_data["unit"] != old_row["unit"]:
+        await _check_unit(db, tenant_id, update_data["unit"])
     set_clauses = ", ".join(f"{k} = :{k}" for k in update_data)
     try:
         await db.execute(

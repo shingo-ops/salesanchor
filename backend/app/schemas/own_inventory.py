@@ -9,13 +9,14 @@ ADR SA-04/05: A在庫（テナント専用）の CRUD + 2段階引当 API スキ
   2026-06-04: 初版作成（SA-Foundation PR#6）
   2026-12-23: 商品名つきの応答・在庫数の置き換え・CSV 取り込みの応答を追加（own-inventory-menu 便1）
   2026-12-24: 在庫数の PATCH に開いた時の在庫数を必須化（own-inventory-stale-edit 便1）
+  2026-12-28: 単位とセットの数を追加（inventory-collapse-same-item 便1）
 """
 
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 _STATUS_VALUES = Literal["active", "inactive", "sold_out"]
 
@@ -25,6 +26,11 @@ PRICE_MAX = Decimal("9999999999999.99")
 
 # PATCH で明示の null を受けない項目
 _NOT_NULLABLE = ("physical_qty", "condition", "status")
+
+
+def _blank_to_none(value: object) -> object:
+    """単位の "" と空白だけは「単位なし」（NULL）にする。索引は NULL と "" を別の値と数えるため。"""
+    return None if isinstance(value, str) and not value.strip() else value
 
 
 class OwnInventoryCreate(BaseModel):
@@ -37,6 +43,10 @@ class OwnInventoryCreate(BaseModel):
     note_ja: str | None = Field(default=None, max_length=5000, description="メモ（日本語）")
     note_en: str | None = Field(default=None, max_length=5000, description="メモ（英語）")
     antique_ledger_id: int | None = Field(default=None, description="古物台帳の id")
+    unit: str | None = Field(default=None, max_length=50, description="単位の名前（単位マスタの canonical。空は単位なし）")
+    bundle_size: int | None = Field(default=None, ge=2, le=INT_MAX, description="セットの数（空は1つ売り）")
+
+    _unit_blank = field_validator("unit", mode="before")(_blank_to_none)
 
 
 class OwnInventoryUpdate(BaseModel):
@@ -50,6 +60,10 @@ class OwnInventoryUpdate(BaseModel):
     note_ja: str | None = Field(default=None, max_length=5000, description="メモ（日本語）")
     note_en: str | None = Field(default=None, max_length=5000, description="メモ（英語）")
     antique_ledger_id: int | None = Field(default=None, description="古物台帳の id")
+    unit: str | None = Field(default=None, max_length=50, description="単位の名前（null は単位なし）")
+    bundle_size: int | None = Field(default=None, ge=2, le=INT_MAX, description="セットの数（null は1つ売り）")
+
+    _unit_blank = field_validator("unit", mode="before")(_blank_to_none)
 
     @model_validator(mode="after")
     def _reject_explicit_null(self) -> "OwnInventoryUpdate":
@@ -79,8 +93,15 @@ class OwnInventoryResponse(BaseModel):
     antique_ledger_id: int | None = Field(description="古物台帳の id")
     created_at: datetime = Field(description="登録日時")
     updated_at: datetime = Field(description="更新日時")
+    unit: str | None = Field(description="単位の名前")
+    bundle_size: int | None = Field(description="セットの数（null は1つ売り）")
 
     model_config = {"from_attributes": True}
+
+
+class OwnInventoryUnitOption(BaseModel):
+    value: str = Field(description="単位の名前（保存する値）")
+    label: str = Field(description="画面に出す呼び名")
 
 
 class OwnInventoryImportError(BaseModel):
