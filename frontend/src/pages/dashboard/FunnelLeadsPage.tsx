@@ -114,7 +114,7 @@ export default function FunnelLeadsPage() {
                 padding: "var(--space-3) var(--space-4)",
                 borderRadius: "var(--radius-lg)",
                 background: "var(--bg-surface)",
-                border: "1px solid var(--border-subtle)",
+                border: "1px solid var(--border)",
               }}
             >
               <span style={{ color: "var(--text-secondary)", fontSize: "var(--font-sm)" }}>

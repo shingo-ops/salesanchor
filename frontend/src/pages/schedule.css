@@ -301,8 +301,8 @@
 .schedule-error {
   padding: var(--space-3);
   border-radius: var(--radius-md);
-  background: var(--error-bg);
-  color: var(--error-text);
+  background: var(--danger-bg);
+  color: var(--danger-text);
 }
 
 /* 金型の時間割・月の升目を、画面の残りの高さいっぱいに置く（G10・G13） */

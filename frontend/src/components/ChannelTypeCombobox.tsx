@@ -157,7 +157,7 @@ export function ChannelTypeCombobox({
             position: "absolute",
             zIndex: "var(--z-dropdown)",
             background: "var(--bg-surface)",
-            border: "1px solid var(--border-default)",
+            border: "1px solid var(--border)",
             borderRadius: "var(--radius-sm)",
             boxShadow: "var(--shadow-lg)",
             width: "100%",
@@ -194,7 +194,7 @@ export function ChannelTypeCombobox({
                   textAlign: "left",
                   padding: "var(--space-2) var(--space-3)",
                   border: 0,
-                  background: channel.platform === value ? "var(--bg-muted)" : "transparent",
+                  background: channel.platform === value ? "var(--bg-hover)" : "transparent",
                   color: "var(--text-primary)",
                   cursor: "pointer",
                 }}

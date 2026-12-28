@@ -63,19 +63,19 @@ export default function ContactChannelLinks({ contactId }: Props) {
               rel="noopener noreferrer"
               aria-label={t("contacts.channels.open_link") + ": " + link.label}
               title={link.notes ?? link.label}
-              style={{ fontSize: "var(--text-sm)" }}
+              style={{ fontSize: "var(--font-sm)" }}
             >
               {link.label}
             </a>
           ) : (
-            <span style={{ fontSize: "var(--text-sm)", color: "var(--text-muted)" }} title={link.notes ?? undefined}>
+            <span style={{ fontSize: "var(--font-sm)", color: "var(--text-muted)" }} title={link.notes ?? undefined}>
               {link.label}
             </span>
           )}
           {!link.is_verified && (
             <span
               style={{
-                fontSize: "var(--text-xs)",
+                fontSize: "var(--font-xs)",
                 padding: "1px 4px",
                 borderRadius: "var(--radius-sm)",
                 background: "var(--warning-bg)",
