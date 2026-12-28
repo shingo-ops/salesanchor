@@ -1201,8 +1201,7 @@
             "enum": [
               "translation",
               "secretary",
-              "secretary_voice",
-              "line_extraction"
+              "secretary_voice"
             ],
             "title": "Use Key",
             "type": "string"

@@ -123,7 +123,7 @@ describe("AiAccountsPage", () => {
   });
 
   const card = async (titleKey: string) =>
-    (await screen.findByText(titleKey)).closest("section") as HTMLElement;
+    (await screen.findByRole("region", { name: titleKey })) as HTMLElement;
   const NONE = { source: "none", hint: null, verified_at: null, updated_at: null };
   const WITH_OPENAI = { ...SHARED, openai: NONE };
 
@@ -189,7 +189,6 @@ describe("AiAccountsPage: AI の使い所の表", () => {
       choices: [choice("codex", "model-c"), choice("claude", "model-s"), choice("claude", "model-t", "not_ready")],
     }),
     use("secretary_voice", "google", null),
-    use("line_extraction", "gemini", "model-e", { uses_default: true }),
   ];
   const WITH_USES = { ...SHARED, uses: USES };
 
@@ -204,7 +203,7 @@ describe("AiAccountsPage: AI の使い所の表", () => {
   const saveButton = (dialog: HTMLElement) =>
     within(dialog).getByRole("button", { name: "aiAccounts.change" }) as HTMLButtonElement;
 
-  it("管理者: 4行を出し、変えられる2行だけに「変更」、変えられない行は理由の文", async () => {
+  it("管理者: 3行を出し、変えられる2行だけに「変更」、変えられない行は理由の文", async () => {
     vi.spyOn(api, "get").mockResolvedValue(WITH_USES);
     show();
     const translation = await row("aiAccounts.useTranslation");
@@ -222,11 +221,19 @@ describe("AiAccountsPage: AI の使い所の表", () => {
     expect(within(voice).getByText("aiAccounts.useVoiceFixed")).toBeTruthy();
     expect(within(voice).queryByRole("button")).toBeNull();
 
-    const extraction = await row("aiAccounts.useExtraction");
-    expect(within(extraction).getByText("aiAccounts.useExtractionFixed")).toBeTruthy();
-    expect(within(extraction).queryByRole("button")).toBeNull();
-    expect(within(extraction).queryByText("aiAccounts.usesDefault")).toBeNull();
+    // 見出しの行と使い所の3行
+    expect(screen.getAllByRole("row")).toHaveLength(4);
     expect(screen.queryByText("aiAccounts.translationNow")).toBeNull();
+  });
+
+  it("古いサーバーが解析の行を返しても、その行を出さず落ちない", async () => {
+    // 型の外の使い所（配備の途中の古いサーバー）
+    const old = use("line_extraction", "gemini", "model-e", { uses_default: true });
+    vi.spyOn(api, "get").mockResolvedValue({ ...SHARED, uses: [...USES, old] });
+    show();
+    expect(await row("aiAccounts.useVoice")).toBeTruthy();
+    expect(screen.getAllByRole("row")).toHaveLength(4);
+    expect(screen.queryByText("aiAccounts.providerGemini/model-e")).toBeNull();
   });
 
   it("権限なし: 「変更」を出さない", async () => {
