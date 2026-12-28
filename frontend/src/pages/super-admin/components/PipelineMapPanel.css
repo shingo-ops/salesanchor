@@ -30,7 +30,7 @@
   width: var(--size-proc-card-w);
   background: var(--bg-surface);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-sm);
   overflow: hidden;
   cursor: default;
   transition: var(--transition-fast);
@@ -132,7 +132,7 @@
   width: var(--size-proc-master-w);
   background: var(--bg-surface);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-sm);
   padding: var(--space-3);
   display: flex;
   flex-direction: column;
@@ -170,7 +170,7 @@
   width: var(--size-proc-master-w);
   background: var(--bg-surface);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-sm);
   padding: var(--space-4);
   display: flex;
   flex-direction: column;

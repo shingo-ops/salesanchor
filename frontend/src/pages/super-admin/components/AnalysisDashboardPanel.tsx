@@ -500,23 +500,24 @@ export function AnalysisDashboardPanel({ onNavigate }: AnalysisDashboardPanelPro
   return (
     <div className="analysis-dashboard">
       {/* タブナビゲーション */}
-      <div className="analysis-dashboard-nav">
-        <Tabs
-          items={tabItems}
-          activeKey={activeTab}
-          onChange={setActiveTab}
-          variant="underline"
-          size="md"
-        />
-        <div className="analysis-dashboard-period-selector" aria-label={t("analysisRules.dashboard.periodLabel")}>
-          <SelectControl
-            options={periodOptions}
-            size="sm"
-            value={String(trendDays)}
-            onChange={(e) => setTrendDays(Number(e.target.value))}
-          />
-        </div>
-      </div>
+      <Tabs
+        items={tabItems}
+        activeKey={activeTab}
+        onChange={setActiveTab}
+        variant="underline"
+        size="md"
+        className="analysis-dashboard-nav"
+        end={
+          <div className="analysis-dashboard-period-selector" aria-label={t("analysisRules.dashboard.periodLabel")}>
+            <SelectControl
+              options={periodOptions}
+              size="sm"
+              value={String(trendDays)}
+              onChange={(e) => setTrendDays(Number(e.target.value))}
+            />
+          </div>
+        }
+      />
 
       {/* ── Import Tab ───────────────────────────────────────────────────── */}
       {activeTab === "import" && (

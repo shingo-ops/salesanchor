@@ -142,7 +142,7 @@ export default function ExtractionPromptConfigTab() {
             padding: "var(--space-5)",
             border: "1px solid var(--border)",
             borderRadius: "var(--radius-md)",
-            background: "var(--surface)",
+            background: "var(--bg-surface)",
           }}
         >
           <div
@@ -158,7 +158,7 @@ export default function ExtractionPromptConfigTab() {
               style={{
                 margin: 0,
                 fontSize: "var(--font-lg)",
-                fontWeight: "var(--font-weight-semibold)",
+                fontWeight: "var(--font-weight-semi)",
                 color: "var(--text-primary)",
               }}
             >
@@ -169,7 +169,7 @@ export default function ExtractionPromptConfigTab() {
                 style={{
                   fontSize: "var(--font-xs)",
                   color: "var(--text-muted)",
-                  background: "var(--surface-alt)",
+                  background: "var(--bg-subtle)",
                   padding: "2px var(--space-2)",
                   borderRadius: "var(--radius-sm)",
                 }}

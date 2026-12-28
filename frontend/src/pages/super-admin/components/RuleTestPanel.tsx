@@ -358,7 +358,7 @@ export function RuleTestPanel() {
             marginBottom: "var(--space-3)",
           }}
         >
-          <h3 style={{ fontSize: "var(--font-md)", fontWeight: "var(--font-semibold)", margin: 0 }}>
+          <h3 style={{ fontSize: "var(--font-md)", fontWeight: "var(--font-weight-semi)", margin: 0 }}>
             {t(`${f}.casesTitle`)}
           </h3>
           <div style={{ display: "flex", gap: "var(--space-2)" }}>
@@ -402,7 +402,7 @@ export function RuleTestPanel() {
               marginBottom: "var(--space-3)",
             }}
           >
-            <h3 style={{ fontSize: "var(--font-md)", fontWeight: "var(--font-semibold)", margin: 0 }}>
+            <h3 style={{ fontSize: "var(--font-md)", fontWeight: "var(--font-weight-semi)", margin: 0 }}>
               {t(`${f}.resultsTitle`)}
             </h3>
             <GateBadge state={latestRun.state} />
