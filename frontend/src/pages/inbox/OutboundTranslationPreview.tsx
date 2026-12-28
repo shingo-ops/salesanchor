@@ -15,6 +15,7 @@ import type { OutboundPreviewResponse } from "../../lib/messages";
 import { confirmOutboundDraft, requestOutboundPreview } from "../../lib/messages";
 import { TextareaControl } from "../../components/Textarea";
 import { Button } from "../../components/Button";
+import { Modal } from "../../components/Modal";
 import { getTranslationErrorKey } from "./translationError";
 
 interface Props {
@@ -80,109 +81,101 @@ export function OutboundTranslationPreview({
   }, [preview, editedText, onConfirmedSend, t]);
 
   return (
-    <div className="outbound-translation-overlay" role="dialog" aria-modal="true">
-      <div className="outbound-translation-modal">
-        <div className="outbound-translation-header">
-          <span className="outbound-translation-title">{t("translation.outbound.title")}</span>
-          <button
-            type="button"
-            className="outbound-translation-close"
-            onClick={onClose}
-            aria-label={t("common.close")}
-          >
-            ×
-          </button>
-        </div>
-
-        {/* 原文（日本語下書き） */}
-        <div className="outbound-translation-section">
-          <div className="outbound-translation-label">{t("translation.outbound.originalLabel")}</div>
-          <div className="outbound-translation-original">{draftText}</div>
-        </div>
-
-        {/* 生成中ローディング表示（useEffectで自動実行） */}
-        {!preview && loading && (
-          <div className="outbound-translation-generating" aria-live="polite">
-            {t("translation.outbound.generating")}
-          </div>
-        )}
-
-        {/* エラー */}
-        {error && (
-          <div className="outbound-translation-error" role="alert">
-            {error}
-          </div>
-        )}
-
-        {/* 下訳プレビュー */}
-        {preview && (
-          <>
-            <div className="outbound-translation-section">
-              <div className="outbound-translation-label">
-                {t("translation.outbound.draftLabel")}
-                {preview.is_low_confidence && (
-                  <span className="outbound-translation-low-conf-badge">
-                    {t("translation.outbound.lowConfidence")}
-                  </span>
-                )}
-              </div>
-
-              {/* 低確信度フラグ一覧 */}
-              {preview.flagged_terms.length > 0 && (
-                <div className="outbound-translation-flags">
-                  <div className="outbound-translation-flags-title">
-                    {t("translation.outbound.flaggedTermsTitle")}
-                  </div>
-                  {preview.flagged_terms.map((ft, i) => (
-                    <div key={i} className="outbound-translation-flag-item">
-                      <span className="outbound-translation-flag-term">「{ft.term}」</span>
-                      {ft.reason && (
-                        <span className="outbound-translation-flag-reason">— {ft.reason}</span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* 編集可能テキストエリア */}
-              <TextareaControl
-                value={editedText}
-                onChange={(e) => setEditedText(e.target.value)}
-                rows={4}
-                disabled={confirming}
-                aria-label={t("translation.outbound.editAriaLabel")}
-              />
-              <div className="outbound-translation-meta">
-                {t("translation.outbound.modelLabel")}: {preview.model}
-                {" · "}
-                {t("translation.outbound.confidenceLabel")}: {Math.round(preview.confidence * 100)}%
-              </div>
-            </div>
-
-            {/* アクションボタン */}
-            <div className="outbound-translation-actions">
-              <button
-                type="button"
-                className="outbound-translation-back-btn"
-                onClick={onClose}
-                disabled={confirming}
-              >
-                {t("translation.outbound.back")}
-              </button>
-              <Button
-                type="button"
-                variant="primary"
-                size="md"
-                loading={confirming}
-                onClick={handleConfirmSend}
-                disabled={confirming || !editedText.trim()}
-              >
-                {t("translation.outbound.confirmSend")}
-              </Button>
-            </div>
-          </>
-        )}
+    <Modal
+      open
+      onClose={onClose}
+      title={t("translation.outbound.title")}
+      size="md"
+      dismissOnOverlay={false}
+    >
+      {/* 原文（日本語下書き） */}
+      <div className="outbound-translation-section">
+        <div className="outbound-translation-label">{t("translation.outbound.originalLabel")}</div>
+        <div className="outbound-translation-original">{draftText}</div>
       </div>
-    </div>
+
+      {/* 生成中ローディング表示（useEffectで自動実行） */}
+      {!preview && loading && (
+        <div className="outbound-translation-generating" aria-live="polite">
+          {t("translation.outbound.generating")}
+        </div>
+      )}
+
+      {/* エラー */}
+      {error && (
+        <div className="outbound-translation-error" role="alert">
+          {error}
+        </div>
+      )}
+
+      {/* 下訳プレビュー */}
+      {preview && (
+        <>
+          <div className="outbound-translation-section">
+            <div className="outbound-translation-label">
+              {t("translation.outbound.draftLabel")}
+              {preview.is_low_confidence && (
+                <span className="outbound-translation-low-conf-badge">
+                  {t("translation.outbound.lowConfidence")}
+                </span>
+              )}
+            </div>
+
+            {/* 低確信度フラグ一覧 */}
+            {preview.flagged_terms.length > 0 && (
+              <div className="outbound-translation-flags">
+                <div className="outbound-translation-flags-title">
+                  {t("translation.outbound.flaggedTermsTitle")}
+                </div>
+                {preview.flagged_terms.map((ft, i) => (
+                  <div key={i} className="outbound-translation-flag-item">
+                    <span className="outbound-translation-flag-term">「{ft.term}」</span>
+                    {ft.reason && (
+                      <span className="outbound-translation-flag-reason">— {ft.reason}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* 編集可能テキストエリア */}
+            <TextareaControl
+              value={editedText}
+              onChange={(e) => setEditedText(e.target.value)}
+              rows={4}
+              disabled={confirming}
+              aria-label={t("translation.outbound.editAriaLabel")}
+            />
+            <div className="outbound-translation-meta">
+              {t("translation.outbound.modelLabel")}: {preview.model}
+              {" · "}
+              {t("translation.outbound.confidenceLabel")}: {Math.round(preview.confidence * 100)}%
+            </div>
+          </div>
+
+          {/* アクションボタン */}
+          <div className="outbound-translation-actions">
+            <button
+              type="button"
+              className="outbound-translation-back-btn"
+              onClick={onClose}
+              disabled={confirming}
+            >
+              {t("translation.outbound.back")}
+            </button>
+            <Button
+              type="button"
+              variant="primary"
+              size="md"
+              loading={confirming}
+              onClick={handleConfirmSend}
+              disabled={confirming || !editedText.trim()}
+            >
+              {t("translation.outbound.confirmSend")}
+            </Button>
+          </div>
+        </>
+      )}
+    </Modal>
   );
 }
