@@ -147,7 +147,7 @@ design §1-3 の 5. の 1.〜10.（第 7 版の形）を、そのとおりに 1 
 - 指紋: `docker compose config --hash promtail 2>/dev/null | awk '{print $2}'`。空なら「指紋を読めない」として作り直しに数えず、記録に出す（この 1 点は design に無く、Opus の決定。作り直しは控えの読み直しを起こすので、分からないときは作り直さない側に倒す）。
 - 控えの数え方は `grep -cE '^[[:space:]]*(\?[[:space:]]+)?/var/'`（根拠の節の実物。1 行以上で合格）。行の数の比べは `wc -l`。
 - 6. の引っ越しの写しは `docker run --rm -i -v salesanchor-promtail-positions:/var/lib/promtail --entrypoint sh <像> -c 'cat > /var/lib/promtail/positions.yaml'` に一時ファイルを標準入力で渡し、続けて同じ形で `wc -l < /var/lib/promtail/positions.yaml` を読んで比べる。
-- 7. と 9. の「入れ物の中の設定の sha256」は、`docker cp <入れ物>:/etc/promtail/config.yml <一時ファイル>` で写してから手元で `sha256sum` を取る（止まった入れ物にも使えるため。`docker exec` は使わない）。
+- 7. と 9. の「入れ物の中の設定の sha256」は、動いている入れ物に `docker exec "${CID}" cat /etc/promtail/config.yml` で読んでから手元で `sha256sum` を取る（直し1。1つのファイルの取り付けでは、手元のファイルが置き換わると `docker cp` は手元の新しい中身を返し、入れ物の中は古い中身のまま。実装役が Docker 29.10.2 で実測。動いていない入れ物は 7. で作り直しに決まるので読まない。読めなければ作り直しの理由に数える）。
 - 9. の行の数: `curl -s --max-time 30 -G "${PROMTAIL_APPLY_LOKI_URL}/loki/api/v1/query" --data-urlencode 'query=sum(count_over_time({job=~".+"}[<秒>s]))'` を `python3 -c` で読み、`"result":[]` は 0 行。答えが読めない・curl が失敗は「問い合わせの失敗」。
 - 10. の伏せ字の段の数えは design §1-3 の 5. の 10. (ア) の `awk` の決まり（`^[ \t]*-[ \t]*replace:`・`- job_name:` で係を切り替え・控えに無い係は 0 本）。
 - 最後の行に結果を 1 行出す: `PROMTAIL_APPLY_RESULT=<ok|failed> recreated=<0|1> migrated=<0|1> restored=<0|1>`。
