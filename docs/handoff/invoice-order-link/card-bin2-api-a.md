@@ -18,6 +18,13 @@ mode: handoff
 
 「作業場所」は、依頼文の手順で作った場所のフルパスに置き換える。行番号は `c9ae7b4c9` のもの。ずれは関数名で探し、記録して続ける。
 
+## 0. 続きから始める（2026-12-29）
+
+- §2-1〜§2-4 の部品と受け口は `ff75db07ace12393197b3d82eb68a47a500de232` で push 済み。Opus が設計と照合し、食い違いは無かった。作り直さない。
+- 残り: 移行を足す土台の直し、試験 (a)〜(g)、手順3以降の全部。
+- 前の担当の質問への答え（Opus の設計判断）: 試験の土台 `backend/tests/test_item_candidates_pg.py` に移行を足してよい。範囲は §1 の表のとおり。
+- 試験 (a)〜(g) で `ff75db07a` の部品に誤りが見つかったら、設計に合わせて直し、報告に書く。
+
 ## 1. 直してよいファイル（これ以外は触らない）
 
 | ファイル | すること |
@@ -39,6 +46,7 @@ mode: handoff
 | `frontend/src/lib/apiErrorReason.ts`・`frontend/src/lib/apiErrorReason.test.ts`・`frontend/src/locales/ja.json`・`frontend/src/locales/en.json` | 理由コードの文だけ |
 | `scripts/qa/cleanup-smoke-data.sh` | 見本を消す順（返品→割り当て→注文→請求書→見積→在庫） |
 | `backend/tests/test_order_flow_pg.py`・`backend/tests/test_order_flow_entrypoints.py`（新規） | §3 の試験 |
+| `backend/tests/test_item_candidates_pg.py` と、同じ移行の不足で落ちる今の試験の土台 | 土台が流す移行の一覧に `20261229_110000_add_order_item_allocations.sql` と、要れば `20261229_120000_add_orders_trouble_reason.sql` を足す分だけ。試験の判定は変えない |
 | `backend/tests/conftest.py` | SQLite の表に、足りない列と表を足す分だけ |
 | `backend/tests/test_api_error_reason_sync.py`・`backend/tests/test_shared_db_cleanup_lock_guard.py`・`backend/tests/test_realtime_topics.py` | 新しい理由コード・後片付け・受け口の登録の分だけ |
 | 閉じた受け口を使っている今の試験（`test_orders.py`・`test_order_items_ben2.py`・`test_order_purchase_details.py`・`test_order_shipping_details.py`・`test_order_financials.py`・`test_order_commissions.py`・`test_invoices.py`・`test_analytics.py`・`test_dashboard.py`・`test_customer_conversion.py`・`test_customer_conversion_pg.py`・`test_get_access_audit.py`・`test_security.py`・`test_txn_backbone_constraints.py`・`helpers_txn.py`・`test_own_inventory` で始まるもの） | 注文を受け口で作っていた準備を、行を直接入れる形に替える。確かめている中身は減らさない |
