@@ -6637,10 +6637,15 @@
     "noRulesLinked": "Not configured",
     "shipFormat": "Ship timing format",
     "shipFormatHelper": "How ship timing is written for pre-order items (e.g. N days before release)",
-    "layoutRules": "Layout rules (new pipeline only)",
-    "layoutRulesHelper": "Describe how each instruction step applies to this supplier. Not used by the current production extraction.",
-    "hardCases": "Hard cases (new pipeline only)",
-    "hardCasesHelper": "Original text and expected output for cases that were actually misread. Not used by the current production extraction."
+    "layoutRules": "Layout rules",
+    "layoutRulesHelper": "Describe how each instruction step applies to this supplier.",
+    "hardCases": "Hard cases",
+    "hardCasesHelper": "Original text and expected output for cases that were actually misread.",
+    "usage": {
+      "prompt": "Used as instructions for the AI in the current analysis.",
+      "check": "Not sent to the AI. Used to check that the extracted price and quantity match the original text. Works only when both price and quantity are included.",
+      "unused": "Not used in the current analysis."
+    }
   },
   "needsReview": {
     "title": "Needs Review",

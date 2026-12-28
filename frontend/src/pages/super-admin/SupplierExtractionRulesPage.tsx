@@ -30,20 +30,7 @@ import type { components } from "../../api/generated/schema";
 
 type SupplierOverviewItem = components["schemas"]["SupplierExtractionOverviewItem"];
 
-interface SupplierExtractionDetail {
-  supplier_id: number;
-  extraction_price_format: string | null;
-  extraction_qty_format: string | null;
-  extraction_order_pattern: string | null;
-  extraction_default_unit: string | null;
-  extraction_state_format: string | null;
-  extraction_notes: string | null;
-  extraction_example_text: string | null;
-  extraction_ship_format: string | null;
-  extraction_layout_rules: string | null;
-  extraction_hard_cases: string | null;
-  latest_raw_text: string | null;
-}
+type SupplierExtractionDetail = components["schemas"]["SupplierExtractionRulesResponse"];
 
 interface KnowledgeRule {
   id: number;
@@ -515,6 +502,16 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
   ];
 
   // ---------------------------------------------------------------------------
+  // 欄の説明: 今の解析での働き（API の rule_usage）を先頭に足す
+  // ---------------------------------------------------------------------------
+
+  const usageHelper = (ruleKey: string, baseHelper?: string): string | undefined => {
+    const usage = detail?.rule_usage?.[ruleKey];
+    const parts = [usage ? t(`supplierExtractionRules.usage.${usage}`) : "", baseHelper ?? ""].filter(Boolean);
+    return parts.length > 0 ? parts.join(" ") : undefined;
+  };
+
+  // ---------------------------------------------------------------------------
   // 詳細ビューのコンテンツ
   // ---------------------------------------------------------------------------
 
@@ -585,6 +582,9 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
               <label style={{ display: "block", fontSize: "var(--font-sm)", fontWeight: 600, marginBottom: "var(--space-2)" }}>
                 {t("supplierExtractionRules.formatBuilder")}
               </label>
+              <div style={{ fontSize: "var(--font-xs)", color: "var(--text-secondary)", marginBottom: "var(--space-2)" }}>
+                {usageHelper("extraction_order_pattern")}
+              </div>
 
               {/* トークン行 */}
               <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)", alignItems: "center", marginBottom: "var(--space-2)" }}>
@@ -656,7 +656,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
                       {t(`supplierExtractionRules.${labelKey}`)}
                     </div>
                     <div style={{ fontSize: "var(--font-xs)", color: "var(--text-secondary)", marginBottom: "var(--space-2)" }}>
-                      {t(`supplierExtractionRules.${helperKey}`)}
+                      {usageHelper(category, t(`supplierExtractionRules.${helperKey}`))}
                     </div>
 
                     {/* リンク済みバッジ */}
@@ -779,6 +779,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
 
             <Textarea
               label={t("supplierExtractionRules.extractionInstruction")}
+              helperText={usageHelper("extraction_notes")}
               value={form.extraction_notes}
               onChange={(e) =>
                 setForm((prev) => ({ ...prev, extraction_notes: e.target.value }))
@@ -790,6 +791,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
 
             <Textarea
               label={t("supplierExtractionRules.exampleText")}
+              helperText={usageHelper("extraction_example_text")}
               value={form.extraction_example_text}
               onChange={(e) =>
                 setForm((prev) => ({ ...prev, extraction_example_text: e.target.value }))
@@ -801,7 +803,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
 
             <Textarea
               label={t("supplierExtractionRules.shipFormat")}
-              helperText={t("supplierExtractionRules.shipFormatHelper")}
+              helperText={usageHelper("extraction_ship_format", t("supplierExtractionRules.shipFormatHelper"))}
               value={form.extraction_ship_format}
               onChange={(e) =>
                 setForm((prev) => ({ ...prev, extraction_ship_format: e.target.value }))
@@ -812,7 +814,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
 
             <Textarea
               label={t("supplierExtractionRules.layoutRules")}
-              helperText={t("supplierExtractionRules.layoutRulesHelper")}
+              helperText={usageHelper("extraction_layout_rules", t("supplierExtractionRules.layoutRulesHelper"))}
               value={form.extraction_layout_rules}
               onChange={(e) =>
                 setForm((prev) => ({ ...prev, extraction_layout_rules: e.target.value }))
@@ -823,7 +825,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
 
             <Textarea
               label={t("supplierExtractionRules.hardCases")}
-              helperText={t("supplierExtractionRules.hardCasesHelper")}
+              helperText={usageHelper("extraction_hard_cases", t("supplierExtractionRules.hardCasesHelper"))}
               value={form.extraction_hard_cases}
               onChange={(e) =>
                 setForm((prev) => ({ ...prev, extraction_hard_cases: e.target.value }))
@@ -845,7 +847,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
               <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)", paddingTop: "var(--space-3)" }}>
                 <TextField
                   label={t("supplierExtractionRules.priceFormat")}
-                  helperText={t("supplierExtractionRules.priceFormatHelper")}
+                  helperText={usageHelper("extraction_price_format", t("supplierExtractionRules.priceFormatHelper"))}
                   value={form.extraction_price_format}
                   onChange={(e) =>
                     setForm((prev) => ({ ...prev, extraction_price_format: e.target.value }))
@@ -855,7 +857,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
 
                 <TextField
                   label={t("supplierExtractionRules.qtyFormat")}
-                  helperText={t("supplierExtractionRules.qtyFormatHelper")}
+                  helperText={usageHelper("extraction_qty_format", t("supplierExtractionRules.qtyFormatHelper"))}
                   value={form.extraction_qty_format}
                   onChange={(e) =>
                     setForm((prev) => ({ ...prev, extraction_qty_format: e.target.value }))
@@ -879,7 +881,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
 
                 <TextField
                   label={t("supplierExtractionRules.defaultUnit")}
-                  helperText={t("supplierExtractionRules.defaultUnitHelper")}
+                  helperText={usageHelper("extraction_default_unit", t("supplierExtractionRules.defaultUnitHelper"))}
                   value={form.extraction_default_unit}
                   onChange={(e) =>
                     setForm((prev) => ({ ...prev, extraction_default_unit: e.target.value }))
@@ -889,7 +891,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
 
                 <TextField
                   label={t("supplierExtractionRules.stateFormat")}
-                  helperText={t("supplierExtractionRules.stateFormatHelper")}
+                  helperText={usageHelper("extraction_state_format", t("supplierExtractionRules.stateFormatHelper"))}
                   value={form.extraction_state_format}
                   onChange={(e) =>
                     setForm((prev) => ({ ...prev, extraction_state_format: e.target.value }))

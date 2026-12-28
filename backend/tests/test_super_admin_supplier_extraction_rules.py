@@ -16,6 +16,7 @@ from app.schemas.central_masters import (
     SupplierExtractionRulesResponse,
     SupplierExtractionRulesUpdate,
 )
+from app.services.supplier_rule_usage import RULE_USAGE
 
 
 @pytest.fixture(autouse=True)
@@ -120,3 +121,12 @@ def test_schemas_default_to_none_for_new_columns():
     assert update.extraction_layout_rules is None and update.extraction_hard_cases is None
     resp = SupplierExtractionRulesResponse(supplier_id=1)
     assert resp.extraction_layout_rules is None and resp.extraction_hard_cases is None
+
+
+@pytest.mark.asyncio
+async def test_get_and_patch_return_rule_usage():
+    got = await router.get_supplier_extraction_rules(5, _db(_result(_row()), _result(None)))
+    patched = await router.update_supplier_extraction_rules(
+        5, SupplierExtractionRulesUpdate(extraction_hard_cases="H"), _db(_result(_row(extraction_hard_cases="H")))
+    )
+    assert got.rule_usage == RULE_USAGE and patched.rule_usage == RULE_USAGE
