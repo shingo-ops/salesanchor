@@ -6,7 +6,7 @@
  *   2026-04-17: 初版作成（Phase 2）
  */
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { api } from "../../lib/api";
@@ -20,6 +20,19 @@ import { Button } from "../../components/Button";
 import { ButtonLink } from "../../components/ButtonLink";
 import { TextFieldControl } from "../../components/TextField";
 import { LoadingBlock, Spinner } from "../../components/loading";
+import { Modal } from "../../components/Modal";
+import { Stack } from "../../components/Stack";
+import { Textarea } from "../../components/Textarea";
+import {
+  CandidateControls,
+  LineItemSources,
+  StoredSourceList,
+  lineSourceFromStored,
+  type StoredSource,
+} from "../quote-create/LineItemSources";
+import { emptyRow, sourcesBlocked, toSourceInputs } from "../quote-create/lineItems";
+import type { LineItem } from "../quote-create/quoteDraft";
+import { useItemCandidates } from "../quote-create/useItemCandidates";
 import { InvoicePaymentPicker } from "./InvoicePaymentPicker";
 
 interface InvoiceItem {
@@ -32,6 +45,9 @@ interface InvoiceItem {
   unit_price: number;
   weight: number | null;
   subtotal: number;
+  product_id?: number | null;
+  bundle_size?: number | null;
+  sources?: StoredSource[];
 }
 
 interface AddressSnapshot {
@@ -82,6 +98,7 @@ interface InvoiceDetail {
   voided_at: string | null;
   void_reason: string | null;
   notes: string | null;
+  internal_note?: string | null;
   created_at: string;
   items: InvoiceItem[];
   // C-6: スナップショット列
@@ -109,6 +126,59 @@ interface PaypalDispute {
   updated_at: string | null;
 }
 
+/** 下書きの商品行の仕入元を選び直す（D22）。お客様への単価は変えない */
+function SourceReselectModal({ invoiceId, item, onClose, onSaved }: { invoiceId: string; item: InvoiceItem; onClose: () => void; onSaved: () => void }) {
+  const { t } = useTranslation();
+  const candidates = useItemCandidates();
+  const [row, setRow] = useState<LineItem>(() => ({
+    ...emptyRow(),
+    product_id: item.product_id ?? null,
+    product_name: item.product_name,
+    condition: item.condition,
+    unit: item.unit,
+    bundle_size: item.bundle_size ?? null,
+    quantity: item.quantity,
+    sources: (item.sources ?? []).map(lineSourceFromStored),
+  }));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const save = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      await api.put(`/invoices/${invoiceId}/items/${item.id}/sources`, { sources: toSourceInputs(row.sources ?? []) });
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t("common.saveError"));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={t("itemSources.reselect")}
+      size="lg"
+      footer={
+        <>
+          <Button type="button" variant="secondary" size="md" onClick={onClose}>{t("common.cancel")}</Button>
+          <Button type="button" variant="primary" size="md" loading={saving} disabled={saving || sourcesBlocked(row)} onClick={() => void save()} data-testid="item-sources-save">{t("common.save")}</Button>
+        </>
+      }
+    >
+      <Stack direction="column" gap="3">
+        <span>{item.product_name}</span>
+        <span>{t("itemSources.priceUnchanged")}</span>
+        <CandidateControls candidates={candidates} disabled={saving} />
+        <LineItemSources row={row} index={0} candidates={candidates} onChange={setRow} disabled={saving} />
+        {error !== "" && <div className="error-message">{error}</div>}
+      </Stack>
+    </Modal>
+  );
+}
+
 /** ブラウザのローカル今日を "YYYY-MM-DD" で返す（入金日 input の max 用）。 */
 function localTodayString(): string {
   const d = new Date();
@@ -132,6 +202,9 @@ export default function InvoiceDetailPage() {
   const [voidReason, setVoidReason] = useState("");
   const [showVoidForm, setShowVoidForm] = useState(false);
   const [paymentDate, setPaymentDate] = useState<string>("");
+  const [reselect, setReselect] = useState<InvoiceItem | null>(null);
+  // 社内用の備考の下書き（null は直していない）
+  const [noteDraft, setNoteDraft] = useState<string | null>(null);
   // design-pdf D5: 読んでいる間のボタン（"pdf" | "copy"）。空なら読んでいない
   const [pdfSaving, setPdfSaving] = useState<"" | "pdf" | "copy">("");
 
@@ -145,6 +218,17 @@ export default function InvoiceDetailPage() {
       load();
     } catch (e) {
       setError(e instanceof Error ? e.message : t("common.operationError"));
+    }
+  };
+
+  const saveNote = async () => {
+    if (noteDraft === null) return;
+    try {
+      await api.patch(`/invoices/${id}`, { internal_note: noteDraft || null });
+      setNoteDraft(null);
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t("common.saveError"));
     }
   };
 
@@ -208,6 +292,9 @@ export default function InvoiceDetailPage() {
 
   // 総重量 = Σ(数量 × 行重量)。
   const invoiceTotalWeight = invoice.items.reduce((s, it) => s + it.quantity * (it.weight ?? 0), 0);
+
+  const canEditNote = invoice.status === "draft" && hasPermission("invoices.update");
+  const canReselect = invoice.status === "draft" && hasPermission("invoices.create");
 
   return (
     <PageLayout
@@ -327,6 +414,25 @@ export default function InvoiceDetailPage() {
           <div><strong>{t("invoices.erpKeyLabel")}</strong> <span className="mono">{invoice.erp_key || "-"}</span></div>
           {invoice.void_reason && <div style={{ gridColumn: "1 / -1" }}><strong>{t("invoices.voidReasonLabel")}:</strong> {invoice.void_reason}</div>}
           {invoice.notes && <div style={{ gridColumn: "1 / -1" }}><strong>{t("common.notes")}:</strong> {invoice.notes}</div>}
+          {canEditNote ? (
+            <div style={{ gridColumn: "1 / -1" }}>
+              <Stack direction="column" gap="2">
+                <Textarea
+                  label={t("invoices.internalNote")}
+                  maxLength={2000}
+                  value={noteDraft ?? invoice.internal_note ?? ""}
+                  onChange={(e) => setNoteDraft(e.target.value)}
+                  data-testid="invoice-detail-internal-note"
+                  fullWidth
+                />
+                <div>
+                  <Button type="button" variant="secondary" size="sm" disabled={noteDraft === null} onClick={() => void saveNote()} data-testid="invoice-detail-internal-note-save">{t("common.save")}</Button>
+                </div>
+              </Stack>
+            </div>
+          ) : (
+            <div style={{ gridColumn: "1 / -1" }}><strong>{t("invoices.internalNote")}:</strong> {invoice.internal_note || "-"}</div>
+          )}
           {invoice.status === "draft" && hasPermission("invoices.create") && hasPermission("invoices.update") && (
             <div style={{ gridColumn: "1 / -1" }} data-testid="invoice-detail-payment-picker">
               <InvoicePaymentPicker invoiceId={String(invoice.id)} currency={invoice.currency} onSaved={load} />
@@ -352,7 +458,8 @@ export default function InvoiceDetailPage() {
         </thead>
         <tbody>
           {invoice.items.map((item) => (
-            <tr key={item.id}>
+            <Fragment key={item.id}>
+            <tr>
               <td>
                 {/* 英語タイトルをメイン(太字)、日本語を参考表示。英語が無ければ日本語のみ。 */}
                 {item.name_en ? (
@@ -371,6 +478,19 @@ export default function InvoiceDetailPage() {
               <td>{item.weight != null ? `${item.weight}kg` : "-"}</td>
               <td style={{ fontWeight: "var(--font-weight-semi)" }}>{fmt(item.subtotal)}</td>
             </tr>
+            <tr data-testid={`invoice-item-sources-${item.id}`}>
+              <td colSpan={7}>
+                <Stack direction="column" gap="2">
+                  <StoredSourceList sources={item.sources ?? []} condition={item.condition} unit={item.unit} />
+                  {canReselect && item.product_id != null && item.condition !== null && (
+                    <div>
+                      <Button type="button" variant="secondary" size="sm" onClick={() => setReselect(item)} data-testid={`invoice-item-reselect-${item.id}`}>{t("itemSources.reselect")}</Button>
+                    </div>
+                  )}
+                </Stack>
+              </td>
+            </tr>
+            </Fragment>
           ))}
         </tbody>
         <tfoot>
@@ -384,6 +504,14 @@ export default function InvoiceDetailPage() {
           {invoice.amount_usd != null && <tr><td colSpan={6} style={{ textAlign: "right", color: "var(--text-muted)" }}>{t("invoices.usdConvert")}</td><td style={{ color: "var(--text-muted)" }}>${invoice.amount_usd.toLocaleString()}</td></tr>}
         </tfoot>
       </table>
+      {reselect !== null && (
+        <SourceReselectModal
+          invoiceId={String(invoice.id)}
+          item={reselect}
+          onClose={() => setReselect(null)}
+          onSaved={() => { setReselect(null); load(); }}
+        />
+      )}
     </PageLayout>
   );
 }

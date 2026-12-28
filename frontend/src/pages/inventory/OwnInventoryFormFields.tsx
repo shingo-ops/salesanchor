@@ -122,7 +122,7 @@ export function OwnInventoryFormFields({
       <div className="form-group">
         <TextField
           id={`${idPrefix}-price`}
-          label={t("ownInventory.col.unitPrice")}
+          label={t("ownInventory.col.unitPriceCost")}
           type="text"
           inputMode="decimal"
           fullWidth

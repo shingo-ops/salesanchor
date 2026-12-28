@@ -4,6 +4,7 @@
  * とくに在庫表往復からの復帰時の明細マージ（buildInitialItems）はロジックが
  * 複雑なため、ここに切り出して網羅テストする。
  */
+import type { LineSource } from "./lineItems";
 
 export interface LineItem {
   product_id: number | null;
@@ -31,6 +32,13 @@ export interface LineItem {
   stock_limit?: number | null;
   price_yen?: number | null;
   price_edited?: boolean;
+  /** まとめの数（空はまとめ無し）。候補を選んだ時に入り、後から変えない */
+  bundle_size?: number | null;
+  /** 選んだ仕入元 */
+  sources?: LineSource[];
+  /** 画面だけの項目: 単価の初めの値を頼んだ番号（古い答えを捨てる）と、待っている印 */
+  price_ticket?: number;
+  price_loading?: boolean;
 }
 
 /**

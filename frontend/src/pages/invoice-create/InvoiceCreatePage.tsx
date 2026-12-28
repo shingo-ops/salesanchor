@@ -5,7 +5,7 @@
  *   - 発送先: 顧客を選ぶと、会社の画面で登録した住所を 12 欄で読んで見せるだけ（GET /invoices/draft-context）。
  *   - 支払いと合計: 通貨・支払方法・発送メモ／総重量と便ごとの送料（POST /invoices/draft-shipping-quotes）／合計枠。
  *     合計・税・関税はサーバーの試算（POST /invoices/preview）の答えを見せる。画面で足し算しない。
- *   - 商品一覧: LineItemsTable（値段・在庫数・重さは GET /invoices/draft-inventory の値だけ）。
+ *   - 商品一覧: LineItemsTable（値段・在庫数・重さは GET /inventory/item-candidates の値だけ）。
  *   - 操作: 「クリア」（確認してから空に戻す）と作成。作成は今の道（POST /invoices。下書きで保存）。
  * 作成のあとは詳細画面へ移らず、小さな枠（InvoiceCreatedModal。design-v2 §3-6・R6）で「PDF を保存」「詳細へ」「閉じる」を出す。
  * 「在庫表から／見積から」の切り替えは無い（p8）。見積から作るのは見積の詳細画面の道。
@@ -23,6 +23,7 @@ import ConfirmModal from "../../components/ConfirmModal";
 import { PageLayout } from "../../components/PageLayout";
 import { SectionCard } from "../../components/SectionCard";
 import { Stack } from "../../components/Stack";
+import { Textarea } from "../../components/Textarea";
 import {
   currencyChoices,
   draftContextPath,
@@ -36,9 +37,9 @@ import {
   type ShippingChoice,
 } from "../../lib/invoiceDraftContext";
 import { LineItemsTable } from "../quote-create/LineItemsTable";
-import { allRowsReady, filledRows, handoffRows, padRows, reconvertPrices, toInvoiceItem, totalWeight } from "../quote-create/lineItems";
+import { allRowsReady, filledRows, handoffRows, padRows, pricePending, reconvertPrices, toInvoiceItem, totalWeight } from "../quote-create/lineItems";
 import type { LineItem, QuoteHandoffState } from "../quote-create/quoteDraft";
-import { useDraftInventory } from "../quote-create/useDraftInventory";
+import { useItemCandidates } from "../quote-create/useItemCandidates";
 import { rateFee, useDraftShippingQuotes } from "../quote-create/useDraftShippingQuotes";
 import { InvoicePaymentTotalsSection, SHIPPING_NONE, shippingRateKey } from "./InvoicePaymentTotalsSection";
 import { InvoiceShipToSection } from "./InvoiceShipToSection";
@@ -66,6 +67,7 @@ export default function InvoiceCreatePage() {
   // 送料の選択（"" 未選択／SHIPPING_NONE／便の鍵）。便は今の送料の一覧にあるときだけ有効。
   const [shippingPick, setShippingPick] = useState("");
   const [notes, setNotes] = useState(draft?.notes ?? "");
+  const [internalNote, setInternalNote] = useState("");
   const [rows, setRows] = useState<LineItem[]>(() => handoffRows(handoff));
   const [showErrors, setShowErrors] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
@@ -74,7 +76,7 @@ export default function InvoiceCreatePage() {
   // 作った請求書（作成のあとの枠を出す間だけ。§3-6・K15）
   const [created, setCreated] = useState<CreatedInvoice | null>(null);
 
-  const inventory = useDraftInventory();
+  const candidates = useItemCandidates();
 
   // --- 請求書の材料（会社を選んだときだけ取りに行く） ---
   const ctxQ = useApiQuery<DraftContext>(
@@ -153,6 +155,7 @@ export default function InvoiceCreatePage() {
     setSelectorError("");
     setCurrencyChoice("");
     setNotes("");
+    setInternalNote("");
     setRows(padRows([]));
     setShowErrors(false);
     setError("");
@@ -184,6 +187,7 @@ export default function InvoiceCreatePage() {
         shipping,
         payment_method_ref: paymentRefFromKey(paymentChoices, paymentValue),
         notes: notes || null,
+        internal_note: internalNote || null,
         items: filled.map(toInvoiceItem),
       });
       setCreated({ id: inv.id, invoice_number: inv.invoice_number });
@@ -226,31 +230,42 @@ export default function InvoiceCreatePage() {
         </SectionCard>
 
         <SectionCard title={t("invoiceForm.sectionPaymentTotals")}>
-          <InvoicePaymentTotalsSection
-            ctx={ctx}
-            currencyOptions={currencyChoices(ctx)}
-            currency={currency}
-            onCurrencyChange={(next) => { setCurrencyChoice(next); setPaymentChoice(""); }}
-            paymentChoices={paymentChoices}
-            paymentValue={paymentValue}
-            onPaymentChange={setPaymentChoice}
-            notes={notes}
-            onNotesChange={setNotes}
-            totalWeight={weight}
-            shippingQuotes={shippingQuotes}
-            shippingPick={shippingPick}
-            onShippingPick={setShippingPick}
-            preview={preview}
-            previewError={previewError}
-            disabled={saving}
-          />
+          <Stack direction="column" gap="3">
+            <InvoicePaymentTotalsSection
+              ctx={ctx}
+              currencyOptions={currencyChoices(ctx)}
+              currency={currency}
+              onCurrencyChange={(next) => { setCurrencyChoice(next); setPaymentChoice(""); }}
+              paymentChoices={paymentChoices}
+              paymentValue={paymentValue}
+              onPaymentChange={setPaymentChoice}
+              notes={notes}
+              onNotesChange={setNotes}
+              totalWeight={weight}
+              shippingQuotes={shippingQuotes}
+              shippingPick={shippingPick}
+              onShippingPick={setShippingPick}
+              preview={preview}
+              previewError={previewError}
+              disabled={saving}
+            />
+            <Textarea
+              label={t("invoices.internalNote")}
+              maxLength={2000}
+              value={internalNote}
+              onChange={(e) => setInternalNote(e.target.value)}
+              disabled={saving}
+              data-testid="invoice-internal-note"
+              fullWidth
+            />
+          </Stack>
         </SectionCard>
 
         <SectionCard title={t("invoiceForm.sectionItems")}>
           <LineItemsTable
             rows={rows}
             onChange={setRows}
-            inventory={inventory}
+            candidates={candidates}
             currency={currency}
             rate={rate}
             showErrors={showErrors}
@@ -267,7 +282,7 @@ export default function InvoiceCreatePage() {
             <Button type="button" variant="secondary" size="md" onClick={() => setClearOpen(true)} disabled={saving} data-testid="invoice-clear">
               {t("invoiceForm.clear")}
             </Button>
-            <Button type="button" variant="primary" size="md" loading={saving} disabled={saving} onClick={submitInvoice} data-testid="invoice-create-submit">
+            <Button type="button" variant="primary" size="md" loading={saving} disabled={saving || filled.some(pricePending)} onClick={submitInvoice} data-testid="invoice-create-submit">
               {t("invoices.createBtn")}
             </Button>
           </Stack>

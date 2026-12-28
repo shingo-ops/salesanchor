@@ -25,6 +25,7 @@ import {
   type InventoryCustomCondition,
 } from "./InventoryConditionForm";
 import { buildEffectiveFilters } from "./inventoryEffectiveFilters";
+import { buildInventoryRowsParams } from "./inventoryRowsQuery";
 import { InventorySettingsFooter, InventorySettingsPanel } from "./InventorySettingsPanel";
 import { HeaderButton } from "../../components/HeaderButton";
 import { Drawer } from "../../components/Drawer";
@@ -229,33 +230,21 @@ export default function InventoryPage() {
         setTotal(0);
         return;
       }
-      const params = new URLSearchParams();
-      params.set("page", String(page));
-      params.set("per_page", String(PER_PAGE));
-      params.set("sort", sortField);
-      params.set("order", sortDir);
-      params.set("merge_same_post", "false");
-      params.set("fresh_only", freshOnly ? "true" : "false");
-      if (debouncedQ.trim()) params.set("q", debouncedQ.trim());
-      if (category) params.set("category", category);
-      if (activeTab !== "all") params.set("work_code", activeTab);
-      if (eff.supplierIds.length > 0) params.set("supplier_ids", eff.supplierIds.join(","));
-      if (filterEnabled && hiddenCategories.size > 0) {
-        params.set("hide_categories", Array.from(hiddenCategories).join(","));
-      }
-      // コンディション・数量・単価はツールバーの入力で、有効化スイッチに関わらず常に適用する。
-      if (eff.conditions.length > 0) params.set("condition_in", eff.conditions.join(","));
-      // ADR-093 表示条件（形態・在庫/予約はフィルタ有効時のみ適用）
-      if (filterEnabled && showUnits.size > 0) params.set("unit_in", Array.from(showUnits).join(","));
-      if (filterEnabled && showOfferTypes.size > 0) params.set("offer_type_in", Array.from(showOfferTypes).join(","));
-      const qmin = eff.qtyMin;
-      const qmax = eff.qtyMax;
-      const pmin = eff.priceMin;
-      const pmax = eff.priceMax;
-      if (qmin !== null) params.set("qty_min", String(qmin));
-      if (qmax !== null) params.set("qty_max", String(qmax));
-      if (pmin !== null) params.set("price_min", String(pmin));
-      if (pmax !== null) params.set("price_max", String(pmax));
+      const params = buildInventoryRowsParams({
+        page,
+        perPage: PER_PAGE,
+        sortField,
+        sortDir,
+        freshOnly,
+        q: debouncedQ,
+        category,
+        workCode: activeTab,
+        eff,
+        filterEnabled,
+        hiddenCategories,
+        showUnits,
+        showOfferTypes,
+      });
       const d = await api.get<InventoryListResponse>(`/inventory?${params.toString()}`);
       if (seq !== loadSeqRef.current) return;
       setItems(d.items);

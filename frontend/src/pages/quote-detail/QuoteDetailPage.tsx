@@ -6,7 +6,7 @@
  *   2026-04-17: 初版作成（Phase 2）
  */
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { api, ApiError } from "../../lib/api";
@@ -18,6 +18,7 @@ import { PageLayout } from "../../components/PageLayout";
 import { ContentToolbar } from "../../components/ContentToolbar";
 import { Button } from "../../components/Button";
 import { LoadingBlock, Spinner } from "../../components/loading";
+import { StoredSourceList, type StoredSource } from "../quote-create/LineItemSources";
 
 interface FxRateResult {
   currency: string;
@@ -35,6 +36,7 @@ interface QuoteItem {
   unit_price: number;
   weight: number | null;
   subtotal: number;
+  sources?: StoredSource[];
 }
 
 interface QuoteDetail {
@@ -50,6 +52,7 @@ interface QuoteDetail {
   status: string;
   validity_date: string | null;
   notes: string | null;
+  internal_note?: string | null;
   created_at: string;
   items: QuoteItem[];
 }
@@ -192,6 +195,7 @@ export default function QuoteDetailPage() {
           <div><strong>{t("quotes.validityDate")}:</strong> {quote.validity_date || "-"}</div>
           <div><strong>{t("common.createdAt")}:</strong> {new Date(quote.created_at).toLocaleDateString()}</div>
           <div><strong>{t("common.notes")}:</strong> {quote.notes || "-"}</div>
+          <div><strong>{t("quotes.internalNote")}:</strong> {quote.internal_note || "-"}</div>
         </div>
       </div>
 
@@ -210,7 +214,8 @@ export default function QuoteDetailPage() {
         </thead>
         <tbody>
           {quote.items.map((item) => (
-            <tr key={item.id}>
+            <Fragment key={item.id}>
+            <tr>
               <td>
                 {/* 英語タイトルをメイン(太字)、日本語を参考表示。英語が無ければ日本語のみ。 */}
                 {item.name_en ? (
@@ -229,6 +234,12 @@ export default function QuoteDetailPage() {
               <td>{item.weight != null ? `${item.weight}kg` : "-"}</td>
               <td style={{ fontWeight: "var(--font-weight-semi)" }}>{fmt(item.subtotal)}</td>
             </tr>
+            <tr data-testid={`quote-item-sources-${item.id}`}>
+              <td colSpan={7}>
+                <StoredSourceList sources={item.sources ?? []} condition={item.condition} unit={item.unit} />
+              </td>
+            </tr>
+            </Fragment>
           ))}
         </tbody>
         <tfoot>

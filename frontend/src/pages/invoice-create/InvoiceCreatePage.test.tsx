@@ -39,17 +39,37 @@ function baseCtx() {
     tax_rate_percent: null, incoterms: 'DAP',
   };
 }
-const inventory = {
-  categories: [{ code: 'OP', name_ja: 'ワンピース' }, { code: 'PK', name_ja: 'ポケモン' }],
-  items: [
-    { product_id: 7, name: 'Booster Box A', name_en: 'Booster Box A EN', mark: 'OP-01', work_code: 'OP', box_weight_kg: 0.5, case_weight_kg: 6,
-      cells: { Case: { price: 170000, quantity: 1 }, 'Sealed box': { price: 15000, quantity: 3 } } },
-    { product_id: 8, name: 'No Weight Box', name_en: null, mark: 'PK-1', work_code: 'PK', box_weight_kg: null, case_weight_kg: null,
-      cells: { 'Sealed box': { price: 3000, quantity: 2 } } },
-    { product_id: 9, name: 'Sold Out Box', name_en: null, mark: 'PK-2', work_code: 'PK', box_weight_kg: 0.4, case_weight_kg: null,
-      cells: { 'Sealed box': { price: 3000, quantity: 0 } } },
-  ],
-};
+const tcgTypes = [{ code: 'OP', name_ja: 'ワンピース' }, { code: 'PK', name_ja: 'ポケモン' }];
+const candidate = (over: Record<string, unknown>) => ({
+  source_kind: 'B_feed', supplier_id: 3, own_inventory_id: null, source_name: 'Supplier A', name_en: null, unit: 'box', bundle_size: null,
+  box_weight_kg: null, case_weight_kg: null, ...over,
+});
+const boxA = { product_id: 7, product_name: 'Booster Box A', name_en: 'Booster Box A EN', mark: 'OP-01', work_code: 'OP', box_weight_kg: 0.5, case_weight_kg: 6 };
+const candidates = [
+  candidate({ ...boxA, row_id: 'r7-case', condition: 'Case', unit: 'case', quantity: 1, unit_price: 170000 }),
+  candidate({ ...boxA, row_id: 'r7-sealed', condition: 'Sealed box', quantity: 3, unit_price: 15000 }),
+  candidate({ row_id: 'r8-sealed', product_id: 8, product_name: 'No Weight Box', mark: 'PK-1', work_code: 'PK', condition: 'Sealed box', quantity: 2, unit_price: 3000 }),
+];
+/** この試験で候補の受け口が返す行（試験ごとに作り直す） */
+let stock: typeof candidates;
+let defaultPrice: ((url: string) => Promise<unknown>) | null;
+/** 候補の受け口の作り物: work_code・product_id・q で絞る（行の値は試験の行のまま） */
+function answerCandidates(url: string) {
+  const p = new URL(url, 'http://x').searchParams;
+  const q = (p.get('q') ?? '').toLowerCase();
+  return {
+    items: stock.filter((c) => {
+      const row = c as unknown as { work_code: string; product_id: number; product_name: string };
+      return (!p.get('work_code') || row.work_code === p.get('work_code')) && (!p.get('product_id') || String(row.product_id) === p.get('product_id')) && row.product_name.toLowerCase().includes(q);
+    }),
+  };
+}
+const rowOf = (productId: number, state: string) =>
+  candidates.find((c) => {
+    const row = c as unknown as { product_id: number; condition: string; row_id: string };
+    return row.product_id === productId && row.condition === state;
+  }) as unknown as { row_id: string };
+const productNames: Record<number, string> = { 7: 'Booster Box A', 8: 'No Weight Box' };
 const liveRate = { carrier: 'FedEx', zone: 'A', fee: 33.333, currency: 'USD', source: 'fedex_live', service_type: 'FEDEX_IP', service_name: 'International Priority', transit_days: 3 };
 const staticRate = { carrier: 'DHL', zone: '3', fee: 40, currency: 'USD', source: 'static', service_type: null, service_name: null, transit_days: null };
 let shippingAnswer: Record<string, unknown>;
@@ -77,15 +97,17 @@ function view(state: Record<string, unknown> | null = { draft: { companyId: 4, c
     </I18nextProvider>,
   );
 }
-/** 在庫表の画面から 1 商品を持ってきた形で開き、状態を選ぶ */
+/** 在庫表の画面から 1 商品を持ってきた形で開き、候補を選ぶ（state が空なら選ばない） */
 async function openWithProduct(productId = 7, state = 'Sealed box') {
-  const product = inventory.items.find((i) => i.product_id === productId)!;
-  view({ draft: { companyId: 4, contactId: 5, currency: 'USD', notes: '' }, selectedProducts: [{ product_id: productId, product_name: product.name, unit_price: null }] });
+  view({ draft: { companyId: 4, contactId: 5, currency: 'USD', notes: '' }, selectedProducts: [{ product_id: productId, product_name: productNames[productId], unit_price: null }] });
   await screen.findByTestId('invoice-ship-to-address');
-  // 在庫の答えが届くと状態の選択肢が出る（どの商品も Sealed box を持つ）
-  await waitFor(() => expect(optionValues('invoice-item-state-0')).toContain('Sealed box'));
-  if (state !== '') fireEvent.change(screen.getByTestId('invoice-item-state-0'), { target: { value: state } });
+  // 候補の答えが届くと仕入元の選択肢が出る
+  await waitFor(() => expect(optionValues('invoice-item-source-first-0').length).toBeGreaterThan(1));
+  if (state === '') return;
+  fireEvent.change(screen.getByTestId('invoice-item-source-first-0'), { target: { value: rowOf(productId, state).row_id } });
+  await waitFor(() => expect((screen.getByTestId('invoice-item-price-0') as HTMLInputElement).value).not.toBe(''));
 }
+const stateText = (i = 0) => screen.getByTestId(`invoice-item-state-${i}`).textContent;
 const optionValues = (testId: string) => Array.from((screen.getByTestId(testId) as HTMLSelectElement).options).map((o) => o.value);
 const posts = (path: string) => mock.post.mock.calls.filter(([url]) => url === path).map(([, body]) => body as Record<string, unknown>);
 const previewCalls = () => posts('/invoices/preview') as unknown as PreviewBody[];
@@ -107,6 +129,8 @@ beforeEach(async () => {
   await instance.init({ lng: 'en', resources: { en: { translation: en } }, interpolation: { escapeValue: false } });
   vi.stubGlobal('fetch', vi.fn(() => { throw new Error('Unexpected network'); }));
   ctx = baseCtx();
+  stock = [...candidates];
+  defaultPrice = null;
   shippingAnswer = { results: [liveRate, staticRate], live_error: null };
   permissions = ['invoices.create'];
   mock.get.mockImplementation(async (url: string) => {
@@ -114,7 +138,11 @@ beforeEach(async () => {
     if (url === '/companies?per_page=100') return [company];
     if (url === '/contacts?company_id=4&per_page=100') return [contact];
     if (url === CTX_PATH) return ctx;
-    if (url === '/invoices/draft-inventory') return inventory;
+    if (url === '/inventory/shared-settings') return { hidden_columns: [], custom_conditions: [] };
+    if (url === '/products/tcg-types') return tcgTypes;
+    if (url.startsWith('/inventory/item-candidates/default-price?') && defaultPrice) return defaultPrice(url);
+    if (url.startsWith('/inventory/item-candidates/default-price?')) return { unit_price: url.includes('r7-case') ? 170000 : url.includes('r8-') ? 3000 : 15000 };
+    if (url.startsWith('/inventory/item-candidates?')) return answerCandidates(url);
     throw new Error(`Unexpected GET ${url}`);
   });
   mock.post.mockImplementation(async (url: string, body: unknown) => {
@@ -267,24 +295,29 @@ describe('InvoiceCreatePage (invoice-create-portfolio R5)', () => {
     const input = within(screen.getByTestId('invoice-item-product-0')).getByRole('combobox');
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: 'box' } });
-    await screen.findByRole('option', { name: 'No Weight Box (PK-1)' });
-    expect(within(screen.getByRole('listbox')).getAllByRole('option').map((o) => o.textContent)).toEqual(['No Weight Box (PK-1)']);
+    await screen.findByRole('option', { name: /^No Weight Box \(PK-1\)/ });
+    expect(within(screen.getByRole('listbox')).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'No Weight Box (PK-1) · Sealed box · Supplier A · 2box · purchase cost ¥3,000',
+    ]);
+    expect(mock.get.mock.calls.some(([url]) => String(url).startsWith('/inventory/item-candidates?') && String(url).includes('work_code=PK'))).toBe(true);
   });
 
-  it('K11/K13: choosing a product offers only in-stock states; the state fills weight, price and stock limit', async () => {
+  it('K11/K13: choosing a stock row fills the state, weight, price and supplier', async () => {
     await openWithProduct(7, '');
-    expect(optionValues('invoice-item-state-0')).toEqual(['', 'Case', 'Sealed box']);
-    fireEvent.change(screen.getByTestId('invoice-item-state-0'), { target: { value: 'Sealed box' } });
+    expect(optionValues('invoice-item-source-first-0')).toEqual(['', 'r7-case', 'r7-sealed']);
+    fireEvent.change(screen.getByTestId('invoice-item-source-first-0'), { target: { value: 'r7-sealed' } });
+    expect(stateText()).toBe('Sealed box');
     expect(screen.getByTestId('invoice-item-weight-0').textContent).toBe(tr('lineItems.weightKg', { value: 0.5 }));
-    expect(within(screen.getByTestId('invoice-item-row-0')).queryAllByRole('spinbutton').map((el) => el.getAttribute('data-testid'))).toEqual(['invoice-item-quantity-0', 'invoice-item-price-0']);
-    expect((screen.getByTestId('invoice-item-price-0') as HTMLInputElement).value).toBe('100');
+    expect(within(screen.getByTestId('invoice-item-row-0')).queryAllByRole('spinbutton').map((el) => el.getAttribute('data-testid'))).toEqual(['invoice-item-source-qty-0-0', 'invoice-item-quantity-0', 'invoice-item-price-0']);
+    await waitFor(() => expect((screen.getByTestId('invoice-item-price-0') as HTMLInputElement).value).toBe('100'));
   });
 
-  it('K12: a quantity above stock goes back to the stock count with a notice', async () => {
+  it('K12: a quantity above one supplier stock keeps the product quantity and stops the supplier at its stock', async () => {
     await openWithProduct();
     fireEvent.change(screen.getByTestId('invoice-item-quantity-0'), { target: { value: '9' } });
-    expect((screen.getByTestId('invoice-item-quantity-0') as HTMLInputElement).value).toBe('3');
-    expect(screen.getByTestId('invoice-item-row-0').textContent).toContain(tr('lineItems.stockLimit', { count: 3 }));
+    expect((screen.getByTestId('invoice-item-quantity-0') as HTMLInputElement).value).toBe('9');
+    expect((screen.getByTestId('invoice-item-source-qty-0-0') as HTMLInputElement).value).toBe('3');
+    expect(screen.getByTestId('invoice-item-source-notice-0').textContent).toBe(tr('itemSources.short', { amount: '6box' }));
   });
 
   it('unit price: a currency change reconverts only rows whose price was not typed by hand', async () => {
@@ -314,14 +347,14 @@ describe('InvoiceCreatePage (invoice-create-portfolio R5)', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: tr('common.cancel') }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect((screen.getByTestId('invoice-notes') as HTMLInputElement).value).toBe('Fragile');
-    expect((screen.getByTestId('invoice-item-state-0') as HTMLSelectElement).value).toBe('Sealed box');
+    expect(stateText()).toBe('Sealed box');
     fireEvent.click(screen.getByTestId('invoice-clear'));
     dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: tr('invoiceForm.clearConfirmYes') }));
     await waitFor(() => expect(screen.queryByTestId('invoice-ship-to')).toBeNull());
     expect((screen.getByTestId('invoice-notes') as HTMLInputElement).value).toBe('');
     expect(rows().length).toBe(12);
-    expect((screen.getByTestId('invoice-item-state-0') as HTMLSelectElement).value).toBe('');
+    expect(stateText()).toBe('');
     expect((screen.getByTestId('invoice-shipping-none') as HTMLInputElement).checked).toBe(false);
   });
 
@@ -353,8 +386,8 @@ describe('InvoiceCreatePage (invoice-create-portfolio R5)', () => {
     expect(within(dialog).getByTestId('invoice-created-number').textContent).toContain('IN-0011-01');
     expect(screen.getByTestId('location').textContent).toBe('/invoices/new');
     expect(posts('/invoices')).toEqual([{
-      company_id: 4, contact_id: 5, currency: 'USD', shipping: { mode: 'none' }, payment_method_ref: { method_type: 'bank', id: 3 }, notes: null,
-      items: [{ product_id: 7, product_name: 'Booster Box A', name_en: 'Booster Box A EN', condition: 'Sealed box', unit: 'box', quantity: 1, unit_price: 100, weight: 0.5 }],
+      company_id: 4, contact_id: 5, currency: 'USD', shipping: { mode: 'none' }, payment_method_ref: { method_type: 'bank', id: 3 }, notes: null, internal_note: null,
+      items: [{ product_id: 7, product_name: 'Booster Box A', name_en: 'Booster Box A EN', condition: 'Sealed box', unit: 'box', quantity: 1, unit_price: 100, weight: 0.5, bundle_size: null, sources: [{ row_id: 'r7-sealed', quantity: 1 }] }],
     }]);
   });
 
@@ -391,7 +424,7 @@ describe('InvoiceCreatePage (invoice-create-portfolio R5)', () => {
     fireEvent.click(within(dialog).getByTestId('invoice-created-close'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(rows().length).toBe(12);
-    expect((screen.getByTestId('invoice-item-state-0') as HTMLSelectElement).value).toBe('');
+    expect(stateText()).toBe('');
     expect(screen.getByTestId('location').textContent).toBe('/invoices/new');
   });
 
@@ -430,5 +463,116 @@ describe('InvoiceCreatePage (invoice-create-portfolio R5)', () => {
     expect(posts('/invoices')).toEqual([]);
     fireEvent.click(screen.getByTestId('invoice-open-company-for-bill-to'));
     expect(screen.getByTestId('location').textContent).toBe('/crm/companies/4');
+  });
+});
+
+// invoice-order-link 便1-UI (c)〜(h)・(k): 仕入元の選択と分割
+describe('InvoiceCreatePage supplier sources (invoice-order-link)', () => {
+  const price = () => screen.getByTestId('invoice-item-price-0') as HTMLInputElement;
+  const own = () => candidate({ ...boxA, row_id: 'own-9', source_kind: 'A_own', supplier_id: null, own_inventory_id: 9, source_name: null, condition: 'Sealed box', quantity: 2, unit_price: 12000 });
+  const second = () => candidate({ ...boxA, row_id: 'r7-b', supplier_id: 4, source_name: 'Supplier B', condition: 'Sealed box', quantity: 5, unit_price: 16000 });
+  const defaultCalls = () => mock.get.mock.calls.filter(([url]) => String(url).startsWith('/inventory/item-candidates/default-price?'));
+  const select = (testId: string) => screen.getByTestId(testId) as HTMLSelectElement;
+  const notice = () => screen.getByTestId('invoice-item-source-notice-0').textContent;
+  const ready = async () => {
+    fireEvent.click(screen.getByTestId('invoice-shipping-none'));
+    await waitFor(() => expect(optionValues('invoice-payment-select')).toContain('bank:3'));
+    fireEvent.change(screen.getByTestId('invoice-payment-select'), { target: { value: 'bank:3' } });
+    await waitFor(() => expect(screen.getByTestId('invoice-total-amount').textContent).not.toBe(tr('invoiceForm.notComputed')), SLOW);
+  };
+
+  it('(c) the first stock row sets the converted default price once; changing and adding suppliers keep it', async () => {
+    stock = [...candidates, second(), own()];
+    await openWithProduct();
+    expect(price().value).toBe('100');
+    expect(String(defaultCalls()[0][0])).toContain('row_id=r7-sealed');
+    fireEvent.change(select('invoice-item-source-0-0'), { target: { value: 'r7-b' } });
+    expect(select('invoice-item-source-0-0').value).toBe('r7-b');
+    fireEvent.change(screen.getByTestId('invoice-item-quantity-0'), { target: { value: '7' } });
+    fireEvent.click(screen.getByTestId('invoice-item-source-add-0'));
+    expect(screen.getByTestId('invoice-item-source-0-1')).toBeTruthy();
+    expect(price().value).toBe('100');
+    expect(defaultCalls().length).toBe(1);
+  });
+
+  it('(d) an own stock row first leaves the price empty and the button disabled until a price is typed', async () => {
+    stock = [own()];
+    defaultPrice = async () => ({ unit_price: null });
+    await openWithProduct(7, '');
+    fireEvent.change(select('invoice-item-source-first-0'), { target: { value: 'own-9' } });
+    expect(await screen.findByText(tr('lineItems.priceMissing'))).toBeTruthy();
+    expect(price().value).toBe('');
+    expect(submit().disabled).toBe(true);
+    fireEvent.change(price(), { target: { value: '120' } });
+    expect(submit().disabled).toBe(false);
+    await ready();
+    fireEvent.click(submit());
+    await waitFor(() => expect(posts('/invoices').length).toBe(1));
+  });
+
+  it('(e) a failed default price call leaves the price empty, not zero', async () => {
+    defaultPrice = async () => { throw new Error('boom'); };
+    await openWithProduct(7, '');
+    fireEvent.change(select('invoice-item-source-first-0'), { target: { value: 'r7-sealed' } });
+    expect(await screen.findByText(tr('lineItems.priceMissing'))).toBeTruthy();
+    expect(price().value).toBe('');
+    expect(submit().disabled).toBe(true);
+  });
+
+  it('(f)(g) split: shortage is the initial quantity, a row cannot be chosen twice, four notices, body has ids and numbers only', async () => {
+    stock = [...candidates, second()];
+    await openWithProduct();
+    expect(notice()).toBe(tr('itemSources.full', { amount: '1box' }));
+    fireEvent.change(screen.getByTestId('invoice-item-quantity-0'), { target: { value: '5' } });
+    expect(notice()).toBe(tr('itemSources.short', { amount: '2box' }));
+    fireEvent.click(screen.getByTestId('invoice-item-source-add-0'));
+    expect((screen.getByTestId('invoice-item-source-qty-0-1') as HTMLInputElement).value).toBe('2');
+    expect(optionValues('invoice-item-source-0-0')).toEqual(['r7-sealed']);
+    expect(optionValues('invoice-item-source-0-1')).toEqual(['r7-b']);
+    expect((screen.getByTestId('invoice-item-source-add-0') as HTMLButtonElement).disabled).toBe(true);
+    expect(notice()).toBe(tr('itemSources.full', { amount: '5box' }));
+    await ready();
+    fireEvent.change(screen.getByTestId('invoice-item-source-qty-0-1'), { target: { value: '4' } });
+    expect(notice()).toBe(tr('itemSources.totalOver', { amount: '2box' }));
+    fireEvent.click(submit());
+    expect(posts('/invoices')).toEqual([]);
+    fireEvent.change(screen.getByTestId('invoice-item-source-qty-0-0'), { target: { value: '4' } });
+    expect(notice()).toBe(tr('itemSources.overStock', { n: 1, stock: '3box' }));
+    fireEvent.click(submit());
+    expect(posts('/invoices')).toEqual([]);
+    fireEvent.change(screen.getByTestId('invoice-item-source-qty-0-0'), { target: { value: '3' } });
+    fireEvent.change(screen.getByTestId('invoice-item-source-qty-0-1'), { target: { value: '2' } });
+    fireEvent.change(screen.getByTestId('invoice-internal-note'), { target: { value: 'memo for staff' } });
+    await waitFor(() => expect(screen.getByTestId('invoice-total-amount').textContent).not.toBe(tr('invoiceForm.notComputed')), SLOW);
+    fireEvent.click(submit());
+    await waitFor(() => expect(posts('/invoices').length).toBe(1));
+    const body = posts('/invoices')[0];
+    expect(body.internal_note).toBe('memo for staff');
+    expect((body.items as { sources: unknown }[])[0].sources).toEqual([{ row_id: 'r7-sealed', quantity: 3 }, { row_id: 'r7-b', quantity: 2 }]);
+    expect(JSON.stringify(body)).not.toMatch(/Supplier|unit_cost|15000|16000/);
+  });
+
+  it('(h) K11: a tenant that hides names shows numbered suppliers and no supplier name', async () => {
+    stock = [candidate({ ...boxA, row_id: 'r7-sealed', condition: 'Sealed box', supplier_id: null, source_name: null, quantity: 3, unit_price: 15000 }),
+      candidate({ ...boxA, row_id: 'r7-b', condition: 'Sealed box', supplier_id: null, source_name: null, quantity: 5, unit_price: 16000 })];
+    await openWithProduct(7, '');
+    const labels = Array.from(select('invoice-item-source-first-0').options).map((o) => o.textContent);
+    expect(labels[1]).toContain(tr('itemSources.numbered', { n: 1 }));
+    expect(labels[2]).toContain(tr('itemSources.numbered', { n: 2 }));
+    fireEvent.change(select('invoice-item-source-first-0'), { target: { value: 'r7-b' } });
+    expect(select('invoice-item-source-0-0').selectedOptions[0].textContent).toContain(tr('itemSources.numbered', { n: 2 }));
+    expect(document.body.textContent).not.toContain('Supplier A');
+  });
+
+  it('the condition of the inventory table narrows the candidate query and keeps entered rows', async () => {
+    const cond = { id: 'c1', name: 'Cheap', price_min: null, price_max: 9000, qty_min: null, qty_max: null, sort_field: null, sort_dir: null, conditions: [], supplier_ids: [] };
+    const original = mock.get.getMockImplementation()!;
+    mock.get.mockImplementation(async (url: string) => (url === '/inventory/shared-settings' ? { custom_conditions: [cond] } : original(url)));
+    await openWithProduct();
+    await screen.findByRole('option', { name: 'Cheap' });
+    fireEvent.change(select('item-candidate-condition'), { target: { value: 'c1' } });
+    await waitFor(() => expect(mock.get.mock.calls.some(([url]) => String(url).includes('price_max=9000'))).toBe(true));
+    expect(stateText()).toBe('Sealed box');
+    expect(price().value).toBe('100');
   });
 });

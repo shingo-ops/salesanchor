@@ -177,7 +177,7 @@ describe("OwnInventoryPage", () => {
     fill("Unit", "Case");
     fill("Set count", "3");
     fill("Physical Qty", "4");
-    fill("Unit Price", "99.5");
+    fill("Unit price (purchase cost)", "99.5");
     fill("Note (English)", "memo");
     const register = within(createDialog()).getByRole("button", { name: "Register" });
     const before = listGets(get);
@@ -250,7 +250,7 @@ describe("OwnInventoryPage", () => {
     const patch = vi.spyOn(api, "patch").mockResolvedValue({} as never);
     view();
     const drawer = await openRow();
-    fill("Unit Price", "", drawer);
+    fill("Unit price (purchase cost)", "", drawer);
     const before = listGets(get);
     fireEvent.click(within(drawer).getByRole("button", { name: "Update" }));
     await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
@@ -302,10 +302,10 @@ describe("OwnInventoryPage", () => {
     const hint = "Save your changes first to reserve, release, or ship.";
     expect(actions()).toEqual([false, false, false]);
     expect(within(drawer).queryByText(hint)).toBeNull();
-    fill("Unit Price", "1300", drawer);
+    fill("Unit price (purchase cost)", "1300", drawer);
     expect(actions()).toEqual([true, true, true]);
     expect(within(drawer).getByText(hint)).toBeTruthy();
-    fill("Unit Price", "1200", drawer);
+    fill("Unit price (purchase cost)", "1200", drawer);
     expect(actions()).toEqual([false, false, false]);
     expect(within(drawer).queryByText(hint)).toBeNull();
   });

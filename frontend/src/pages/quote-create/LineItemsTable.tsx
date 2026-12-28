@@ -1,46 +1,46 @@
 /**
  * 請求書・見積の商品行の表（invoice-create-portfolio design-v2 §3-3・§3-8）。
  *
- * 列: #・カテゴリ・商品・状態・数量・重さ・単価・小計・×。初期 12 行・最大 20 行。
+ * 列: #・カテゴリ・商品・状態・仕入元・数量・重さ・単価・小計・×。初期 12 行・最大 20 行。
  * 表は DataTable（ADR-144 の金型）。欄は Select・AsyncCombobox・TextField の金型だけを使う（生の select・input は使わない）。
- * 値段・在庫数・重さは在庫の道（useDraftInventory）の値だけ。行の計算は lineItems.ts の純粋な関数。
+ * 値段・在庫数・重さは候補（useItemCandidates）の値だけ。行の計算は lineItems.ts の純粋な関数。
+ * 状態は文字だけで、候補を選ぶと入る（invoice-order-link 便1-UI）。
  */
+import { useRef, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { AsyncCombobox } from "../../components/AsyncCombobox";
 import { Badge } from "../../components/Badge";
 import type { AsyncComboboxOption } from "../../components/AsyncCombobox";
 import { Button } from "../../components/Button";
-import { Callout } from "../../components/Callout";
 import { DataTable } from "../../components/DataTable";
 import type { DataTableColumn } from "../../components/DataTable";
 import { Select } from "../../components/Select";
 import { Stack } from "../../components/Stack";
 import { TextField } from "../../components/TextField";
 import { formatMoney } from "../../lib/invoiceDraftContext";
+import { CandidateControls, LineItemSources, candidateNumbers, candidateSummary } from "./LineItemSources";
 import {
   MAX_ROWS,
-  applyProduct,
+  applyCandidate,
+  applyDefaultPrice,
   applyQuantity,
-  applyState,
   applyUnitPrice,
-  categoryOf,
   changeCategory,
   emptyRow,
+  pricePending,
   rowStatus,
   rowSubtotal,
-  statesFor,
 } from "./lineItems";
 import type { LineItem } from "./quoteDraft";
-import type { DraftInventoryItem, DraftInventoryState } from "./useDraftInventory";
-import { productMatches } from "./useDraftInventory";
+import type { ItemCandidate, ItemCandidatesState } from "./useItemCandidates";
 
-/** 候補の数の上限（一覧が長くなりすぎないように） */
-const PRODUCT_OPTION_LIMIT = 50;
+/** 単価の初めの値の依頼の番号（行の位置がずれても、頼んだ行に入れるため） */
+let priceTicket = 0;
 
 export interface LineItemsTableProps {
   rows: LineItem[];
-  onChange: (rows: LineItem[]) => void;
-  inventory: DraftInventoryState;
+  onChange: Dispatch<SetStateAction<LineItem[]>>;
+  candidates: ItemCandidatesState;
   /** 単価の通貨（空なら小計を出さない） */
   currency: string;
   /** 円 → 通貨の為替（1 通貨あたりの円）。無ければ null */
@@ -55,26 +55,50 @@ interface RowView {
   row: LineItem;
 }
 
-export function LineItemsTable({ rows, onChange, inventory, currency, rate, showErrors, disabled = false }: LineItemsTableProps) {
+export function LineItemsTable({ rows, onChange, candidates, currency, rate, showErrors, disabled = false }: LineItemsTableProps) {
   const { t } = useTranslation();
-  const { items, categories } = inventory;
-  const byId = new Map<number, DraftInventoryItem>(items.map((i) => [i.product_id, i]));
+  // 単価の答えが届く時の通貨と為替で換算する
+  const money = useRef({ currency, rate });
+  money.current = { currency, rate };
+  // 商品の欄に出した候補（選んだ時に中身を引く）
+  const offered = useRef(new Map<string, ItemCandidate>());
 
-  const setRow = (index: number, next: LineItem) => onChange(rows.map((r, i) => (i === index ? next : r)));
-  const removeRow = (index: number) => onChange(rows.filter((_, i) => i !== index));
+  const setRow = (index: number, next: LineItem) => onChange((prev) => prev.map((r, i) => (i === index ? next : r)));
+  const removeRow = (index: number) => onChange((prev) => prev.filter((_, i) => i !== index));
   const addRow = () => {
-    if (rows.length < MAX_ROWS) onChange([...rows, emptyRow()]);
+    if (rows.length < MAX_ROWS) onChange((prev) => [...prev, emptyRow()]);
   };
 
-  const categoryOptions = categories.map((c) => ({ value: c.code, label: c.name_ja ?? c.code }));
+  /** 1つ目の仕入元を選ぶ。単価の初めの値はこの時だけ頼む（D35） */
+  const chooseFirst = (index: number, candidate: ItemCandidate) => {
+    const ticket = ++priceTicket;
+    onChange((prev) => prev.map((r, i) => (i === index ? applyCandidate(r, candidate, ticket) : r)));
+    const put = (yen: number | null) =>
+      onChange((prev) => applyDefaultPrice(prev, ticket, yen, money.current.currency, money.current.rate));
+    // 読めなかった時は空のまま（0円を入れない）
+    candidates.defaultPrice(candidate.row_id, candidate.product_id).then(put, () => put(null));
+  };
 
-  const productOptions = (category: string, query: string): Promise<AsyncComboboxOption[]> =>
-    Promise.resolve(
-      items
-        .filter((i) => (category === "" || i.work_code === category) && statesFor(i).length > 0 && productMatches(i, query))
-        .slice(0, PRODUCT_OPTION_LIMIT)
-        .map((i) => ({ value: String(i.product_id), label: i.mark ? `${i.name} (${i.mark})` : i.name })),
-    );
+  const categoryOptions = candidates.categories.map((c) => ({ value: c.code, label: c.name_ja ?? c.code }));
+
+  const productOptions = async (row: LineItem, query: string): Promise<AsyncComboboxOption[]> => {
+    // 商品だけが決まっている行は、その商品の行を出す
+    const productId = query === "" && row.product_id !== null && !row.condition ? row.product_id : undefined;
+    const found = await candidates.search({ q: query, workCode: row.category_code ?? "", productId });
+    const numbers = candidateNumbers(found);
+    return found.map((c) => {
+      offered.current.set(c.row_id, c);
+      const name = c.product_name ?? c.name_en ?? `#${c.product_id}`;
+      return {
+        value: c.row_id,
+        label: t("itemSources.option", {
+          product: c.mark ? `${name} (${c.mark})` : name,
+          state: c.condition,
+          summary: candidateSummary(t, c, numbers.get(c.row_id) ?? 1),
+        }),
+      };
+    });
+  };
 
   const columns: DataTableColumn<RowView>[] = [
     { key: "no", header: t("lineItems.colNo"), width: "40px", align: "right", renderCell: (v) => v.index + 1 },
@@ -86,7 +110,7 @@ export function LineItemsTable({ rows, onChange, inventory, currency, rate, show
           size="sm"
           options={categoryOptions}
           placeholder={t("lineItems.categoryPlaceholder")}
-          value={categoryOf(v.row, items)}
+          value={v.row.category_code ?? ""}
           disabled={disabled}
           aria-label={t("lineItems.categoryAria", { n: v.index + 1 })}
           data-testid={`invoice-item-category-${v.index}`}
@@ -104,15 +128,16 @@ export function LineItemsTable({ rows, onChange, inventory, currency, rate, show
             ariaLabel={t("lineItems.productAria", { n: v.index + 1 })}
             value={v.row.product_name}
             placeholder={t("lineItems.productPlaceholder")}
-            disabled={disabled || inventory.loading}
+            disabled={disabled}
             minChars={0}
-            loadOptions={(q) => productOptions(categoryOf(v.row, items), q)}
+            loadOptions={(q) => productOptions(v.row, q)}
             onSelect={(opt) => {
-              const item = byId.get(Number(opt.value));
-              if (item) setRow(v.index, applyProduct(v.row, item));
+              const candidate = offered.current.get(opt.value);
+              if (candidate) chooseFirst(v.index, candidate);
             }}
             noResultsText={t("lineItems.productNoResults")}
             loadingText={t("lineItems.productLoading")}
+            errorText={t("lineItems.inventoryError")}
           />
         </div>
       ),
@@ -120,47 +145,45 @@ export function LineItemsTable({ rows, onChange, inventory, currency, rate, show
     {
       key: "state",
       header: t("lineItems.colState"),
-      renderCell: (v) => {
-        const item = v.row.product_id === null ? undefined : byId.get(v.row.product_id);
-        const status = rowStatus(v.row);
-        return (
-          <Select
-            size="sm"
-            options={statesFor(item).map((s) => ({ value: s, label: s }))}
-            placeholder={t("lineItems.statePlaceholder")}
-            value={v.row.condition ?? ""}
-            disabled={disabled || item === undefined}
-            error={showErrors && status === "needsState" ? t("lineItems.stateMissing") : undefined}
-            aria-label={t("lineItems.stateAria", { n: v.index + 1 })}
-            data-testid={`invoice-item-state-${v.index}`}
-            onChange={(e) => {
-              if (item) setRow(v.index, applyState(v.row, item, e.target.value, currency, rate));
-            }}
-          />
-        );
-      },
+      renderCell: (v) => (
+        <Stack direction="column" gap="1">
+          <span data-testid={`invoice-item-state-${v.index}`}>{v.row.condition ?? ""}</span>
+          {showErrors && rowStatus(v.row) === "needsState" && <span role="alert">{t("lineItems.stateMissing")}</span>}
+        </Stack>
+      ),
+    },
+    {
+      key: "sources",
+      header: t("itemSources.column"),
+      width: "280px",
+      renderCell: (v) => (
+        <LineItemSources
+          row={v.row}
+          index={v.index}
+          candidates={candidates}
+          disabled={disabled}
+          onChange={(next) => setRow(v.index, next)}
+          onChooseFirst={(candidate) => chooseFirst(v.index, candidate)}
+        />
+      ),
     },
     {
       key: "quantity",
       header: t("lineItems.colQuantity"),
       width: "96px",
-      renderCell: (v) => {
-        const atLimit = v.row.stock_limit !== null && v.row.stock_limit !== undefined && v.row.quantity >= v.row.stock_limit;
-        return (
-          <TextField
-            size="sm"
-            type="number"
-            min={0}
-            step={1}
-            value={rowStatus(v.row) === "empty" && v.row.quantity === 0 ? "" : v.row.quantity}
-            disabled={disabled || v.row.product_id === null}
-            helperText={atLimit ? t("lineItems.stockLimit", { count: v.row.stock_limit ?? 0 }) : undefined}
-            aria-label={t("lineItems.quantityAria", { n: v.index + 1 })}
-            data-testid={`invoice-item-quantity-${v.index}`}
-            onChange={(e) => setRow(v.index, applyQuantity(v.row, e.target.value))}
-          />
-        );
-      },
+      renderCell: (v) => (
+        <TextField
+          size="sm"
+          type="number"
+          min={0}
+          step={1}
+          value={rowStatus(v.row) === "empty" && v.row.quantity === 0 ? "" : v.row.quantity}
+          disabled={disabled || v.row.product_id === null}
+          aria-label={t("lineItems.quantityAria", { n: v.index + 1 })}
+          data-testid={`invoice-item-quantity-${v.index}`}
+          onChange={(e) => setRow(v.index, applyQuantity(v.row, e.target.value))}
+        />
+      ),
     },
     {
       key: "weight",
@@ -204,9 +227,15 @@ export function LineItemsTable({ rows, onChange, inventory, currency, rate, show
             type="number"
             min={0}
             step={0.01}
-            value={status === "empty" ? "" : v.row.unit_price}
+            // 初めの値が無い時は空のまま出す（0 を打った扱いにしない）
+            value={status === "empty" || (v.row.unit_price === 0 && !v.row.price_edited) ? "" : v.row.unit_price}
             disabled={disabled || v.row.product_id === null}
-            error={showErrors && status === "invalid" && !(v.row.unit_price > 0) ? t("lineItems.priceMissing") : undefined}
+            error={
+              (showErrors && status === "invalid" && !(v.row.unit_price > 0)) || // 通貨が決まる前は、届いた値段を換算できないだけなので出さない
+              (pricePending(v.row) && !v.row.price_loading && (v.row.price_yen === null || currency !== ""))
+                ? t("lineItems.priceMissing")
+                : undefined
+            }
             aria-label={t("lineItems.priceAria", { n: v.index + 1 })}
             data-testid={`invoice-item-price-${v.index}`}
             onChange={(e) => setRow(v.index, applyUnitPrice(v.row, e.target.value))}
@@ -248,11 +277,7 @@ export function LineItemsTable({ rows, onChange, inventory, currency, rate, show
 
   return (
     <Stack direction="column" gap="3">
-      {inventory.error !== "" && (
-        <Callout variant="warning" title={t("lineItems.inventoryError")}>
-          <span data-testid="invoice-inventory-error">{inventory.error}</span>
-        </Callout>
-      )}
+      <CandidateControls candidates={candidates} disabled={disabled} />
       <DataTable<RowView>
         columns={columns}
         data={rows.map((row, index) => ({ index, row }))}
