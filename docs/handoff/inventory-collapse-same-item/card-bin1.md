@@ -79,9 +79,10 @@ mode: handoff
 - `own_inventory_svc.py`:
   - `UNIQUE_INDEX` は今の名前のまま（変えない）。
   - `_SELECT` に `oi.unit, oi.bundle_size` を足す。
-  - 単位の選択肢の関数 `unit_options(db, tenant_id)` を足す。`public.line_units` から、`is_active = TRUE` かつ（`tenant_id IS NULL` または自分の会社）の行を引き、`canonical` が同じものは1つにする。返す形は `{"value": canonical, "label": name_ja が空でなければ name_ja、空なら canonical}` の一覧。並びは `MIN(id)` の順（line_units に priority 列は無い。本番の列は id, code, canonical, kubun, is_active, created_at, updated_at, tenant_id, line_id, name_ja, name_en・2026-12-28 読み取り）。label は同じ canonical の中で自分の会社の行の name_ja を先、無ければ共用の行の name_ja。
+  - 単位の選択肢の関数 `unit_options(db, tenant_id)` を足す。`public.line_units` から、`is_active = TRUE` かつ（`tenant_id IS NULL` または自分の会社）の行を引き、`canonical` が同じものは1つにする。返す形は `{"value": canonical, "label": name_ja が空でなければ name_ja、空なら canonical}` の一覧。並びは `MIN(id)` の順（line_units に priority 列は無い。本番の列は id, code, canonical, kubun, is_active, created_at, updated_at, tenant_id, line_id, name_ja, name_en・2026-12-28 読み取り）。label は同じ canonical の中で「自分の会社の行 → 共用の行 → id の小さい順」の先頭の行の name_ja（design.md §5-2 の単位の呼び名と同じ並び）。
   - CSV の列 `CSV_COLUMNS` に `unit`・`bundle_size` を `condition` の直後に足す。`_REQUIRED_COLUMNS` には入れない（古い表も読めるようにする）。見出しに無い列は空として扱う。
   - 取り込みの判定: 単位は空か `unit_options` の value にあるもの（無ければ誤りコード `unit_unknown`）。セットの数は空か2以上の整数（だめなら `bundle_size_invalid`）。既存行と同じ行かどうかの鍵を `(product_id, condition, unit, bundle_size)` にする（`_load_existing`・`seen`・`duplicate_row`・`inserts` の並べ順も同じ鍵）。既存行にある値なら、名簿から外れた単位でも受け付ける（状態と同じ扱い）。
+  - 2列の無い古い CSV（審査 第3回の指摘15）: 見出しに `unit` も `bundle_size` も無い表では、単位・セットの数が入った既存行を別の行として二重に足さない。その表の1行は、同じ商品×状態の既存行が1件だけならその行（単位・セットの数はそのまま残す）を更新する。0件なら単位なし・1つ売りの行として足す。2件以上なら、どれを更新するか決められないので誤りコード `unit_column_required`（「この商品は単位違いの行が複数あります。unit と bundle_size の列を足した表で取り込み直してください」）にする。見出しに2列のどちらかがあれば、上の5つの鍵で突き合わせる。
   - 書き出しに2列を足す（`escape_cell` を通す。セットの数が空なら空文字）。
 - `schemas/own_inventory.py`: `OwnInventoryCreate` と `OwnInventoryUpdate` に `unit: str | None`（max_length 50）と `bundle_size: int | None`（ge 2・le INT_MAX）を足す。`OwnInventoryResponse` にも2つ足す。PATCH で明示の null は「空（単位なし・1つ売り）」として受ける。
 - `routers/own_inventory.py`:
@@ -94,7 +95,7 @@ mode: handoff
 
 - `OwnInventoryFormFields.tsx`: 状態の Select の直後に、既存の `Select` 部品で「単位」（`/own-inventory/unit-options` から。先頭に「単位なし」の空の選択肢）、既存の `TextField` 部品で「セットの数」（数だけ・空は1つ売り・説明文「1つ売りなら空のまま」）。生の select・input・色の直値は使わない。
 - `OwnInventoryPage.tsx`: 一覧の列に「単位」（label を出す。空は「-」）と「セットの数」（空は「-」）を状態の列の後に足す。追加・変更の送る値に2つを足す。
-- 文言は ja.json / en.json の `ownInventory` に同じキーで足す（例: `col.unit`「単位」/ "Unit"、`col.bundleSize`「セットの数」/ "Set count"、`noUnit`「単位なし」/ "No unit"、`bundleSizeHint`「1つ売りなら空のまま」/ "Leave blank for single items"、`unitHint`「空のままだと仕入元の行とはまとまりません」/ "Without a unit, this row is not grouped with supplier rows"）。単位の Select の下に `unitHint` を出す（design §10 の「単位の無い自社在庫」）。理由コード `own_inventory_unit_unknown`・`unit_unknown`・`bundle_size_invalid` の文を `apiErrorReason.ts` と ja/en に足す。文は「起きたこと＋次にすること」。
+- 文言は ja.json / en.json の `ownInventory` に同じキーで足す（例: `col.unit`「単位」/ "Unit"、`col.bundleSize`「セットの数」/ "Set count"、`noUnit`「単位なし」/ "No unit"、`bundleSizeHint`「1つ売りなら空のまま」/ "Leave blank for single items"、`unitHint`「空のままだと仕入元の行とはまとまりません」/ "Without a unit, this row is not grouped with supplier rows"）。単位の Select の下に `unitHint` を出す（design §10 の「単位の無い自社在庫」）。理由コード `own_inventory_unit_unknown`・`unit_unknown`・`bundle_size_invalid`・`unit_column_required` の文を `apiErrorReason.ts` と ja/en に足す。文は「起きたこと＋次にすること」。
 - 取り込み画面に列の説明があれば、2列を足す。
 
 ### 3-4. ADR-099
@@ -105,7 +106,7 @@ mode: handoff
 ### 3-5. 試験
 
 - `test_own_inventory_pg.py` の既存の型に合わせる。`_INDEX` は今の名前のまま。
-- 確かめること: (1) 移行を2回流せる・表の無い部屋で落ちない・索引 `uq_own_inventory_product_condition` が5列になり仮の名前の索引が残らない・新しい移行のあとに 20261223_143700 をもう一度流しても索引が5列のまま（全件流し直しの再現） (2) 同じ商品×状態で単位違い・セット数違いは別の行で登録できる (3) 5つが同じ2件目は 409。単位とセット数が NULL 同士でも断る (4) 名簿に無い単位は 422、セットの数 1 や 0 は 422 (5) 戻す用の移行は、値の入った行があると止まり、無ければ元の形（3列の索引・2列なし）に戻る。2回流しても落ちない (6) CSV の往復（2列あり）で全行 unchanged (7) 2列の無い古い CSV が読め、空として扱われる (8) CSV の単位違いの2行が別の行として入る (9) 引当・解除・発送が今までどおり動く。
+- 確かめること: (1) 移行を2回流せる・表の無い部屋で落ちない・索引 `uq_own_inventory_product_condition` が5列になり仮の名前の索引が残らない・新しい移行のあとに 20261223_143700 をもう一度流しても索引が5列のまま（全件流し直しの再現） (2) 同じ商品×状態で単位違い・セット数違いは別の行で登録できる (3) 5つが同じ2件目は 409。単位とセット数が NULL 同士でも断る (4) 名簿に無い単位は 422、セットの数 1 や 0 は 422 (5) 戻す用の移行は、値の入った行があると止まり、無ければ元の形（3列の索引・2列なし）に戻る。2回流しても落ちない (6) CSV の往復（2列あり）で全行 unchanged (7) 2列の無い古い CSV が読め、同じ商品×状態の既存行が1件ならその行を更新（単位・セット数は残る）・0件なら空で追加・2件以上なら `unit_column_required` (8) CSV の単位違いの2行が別の行として入る (9) 引当・解除・発送が今までどおり動く。
 - 画面の試験: 単位とセットの数の欄が出て、送る値に入る。一覧に2列が出る。
 - 既存の試験は緑のまま。
 
@@ -123,11 +124,14 @@ mode: handoff
 
 ## 5. 手順
 
-手順1 作業場所を作り、設計の枝を取り込む（以後は毎回、出た作業場所へ cd する）
+手順1 作業場所を作り、設計の枝（push 済み）の先頭に合わせる（以後は毎回、出た作業場所へ cd する）
     cd 取り出した場所 && git fetch origin
-    cd 取り出した場所 && bash scripts/new-worktree.sh release/own-inventory-unit-bundle
-    cd 作業場所 && git merge --no-edit origin/release/inventory-collapse-same-item
-    期待する出力: design.md と card-bin1.md が作業場所にある。ぶつかったら停止。
+    cd 取り出した場所 && bash scripts/new-worktree.sh release/inventory-collapse-same-item
+    cd 作業場所 && git switch -C release/inventory-collapse-same-item origin/release/inventory-collapse-same-item
+    cd 作業場所 && git rev-parse HEAD
+    cd 作業場所 && git rev-parse origin/release/inventory-collapse-same-item
+    期待する出力: 2つの rev-parse が同じ値。design.md と card-bin1.md が作業場所にある。違えば停止。
+    - 便1は設計の枝の続きとして作る（設計書と便1を1つの PR にする）。main は取り込まない。merge・pull・rebase・reset・force は使わない（scripts/agent-hooks/cloud/rules.md）。push が fast-forward でないと断られたら、直さずに停止する。
 
 手順2 §3-1〜§3-4 を作る。
 
@@ -153,8 +157,8 @@ mode: handoff
     期待する出力: §2 のファイルと設計の docs だけ。ほかがあれば名前を報告して停止。
 
 手順7 push
-    cd 作業場所 && git push -u origin release/own-inventory-unit-bundle
-    cd 作業場所 && git ls-remote origin release/own-inventory-unit-bundle
+    cd 作業場所 && git push -u origin release/inventory-collapse-same-item
+    cd 作業場所 && git ls-remote origin release/inventory-collapse-same-item
     期待する出力: 手順6 の commit と同じ番号。
 
 ## 6. 報告
