@@ -150,11 +150,11 @@ Modal は自前で `useBodyScrollLock(open)` を持つ（`frontend/src/component
 
 ### §5 実装時の記録（想定との食い違い・テストの掴み方の直し）
 
-- `InboxMessageThread.outboundConfirm.test.tsx` の既存テスト
+- `frontend/src/pages/inbox/InboxMessageThread.outboundConfirm.test.tsx` の既存テスト
   「locks document.body scroll while the translation preview is open and restores it on close」が
   実装後に赤くなった。原因: このテストは `OutboundTranslationPreview` を丸ごと `vi.mock` で
   単純なボタンに差し替えている（翻訳処理そのものはこのテストの対象外のため）。寄せ替え前は
-  `InboxMessageThread.tsx:231`（旧 `useBodyScrollLock(outboundConfirmOpen || lightboxUrl !== null)`）が
+  `frontend/src/pages/inbox/InboxMessageThread.tsx:231`（旧 `useBodyScrollLock(outboundConfirmOpen || lightboxUrl !== null)`）が
   背面固定の面倒を見ていたのでモックでも通っていたが、寄せ替え後は背面固定の責務が
   `OutboundTranslationPreview` 内側の `Modal`（`useBodyScrollLock(open)`）に移ったため、
   丸ごと差し替えたモックには背面固定が無く、テストが「開いても止まらない」と検知した。
@@ -167,9 +167,9 @@ Modal は自前で `useBodyScrollLock(open)` を持つ（`frontend/src/component
   を描いて、role=dialog・aria-modal・背面固定（開くと hidden・unmount で復帰）・Esc で onClose・
   暗幕クリックで onClose されないことを測る（`../../lib/messages` の
   `requestOutboundPreview` / `confirmOutboundDraft` だけ差し替え、翻訳処理自体は対象外のまま）。
-  `InboxMessageThread.outboundConfirm.test.tsx` 側は `OutboundTranslationPreview` を素のボタンに
+  `frontend/src/pages/inbox/InboxMessageThread.outboundConfirm.test.tsx` 側は `OutboundTranslationPreview` を素のボタンに
   戻すモックに戻し、該当テストは削除してコメントで移設先を明記した。
-  寄せ替え前（Modal を使わない旧 `OutboundTranslationPreview.tsx`）に対して新設テストを実行し、
+  寄せ替え前（Modal を使わない旧 `frontend/src/pages/inbox/OutboundTranslationPreview.tsx`）に対して新設テストを実行し、
   「背面固定」と「Esc で onClose」の2本が実際に赤くなることを確認済み（role=dialog と
   暗幕クリックの2本は旧実装でもたまたま同じ結果になるため赤くならないが、今の契約の
   固定として残した）。
@@ -221,7 +221,7 @@ PO の作業は2つまで・声でできること。**見た目が変わるた�
 |---|---|
 | 受信箱で日本語のまま送信を押すと確認が出て、「翻訳して送信／そのまま送信／キャンセル」の3つが今までどおり選べる | PO がスマホで実機確認（声で合否）＋ `frontend/src/pages/inbox/InboxMessageThread.outboundConfirm.test.tsx` の既存テスト |
 | 「英訳プレビュー」が今までどおり開き、下訳を直して送れる | PO が実機確認（声で合否）＋ 既存テスト |
-| 確認やプレビューを開いている間、背面が動かない（前便の成果が保たれている） | 単体テスト3本（送信ガードとライトボックスは `InboxMessageThread.outboundConfirm.test.tsx`、下訳プレビューは新設の `OutboundTranslationPreview.test.tsx`） |
+| 確認やプレビューを開いている間、背面が動かない（前便の成果が保たれている） | 単体テスト3本（送信ガードとライトボックスは `frontend/src/pages/inbox/InboxMessageThread.outboundConfirm.test.tsx`、下訳プレビューは新設の `frontend/src/pages/inbox/OutboundTranslationPreview.test.tsx`） |
 | 確認やプレビューが Esc で閉じる（新しく付く振る舞い） | 本便で足した単体テスト2本（送信ガード・下訳プレビューそれぞれ） |
 | 暗幕（外側の暗い部分）をタップしても閉じない（送信事故の防止） | 本便で足した単体テスト2本（同上。※仕様の固定であり「直ったことの実証」ではない。§5 参照） |
 | 文言が1つも変わっていない | 辞書のキーを追加・変更していないこと（`git diff` で locales に差分0） |

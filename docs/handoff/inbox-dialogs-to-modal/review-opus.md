@@ -7,7 +7,7 @@
 ## こちらで機械で測った事実（報告を鵜呑みにせず再実行した）
 
 - 受信箱配下の単体テスト: `Test Files 23 passed (25) / Tests 166 passed (166)`。
-  落ちていない2ファイルは `InboxHeaderMenu.stories.tsx` / `InboxPage.stories.tsx` で、
+  落ちていない2ファイルは `frontend/src/pages/inbox/InboxHeaderMenu.stories.tsx` / `frontend/src/pages/inbox/InboxPage.stories.tsx` で、
   `Error: browserType.launch: Executable doesn't exist`＝この端末（ARM64）に Playwright の
   chromium が無いという環境の制約。差分はこの2ファイルに触れていない（CI 側で流れる）
 - `npx tsc --noEmit` exit 0（0件）
@@ -21,7 +21,7 @@
 
 | # | 指摘 | 受理・不受理 | 直し |
 |---|---|---|---|
-| 1 | 背面固定の既存テストを「モックの中で `useBodyScrollLock(true)` を呼ぶ」形で通していた。これは**製品のコードではなくモック自身を測る**形で、`OutboundTranslationPreview` 側が背面固定を失ってもテストは緑のまま＝検証の意味が実質ゼロ | **受理（REQUEST_CHANGES）** | 検証を責務の移った先へ移設。新設 `frontend/src/pages/inbox/OutboundTranslationPreview.test.tsx` が**実物の部品**を描いて背面固定・Esc・暗幕・a11y を測る。`InboxMessageThread.outboundConfirm.test.tsx` のモックは素のボタンに戻し、該当テストは削除して移設先をコメントで明記（`18462ea44`） |
+| 1 | 背面固定の既存テストを「モックの中で `useBodyScrollLock(true)` を呼ぶ」形で通していた。これは**製品のコードではなくモック自身を測る**形で、`OutboundTranslationPreview` 側が背面固定を失ってもテストは緑のまま＝検証の意味が実質ゼロ | **受理（REQUEST_CHANGES）** | 検証を責務の移った先へ移設。新設 `frontend/src/pages/inbox/OutboundTranslationPreview.test.tsx` が**実物の部品**を描いて背面固定・Esc・暗幕・a11y を測る。`frontend/src/pages/inbox/InboxMessageThread.outboundConfirm.test.tsx` のモックは素のボタンに戻し、該当テストは削除して移設先をコメントで明記（`18462ea44`） |
 | 2 | 「暗幕をクリックしても閉じない」テストを design.md が「`dismissOnOverlay={false}` の**実証**」と書いていたが、寄せ替え前の手書きの暗幕にも閉じる仕掛けは無く、旧コードでも緑になる＝「直ったことの実証」ではない | **受理** | design.md §5 を「**仕様の固定**（既定の true に戻したときに赤くするための守り手）」に書き直した（`149b7aeb5`）。あわせて「維持の仕組み」「受け入れ基準」の表も移設後の実態に合わせた |
 | 3 | `frontend/src/tokens.css:336` の `--modal-profile-max-w` が CSS 整理で参照0件になった（孤児化） | **受理・ただし本便では直さない** | 設計はクラスの削除だけを指示しており、指示にないトークン削除はしない。design.md §5 に記録し、後始末は別便の判断とする（前便 PR #6005 では `--modal-profile-min-w` を同じ理由で削除しており、揃えるなら別便で） |
 

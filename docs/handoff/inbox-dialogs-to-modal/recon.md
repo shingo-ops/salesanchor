@@ -34,7 +34,7 @@
   ボタン行 `:163-182`（戻る／確認して送信））
 - props: `leadId` / `draftText` / `onConfirmedSend` / `onClose` / `disabled` / `targetLanguage?`
 - 呼び出し: `frontend/src/pages/inbox/InboxMessageThread.tsx:704-716`
-- CSS（同 `InboxPage.css`）:
+- CSS（同 `frontend/src/pages/inbox/InboxPage.css`）:
   | クラス | 行 | 値 |
   |---|---|---|
   | `.outbound-translation-overlay` | :1596-1607 | `position: fixed; inset: 0; z-index: var(--z-modal); padding: var(--space-4)` |
