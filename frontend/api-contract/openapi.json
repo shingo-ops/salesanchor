@@ -40697,6 +40697,18 @@
             ],
             "title": "Latest Raw Text"
           },
+          "rule_usage": {
+            "additionalProperties": {
+              "enum": [
+                "prompt",
+                "check",
+                "unused"
+              ],
+              "type": "string"
+            },
+            "title": "Rule Usage",
+            "type": "object"
+          },
           "supplier_id": {
             "title": "Supplier Id",
             "type": "integer"
@@ -76795,7 +76807,7 @@
     },
     "/api/v1/super-admin/suppliers/extraction-overview": {
       "get": {
-        "description": "全仕入元（tenant_id IS NULL）の抽出ルール設定有無・解析結果数・unit_ng 件数を返す。",
+        "description": "全仕入元（tenant_id IS NULL）の、今の解析で働く設定があるか・解析結果数・unit_ng 件数を返す。",
         "operationId": "list_supplier_extraction_overview_api_v1_super_admin_suppliers_extraction_overview_get",
         "responses": {
           "200": {
