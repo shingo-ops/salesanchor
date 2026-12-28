@@ -146,27 +146,23 @@ def _reasons(use: dict) -> dict[tuple[str, str], str | None]:
 # ---- 一覧（B8・B9・B10） -----------------------------------------------------------
 
 
-async def test_list_without_secretary_has_two_rows_and_no_claude_call(api, env, monkeypatch):
+async def test_list_without_secretary_has_one_row_and_no_claude_call(api, env, monkeypatch):
     claude = _Claude(monkeypatch, api)
     _Container(monkeypatch)
     response = await api.client.get(_BASE)
     assert response.status_code == 200, response.text
     uses = response.json()["uses"]
-    assert [u["use_key"] for u in uses] == ["translation", "line_extraction"]
+    assert [u["use_key"] for u in uses] == ["translation"]
+    assert "line_extraction" not in response.text
     assert claude.calls == []
-    extraction = uses[1]
-    provider, model = await _global(env, "line_extraction")
-    assert extraction == {
-        "use_key": "line_extraction", "provider": provider, "model": model, "uses_default": True,
-        "account": "shared", "changeable": False, "choices": [],
-    }
 
 
-async def test_list_with_secretary_has_four_rows(world):
+async def test_list_with_secretary_has_three_rows(world):
     api, env, _, claude = world
     response = await api.client.get(_BASE)
     uses = response.json()["uses"]
-    assert [u["use_key"] for u in uses] == ["translation", "secretary", "secretary_voice", "line_extraction"]
+    assert [u["use_key"] for u in uses] == ["translation", "secretary", "secretary_voice"]
+    assert "line_extraction" not in response.text
     by_key = {u["use_key"]: u for u in uses}
     translation = by_key["translation"]
     assert (translation["provider"], translation["model"]) == await _company_or_global(env, 1, "translation_inbound")
