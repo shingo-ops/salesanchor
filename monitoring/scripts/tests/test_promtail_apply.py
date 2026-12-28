@@ -132,15 +132,23 @@ if args[0] == "start":
     c["status"] = "running"
     done()
 
+if args[0] == "exec" and args[2] == "cat":
+    c = find(args[1])
+    if state.get("exec_rc"):
+        done(state["exec_rc"])
+    sys.stdout.write(c["config"])
+    done()
+
 if args[0] == "cp":
     cid, path = args[1].split(":", 1)
-    c = find(cid)
+    find(cid)
     if path == "/tmp/positions.yaml":
         if state.get("kill_on_positions_cp"):
             os.kill(os.getppid(), signal.SIGTERM)
         open(args[2], "w").write(state["positions"])
     else:
-        open(args[2], "w").write(c["config"])
+        # 本物と同じ: 1 つのファイルの取り付けで手元が置き換わると、cp は手元の中身を返す
+        open(args[2], "w").write(host_config())
     done()
 
 if args[0] == "volume":
@@ -336,6 +344,22 @@ class RecreateDecisionTests(ScriptCase):
         self.assertEqual(rc, 0, self.out)
         self.assertEqual(len(self.ups()), 1)
         self.assertEqual(self.find("docker stop"), [])
+
+    def test_inner_config_is_read_with_exec_not_cp(self):
+        # 入れ物の中は古いまま、cp なら手元と同じ中身が返る場合
+        rc = self.run_script([self.old(config=self.config + "# old\n")])
+        self.assertEqual(rc, 0, self.out)
+        self.assertEqual(len(self.ups()), 1, self.out)
+        self.assertTrue(self.find("docker exec old cat /etc/promtail/config.yml"), self.out)
+        self.assertEqual([c for c in self.calls
+                          if c.startswith("docker cp ") and ":/etc/promtail/config.yml" in c], [])
+
+    def test_exec_failure_recreates(self):
+        rc = self.run_script([self.old()], exec_rc=1)
+        self.assertEqual(len(self.ups()), 1, self.out)
+        self.assertIn("入れ物の中の設定を読めない", self.out)
+        # 作り直した後の確かめも読めないので失敗で終わる
+        self.assertNotEqual(rc, 0)
 
     def test_nothing_changed(self):
         rc = self.run_script([self.old()])
@@ -660,6 +684,29 @@ class RealImageTests(unittest.TestCase):
             cwd=ROOT, capture_output=True, text=True, timeout=120)
         self.assertEqual(proc.returncode, 0, textwrap.shorten(proc.stderr, 2000))
         self.assertRegex(proc.stdout.strip(), r"^promtail [0-9a-f]{64}$")
+
+    def test_e_single_file_mount_after_replace(self):
+        # 手元のファイルが置き換わると、入れ物の中は古いまま・cp は手元の新しい中身を返す
+        path = os.path.join(self.tmp, "config.yml")
+        with open(path, "w") as f:
+            f.write("OLD\n")
+        name = "promtail-apply-mount-%d" % os.getpid()
+        self.addCleanup(subprocess.run, ["docker", "rm", "-f", name], capture_output=True)
+        subprocess.run(["docker", "run", "-d", "--name", name,
+                        "-v", path + ":/etc/promtail/config.yml:ro",
+                        "--entrypoint", "sh", IMAGE, "-c", "sleep 300"],
+                       check=True, capture_output=True, timeout=200)
+        with open(path + ".new", "w") as f:
+            f.write("NEW\n")
+        os.replace(path + ".new", path)
+        inner = subprocess.run(["docker", "exec", name, "cat", "/etc/promtail/config.yml"],
+                               capture_output=True, text=True, check=True, timeout=60)
+        self.assertEqual(inner.stdout, "OLD\n")
+        copied = os.path.join(self.tmp, "copied.yml")
+        subprocess.run(["docker", "cp", name + ":/etc/promtail/config.yml", copied],
+                       capture_output=True, check=True, timeout=60)
+        with open(copied) as f:
+            self.assertEqual(f.read(), "NEW\n")
 
 
 if __name__ == "__main__":

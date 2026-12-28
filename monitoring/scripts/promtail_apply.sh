@@ -147,10 +147,15 @@ else
     echo "理由: 入れ物が動いていない（状態: ${status}）"
     need_recreate=1
   fi
-  docker cp "${CID}:${INNER_CONFIG}" "${WORK}/inner.yml"
-  if [ "$(sha_of "${WORK}/inner.yml")" != "$(sha_of "${CONFIG}")" ]; then
-    echo "理由: 設定の sha256 が不一致"
-    need_recreate=1
+  # 動いていない入れ物は読まない（すぐ上で作り直しに決まっている）
+  if [ "${status}" = "running" ]; then
+    if ! docker exec "${CID}" cat "${INNER_CONFIG}" >"${WORK}/inner.yml"; then
+      echo "理由: 入れ物の中の設定を読めない"
+      need_recreate=1
+    elif [ "$(sha_of "${WORK}/inner.yml")" != "$(sha_of "${CONFIG}")" ]; then
+      echo "理由: 設定の sha256 が不一致"
+      need_recreate=1
+    fi
   fi
   image_now="$(docker inspect -f '{{.Config.Image}}' "${CID}")"
   if [ "${image_now}" != "${IMAGE}" ]; then
@@ -216,7 +221,7 @@ check_running() {
       return 1
     fi
   fi
-  if ! docker cp "${id}:${INNER_CONFIG}" "${WORK}/check.yml" ||
+  if ! docker exec "${id}" cat "${INNER_CONFIG}" >"${WORK}/check.yml" ||
     [ "$(sha_of "${WORK}/check.yml")" != "$(sha_of "${CONFIG}")" ]; then
     echo "確かめ: 設定の sha256 が不一致"
     return 1
