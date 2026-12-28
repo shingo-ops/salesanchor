@@ -1,0 +1,144 @@
+---
+mode: handoff
+---
+# design — 会社独自の単位で、全社共通の単位と同じ語を登録させない
+
+親: [recon.md](./recon.md)・ADR: [ADR-1099](../../adr/ADR-1099-tenant-unit-shared-word-block.md)
+
+## 1. 目的と成功条件（KGI）
+
+目的: 分析のときに同じ単位が会社ごとに別の名前へ散らばり、数が合わなくなるのを防ぐ。全社共通の単位を優先する。
+
+PO の言葉（2026-12-29）: 「全社共通側を優先するため同語はテナント独自で登録できないようにしてくれ、同語とはパックとかケースとか同じ読み方・書き方の語である。分析するときに分散してデータ精度が落ちて使い物にならなくなるので」／「断る際に作れません。だけで終わると不親切なので問い合わせを促すと親切だと考える」
+
+KGI: 会社の管理センターから、全社共通の単位と同じ語の単位を作れる道が 0 本（追加・変更・CSV・DB へ直接、の4つ全部で断る）。
+
+## 2. 対象と対象外
+
+対象:
+- 会社の単位の追加・変更・CSV 取り込み（下見と確定）。
+- DB の守り（trigger）。アプリを通らない書き込みも断る。
+- 運営の単位の画面に「全社共通と同じ語になっている会社独自の単位」の一覧を出す（読むだけ）。
+
+対象外:
+- 会社独自の単位の中身の整備（PO「こちらで対応はしないでいい」）。
+- 2つの単位の表（line_units と quantity_units）の統合。別のテーマ。
+- 重なった会社独自の単位の自動の削除・書き換え（一覧に出すだけ）。
+- 運営の共通単位・呼び方の登録を断ること（運営は優先側なので通す。一覧で気づける）。
+- 会社独自の単位どうしの重なり。
+
+## 3. 「同じ語」の決め（SSOT は DB の関数1つ）
+
+- 正規化の関数 `public.unit_word_norm(text) RETURNS text`（IMMUTABLE）: `NULL` は `NULL`。`normalize(x, NFKC)` → 空白（`\s`）を全部消す → ひらがな（U+3041〜U+3096）をカタカナ（U+30A1〜U+30F6）へ `translate` → `lower`。空文字は `NULL`。
+  - 例: `PACK`・`ＰＡＣＫ`・`Pack` → `pack`／`ｹース`・`けーす`・`ケース` → `ケース`／`Master Carton` → `mastercarton`。
+- 照合の関数 `public.unit_shared_word_match(p_words text[]) RETURNS TABLE(word text, shared_unit text)`（STABLE）: 入力の語を1つずつ正規化し、有効な全社共通の単位（`tenant_id IS NULL AND is_active`）の canonical・name_ja・name_en と、その単位の呼び方（`line_unit_aliases.alias_text`）の正規化と比べる。同じなら、入力の語と共通単位の表示名（name_ja が空でなければ name_ja、空なら canonical）を返す。最初の1件だけ（`LIMIT 1`・並びは入力の順 → 共通単位の id → 呼び方の id）。
+- 会社独自の単位で照らす語は canonical と code の2つ（code に `Box` と書く道も塞ぐ）。
+- アプリも trigger も、この2つの関数だけを使う（正規化をアプリ側で書かない）。
+
+## 4. 変更前と変更後
+
+| 場面 | 変更前 | 変更後 |
+|---|---|---|
+| 会社が「ケース」を追加 | 登録できる | 409。画面に「『ケース』は全社共通の単位『カートン』と同じ語のため、登録できません。全社共通の単位を使うか、追加が必要なら運営に問い合わせてください。」 |
+| 会社が既存の単位の名前を「pack」に変更 | 変更できる | 409。同じ文（共通単位は『パック』） |
+| 会社が CSV で「BOX」を含む表を下見 | 追加として数える | 下見に「2行目: 『BOX』は全社共通の単位『BOX』と同じ語…」が出て、確定を押せない |
+| 下見の後に共通単位が増え、確定で重なる | 追加される | 409（同じ dict）。何も書かない |
+| DB へ直接、会社の行で同じ語を入れる | 入る | trigger が断る（check_violation） |
+| 重なった会社の行を無効にする・区分だけ変える | — | 通す（名前と code が変わらず、無効→有効でもないとき trigger は照らさない） |
+| 運営が共通の呼び方を足し、既存の会社の単位と重なる | 何も出ない | 運営の単位の画面に一覧が出る（会社名・コード・名前・同じ語の共通単位） |
+| 会社の単位の code が他と重なる | 500 | 409 `conflict_constraint`（今ある理由コード。ついでに直す・recon §4） |
+
+## 5. 作るもの
+
+### 5-1. 移行（`migrations/20261229_130000_add_tenant_unit_shared_word_guard.sql`）
+
+- §3 の2つの関数を `CREATE OR REPLACE FUNCTION` で作る。
+- trigger の関数 `public.trg_line_units_shared_word()`（plpgsql・BEFORE INSERT OR UPDATE ON public.line_units・FOR EACH ROW）:
+  - `NEW.tenant_id IS NULL` または `NOT NEW.is_active` なら何もせず `RETURN NEW`。
+  - UPDATE で canonical・code が変わらず、かつ `OLD.is_active` が真なら何もせず `RETURN NEW`（無効→有効は照らす）。
+  - `unit_shared_word_match(ARRAY[NEW.canonical, NEW.code])` が1件あれば `RAISE EXCEPTION 'unit_shared_word_conflict' USING ERRCODE = 'check_violation', CONSTRAINT = 'unit_shared_word', DETAIL = <語>, HINT = <共通単位の表示名>`。
+- `DROP TRIGGER IF EXISTS trg_line_units_shared_word ON public.line_units;` のあと `CREATE TRIGGER`。何度流しても同じ。
+- 既存の行は書き換えない。既存の行の照合もしない（本番は会社の行0件・recon §3）。
+- `scripts/run_all_migrations.sh` の `run_sql migrations/20261229_120000_add_orders_trouble_reason.sql` の後に、日本語の注釈とこの行を足す。
+- 戻す用 `migrations/20261229_130001_add_tenant_unit_shared_word_guard_down.sql`（手動実行のみ・並びに入れない）: trigger と3つの関数を `DROP ... IF EXISTS`。列は消さない（DROP COLUMN が無いので ADR-1003 の例外ではない）。
+
+### 5-2. サーバー（`backend/app/routers/units.py`）
+
+- 照らす部品 `_shared_word_conflict(db, words) -> dict | None` を足す。`SELECT word, shared_unit FROM public.unit_shared_word_match(:words)` を流し、1件あれば `{"detail": "unit_shared_word_conflict", "word": ..., "shared_unit": ...}` を返す。
+- 追加（POST）: INSERT の前に `[code, canonical]` を照らし、重なれば 409（detail は上の dict）。INSERT の IntegrityError は、trigger の check_violation（制約名 `unit_shared_word`）なら同じ 409、それ以外（code の重複）は 409 `conflict_constraint`。`log_hidden_error` を通す（super_admin_units.py:162 と同じ形）。
+- 変更（PATCH）: 照らすのは、送られた code・canonical があるときと、is_active を真にするとき。照らす語は「送られた値、無ければ今の値」。今の値は同じ会社の行を読む。IntegrityError は追加と同じ扱い。
+- CSV 下見: 各行の `[code, canonical]` を照らし（is_active が偽の行は照らさない）、重なりを `conflicts: [{line, word, shared_unit}]` として返す。`errors` には入れない（英語の文の列と分ける）。
+- CSV 確定: 書く前に全行を照らし、1件でも重なれば 409 `{"detail": "unit_shared_word_conflict", "word", "shared_unit", "line"}` で何も書かない。書いている最中の trigger の断りも同じ 409（rollback 済み）。
+- 運営の一覧 `GET /super-admin/units/shared-word-conflicts`（`backend/app/routers/super_admin_units.py`・`require_super_admin`）: 有効な会社独自の単位を全部読み、`unit_shared_word_match(ARRAY[canonical, code])` を LATERAL で当て、重なる行だけ返す。`public.tenants t ON t.id = u.tenant_id` で会社名（`t.tenant_name`）。返す形 `[{tenant_id, tenant_name, unit_id, code, canonical, word, shared_unit}]`、並びは tenant_id・unit_id。
+- `backend/app/routers/units.py` 以外の会社の単位の道は無い（recon §4）。
+
+### 5-3. 画面
+
+- 文言（ja.json / en.json に同じキー。新しい名前の組 `unitSharedWord`）:
+  - `conflict`: 「『{{word}}』は全社共通の単位『{{shared}}』と同じ語のため、登録できません。全社共通の単位を使うか、追加が必要なら運営に問い合わせてください。」／ "\"{{word}}\" is the same word as the shared unit \"{{shared}}\", so it cannot be registered. Use the shared unit, or contact the operator if you need a new one."
+  - `conflictLine`: 「{{line}}行目: 」＋`conflict` と同じ文（`{{line}}` を足した1文）。
+  - `adminTitle`: 「全社共通の単位と同じ語の会社独自の単位があります」／ "Some company units use the same word as a shared unit"
+  - `adminBody`: 「分析で数が散らばります。会社に知らせて、全社共通の単位へ移してもらってください。」／ "Counts get split in analysis. Ask the company to move to the shared unit."
+  - 列の名前 `colTenant`「会社」・`colCode`「コード」・`colName`「名前」・`colShared`「同じ語の全社共通の単位」（en も同じキー）。
+- 部品 `frontend/src/pages/units/unitSharedWord.ts`: `sharedWordConflictMessage(err: unknown, t): string | null`。`ApiError` で `responseDetail.detail === "unit_shared_word_conflict"` のときだけ文を返す（`line` があれば `conflictLine`）。
+- `UnitsPage.tsx`: 追加・変更の失敗で、この部品の文があればそれを、無ければ今までどおり `e.message` を出す。
+- `UnitImportPage.tsx`: 下見の `conflicts` を `errors` の下に1行ずつ `conflictLine` で出す。`conflicts` が1件以上なら確定を押せない（`errors` と同じ扱い）。確定の 409 はこの部品の文を出す。
+- `UnitMasterPanel.tsx`: 一覧の取得が1件以上のときだけ、表の上に `Callout`（warning・`adminTitle`・本文 `adminBody`）と `DataTable`（4列）を出す。0件なら何も出さない。生の table・色の直値は使わない。
+- `frontend/api-contract/openapi.json`・`frontend/src/api/generated/schema.d.ts` は生成だけ。
+
+## 6. 受け入れ基準と検証方法
+
+| 基準 | 検証方法 |
+|---|---|
+| K1 会社が「ケース」「ｹース」「けーす」「PACK」「箱」「BOX」を追加すると 409、detail の shared_unit がそれぞれ カートン・カートン・カートン・パック・BOX・BOX | 本物の PostgreSQL の試験（受け口を HTTP で呼ぶ） |
+| K2 会社が「マイ箱」「Tray」を追加すると 201 | 同上 |
+| K3 code に「Box」、名前「My tray」でも 409 | 同上 |
+| K4 変更で名前を「pack」にすると 409・区分だけの変更と無効化は 200（重なった行を DB に直接入れた状態から） | 同上（重なった行は trigger を一時的に外さず、共通の呼び方を後から足して作る） |
+| K5 DB へ直接、会社の行で「Case」を INSERT すると check_violation。全社共通の行（tenant_id NULL）は通る | 同上（SQL を直接流す） |
+| K6 CSV 下見で重なる行が `conflicts` に行番号付きで出る・確定は 409 で0行書く | 同上 |
+| K7 運営の一覧に、後から足した呼び方と重なる会社の行が1件出る・重ならない行は出ない | 同上 |
+| K8 移行を2回流せる・戻す用で trigger と関数が消え、もう一度流せる | 同上（pg_trigger・pg_proc を数える） |
+| K9 code の重複が 500 でなく 409 `conflict_constraint` | 同上 |
+| K10 画面: 追加の 409 で `conflict` の文（運営に問い合わせ、を含む）が出る・CSV の下見で `conflictLine` が出て確定ボタンが押せない・運営の画面で0件なら枠が出ず、1件なら Callout と表が出る | vitest |
+| K11 本番: trigger が1つある・関数3つがある | 本番の目録を読み取りの鍵で読む（pg_trigger・pg_proc） |
+| K12 本番: 会社の単位の画面で「ケース」を追加すると断りの文が出て、行は増えない | 本番の画面（Chrome・同意票）または読み取りで行数0のまま |
+
+## 7. 弊害と対処
+
+- 会社が自分の呼び方（例「ケース」）を使えなくなる → 共通単位『カートン』を使ってもらう。必要なら運営に問い合わせる文を出す（PO 決定）。
+- 正規化が強すぎて別の語まで断る → 正規化は NFKC・空白・ひらがな/カタカナ・大小だけ。「マイ箱」は「箱」と別の語（完全一致だけ）。K2 で確かめる。
+- 運営が後から呼び方を足すと、既存の会社の行が重なる → 消さずに運営の一覧に出す。その行の区分の変更・無効化は通す（K4）。
+- trigger の作成で line_units の短いロック → 移行のロック待ちの上限（ADR-1037）が効く。中身は10行。
+- 共通単位の表示名が空の単位（本・点）→ canonical を出す。
+
+## 8. 外部・過去事例の参照と我々への応用
+
+- PostgreSQL 16 の文書（Context7 で確認）: 自動で更新できる view への書き込みは実体の表の trigger を動かす → trigger は実体の表 line_units に置く。`normalize(text, NFKC)` は UTF8 の DB で使える → 本番は UTF8（recon §2）。
+- 外部の会社の実測値を使った事例は見つけていない。この設計の正しさは K1〜K12 の試験と本番の確かめで示す（事例を成功の証明に使わない）。
+- 社内の前例: 状態の名簿の照合（own_inventory の単位の照合・ADR-099 追記）。名簿を DB に1つ置き、アプリは照らすだけ。
+
+## 維持の仕組み
+
+- 「同じ語」の決めは DB の関数 `unit_word_norm` 1つ。変えるときは ADR-1099 を直し、試験 K1・K2 を直す。
+- アプリを通らない書き込みも trigger が断る。
+- 運営が共通単位を増やしたときの重なりは、運営の画面の一覧で毎回見える。
+
+## 9. 分け方と戻し方
+
+- 1つの PR（移行・サーバー・画面・試験・設計書）。危険な PR（migrations を含む）なので ADR-136 の GO を通す。
+- 戻すとき: コードを戻す PR を出し、DB は戻す用の移行を手で流す（trigger と関数だけ消える・データは変わらない）。移行ファイルと登録行は消さない。
+
+## 10. PO に確かめたこと
+
+- 同じ語を断る・全社共通を優先する（PO 2026-12-29）。
+- 断る文で運営への問い合わせを促す（PO 2026-12-29「1,断る際に作れません。だけで終わると不親切なので問い合わせを促すと親切だと考える」）。
+- 上の §2 の対象・対象外は、PO に「弊害は？」の答えとして示し、その後の「1」で承認された内容に一致する。
+
+## 11. 設計審査（Opus 自己審査・同じ AI による）
+
+結果: APPROVE（下の点を確かめた）。
+- 書き込みの道は recon §4 の11か所で全部。会社の行は units.py の5か所だけで、全部に照らしを置く。DB の trigger が残りを塞ぐ。
+- 表の制約（`uq_units_code`・外部キー）と trigger がぶつからない。UNIQUE の違反は 23505、trigger は 23514 で見分けられる。
+- view `public.units` 経由の書き込みでも実体の表の trigger が動く（PostgreSQL 文書）。
+- 本番に重なった行は0件なので、移行で既存の行を照らさなくても穴は無い。
+- 未解決: なし。
