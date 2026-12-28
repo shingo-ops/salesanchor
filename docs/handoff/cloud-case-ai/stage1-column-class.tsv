@@ -887,6 +887,7 @@ tenant_*	outbound_translation_drafts	original_text	mask		text
 tenant_*	own_inventory	condition	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying
 tenant_*	own_inventory	note_en	mask		text
 tenant_*	own_inventory	note_ja	mask		text
+tenant_*	own_inventory	source_kind	allow	値の決まり chk_own_inventory_source_kind で値が限られる	character varying
 tenant_*	own_inventory	status	allow	値の決まり own_inventory_status_check で値が限られる	character varying
 tenant_*	paypal_disputes	currency	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	text
 tenant_*	paypal_disputes	dispute_id	mask		text

@@ -22,7 +22,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.dependencies import require_permission, require_super_admin
+from app.auth.dependencies import get_current_tenant, require_permission, require_super_admin
 from app.database import get_db
 from app.schemas.inventory_offers import (
     InventoryListResponse,
@@ -41,6 +41,12 @@ from app.services.inventory_axes import (
     project_inventory_axes,
     resolve_condition_view,
 )
+from app.services.inventory_sources import (
+    OWN_SUPPLIER_TOKEN,
+    SOURCE_KIND_FEED,
+    SOURCE_KIND_OWN,
+    own_inventory_rows_select,
+)
 from app.services.tcg_distribution_svc import (
     _STATUS_TO_OFFER_TYPE,  # noqa: F401  テストが io._STATUS_TO_OFFER_TYPE として読めるように残す
     FRESH_WINDOW_HOURS,
@@ -52,6 +58,7 @@ from app.services.tcg_distribution_svc import (
     load_distribution_settings,
     status_to_offer_type,
 )
+from app.services.tcg_result_order import condition_rank_sql
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -155,9 +162,15 @@ def _project_inventory_rows(raw_rows: list[dict[str, object]]) -> list[Inventory
     for row in raw_rows:
         quantity = row.get("qty_num")
         status_value = row.get("status") or None
+        source_kind = row.get("source_kind") or SOURCE_KIND_FEED
+        price = row.get("price_num")
+        supplier_id = row.get("supplier_id")
+        own_id = row.get("own_inventory_id")
         projected.append(
             InventoryRow(
                 id=str(row["row_key"]),
+                source_kind=source_kind,
+                own_inventory_id=None if own_id is None else int(own_id),
                 product_id=int(row["product_id"]),
                 product_name=row.get("japanese_title") or None,
                 name_en=row.get("english_title") or None,
@@ -167,9 +180,10 @@ def _project_inventory_rows(raw_rows: list[dict[str, object]]) -> list[Inventory
                 unit=row.get("unit_canonical") or None,
                 offer_type=status_to_offer_type(status_value),
                 ship_timing=None,
-                supplier_id=int(row["supplier_id"]),
+                supplier_id=None if supplier_id is None else int(supplier_id),
                 supplier_name=row.get("provider") or None,
-                unit_price=round_half_up(row["price_num"] or 0),
+                # 自社の行の単価が空なら None（0円と読み違えない）。仕入元の行は今と同じ
+                unit_price=None if source_kind == SOURCE_KIND_OWN and price is None else round_half_up(price or 0),
                 quantity=None if quantity is None else round_half_up(quantity),
                 work_code=row.get("work_code"),
                 offered_at=row["posted_ts"],
@@ -190,9 +204,12 @@ def _project_inventory_rows(raw_rows: list[dict[str, object]]) -> list[Inventory
 def _build_view_filters(
     *, q, work_code, category, offer_type, hide_supplier_ids, hide_categories, condition, condition_in,
     unit_in, offer_type_in, qty_min, qty_max, price_min, price_max,
-    supplier_ids: str | None = None,
+    supplier_ids: str | None = None, own_enabled: bool = False,
 ) -> tuple[list[str], dict]:
-    """問い合わせ値を、配信行の列（d.*）への WHERE 条件と bind に変える。値は必ず bind で渡す。"""
+    """問い合わせ値を、配信行の列（d.*）への WHERE 条件と bind に変える。値は必ず bind で渡す。
+
+    own_enabled は、自社の行が混ざる一覧（受け口）で True。
+    """
     conditions: list[str] = []
     params: dict = {}
     if work_code:
@@ -214,16 +231,25 @@ def _build_view_filters(
             conditions.append(f"strpos({haystack}, CAST(:qt{i} AS text)) > 0")
             params[f"qt{i}"] = term
     # 「提供者（選んだ仕入元だけ）」。整数のみ採用、整数が1つも無ければ絞らない。
-    shown_ids = [int(tok) for tok in _split_csv(supplier_ids) if tok.lstrip("-").isdigit()]
+    # 自社の行があるときは `own` も選べる（OR を含むので全体を必ず括弧で囲む）。
+    shown_tokens = _split_csv(supplier_ids)
+    shown_ids = [int(tok) for tok in shown_tokens if tok.lstrip("-").isdigit()]
+    show_own = own_enabled and OWN_SUPPLIER_TOKEN in shown_tokens
+    own_row = f"d.source_kind = '{SOURCE_KIND_OWN}'"
     if shown_ids:
         placeholders = ", ".join(f":sid{i}" for i in range(len(shown_ids)))
-        conditions.append(f"d.supplier_id IN ({placeholders})")
+        clause = f"d.supplier_id IN ({placeholders})"
+        conditions.append(f"({own_row} OR {clause})" if show_own else clause)
         params.update({f"sid{i}": sid for i, sid in enumerate(shown_ids)})
+    elif show_own:
+        conditions.append(f"({own_row})")
     # 「仕入元 非表示」（CSV → NOT IN、整数のみ採用で SQLi 防止）。supplier_id は public.suppliers の id。
     hidden_ids = [int(tok) for tok in _split_csv(hide_supplier_ids) if tok.lstrip("-").isdigit()]
     if hidden_ids:
         placeholders = ", ".join(f":hsid{i}" for i in range(len(hidden_ids)))
-        conditions.append(f"d.supplier_id NOT IN ({placeholders})")
+        clause = f"d.supplier_id NOT IN ({placeholders})"
+        # 仕入元を隠す条件は、仕入元の番号を持たない自社の行を隠さない
+        conditions.append(f"({own_row} OR {clause})" if own_enabled else clause)
         params.update({f"hsid{i}": sid for i, sid in enumerate(hidden_ids)})
     hidden_cats = _split_csv(hide_categories)
     if hidden_cats:
@@ -280,9 +306,47 @@ def _build_view_order_by(*, sort_col: str, order_dir: str) -> str:
     return f"ORDER BY {group}, d.cond_block ASC, {sort_col} {order_dir} NULLS LAST, d.sort_ord ASC"
 
 
+# 配信行の最終 SELECT の列（_distribution_final_select の順。並びを付け直すときに列を1つずつ並べる）
+_ROW_COLUMNS_BEFORE_SORT = (
+    "posted_at", "mark", "japanese_title", "english_title", "condition", "unit_price", "quantity",
+    "note_ja", "status", "release_date", "series", "provider", "search_keywords", "ship_ja",
+    "posted_ts", "row_key", "product_id", "supplier_id", "unit_canonical",
+    "price_num", "qty_num", "merged_count",
+)
+
+
+def _with_own_rows(final_select: str, own_select: str) -> str:
+    """配信行（B_feed）と自社の行を合わせた副問い合わせ。並びの番号は付け直していない。"""
+    return (
+        f"SELECT f.*, '{SOURCE_KIND_FEED}'::text AS source_kind, NULL::integer AS own_inventory_id "
+        f"FROM ({final_select}) f UNION ALL {own_select}"
+    )
+
+
+def _merged_rows_main(final_main: str, own_select: str) -> str:
+    """自社の行を合わせ、sort_ord を付け直す。
+
+    順は 発売日の新しい順 → 商品番号 → 状態の価値順 → 状態名 → 自社が先 → 今の順番。
+    仕入元の行どうしの順番は変わらない。
+    """
+    columns = ", ".join(f"u.{name}" for name in _ROW_COLUMNS_BEFORE_SORT)
+    order = (
+        "pp.release_date DESC NULLS LAST, pp.id ASC NULLS LAST, "
+        f"{condition_rank_sql('u.condition')}, "
+        'u.condition COLLATE "C" ASC NULLS LAST, '
+        f"(u.source_kind = '{SOURCE_KIND_OWN}') DESC, u.sort_ord ASC"
+    )
+    return (
+        f"SELECT {columns}, ROW_NUMBER() OVER (ORDER BY {order}) AS sort_ord, u.extraction_item_ids, "
+        "u.source_kind, u.own_inventory_id "
+        f"FROM ({_with_own_rows(final_main, own_select)}) u "
+        "LEFT JOIN public.products pp ON pp.id = u.product_id"
+    )
+
+
 def _build_inventory_view_sql(
     *, head: str, final_main: str, merge: bool, where: str, sort_col: str, order_dir: str,
-    expiry: bool = False,
+    expiry: bool = False, own_select: str | None = None,
 ) -> str:
     """GET /inventory の1文。dist_base（配信行の重い計算）を1回だけ計算し、件数・ページ・絞り込み候補を UNION ALL で返す。
 
@@ -294,9 +358,13 @@ def _build_inventory_view_sql(
     """
     order_by = _build_view_order_by(sort_col=sort_col, order_dir=order_dir)
     join = "LEFT JOIN public.products pp ON pp.id = x.product_id LEFT JOIN public.type_master tm ON tm.id = pp.work_id"
-    ctes = [f"rows_main AS ({final_main})"]
+    rows_main = final_main if own_select is None else _merged_rows_main(final_main, own_select)
+    ctes = [f"rows_main AS ({rows_main})"]
     if merge:
-        ctes.append(f"rows_plain AS ({distribution_final_select_plain()})")
+        plain = distribution_final_select_plain()
+        if own_select is not None:
+            plain = _with_own_rows(plain, own_select)
+        ctes.append(f"rows_plain AS ({plain})")
     ctes.append(
         "rows_x AS (SELECT x.*, tm.code AS work_code, pp.category AS category, "
         f"MIN(x.sort_ord) OVER (PARTITION BY x.product_id, x.condition) AS cond_block FROM rows_main x {join})"
@@ -358,7 +426,7 @@ async def list_inventory_view(
     category: str | None = Query(default=None, max_length=100, description="カテゴリー絞り込み (public.products.category)"),
     offer_type: str | None = Query(default=None, pattern="^(in_stock|pre_order)$", description="区分: in_stock(在庫) / pre_order(予約)"),
     hide_supplier_ids: str | None = Query(default=None, max_length=2000, description="非表示にする仕入元IDのCSV（ユーザー別フィルタ用）"),
-    supplier_ids: str | None = Query(default=None, max_length=2000, description="表示する仕入元IDのCSV（選んだ仕入元だけ）"),
+    supplier_ids: str | None = Query(default=None, max_length=2000, description="表示する仕入元IDのCSV（選んだ仕入元だけ。own は自社在庫）"),
     hide_categories: str | None = Query(default=None, max_length=2000, description="非表示にするカテゴリーのCSV（ユーザー別フィルタ用）"),
     # 状態/形態/区分の複数選択（CSV → IN）。未指定なら絞り込まない。
     condition: str | None = Query(default=None, max_length=2000, description="表示する状態(condition)の単一指定"),
@@ -380,37 +448,37 @@ async def list_inventory_view(
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
 ):
     """在庫表（最終ユーザー向け）。LINE 解析の配信行（GAS 在庫一覧と同じ行）を返す。
 
     行の定義は tcg_distribution_svc.distribution_rows_sql の1か所だけ（ここに配信の WHERE は書かない）。
     - 権限: products.view（各クライアントの営業担当ロール以上）。読み取り専用。
-    - max_age_hours が未設定または不正なら GAS と同じく配信しない（items 空・window_hours null）。
+    - max_age_hours が未設定または不正なら GAS と同じく仕入元の行は配信しない（window_hours null）。
+      自社在庫の行は出す（own-inventory-in-list）。
     - merge_same_post=true で、同じ投稿のランク違いの行を1行にまとめる（数量は合計・単価は最大）。
     """
     settings = await load_distribution_settings(db)
     max_age_hours = _max_age_hours(settings)
-    if max_age_hours is None:
-        return InventoryListResponse(
-            items=[], total=0, page=page, per_page=per_page, window_hours=None,
-            fresh_window_hours=FRESH_WINDOW_HOURS,
-        )
     include_flag_single = settings.get("include_flag_single", "false").lower() == "true"
     window_hours = max_age_hours
-    if fresh_only:  # 「24時間以内」は配信行の計算の内側で絞る（便2・ADR-1014 改訂 2026-10-18（3））
-        # max_age_hours は 0 以上の int（None は上で返却済み）。0 は「絞らない」なので 24h にする
+    if fresh_only and max_age_hours is not None:  # 「24時間以内」は配信行の計算の内側で絞る（便2・ADR-1014 改訂 2026-10-18（3））
+        # 0 は「絞らない」なので 24h にする
         window_hours = min(max_age_hours, FRESH_WINDOW_HOURS) if max_age_hours else FRESH_WINDOW_HOURS
-    age_condition, age_params = _age_window(window_hours)
+    if max_age_hours is None:  # 配信しない設定: 仕入元の行は0件にする。自社の行は出す
+        age_condition, age_params = " AND FALSE", {}
+    else:
+        age_condition, age_params = _age_window(window_hours)
 
     conditions, filter_params = _build_view_filters(
         q=q, work_code=work_code, category=category, offer_type=offer_type,
         hide_supplier_ids=hide_supplier_ids, hide_categories=hide_categories, condition=condition,
         condition_in=condition_in, unit_in=unit_in, offer_type_in=offer_type_in,
         qty_min=qty_min, qty_max=qty_max, price_min=price_min, price_max=price_max,
-        supplier_ids=supplier_ids,
+        supplier_ids=supplier_ids, own_enabled=True,
     )
     where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
-    params = {**age_params, **filter_params}
+    params = {**age_params, **filter_params, "own_tenant_id": tenant_id}
     expiry = bool(window_hours)  # 実効の窓（応答の window_hours とは別）。0 は絞らないので期限なし
     if expiry:
         params["expiry_hours"] = window_hours
@@ -421,7 +489,7 @@ async def list_inventory_view(
     )
     sql = _build_inventory_view_sql(
         head=head, final_main=final_main, merge=merge_same_post, where=where, sort_col=sort_col, order_dir=order_dir,
-        expiry=expiry,
+        expiry=expiry, own_select=own_inventory_rows_select(),
     )
     result = await db.execute(
         text(sql), {**params, "limit": per_page, "offset": (page - 1) * per_page},
@@ -452,7 +520,8 @@ async def list_inventory_view(
     items = _project_inventory_rows([r for _, r in page_rows])
 
     # フィルタ UI の候補は、まとめなし・絞り込みなしの配信行から作る（非表示にした候補も残る）。
-    supplier_names = {r["supplier_id"]: r["provider"] or None for r in facet_rows}
+    # 自社の行は supplier_id が無いので、仕入元の候補には入れない
+    supplier_names = {r["supplier_id"]: r["provider"] or None for r in facet_rows if r["supplier_id"] is not None}
     suppliers = [
         InventorySupplierFacet(id=sid, name=name)
         for sid, name in sorted(supplier_names.items(), key=lambda kv: (kv[1] is None, kv[1] or ""))
