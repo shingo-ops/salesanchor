@@ -128,7 +128,7 @@ function DiagnosticsSection({ diagKey, titleKey, open, highlight, onRetry }: Sec
                     style={{
                       textAlign: "left",
                       padding: "0.25rem 0.5rem",
-                      borderBottom: "1px solid var(--color-border)",
+                      borderBottom: "1px solid var(--border)",
                       color: "var(--color-text-sub)",
                       fontWeight: 600,
                       whiteSpace: "nowrap",
@@ -156,7 +156,7 @@ function DiagnosticsSection({ diagKey, titleKey, open, highlight, onRetry }: Sec
                         key={h}
                         style={{
                           padding: "0.25rem 0.5rem",
-                          borderBottom: "1px solid var(--color-border)",
+                          borderBottom: "1px solid var(--border)",
                         }}
                       >
                         {String(row[h] ?? "")}

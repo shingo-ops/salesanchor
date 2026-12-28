@@ -157,7 +157,7 @@ export function ChannelTypeCombobox({
             position: "absolute",
             zIndex: "var(--z-dropdown)",
             background: "var(--bg-surface)",
-            border: "1px solid var(--border-default)",
+            border: "1px solid var(--border)",
             borderRadius: "var(--radius-sm)",
             boxShadow: "var(--shadow-lg)",
             width: "100%",

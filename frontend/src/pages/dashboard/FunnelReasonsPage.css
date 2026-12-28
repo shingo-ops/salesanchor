@@ -8,7 +8,7 @@
   display: flex;
   gap: 0;
   margin-bottom: var(--space-5);
-  border-bottom: 2px solid var(--border-muted);
+  border-bottom: 2px solid var(--border);
 }
 
 .frr-tab {
@@ -78,7 +78,7 @@
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-2) 0;
-  border-bottom: 1px solid var(--border-muted);
+  border-bottom: 1px solid var(--border);
 }
 
 .frr-reason-row:last-child { border-bottom: none; }

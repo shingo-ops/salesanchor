@@ -161,7 +161,7 @@
   padding: var(--space-2) 0;
   background: none;
   border: none;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border);
   font: inherit;
   color: var(--text-primary);
   text-align: left;
