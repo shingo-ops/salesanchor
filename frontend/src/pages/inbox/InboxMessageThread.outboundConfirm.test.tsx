@@ -107,17 +107,12 @@ describe("InboxMessageThread outbound confirmation state", () => {
     expect(onChange).toHaveBeenLastCalledWith(false);
   });
 
-  it("locks document.body scroll while the translation preview is open and restores it on close", () => {
-    document.body.style.overflow = "";
-    renderThread({});
-    expect(document.body.style.overflow).toBe("");
-
-    fireEvent.click(screen.getByRole("button", { name: "translation.outbound.buttonTitle" }));
-    expect(document.body.style.overflow).toBe("hidden");
-
-    fireEvent.click(screen.getByText("close-preview"));
-    expect(document.body.style.overflow).toBe("");
-  });
+  // 送信下訳プレビューの背面スクロール固定の検証は、ここ（InboxMessageThread）の責務ではなくなった。
+  // docs/handoff/inbox-dialogs-to-modal/design.md §2-4 で OutboundTranslationPreview が内側で
+  // 使う Modal（frontend/src/components/Modal.tsx）自身が背面固定を持つようになったため、
+  // 検証は frontend/src/pages/inbox/OutboundTranslationPreview.test.tsx（実物の部品を描く）へ移設した。
+  // ここでは OutboundTranslationPreview を丸ごとモックしているため、モック自身を測ることに
+  // なってしまい意味が無い（モックを細工して通す案は採らなかった）。
 
   it("locks document.body scroll while the send guard confirmation is open and restores it on cancel", () => {
     document.body.style.overflow = "";
@@ -129,6 +124,30 @@ describe("InboxMessageThread outbound confirmation state", () => {
 
     fireEvent.click(screen.getByText("translation.sendGuard.cancel"));
     expect(document.body.style.overflow).toBe("");
+  });
+
+  it("renders the send guard confirmation as a Modal dialog that closes on Escape", () => {
+    const { onChange } = renderThread({ draft: KANA, trimmedDraft: KANA });
+    fireEvent.click(screen.getByRole("button", { name: "inbox.send" }));
+    expect(onChange).toHaveBeenLastCalledWith(true);
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onChange).toHaveBeenLastCalledWith(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("does not close the send guard confirmation when the overlay is clicked", () => {
+    const { onChange } = renderThread({ draft: KANA, trimmedDraft: KANA });
+    fireEvent.click(screen.getByRole("button", { name: "inbox.send" }));
+    expect(onChange).toHaveBeenLastCalledWith(true);
+
+    fireEvent.click(screen.getByRole("dialog").parentElement as HTMLElement);
+
+    expect(onChange).toHaveBeenLastCalledWith(true);
+    expect(screen.getByRole("dialog")).not.toBeNull();
   });
 
   it("locks document.body scroll while the image lightbox is open and restores it on close", () => {
