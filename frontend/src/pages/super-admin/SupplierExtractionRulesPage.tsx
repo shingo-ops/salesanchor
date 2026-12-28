@@ -571,7 +571,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
                     {(() => { const NextIcon = DashboardIcons.arrowRight; return <NextIcon size={ICON.md} />; })()}
                   </Button>
                 </div>
-                <div style={{ fontSize: "var(--font-xs)", color: "var(--text-muted)", marginBottom: "var(--space-2)" }}>
+                <div style={{ fontSize: "var(--font-xs)", color: "var(--text-secondary)", marginBottom: "var(--space-2)" }}>
                   {messages[messageIndex].created_at}
                 </div>
                 <pre className="supplier-rules-source-pre">{messages[messageIndex].raw_text}</pre>
@@ -628,12 +628,12 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
                 borderRadius: "var(--radius-md)",
                 fontSize: "var(--font-sm)",
               }}>
-                <span style={{ color: "var(--text-muted)", marginRight: "var(--space-2)" }}>
+                <span style={{ color: "var(--text-secondary)", marginRight: "var(--space-2)" }}>
                   {t("supplierExtractionRules.formatPreview")}:
                 </span>
                 <code>{formatPreview}</code>
                 {formatTokens.length > 0 && (
-                  <span style={{ color: "var(--text-muted)", marginLeft: "var(--space-3)", fontSize: "var(--font-xs)" }}>
+                  <span style={{ color: "var(--text-secondary)", marginLeft: "var(--space-3)", fontSize: "var(--font-xs)" }}>
                     ({formatPattern})
                   </span>
                 )}
@@ -657,17 +657,17 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
 
                 return (
                   <div key={category} style={{ marginBottom: "var(--space-4)", paddingBottom: "var(--space-3)", borderBottom: "1px solid var(--border)" }}>
-                    <div style={{ fontSize: "var(--font-xs)", fontWeight: 600, color: "var(--text-muted)", marginBottom: "var(--space-1)" }}>
+                    <div style={{ fontSize: "var(--font-xs)", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "var(--space-1)" }}>
                       {t(`supplierExtractionRules.${labelKey}`)}
                     </div>
-                    <div style={{ fontSize: "var(--font-xs)", color: "var(--text-muted)", marginBottom: "var(--space-2)" }}>
+                    <div style={{ fontSize: "var(--font-xs)", color: "var(--text-secondary)", marginBottom: "var(--space-2)" }}>
                       {t(`supplierExtractionRules.${helperKey}`)}
                     </div>
 
                     {/* リンク済みバッジ */}
                     <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)", marginBottom: "var(--space-2)" }}>
                       {linkedItems.length === 0 ? (
-                        <span style={{ fontSize: "var(--font-xs)", color: "var(--text-muted)" }}>
+                        <span style={{ fontSize: "var(--font-xs)", color: "var(--text-secondary)" }}>
                           {t("supplierExtractionRules.noRulesLinked")}
                         </span>
                       ) : (
@@ -841,7 +841,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
               <summary style={{
                 cursor: "pointer",
                 fontSize: "var(--font-sm)",
-                color: "var(--text-muted)",
+                color: "var(--text-secondary)",
                 marginBottom: "var(--space-3)",
                 userSelect: "none",
               }}>
