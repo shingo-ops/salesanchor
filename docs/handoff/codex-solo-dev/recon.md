@@ -23,6 +23,7 @@
 - `docs/handoff/go-record-transcription/opus-delegation.md:44-46` Opus への委任は有効。Codex の委任の記録は無い（同じフォルダに astra-delegation.md は無い）。
 - `scripts/check-process-artifacts.js:43-45` 許される GO 発行者は `shingo-ops`・`Shingo`・`POの委任に基づくClaude Opus発行` の3つだけ。
 - `scripts/check-process-artifacts.js:47` 委任の語 `/委任|opus|代理/i` を含む名義は、例外の PR で本人扱いにしない。
+- 追加（審査3回目の任意2）: 上の検索語では当たらなかった `docs/adr/ADR-1029-review-gate-hook.md`。Claude の合流を、今の HEAD に Opus 審査役の APPROVE 記録が無ければ見張りで止める（`:22` の What 7 で、salesanchor の PR は確かめが全部 pass か skipping のときだけ通す。`:29` 道によって基準が違う状態をなくす。`:34` 難読化・eval は受け入れるリスク）。見張りの本体は `scripts/agent-hooks/review-gate/gate.py`（575行）。合流の命令を見つける部分（`analyze`・`check_segment`、374-442行・266-362行）と、記録と照らす部分（`resolve`、483-524行）が分かれている。`main` は `if __name__ == "__main__"`（574行）の中だけで動くので、import しても何も起きない。試験は `scripts/agent-hooks/review-gate/test_review_gate.sh` で、`.github/workflows/agent-hooks-test.yml:36` が `scripts/agent-hooks/**` の変わる PR で流す。`tools/codex-cli/tests` を流す CI の仕事は無い（`git grep -n codex-cli -- .github` で当たるのは deploy.yml:1087 の版の確認だけ）。
 
 ## 3. 起動の入口の今の形
 
