@@ -250,6 +250,11 @@ _REVIEWED: dict[str, tuple[str, str, frozenset[str]]] = {
         "試験ごとに使い捨ての DB を作り、その中の tenant_971 / 972、973（001・003 の形・空の部屋）と 974（一部だけの部屋）にも流す",
         frozenset({"20261229_110000_add_order_item_allocations.sql"}),
     ),
+    "test_orders_trouble_reason_migration_pg.py": (
+        "own_database",
+        "試験ごとに使い捨ての DB を作り、その中の tenant_975 / 976、977（orders の無い部屋）にも流す",
+        frozenset({"20261229_120000_add_orders_trouble_reason.sql"}),
+    ),
     "test_inventory_sprint8_migrations.py": (
         "pg_url_only",
         "TEST_PG_URL があるときだけ動く（CI では skip）",

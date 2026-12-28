@@ -1544,6 +1544,8 @@ run_sql migrations/20261228_150000_add_own_inventory_unit_bundle.sql
 run_sql migrations/20261229_100000_add_quote_invoice_item_sources.sql
 # invoice-order-link 便2-DB: 注文の割り当てと返品の表2つと列・守り・取り置きのタイミングの設定（構造だけ・冪等）
 run_sql migrations/20261229_110000_add_order_item_allocations.sql
+# invoice-order-link 便2-DB2: 注文にトラブルの理由の列と守り（構造だけ・冪等）
+run_sql migrations/20261229_120000_add_orders_trouble_reason.sql
 
 # 実行済みの記録の集計（段5 5-3）。新しい手順は、この集計の行より上（上の run_ の並びの末尾）に足す。
 mr_report_summary
