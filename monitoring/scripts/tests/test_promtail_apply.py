@@ -72,6 +72,11 @@ if args[0] == "run":
             done()
         done(0, str(open(path).read().count("\n")))
     if "-stdin" in args:
+        runs = state.get("a_runs", 0)
+        state["a_runs"] = runs + 1
+        if runs < state.get("a_empty_runs", 0):
+            sys.stdin.read()
+            done(0)
         line = sys.stdin.read().rstrip("\n")
         if state.get("a_redacts"):
             line = line.split("password=")[0] + "password=***"
@@ -249,7 +254,7 @@ class ScriptCase(unittest.TestCase):
     def unmigrated(self, **kw):
         return self.old(mounts=[], **kw)
 
-    def run_script(self, containers, **kw):
+    def run_script(self, containers, env_extra=None, **kw):
         state = {"containers": containers, "hash": HASH, "ups": 0, "volume": False,
                  "positions": POSITIONS_PLAIN}
         state.update(kw)
@@ -265,6 +270,8 @@ class ScriptCase(unittest.TestCase):
             "PROMTAIL_APPLY_GOOD_FILE": self.good,
         })
         env.pop("PROMTAIL_APPLY_LOKI_URL", None)
+        if env_extra:
+            env.update(env_extra)
         proc = subprocess.run(["bash", SCRIPT], cwd=self.repo, env=env, capture_output=True,
                               text=True, timeout=60)
         self.out = proc.stdout + proc.stderr
@@ -437,6 +444,34 @@ class VerifyTests(ScriptCase):
         self.assertIn("伏せ字が効いていない", self.out)
         self.assertNotIn("FAKEVALUE", self.out)
         self.assertEqual(self.ups(), [])
+
+    def test_a_empty_once_then_passes(self):
+        rc = self.run_script([self.old()], a_empty_runs=1)
+        self.assertEqual(rc, 0, self.out)
+        self.assertEqual(len(self.find("-stdin")), 2)
+        self.assertIn("確かめ(a) 1回目: 番号=0 結果の行=0", self.out)
+        self.assertIn("確かめ(a) 2回目: 番号=0 結果の行=1", self.out)
+        self.assertEqual(self.calls.count("sleep 10"), 1)
+        self.assertNotIn("FAKEVALUE", self.out)
+
+    def test_a_empty_three_times_fails_before_touching(self):
+        rc = self.run_script([self.unmigrated()], a_empty_runs=5)
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(len(self.find("-stdin")), 3)
+        self.assertIn("確かめ(a)が3回とも不合格", self.out)
+        self.assertEqual(self.find("docker stop"), [])
+        self.assertEqual(self.ups(), [])
+        self.assertEqual(self.result(),
+                         "PROMTAIL_APPLY_RESULT=failed recreated=0 migrated=0 restored=0")
+        self.assertNotIn("FAKEVALUE", self.out)
+
+    def test_a_tries_env_is_used(self):
+        rc = self.run_script([self.old()], env_extra={"PROMTAIL_APPLY_A_TRIES": "1"},
+                             a_empty_runs=5)
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(len(self.find("-stdin")), 1)
+        self.assertNotIn("sleep 10", self.calls)
+        self.assertNotIn("FAKEVALUE", self.out)
 
 
 class RunningCheckTests(ScriptCase):
