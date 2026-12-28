@@ -7,7 +7,7 @@
 1. 画面は `total_items` を読む（`frontend/src/pages/super-admin/SupplierExtractionRulesPage.tsx:33`・`frontend/src/pages/super-admin/SupplierExtractionRulesPage.tsx:479`）。
 2. API の返す形に `total_items` が無い（`backend/app/schemas/central_masters.py:425`、`frontend/api-contract/openapi.json:38853`）。返す行を作る所も同じ（`backend/app/routers/super_admin_suppliers.py:698`）。
 3. `git log -S total_items` では、画面を作ったコミット `93bff60d2` からこの状態。最近の見た目の直しのせいではない。
-4. 見逃した理由: 画面の型が手書きで（`frontend/src/pages/super-admin/SupplierExtractionRulesPage.tsx:30`）、API の形から作る型（`npm run generate:api-types` が作る `schema.d.ts`）とつながっていない。
+4. 見逃した理由: 画面の型が手書きで（`frontend/src/pages/super-admin/SupplierExtractionRulesPage.tsx:30`）、API の形から作る型（`npm run generate:api-types` が組み立ての時に作る。git には入れない）とつながっていない。
 5. 本番の読み取り（2026-12-28 16:00 JST。読むだけの鍵。仕入元の名前は出していない）:
 
 | 問い合わせ | 時間 | 仕入元 | 解析結果の合計 | 単位が分からない件数 |
