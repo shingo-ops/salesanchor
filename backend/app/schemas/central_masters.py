@@ -427,6 +427,7 @@ class SupplierExtractionOverviewItem(BaseModel):
     supplier_code: Optional[str] = None
     name: str
     has_extraction_rules: bool
+    total_items: int  # 有効な投稿の analysis_results 件数
     unit_ng_count: int  # unit_resolved=false の analysis_results 件数
 
     model_config = ConfigDict(from_attributes=True)
