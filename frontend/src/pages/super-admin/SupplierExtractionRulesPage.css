@@ -71,6 +71,6 @@
 }
 
 .supplier-rules-saved-msg {
-  color: var(--color-success-600);
+  color: var(--success-text);
   font-size: var(--font-size-sm);
 }
