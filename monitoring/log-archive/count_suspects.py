@@ -49,12 +49,29 @@ RULES = [
 ]
 
 _COMPILED = [(rule, rx.go_compat(pattern)) for rule, pattern in RULES]
+_AFTER_DELIM = re.compile(r'''([:=])(?!/)[^\t\n\f\r "',&}<>#]+''')
 _LONG_ALNUM = re.compile(r"[A-Za-z0-9]{8,}")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
-def _mask_prefix(prefix: str) -> str:
-    masked = _LONG_ALNUM.sub("#", prefix)[-40:]
+def _mask_prefix(prefix: str, spans) -> str:
+    # design.md §2-2 第 7.2 版の 4 段: 当てた値の範囲 → 区切りの後ろ → 8 文字以上の英数字 → 後ろ 40 文字と制御文字
+    covered = [False] * len(prefix)
+    for start, end in spans:
+        for index in range(max(start, 0), min(end, len(prefix))):
+            covered[index] = True
+    parts = []
+    index = 0
+    while index < len(prefix):
+        if covered[index]:
+            while index < len(prefix) and covered[index]:
+                index += 1
+            parts.append("#")
+        else:
+            parts.append(prefix[index])
+            index += 1
+    masked = _AFTER_DELIM.sub(r"\1#", "".join(parts))
+    masked = _LONG_ALNUM.sub("#", masked)[-40:]
     return _CONTROL.sub("?", masked)
 
 
@@ -71,14 +88,16 @@ def _classes(value: str) -> str:
 
 def scan_line(line: str) -> list[tuple[str, str, int, str]]:
     folded = rx.fold(line)
-    hits = []
+    found = []
     for rule, pattern in _COMPILED:
         for match in pattern.finditer(folded):
             group = 1 if pattern.groups and match.group(1) is not None else 0
-            value = match.group(group)
-            start = match.start(group)
-            hits.append((rule, _mask_prefix(line[:start]), len(value), _classes(value)))
-    return hits
+            found.append((rule, match.start(group), match.end(group), match.group(group)))
+    spans = [(start, end) for _, start, end, _ in found]
+    return [
+        (rule, _mask_prefix(line[:start], spans), len(value), _classes(value))
+        for rule, start, _, value in found
+    ]
 
 
 def load_allowlist(path) -> set[tuple[str, str, int]]:

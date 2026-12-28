@@ -187,6 +187,21 @@ class CountSuspectsTest(unittest.TestCase):
         hits = count_suspects.scan_line("user=abcdefgh123 password=Hunter2xyz")
         self.assertEqual(hits, [("C1", "user=# #=", 10, "ad")])
 
+    def test_prefix_mask_two_values(self):
+        cases = [
+            (
+                "password=Hunter2xyz api_key: AbCd1234EfGh",
+                [("C1", "#=", 10, "ad"), ("C1", "#=# api_key: ", 12, "ad")],
+            ),
+            ("id=ab12 password=Hunter2xyz", [("C1", "id=# #=", 10, "ad")]),
+            (
+                "password=p4ss/w0rd token=9f8e7d6c5b4a",
+                [("C1", "#=", 9, "ads"), ("C2", "#=# token=", 12, "ad")],
+            ),
+        ]
+        for index, (line, expected) in enumerate(cases):
+            self.assertEqual(count_suspects.scan_line(line), expected, f"case[{index}]")
+
     def test_go_compat_space(self):
         single = rx.go_compat(r"a\sb")
         for index, text in enumerate(["a b", "a\tb"]):
