@@ -1458,6 +1458,14 @@
 .karte-overflow-menu button:last-child { border-bottom: none; }
 .karte-overflow-menu button:hover { background: var(--bg-hover); }
 
+/* 発行したリンク。左右はメニューの各行の文字と同じ位置にそろえる */
+.karte-overflow-link__note { padding: var(--space-2) var(--space-3) 0; }
+.karte-overflow-link__url {
+  display: block;
+  padding: var(--space-2) var(--space-3);
+  word-break: break-all;
+}
+
 /* ADR-108: Meta "Not linked" badge */
 .karte-meta-badge {
   font-size: var(--font-xs);
