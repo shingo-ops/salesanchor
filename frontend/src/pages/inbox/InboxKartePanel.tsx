@@ -9,6 +9,7 @@ import type { LeadDetail, KarteTabKey, SalesFormSelectionState, ConvertAssigneeO
 import { KARTE_SECTIONS, getKarteLayout, resolveKarteTab, type KarteFieldKey, type KarteSectionKey } from "./karteLayout";
 import { SalesFormMultiSelect } from "./SalesFormMultiSelect";
 import { Button } from "../../components/Button";
+import { Callout } from "../../components/Callout";
 import { SelectControl } from "../../components/Select";
 import { TextareaControl } from "../../components/Textarea";
 import { TextFieldControl } from "../../components/TextField";
@@ -362,6 +363,8 @@ export function ActionBar({
   const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
   const [regLink, setRegLink] = useState<string | null>(null);
+  // 送れない会話なのでリンクだけを出した。注意書きはリンクと一緒に残す（design.md §13）
+  const [linkBlocked, setLinkBlocked] = useState(false);
   const [regLinkLoading, setRegLinkLoading] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
 
@@ -386,6 +389,7 @@ export function ActionBar({
   const generateLink = async (type: RegistrationLinkType) => {
     setRegLinkLoading(true);
     setRegLink(null);
+    setLinkBlocked(false);
     try {
       const res = await api.post("/registration-tokens", { lead_id: leadId, type }) as { registration_url: string };
       if (!mountedRef.current) return;
@@ -398,8 +402,8 @@ export function ActionBar({
         setRegLink(res.registration_url);
         setMenuOpen(true);
         if (result === "cannot_send") {
-          // 理由が無いと故障に見える（design.md §12）。2文あるので長めに出す
-          toast.info(t("registration.linkNotInserted"), { description: t("registration.linkReady"), duration: 8000 });
+          // 理由が無いと故障に見える。消える知らせでなく、押した場所の下に残す（design.md §13）
+          setLinkBlocked(true);
         } else {
           toast.info(t("registration.linkReady"));
         }
@@ -471,8 +475,13 @@ export function ActionBar({
             </>
           )}
           {regLink && (
-            <div className="karte-overflow-link" style={{ padding: "var(--spacing-2)", wordBreak: "break-all", fontSize: "var(--font-size-xs)" }}>
-              <a href={regLink} target="_blank" rel="noopener noreferrer">{regLink}</a>
+            <div className="karte-overflow-link">
+              {linkBlocked && (
+                <div className="karte-overflow-link__note">
+                  <Callout variant="warning" title={t("registration.linkNotInserted")} />
+                </div>
+              )}
+              <a className="karte-overflow-link__url" href={regLink} target="_blank" rel="noopener noreferrer">{regLink}</a>
               <Button variant="secondary" size="sm"
                 type="button"
 

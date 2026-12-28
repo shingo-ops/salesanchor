@@ -195,16 +195,34 @@ test.describe("Karte Visual Gate -- ADR-108/110", () => {
     await page.locator('[data-testid="karte-action-overflow"]').click();
     await page.getByRole("menuitem").first().click();
 
-    const toast = page.locator(".sa-toast");
-    await expect(toast).toHaveCount(1);
+    await expect(page.locator(".sa-toast")).toHaveCount(0);
+    const menu = page.locator(".karte-overflow-menu");
+    const note = menu.getByRole("alert");
     // eslint-disable-next-line local/no-japanese-literal -- asserting i18n output
-    await expect(toast.locator(".sa-toast__title")).toHaveText("この会話には今は送れないため、返信欄には入れていません。");
-    // eslint-disable-next-line local/no-japanese-literal -- asserting i18n output
-    await expect(toast.locator(".sa-toast__desc")).toHaveText("リンクを作りました。カルテの「⋯」を開くとコピーできます。");
+    await expect(note).toHaveText("この会話には今は送れないため、返信欄には入れていません。");
 
     const linkBox = page.locator(".karte-overflow-link");
     await expect(linkBox.getByRole("link", { name: registrationUrl })).toBeVisible();
     await expect(linkBox.getByRole("button")).toBeVisible();
+    // The note sits between the menu item and the link, and the link text keeps 12px on both sides.
+    const box = await menu.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el.querySelector(".karte-overflow-link a") as Element);
+      const text = range.getBoundingClientRect();
+      const frame = el.getBoundingClientRect();
+      const item = (el.querySelector(".karte-overflow-item") as Element).getBoundingClientRect();
+      const alert = (el.querySelector("[role=alert]") as Element).getBoundingClientRect();
+      return {
+        left: text.left - frame.left,
+        right: frame.right - text.right,
+        itemToNote: alert.top - item.bottom,
+        noteToLink: text.top - alert.bottom,
+      };
+    });
+    expect(box.left).toBeGreaterThanOrEqual(12);
+    expect(box.right).toBeGreaterThanOrEqual(12);
+    expect(box.itemToNote).toBeGreaterThanOrEqual(0);
+    expect(box.noteToLink).toBeGreaterThanOrEqual(0);
     await expect(page.locator(".inbox-textarea")).toHaveValue("");
     await page.waitForLoadState("networkidle");
     expect(sendCount).toBe(0);

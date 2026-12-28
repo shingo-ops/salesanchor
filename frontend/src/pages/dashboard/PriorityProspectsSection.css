@@ -137,7 +137,7 @@
   padding: 1px var(--space-2);
   border-radius: var(--radius-badge);
   background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border);
 }
 
 .db-priority-axis-label {

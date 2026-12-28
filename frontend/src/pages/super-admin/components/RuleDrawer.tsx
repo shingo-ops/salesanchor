@@ -283,7 +283,7 @@ export function RuleDrawer({ open, onClose, onSaved, editRule }: RuleDrawerProps
     <>
       {/* 無効化ボタン: 編集モードかつ enabled=true のときのみ */}
       {isEditMode && editRule.enabled && (
-        <div style={{ borderBottom: "1px solid var(--border-subtle)", paddingBottom: "var(--space-3)", marginBottom: "var(--space-3)", width: "100%" }}>
+        <div style={{ borderBottom: "1px solid var(--border)", paddingBottom: "var(--space-3)", marginBottom: "var(--space-3)", width: "100%" }}>
           <Button
             variant="danger"
             onClick={() => { void handleDisable(); }}
