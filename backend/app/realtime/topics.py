@@ -52,6 +52,7 @@ WRITE_ROUTE_TOPICS: dict[tuple[str, str], tuple[str, str]] = {
     ("PUT", "/api/v1/orders/{order_id}/items/{order_item_id}/allocations"): (TOPIC_OWN_INVENTORY, SCOPE_TENANT),
     ("POST", "/api/v1/orders/{order_id}/purchase/confirm"): (TOPIC_OWN_INVENTORY, SCOPE_TENANT),
     ("POST", "/api/v1/orders/{order_id}/purchase/unconfirm"): (TOPIC_OWN_INVENTORY, SCOPE_TENANT),
+    ("POST", "/api/v1/orders/{order_id}/ship"): (TOPIC_OWN_INVENTORY, SCOPE_TENANT),
 }
 
 # 裏の処理（Celery）が出す topic → 範囲（ADR-1016 決定5）。
@@ -339,6 +340,8 @@ NO_SIGNAL_ROUTES: dict[tuple[str, str], str] = {
     ("DELETE", "/api/v1/orders/{order_id}/shipping"): _PENDING,
     ("PATCH", "/api/v1/orders/{order_id}/shipping"): _PENDING,
     ("POST", "/api/v1/orders/{order_id}/shipping"): _PENDING,
+    ("POST", "/api/v1/orders/{order_id}/trouble"): _PENDING,
+    ("POST", "/api/v1/orders/{order_id}/trouble/resolve"): _PENDING,
     ("POST", "/api/v1/own-inventory/import/preview"): _PENDING,
     ("POST", "/api/v1/payment-fee-settings"): _PENDING,
     ("DELETE", "/api/v1/payment-fee-settings/{setting_id}"): _PENDING,

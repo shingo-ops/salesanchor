@@ -24,7 +24,7 @@ from datetime import datetime
 from decimal import Decimal
 from enum import Enum
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.services.item_sources import MAX_SOURCES_PER_ITEM, AllocationInput
 
@@ -230,6 +230,31 @@ class OrderAllocationsUpdate(BaseModel):
     """商品行の割り当てを全部入れ替える。残す行は id で送る。"""
     model_config = ConfigDict(extra="forbid")
     allocations: list[AllocationInput] = Field(max_length=MAX_SOURCES_PER_ITEM)
+
+
+class OrderShipRequest(BaseModel):
+    """発送を記録する。追跡番号は、送った時だけ発送情報へ書いてから進む。"""
+    model_config = ConfigDict(extra="forbid")
+    tracking_number: str | None = Field(default=None, max_length=200)
+
+    @field_validator("tracking_number")
+    @classmethod
+    def _strip(cls, value: str | None) -> str | None:
+        return (value or "").strip() or None
+
+
+class OrderTroubleRequest(BaseModel):
+    """トラブルにする。理由は、前後の空白・タブ・改行・全角空白を落として1〜1000字。"""
+    model_config = ConfigDict(extra="forbid")
+    reason: str
+
+    @field_validator("reason")
+    @classmethod
+    def _trimmed(cls, value: str) -> str:
+        value = value.strip()
+        if not 1 <= len(value) <= 1000:
+            raise ValueError("trouble_reason_length")
+        return value
 
 
 class OrderGroupCountsResponse(BaseModel):

@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.services import item_sources
 from app.services.audit import record_audit_log
 from app.services.customer_conversion import promote_lead_if_customer
-from app.services.inventory_reservation import release_reservation, reserve_available, reserve_qty
+from app.services.inventory_reservation import release_reservation, reserve_available, reserve_qty, ship_qty
 from app.services.inventory_sources import SOURCE_KIND_OWN
 from app.services.invoice_totals import line_amount_jpy
 from app.services.payment_dates import PAID_AT_SQL
@@ -685,6 +685,101 @@ async def unconfirm_purchase(
         audit, db, tenant_id, actor_user_id, "purchase_unconfirm", order, before=AWAITING_SHIPPING, after=SOURCING,
         released=released,
     )
+
+
+# ---------------------------------------------------------------------------
+# 発送とトラブル（D16・D18・D31、4-2）
+# ---------------------------------------------------------------------------
+
+# トラブルにできる状態（4-2）
+_TROUBLE_FROM = (SOURCING, AWAITING_SHIPPING, COMPLETED)
+
+
+async def ship_order(
+    db: AsyncSession, tenant_id: int, order_id: int, *, tracking_number: str | None, actor_user_id: int | None,
+    audit: Audit = record_audit_log,
+) -> None:
+    """発送を記録して完了にする。自社の割り当ての分だけ在庫を減らす。`shipped_at` を書くのはここだけ。"""
+    order = await _lock_order(db, order_id)
+    if order["status"] != AWAITING_SHIPPING or order["paid_at"] is None:
+        raise OrderFlowError("order_status_not_allowed")
+    allocations = await _lock_order_stock(db, tenant_id, order_id)
+    if not allocations or any(a["confirmed_at"] is None for a in allocations):
+        raise OrderFlowError("order_status_not_allowed")
+
+    if tracking_number:
+        await db.execute(
+            text(
+                "UPDATE order_shipping_details SET tracking_number = :t, updated_at = NOW() WHERE order_id = :oid"
+            ),
+            {"t": tracking_number, "oid": order_id},
+        )
+    found = (await db.execute(
+        text("SELECT tracking_number FROM order_shipping_details WHERE order_id = :oid"), {"oid": order_id},
+    )).first()
+    if found is None or not (found[0] or "").strip():
+        raise OrderFlowError("order_tracking_missing")
+
+    for a in allocations:
+        if a["source_kind"] != SOURCE_KIND_OWN:
+            continue
+        try:
+            await ship_qty(db, int(a["own_inventory_id"]), a["quantity"], tenant_id, reserved=a["reserved_qty"])
+        except ValueError as exc:
+            raise OrderFlowError("order_ship_stock_short") from exc
+        await db.execute(
+            text(
+                "UPDATE order_item_allocations SET reserved_qty = 0, shipped_qty = :q, updated_at = NOW() "
+                "WHERE id = :id"
+            ),
+            {"q": a["quantity"], "id": a["id"]},
+        )
+
+    await db.execute(
+        text("UPDATE order_shipping_details SET shipped_at = NOW(), updated_at = NOW() WHERE order_id = :oid"),
+        {"oid": order_id},
+    )
+    await _change_status(db, order_id, AWAITING_SHIPPING, COMPLETED, set_sql=", shipped_at = NOW()")
+    await _audit(
+        audit, db, tenant_id, actor_user_id, "ship", order, before=AWAITING_SHIPPING, after=COMPLETED,
+        allocations=len(allocations),
+    )
+
+
+async def mark_trouble(
+    db: AsyncSession, tenant_id: int, order_id: int, *, reason: str, actor_user_id: int | None,
+    audit: Audit = record_audit_log,
+) -> None:
+    """トラブルにする。理由は注文の行に残す（記録には本文を書かない）。在庫は動かさない。"""
+    order = await _lock_order(db, order_id)
+    if order["status"] not in _TROUBLE_FROM:
+        raise OrderFlowError("order_status_not_allowed")
+    await _change_status(
+        db, order_id, order["status"], TROUBLE, set_sql=", trouble_reason = :reason", params={"reason": reason},
+    )
+    await _audit(audit, db, tenant_id, actor_user_id, "trouble", order, before=order["status"], after=TROUBLE)
+
+
+async def resolve_trouble(
+    db: AsyncSession, tenant_id: int, order_id: int, *, actor_user_id: int | None, audit: Audit = record_audit_log,
+) -> None:
+    """トラブルから、事実の時刻で決まる状態へ戻す。理由は消さない。"""
+    order = await _lock_order(db, order_id)
+    if order["status"] != TROUBLE:
+        raise OrderFlowError("order_status_not_allowed")
+    allocations = await _order_allocations(db, order_id)
+    shipped = order["shipped_at"] is not None or (await db.execute(
+        text("SELECT 1 FROM order_shipping_details WHERE order_id = :oid AND shipped_at IS NOT NULL"),
+        {"oid": order_id},
+    )).first() is not None
+    if shipped:
+        target = COMPLETED
+    elif allocations and all(a["confirmed_at"] is not None for a in allocations):
+        target = AWAITING_SHIPPING
+    else:
+        target = SOURCING
+    await _change_status(db, order_id, TROUBLE, target)
+    await _audit(audit, db, tenant_id, actor_user_id, "trouble_resolve", order, before=TROUBLE, after=target)
 
 
 async def load_allocation_view(db: AsyncSession, tenant_id: int, order_id: int) -> dict:

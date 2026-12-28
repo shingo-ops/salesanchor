@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import re
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,7 +47,9 @@ from app.schemas.order import (
     OrderListResponse,
     OrderPaidStatusUpdate,
     OrderResponse,
+    OrderShipRequest,
     OrderStatus,
+    OrderTroubleRequest,
     OrderUpdate,
 )
 from app.services import order_flow
@@ -742,6 +744,72 @@ async def unconfirm_order_purchase(
         raise exc.as_http() from exc
     await _commit_stock_change(db, tenant_id)
     return await _allocation_view(db, tenant_id, order_id)
+
+
+async def _commit_and_read_order(db: AsyncSession, tenant_id: int, order_id: int) -> OrderResponse:
+    row = (await db.execute(
+        text(f"SELECT {_SELECT_COLS} FROM {tenant_table_ref(db, tenant_id, 'orders')} WHERE id = :id"),
+        {"id": order_id},
+    )).mappings().one()
+    await _commit_stock_change(db, tenant_id)
+    return OrderResponse(**row)
+
+
+@router.post("/orders/{order_id}/ship", response_model=OrderResponse,
+             dependencies=[Depends(require_permission("orders.update"))])
+async def ship_order(
+    order_id: int,
+    data: OrderShipRequest | None = Body(default=None),
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+    current_user: User = Depends(get_current_user),
+):
+    """発送を記録して完了にする（D18・D31）。"""
+    try:
+        await order_flow.ship_order(
+            db, tenant_id, order_id, tracking_number=data.tracking_number if data else None,
+            actor_user_id=current_user.id, audit=record_audit_log,
+        )
+    except order_flow.OrderFlowError as exc:
+        raise exc.as_http() from exc
+    return await _commit_and_read_order(db, tenant_id, order_id)
+
+
+@router.post("/orders/{order_id}/trouble", response_model=OrderResponse,
+             dependencies=[Depends(require_permission("orders.update"))])
+async def mark_order_trouble(
+    order_id: int,
+    data: OrderTroubleRequest,
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+    current_user: User = Depends(get_current_user),
+):
+    """トラブルにする（理由が要る。在庫は動かさない）。"""
+    try:
+        await order_flow.mark_trouble(
+            db, tenant_id, order_id, reason=data.reason, actor_user_id=current_user.id, audit=record_audit_log,
+        )
+    except order_flow.OrderFlowError as exc:
+        raise exc.as_http() from exc
+    return await _commit_and_read_order(db, tenant_id, order_id)
+
+
+@router.post("/orders/{order_id}/trouble/resolve", response_model=OrderResponse,
+             dependencies=[Depends(require_permission("orders.update"))])
+async def resolve_order_trouble(
+    order_id: int,
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+    current_user: User = Depends(get_current_user),
+):
+    """トラブルから元の状態へ戻す。"""
+    try:
+        await order_flow.resolve_trouble(
+            db, tenant_id, order_id, actor_user_id=current_user.id, audit=record_audit_log,
+        )
+    except order_flow.OrderFlowError as exc:
+        raise exc.as_http() from exc
+    return await _commit_and_read_order(db, tenant_id, order_id)
 
 
 @router.post("/orders/{order_id}/cancel", response_model=OrderResponse,

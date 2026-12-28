@@ -597,6 +597,84 @@ def test_d_no_reserving_setting_confirms_with_a_warning(env):
 
 
 # ---------------------------------------------------------------------------
+# (d) K5・K6: 発送のマス。(e) 発送の例
+# ---------------------------------------------------------------------------
+
+
+def ship(env, order_id: int, tracking: str | None = "TRACK-1", **kw):
+    body = None if tracking is None else {"tracking_number": tracking}
+    return api(env, "POST", f"/orders/{order_id}/ship", body, **kw)
+
+
+def ready_to_ship(env, items: list) -> SimpleNamespace:
+    """発行 → 入金 → 確定。"""
+    doc = issued(env, items)
+    pay(env, doc["id"])
+    order_id = order_of(env, doc["id"])["id"]
+    confirm(env, order_id)
+    return SimpleNamespace(invoice_id=doc["id"], order_id=order_id)
+
+
+@pytest.mark.parametrize("timing", TIMINGS)
+def test_d_ship_takes_stock_out_in_every_setting(env, timing):
+    set_timing(env, timing)
+    own_id = manual_own(env, env.ids.p1, physical=5, manual=1)
+    made = ready_to_ship(env, [own_item(env, env.ids.p1, own_id, 3)])
+    ship(env, made.order_id)
+    assert stock(env, own_id) == (2, 1)
+    assert allocations(env, made.order_id) == [("A_own", own_id, 3, 0, 3)]
+    assert order_of(env, made.invoice_id)["status"] == "completed"
+    assert _sql(env, f"SELECT o.shipped_at IS NOT NULL, d.shipped_at IS NOT NULL, d.tracking_number "
+                     f"FROM {S}.orders o JOIN {S}.order_shipping_details d ON d.order_id = o.id WHERE o.id = %s",
+                (made.order_id,)) == [(True, True, "TRACK-1")]
+    # 発送した後はキャンセルも、2度目の発送もできない
+    before = snapshot(env, made.order_id)
+    assert api(env, "POST", f"/orders/{made.order_id}/cancel", status=409)["detail"] == "order_status_not_allowed"
+    assert ship(env, made.order_id, status=409)["detail"] == "order_status_not_allowed"
+    assert snapshot(env, made.order_id) == before
+
+
+def test_d_ship_needs_a_tracking_number_and_reads_the_shipping_row(env):
+    own_id = manual_own(env, env.ids.p1, physical=5)
+    made = ready_to_ship(env, [own_item(env, env.ids.p1, own_id, 2)])
+    for tracking in (None, "  "):
+        before = snapshot(env, made.order_id)
+        assert ship(env, made.order_id, tracking, status=409)["detail"] == "order_tracking_missing"
+        assert snapshot(env, made.order_id) == before
+    path = f"/orders/{made.order_id}/shipping"
+    assert api(env, "DELETE", path, status=409)["detail"] == "order_shipping_row_fixed"
+    assert api(env, "POST", path, {}, status=409)["detail"] == "order_shipping_row_fixed"
+    # 変更の受け口は shipped_at を受け取らない
+    api(env, "PATCH", path, {"shipped_at": "2026-01-02T00:00:00Z"}, status=400)
+    api(env, "PATCH", path, {"tracking_number": "SAVED-1", "shipped_at": "2026-01-02T00:00:00Z"})
+    assert _scalar(env, f"SELECT shipped_at FROM {S}.order_shipping_details WHERE order_id = %s",
+                   (made.order_id,)) is None
+    ship(env, made.order_id, None)
+    assert stock(env, own_id) == (3, 0)
+
+
+def test_e_ship_does_not_eat_another_order_reservation(env):
+    set_timing(env, "on_payment")
+    own_id = manual_own(env, env.ids.p1, physical=5)
+    mine = issued(env, [own_item(env, env.ids.p1, own_id, 1)])
+    pay(env, mine["id"])
+    set_timing(env, "none")
+    other = ready_to_ship(env, [own_item(env, env.ids.p1, own_id, 2)])
+    _sql(env, f"UPDATE {S}.own_inventory SET physical_qty = 2 WHERE id = %s", (own_id,))
+    assert stock(env, own_id) == (2, 1)
+    before = snapshot(env, other.order_id)
+    assert ship(env, other.order_id, status=409)["detail"] == "order_ship_stock_short"
+    assert snapshot(env, other.order_id) == before
+    set_timing(env, "none")
+    third = issued(env, [own_item(env, env.ids.p1, own_id, 1)])
+    pay(env, third["id"])
+    third_id = order_of(env, third["id"])["id"]
+    confirm(env, third_id)
+    ship(env, third_id)
+    assert stock(env, own_id) == (1, 1)
+
+
+# ---------------------------------------------------------------------------
 # (e) 戻す数は、減った数ではなく、取り置いている数から決める
 # ---------------------------------------------------------------------------
 
@@ -840,6 +918,111 @@ def test_l_foreign_numbers_are_refused(env):
     confirm(env, order_id, status=403, perms=weak)
     unconfirm(env, order_id, status=403, perms=weak)
     view(env, order_id, status=403, perms=frozenset({"orders.update"}))
+
+
+# ---------------------------------------------------------------------------
+# (m) 4-2: 状態と操作の全部の組み合わせ
+# ---------------------------------------------------------------------------
+
+_STATES = ("awaiting_payment", "sourcing", "awaiting_shipping", "completed", "trouble", "cancelled")
+
+# 操作 → {通る状態: 移った後の状態}。表に無い組は全部断る
+_ALLOWED = {
+    "pay": {"awaiting_payment": "sourcing"},
+    "void": {"awaiting_payment": "cancelled"},
+    "cancel": {"awaiting_payment": "cancelled", "sourcing": "cancelled", "awaiting_shipping": "cancelled",
+               "trouble": "cancelled"},
+    "allocations": {"awaiting_payment": "awaiting_payment", "sourcing": "sourcing"},
+    "confirm": {"sourcing": "awaiting_shipping"},
+    "unconfirm": {"awaiting_shipping": "sourcing"},
+    "ship": {"awaiting_shipping": "completed"},
+    "trouble": {"sourcing": "trouble", "awaiting_shipping": "trouble", "completed": "trouble"},
+    "resolve": {"trouble": "sourcing"},
+}
+
+
+def _order_in(env, state: str) -> SimpleNamespace:
+    """受け口だけを使って、その状態の注文を作る。"""
+    doc = issued(env, [_item(env, env.ids.p1, [manual(2)], quantity=2, price=2000)])
+    made = SimpleNamespace(invoice_id=doc["id"], order_id=order_of(env, doc["id"])["id"])
+    if state == "awaiting_payment":
+        return made
+    if state == "cancelled":
+        api(env, "POST", f"/orders/{made.order_id}/cancel")
+        return made
+    pay(env, made.invoice_id)
+    if state in ("awaiting_shipping", "completed"):
+        confirm(env, made.order_id)
+    if state == "completed":
+        ship(env, made.order_id)
+    if state == "trouble":
+        api(env, "POST", f"/orders/{made.order_id}/trouble", {"reason": "架空のトラブル"})
+    return made
+
+
+def _operation(env, name: str, made: SimpleNamespace):
+    oid = made.order_id
+    item_id, (first,) = item_and_allocations(env, oid)
+    method, path, body = {
+        "pay": ("POST", f"/invoices/{made.invoice_id}/pay", None),
+        "void": ("POST", f"/invoices/{made.invoice_id}/void", {"reason": "架空の理由"}),
+        "cancel": ("POST", f"/orders/{oid}/cancel", None),
+        "allocations": ("PUT", f"/orders/{oid}/items/{item_id}/allocations",
+                        {"allocations": [{"id": first["id"], "quantity": 2, "unit_cost": 1}]}),
+        "confirm": ("POST", f"/orders/{oid}/purchase/confirm", None),
+        "unconfirm": ("POST", f"/orders/{oid}/purchase/unconfirm", None),
+        "ship": ("POST", f"/orders/{oid}/ship", {"tracking_number": "TRACK-2"}),
+        "trouble": ("POST", f"/orders/{oid}/trouble", {"reason": "架空のトラブル2"}),
+        "resolve": ("POST", f"/orders/{oid}/trouble/resolve", None),
+    }[name]
+    return run(env, [(method, path, body)])[0]
+
+
+@pytest.mark.parametrize("state", _STATES)
+def test_m_every_operation_in_every_state(env, state):
+    made = _order_in(env, state)
+    assert order_of(env, made.invoice_id)["status"] == state
+    # 断られる操作を先に全部送り、行が変わらないことを見る
+    for name, allowed in _ALLOWED.items():
+        if state in allowed:
+            continue
+        before = snapshot(env, made.order_id)
+        invoice = _sql(env, f"SELECT status, paid_at FROM {S}.invoices WHERE id = %s", (made.invoice_id,))
+        res = _operation(env, name, made)
+        # 入金と請求書の取り消しは請求書の操作。請求書の状態で断る（支払い済みのまま取り消せない）
+        if name in ("pay", "void") and state in ("trouble", "completed", "sourcing", "awaiting_shipping"):
+            assert res.status_code == 400, (state, name, res.text)
+        else:
+            assert res.status_code in (400, 409), (state, name, res.status_code, res.text)
+        assert snapshot(env, made.order_id) == before, (state, name)
+        assert _sql(env, f"SELECT status, paid_at FROM {S}.invoices WHERE id = %s", (made.invoice_id,)) == invoice
+    for name, allowed in _ALLOWED.items():
+        if state not in allowed:
+            continue
+        target = _order_in(env, state)
+        res = _operation(env, name, target)
+        assert res.status_code == 200, (state, name, res.text)
+        assert order_of(env, target.invoice_id)["status"] == allowed[state], (state, name)
+
+
+def test_m_resolve_returns_by_the_facts(env):
+    for state in ("sourcing", "awaiting_shipping", "completed"):
+        made = _order_in(env, state)
+        api(env, "POST", f"/orders/{made.order_id}/trouble", {"reason": "架空のトラブル"})
+        api(env, "POST", f"/orders/{made.order_id}/trouble/resolve")
+        assert order_of(env, made.invoice_id)["status"] == state
+        assert _scalar(env, f"SELECT trouble_reason FROM {S}.orders WHERE id = %s", (made.order_id,)) == "架空のトラブル"
+
+
+def test_m_trouble_reason_is_trimmed_and_checked(env):
+    made = _order_in(env, "sourcing")
+    path = f"/orders/{made.order_id}/trouble"
+    for reason in ("   ", "\t\t", "\n\n", "\u3000\u3000", "a" * 1001):
+        api(env, "POST", path, {"reason": reason}, status=422)
+    api(env, "POST", path, {}, status=422)
+    assert order_of(env, made.invoice_id)["status"] == "sourcing"
+    api(env, "POST", path, {"reason": " \t\u3000架空の理由\n\u3000 "})
+    assert _scalar(env, f"SELECT trouble_reason FROM {S}.orders WHERE id = %s", (made.order_id,)) == "架空の理由"
 
 
 # ---------------------------------------------------------------------------
