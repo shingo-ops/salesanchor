@@ -52,6 +52,8 @@ _PUBLIC_MIGRATIONS = (
     "20261003_100000_create_app_fx_rate_history.sql",
     "20261002_160000_create_payment_fee_settings.sql",
     "20261229_100000_add_quote_invoice_item_sources.sql",
+    "20261229_110000_add_order_item_allocations.sql",
+    "20261229_120000_add_orders_trouble_reason.sql",
 )
 SALES_PERMS = frozenset({
     "products.view", "quotes.view", "quotes.create", "quotes.update", "quotes.approve", "quotes.delete",
@@ -107,7 +109,7 @@ def world(pg, ids):
                 await conn.execute(text("SELECT set_config('app.is_operator', 'true', true)"))
                 await conn.exec_driver_sql(customer_statuses_seed_sql())
                 await conn.execute(text("SELECT set_config('app.is_operator', '', true)"))
-                for name in _PUBLIC_MIGRATIONS[:-1]:
+                for name in _PUBLIC_MIGRATIONS[:-3]:
                     await _apply_migration_on_conn(conn, name)
                 for tenant_id in (TID, OTHER):
                     await conn.execute(
@@ -116,7 +118,8 @@ def world(pg, ids):
                         {"id": tenant_id, "code": f"tenant_{tenant_id}"},
                     )
                     await create_tenant_schema(conn, tenant_id, admin_db=conn)
-            await _apply_migration(engine, _PUBLIC_MIGRATIONS[-1])
+            for name in _PUBLIC_MIGRATIONS[-3:]:
+                await _apply_migration(engine, name)
             await bootstrap_inventory_aggregation_rules(engine)
         finally:
             await engine.dispose()
