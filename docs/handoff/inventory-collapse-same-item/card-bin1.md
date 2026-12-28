@@ -1,0 +1,157 @@
+---
+mode: handoff
+---
+# 実装カード 便1: 自社在庫に単位とセットの数を足す
+
+親: [design.md](./design.md)（§3・§4-2・§6・§7 K5）・[recon.md](./recon.md)（§3）
+
+- 状態: PO 実装承認済み（2026-12-28 チャット「1」= design §9 を決定・3便で本番まで。「PRマージ、デプロイまで完走させてくれ」）。
+- 担当: クラウドの Sonnet（実装）。Opus は審査・PR 作成・マージ判断。
+
+## 0. カード発行前チェック（docs/ai-agents/design-partner.md §5.5）
+
+| 番号 | 項目 | 結果 |
+|---|---|---|
+| 1 | 記号はバッククォートで囲む | ○ |
+| 2 | PR は Opus が作る | ○ |
+| 3 | 報告の宛先 | ○（§6） |
+| 4 | 1便1目的（自社在庫の2欄だけ。在庫表は便2・まとめは便3） | ○ |
+| 5 | 起点の明示 | ○（手順1） |
+| 6 | PR 欄の書式（PR は Opus） | ○ |
+| 7 | 合格基準を出力まで縛る | ○ |
+| 8 | 件数の停止に名前を出す手順を対で置く | ○（手順6） |
+| 9 | 出力量に上限のないコマンドを使わない | ○ |
+| 10 | 報告様式3点 | ○（§6） |
+| 11 | 行番号を停止条件にしない | ○ |
+| 12 | 停止は不可逆・本番影響のもの中心 | ○（§4） |
+| 13 | 委任文の定型4点 | ○（§4） |
+
+## 1. 目的
+
+自社在庫に「単位」と「セットの数」を持たせる。同じ商品・同じ状態でも、単位かセットの数が違えば別の行で登録できるようにする。在庫表（/inventory）は変えない。
+
+## 2. 触るファイル（これ以外は触らない）
+
+- `migrations/20261228_150000_add_own_inventory_unit_bundle.sql`・`migrations/20261228_150001_add_own_inventory_unit_bundle_down.sql`（新規）
+- `scripts/run_all_migrations.sh`
+- `backend/app/services/tenant.py`
+- `backend/app/services/own_inventory_svc.py`
+- `backend/app/routers/own_inventory.py`・`backend/app/schemas/own_inventory.py`
+- `backend/tests/test_own_inventory.py`・`backend/tests/test_own_inventory_pg.py`
+- `frontend/api-contract/openapi.json`・`frontend/src/api/generated/schema.d.ts`（生成だけ）
+- `frontend/src/pages/inventory/OwnInventoryFormFields.tsx`・`frontend/src/pages/inventory/OwnInventoryPage.tsx`・`frontend/src/pages/inventory/OwnInventoryPage.test.tsx`・`frontend/src/pages/inventory/OwnInventoryImportPage.tsx`（列の説明があれば）・`frontend/src/pages/inventory/OwnInventoryImportPage.test.tsx`
+- `frontend/src/lib/apiErrorReason.ts`・`frontend/src/locales/ja.json`・`frontend/src/locales/en.json`
+- `docs/adr/ADR-099-sa-inventory-model.md`・`docs/adr/README.md`（`node scripts/generate-adr-index.js` の生成だけ）
+- 失敗の文の台帳や突き合わせの試験が赤になったときだけ、その検査が指すファイル。報告に理由を書く。
+
+## 3. 作るもの（design.md が正）
+
+### 3-1. 移行
+
+- 手本は `migrations/20261223_143700_add_own_inventory_unique.sql`（`DO` で `^tenant_\d+$` を回し、`to_regclass` で表の無い部屋は飛ばす）。
+- 部屋ごとに、次の順で流す。何度流しても同じ結果にする。値は書き換えない。
+
+      ALTER TABLE %I.own_inventory ADD COLUMN IF NOT EXISTS unit VARCHAR(50)
+      ALTER TABLE %I.own_inventory ADD COLUMN IF NOT EXISTS bundle_size INTEGER
+      -- CHECK は名前 chk_own_inventory_bundle_size で、無いときだけ足す（pg_constraint で確かめる）
+      --   CHECK (bundle_size IS NULL OR bundle_size >= 2)
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_own_inventory_product_condition_unit_bundle
+        ON %I.own_inventory (tenant_id, product_id, condition, unit, bundle_size) NULLS NOT DISTINCT
+      DROP INDEX IF EXISTS %I.uq_own_inventory_product_condition
+
+- 新しい索引を作ってから古い索引を消す（この順を変えない）。
+- `backend/app/services/tenant.py` の own_inventory の CREATE TABLE に2列と CHECK を足し、索引の定義（`uq_own_inventory_product_condition`）を新しい名前・5列に置き換える。注釈の移行ファイル名も新しいものにする。
+- `scripts/run_all_migrations.sh` の `run_sql migrations/20261226_100000_add_openai_api_choices.sql` の行の後に、日本語の注釈と `run_sql migrations/20261228_150000_add_own_inventory_unit_bundle.sql` を足す。
+- 戻す用のファイル: 新しい索引を消し、古い索引を作り直し、CHECK と2列を消す。単位かセットの数に値が入った行があれば、`RAISE EXCEPTION` で止める（古い索引が作れなくなるため）。並びには入れず「手動実行のみ」と注釈する。
+
+### 3-2. 受け口（backend）
+
+- `own_inventory_svc.py`:
+  - `UNIQUE_INDEX` を新しい索引名にする。
+  - `_SELECT` に `oi.unit, oi.bundle_size` を足す。
+  - 単位の選択肢の関数 `unit_options(db, tenant_id)` を足す。`public.line_units` から、`is_active = TRUE` かつ（`tenant_id IS NULL` または自分の会社）の行を引き、`canonical` が同じものは1つにする。返す形は `{"value": canonical, "label": name_ja が空でなければ name_ja、空なら canonical}` の一覧。並びは `MIN(id)` の順（line_units に priority 列は無い。本番の列は id, code, canonical, kubun, is_active, created_at, updated_at, tenant_id, line_id, name_ja, name_en・2026-12-28 読み取り）。label は同じ canonical の中で自分の会社の行の name_ja を先、無ければ共用の行の name_ja。
+  - CSV の列 `CSV_COLUMNS` に `unit`・`bundle_size` を `condition` の直後に足す。`_REQUIRED_COLUMNS` には入れない（古い表も読めるようにする）。見出しに無い列は空として扱う。
+  - 取り込みの判定: 単位は空か `unit_options` の value にあるもの（無ければ誤りコード `unit_unknown`）。セットの数は空か2以上の整数（だめなら `bundle_size_invalid`）。既存行と同じ行かどうかの鍵を `(product_id, condition, unit, bundle_size)` にする（`_load_existing`・`seen`・`duplicate_row`・`inserts` の並べ順も同じ鍵）。既存行にある値なら、名簿から外れた単位でも受け付ける（状態と同じ扱い）。
+  - 書き出しに2列を足す（`escape_cell` を通す。セットの数が空なら空文字）。
+- `schemas/own_inventory.py`: `OwnInventoryCreate` と `OwnInventoryUpdate` に `unit: str | None`（max_length 50）と `bundle_size: int | None`（ge 2・le INT_MAX）を足す。`OwnInventoryResponse` にも2つ足す。PATCH で明示の null は「空（単位なし・1つ売り）」として受ける。
+- `routers/own_inventory.py`:
+  - 固定の道 `GET /own-inventory/unit-options` を `condition-options` のすぐ後に足す（番号の道より前）。権限は `condition-options` と同じ。
+  - 追加・変更で、単位が空でなく `unit_options` に無ければ 422 `own_inventory_unit_unknown`。変更は値が変わるときだけ照合する（状態と同じ）。
+  - INSERT・UPDATE・取り込みの確定に2列を足す。重複の 409 `duplicate:own_inventory` は新しい索引名で見分ける。
+- 引当・解除・発送の3つと `inventory_reservation.py` は変えない。
+
+### 3-3. 画面（frontend）
+
+- `OwnInventoryFormFields.tsx`: 状態の Select の直後に、既存の `Select` 部品で「単位」（`/own-inventory/unit-options` から。先頭に「単位なし」の空の選択肢）、既存の `TextField` 部品で「セットの数」（数だけ・空は1つ売り・説明文「1つ売りなら空のまま」）。生の select・input・色の直値は使わない。
+- `OwnInventoryPage.tsx`: 一覧の列に「単位」（label を出す。空は「-」）と「セットの数」（空は「-」）を状態の列の後に足す。追加・変更の送る値に2つを足す。
+- 文言は ja.json / en.json の `ownInventory` に同じキーで足す（例: `col.unit`「単位」/ "Unit"、`col.bundleSize`「セットの数」/ "Set count"、`noUnit`「単位なし」/ "No unit"、`bundleSizeHint`「1つ売りなら空のまま」/ "Leave blank for single items"）。理由コード `own_inventory_unit_unknown`・`unit_unknown`・`bundle_size_invalid` の文を `apiErrorReason.ts` と ja/en に足す。文は「起きたこと＋次にすること」。
+- 取り込み画面に列の説明があれば、2列を足す。
+
+### 3-4. ADR-099
+
+- `docs/adr/ADR-099-sa-inventory-model.md` の末尾に「追記 2026-12-28」を足す: 自社在庫の1行は「会社×商品×状態×単位×セット数」で1つ（PO 2026-12-28 決定・設計 docs/handoff/inventory-collapse-same-item/design.md §4-2）。単位は public.line_units と照合し、自社用の一覧は作らない。追記 2026-12-23 の「会社×商品×状態」はこれで置き換わる、と書く。
+- `node scripts/generate-adr-index.js` を流す。
+
+### 3-5. 試験
+
+- `test_own_inventory_pg.py` の既存の型に合わせる。`_INDEX` は新しい索引名にする。
+- 確かめること: (1) 移行を2回流せる・表の無い部屋で落ちない・古い索引が消え新しい索引がある (2) 同じ商品×状態で単位違い・セット数違いは別の行で登録できる (3) 5つが同じ2件目は 409。単位とセット数が NULL 同士でも断る (4) 名簿に無い単位は 422、セットの数 1 や 0 は 422 (5) 戻す用の移行は、値の入った行があると止まり、無ければ元の形に戻る (6) CSV の往復（2列あり）で全行 unchanged (7) 2列の無い古い CSV が読め、空として扱われる (8) CSV の単位違いの2行が別の行として入る (9) 引当・解除・発送が今までどおり動く。
+- 画面の試験: 単位とセットの数の欄が出て、送る値に入る。一覧に2列が出る。
+- 既存の試験は緑のまま。
+
+## 4. 守ること
+
+- 担当は sleep しない。
+- ファイルの作成と編集は Write／Edit ツールで行い、ヒアドキュメントで書かない。
+- フックや自動判定に止められたら、言い換えて再試行せず、止まった手順・最後のコマンド・理由の原文を報告して終える。
+- 止まるのは次のとき: 本番への接続・`main` への push・`--force`・ファイルの削除が要るとき／§2 に無いファイルを直さないと通らないとき／design.md どおりに作れないとき。
+- 行番号のずれは記録して続行する。
+- PR を作らない。マージしない。GO 記録に書かない。本番に接続しない。
+- Bash に psql の語を書かない。commit 文は Write でファイルに書いて `git commit -F` で流す。git は1命令ずつ流す。
+- new-worktree.sh が作った枝の名前のまま push する。別の名前の枝を作らない。
+- 1つの発言は600文字以内にし、長い報告は番号付きに分ける。
+
+## 5. 手順
+
+手順1 作業場所を作り、設計の枝を取り込む（以後は毎回、出た作業場所へ cd する）
+    cd 取り出した場所 && git fetch origin
+    cd 取り出した場所 && bash scripts/new-worktree.sh release/own-inventory-unit-bundle
+    cd 作業場所 && git merge --no-edit origin/release/inventory-collapse-same-item
+    期待する出力: design.md と card-bin1.md が作業場所にある。ぶつかったら停止。
+
+手順2 §3-1〜§3-4 を作る。
+
+手順3 型を作り直す
+    cd 作業場所/backend && ENVIRONMENT=test python -m tools.export_openapi ../frontend/api-contract/openapi.json
+    cd 作業場所/frontend && npm ci && npm run generate:api-types
+    期待する出力: 差分は own-inventory の分だけ。
+
+手順4 §3-5 の試験を書き、使い捨ての PostgreSQL（localhost）で流す
+    cd 作業場所/backend && python -m pytest tests/test_own_inventory.py tests/test_own_inventory_pg.py tests/test_api_error_reason_sync.py tests/test_tenant_loop_migration_guard.py -q
+    期待する出力: 全部 passed、skipped 0。PostgreSQL を立てられないときは飛ばさず報告に書く。
+
+手順5 画面側の検査
+    cd 作業場所/frontend && npx tsc --noEmit
+    cd 作業場所/frontend && npm run check:all
+    cd 作業場所/frontend && npx vitest run src/pages/inventory src/lib
+    期待する出力: どれも exit 0。
+
+手順6 commit と点検
+    git add で §2 のファイルだけを足し、`git commit -F` で commit する（1行目 `feat: add unit and set count to own inventory`、末尾 `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`）。
+    cd 作業場所 && git log -1 --stat
+    cd 作業場所 && git diff origin/main --numstat
+    期待する出力: §2 のファイルと設計の docs だけ。ほかがあれば名前を報告して停止。
+
+手順7 push
+    cd 作業場所 && git push -u origin release/own-inventory-unit-bundle
+    cd 作業場所 && git ls-remote origin release/own-inventory-unit-bundle
+    期待する出力: 手順6 の commit と同じ番号。
+
+## 6. 報告
+
+- 受領確認: 最初に「カード 便1 を受領」と1行書く。
+- 完了報告の冒頭に「本報告はカード 便1（自社在庫の単位とセットの数）の実行結果である」と書き、手順3〜7 の生出力を本文に含める。§3-5 の(1)〜(9)と試験の名前の対応表を書く。
+- 止まったときは、止まった手順の番号・最後に実行したコマンド・止まった理由の原文を書く。
+- 最後の行は `DONE`、`BLOCKED: 理由`、`NEEDS_DECISION: 内容` のどれか。
+
+END OF CARD
