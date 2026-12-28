@@ -39,7 +39,7 @@
 | `backend/app/services/tenant.py:924` | `invoice_items`。仕入元の欄が無い |
 | `backend/app/services/tenant.py:941` | `order_items`。請求書の行との結び付きが無い |
 | `backend/app/services/tenant.py:1011` | `purchase_orders`。`supplier_id` が必須なので自社分は入らない |
-| `backend/app/services/tenant.py:1212` | `own_inventory`。仕入れ値の列が無い。商品と状態の組で1行 |
+| `backend/app/services/tenant.py:1212` | `own_inventory`。値段の列は `unit_price` の1つ。2026-12-28 にPOが「仕入れた値段」と決めた。商品と状態の組で1行 |
 | `backend/app/services/tenant.py:1956` | `order_purchase_details`。注文1件に1行、仕入元名は手書き |
 | `backend/app/services/inventory_reservation.py` | 取り置き・解除・発送の部品。どの注文が何個取ったかは残らない |
 | `backend/app/routers/own_inventory.py:391` | 取り置きが残る在庫は消せない。ほかは行ごと消える |
@@ -96,5 +96,5 @@
 |---|---|---|
 | U1（確認済み） | 在庫表の絞り込みのうち、画面側だけで行うものが残っているか | 行を捨てる処理は画面側に無い。ただし、一覧の条件と各欄の重ね合わせは画面側で計算してから受け口へ渡し、重なりが空なら問い合わせずに0件にする（`frontend/src/pages/inventory/inventoryEffectiveFilters.ts:36`、`frontend/src/pages/inventory/InventoryPage.tsx:213-262`）。候補も同じ関数と同じ引数の作り方を使う |
 | U2（確認済み） | 在庫表の行で、商品が決まっていないものが候補に混ざるか | 仕組みの上では混ざりうる（`backend/app/services/tcg_distribution_svc.py:365` は LEFT JOIN で、商品の有無を条件にしない）。本番で商品が空・単位と単価あり・除外でない行は31行。投稿日は2026-09-10〜09-20（2026-12-28 に読み取り）。在庫表の受け口は番号が空だと失敗する（PR 5988 の枝の `backend/app/routers/inventory_offers.py:174`）。扱いは design の D43 |
-| U3 | 自社在庫を在庫表に出す変更（PR 5988）が本番に入る日 | 便1は、その合流の後に始める |
+| U3（確認済み） | 自社在庫を在庫表に出す変更（PR 5988）が本番に入る日 | 2026-12-28 17:27 JST ごろに本番へ反映。5社とも `own_inventory.source_kind` の列があることを読み取りで確認 |
 | U4 | 自社在庫に単位とまとめの数を足す変更（PR 6016）が本番に入る日 | PR 5988 の本番反映の後に入る順番で、相手の担当と合意した。便1は、その後に始める |
