@@ -87,9 +87,9 @@ export function DistributionSettingsDrawer({
         />
         <p
           style={{
-            color: "var(--color-text-secondary)",
-            fontSize: "var(--font-size-sm)",
-            marginTop: "var(--space-xs)",
+            color: "var(--text-secondary)",
+            fontSize: "var(--font-sm)",
+            marginTop: "var(--space-1)",
           }}
         >
           {t("distributionSettings.maxAgeHours.description")}
@@ -99,14 +99,14 @@ export function DistributionSettingsDrawer({
         <p
           style={{
             color: "var(--color-error)",
-            fontSize: "var(--font-size-sm)",
-            marginTop: "var(--space-sm)",
+            fontSize: "var(--font-sm)",
+            marginTop: "var(--space-2)",
           }}
         >
           {error}
         </p>
       )}
-      <div style={{ marginTop: "var(--space-lg)" }}>
+      <div style={{ marginTop: "var(--space-6)" }}>
         <Button variant="primary" onClick={handleSave} disabled={saving}>
           {saved
             ? t("distributionSettings.saved")

@@ -618,10 +618,10 @@ export default function ConditionsPage() {
       {/* 共有状態カタログ */}
       {catalog.length > 0 && (
         <div style={{ marginTop: "var(--space-6)" }}>
-          <h3 style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "var(--space-2)" }}>
+          <h3 style={{ fontSize: "var(--font-sm)", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "var(--space-2)" }}>
             {t(`${f}.catalogTitle`)}
           </h3>
-          <p style={{ fontSize: "var(--text-xs)", color: "var(--text-secondary)", marginBottom: "var(--space-3)" }}>
+          <p style={{ fontSize: "var(--font-xs)", color: "var(--text-secondary)", marginBottom: "var(--space-3)" }}>
             {t(`${f}.catalogDescription`)}
           </p>
           <DataTable<ConditionEntry>
