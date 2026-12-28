@@ -1,6 +1,6 @@
 -- ADR-1052 段1: 相談係用の伏せたビュー ai_cloud を作る（冪等・1 トランザクション）。
 -- 一覧には載せない。run_all_migrations.sh の EXIT trap が、毎回の実行の最後に流す（ai_ro と同じ形）。
--- 1) 分類表 ai_cloud_meta.column_class を空にして下の 1180 行を入れ直す（このファイルが正本。行の足し引きはこの SQL の変更で行う）。
+-- 1) 分類表 ai_cloud_meta.column_class を空にして下の 1191 行を入れ直す（このファイルが正本。行の足し引きはこの SQL の変更で行う）。
 -- 2) ai_cloud を作り直す。3) ai_cloud_meta.build_views() で全ビューを作り、build_log に 1 行書く。
 -- 4) ai_reader_cloud に ai_cloud の USAGE と SELECT だけを付ける。
 -- 分類表の元: docs/handoff/cloud-case-ai/stage1-column-class.tsv（表ごと・class ごとにまとめて unnest で入れる）。
@@ -451,9 +451,12 @@ FROM (VALUES
   ('tenant_*','import_jobs',ARRAY['filename','pending_messages','raw_sha256'],'mask',''),
   ('tenant_*','import_jobs',ARRAY['review_status','status'],'mask','値の決まりが無く自由に入る列のため伏せる（初期は最小）'),
   ('tenant_*','import_jobs',ARRAY['unresolved_names','uploaded_by'],'mask',''),
+  ('tenant_*','invoice_item_sources',ARRAY['source_kind'],'allow','値の決まり chk_invoice_item_sources_kind で値が限られる'),
+  ('tenant_*','invoice_item_sources',ARRAY['source_name','unit','unit_cost'],'mask','社外へ出さない値（D47）'),
   ('tenant_*','invoice_items',ARRAY['condition','hs_code'],'mask','値の決まりが無く自由に入る列のため伏せる（初期は最小）'),
   ('tenant_*','invoice_items',ARRAY['name_en','product_name'],'mask',''),
   ('tenant_*','invoice_items',ARRAY['unit'],'mask','値の決まりが無く自由に入る列のため伏せる（初期は最小）'),
+  ('tenant_*','invoices',ARRAY['internal_note'],'mask','社外へ出さない値（D47）'),
   ('tenant_*','invoices',ARRAY['bill_to_snapshot'],'mask',''),
   ('tenant_*','invoices',ARRAY['currency'],'mask','値の決まりが無く自由に入る列のため伏せる（初期は最小）'),
   ('tenant_*','invoices',ARRAY['duty_policy_snapshot','erp_key','fx_rate_snapshot','invoice_number'],'mask',''),
@@ -550,6 +553,7 @@ FROM (VALUES
   ('tenant_*','own_inventory',ARRAY['source_kind'],'allow','値の決まり chk_own_inventory_source_kind で値が限られる'),
   ('tenant_*','own_inventory',ARRAY['status'],'allow','値の決まり own_inventory_status_check で値が限られる'),
   ('tenant_*','own_inventory',ARRAY['unit'],'mask','値の決まりが無く自由に入る列のため伏せる（初期は最小）'),
+  ('tenant_*','own_inventory',ARRAY['unit_price'],'mask','社外へ出さない値（D47）'),
   ('tenant_*','paypal_disputes',ARRAY['currency'],'mask','値の決まりが無く自由に入る列のため伏せる（初期は最小）'),
   ('tenant_*','paypal_disputes',ARRAY['dispute_id'],'mask',''),
   ('tenant_*','paypal_disputes',ARRAY['pp_status'],'mask','値の決まりが無く自由に入る列のため伏せる（初期は最小）'),
@@ -565,9 +569,12 @@ FROM (VALUES
   ('tenant_*','products',ARRAY['product_code','rarity','status'],'mask','値の決まりが無く自由に入る列のため伏せる（初期は最小）'),
   ('tenant_*','purchase_orders',ARRAY['company_name_snapshot','contact_info_snapshot','notes','po_number'],'mask',''),
   ('tenant_*','purchase_orders',ARRAY['status'],'mask','値の決まりが無く自由に入る列のため伏せる（初期は最小）'),
+  ('tenant_*','quote_item_sources',ARRAY['source_kind'],'allow','値の決まり chk_quote_item_sources_kind で値が限られる'),
+  ('tenant_*','quote_item_sources',ARRAY['source_name','unit','unit_cost'],'mask','社外へ出さない値（D47）'),
   ('tenant_*','quote_items',ARRAY['condition','hs_code'],'mask','値の決まりが無く自由に入る列のため伏せる（初期は最小）'),
   ('tenant_*','quote_items',ARRAY['name_en','product_name'],'mask',''),
   ('tenant_*','quote_items',ARRAY['unit'],'mask','値の決まりが無く自由に入る列のため伏せる（初期は最小）'),
+  ('tenant_*','quotes',ARRAY['internal_note'],'mask','社外へ出さない値（D47）'),
   ('tenant_*','quotes',ARRAY['currency'],'mask','値の決まりが無く自由に入る列のため伏せる（初期は最小）'),
   ('tenant_*','quotes',ARRAY['delivery_info','notes','pdf_url','quote_code'],'mask',''),
   ('tenant_*','quotes',ARRAY['shipping_carrier'],'mask','値の決まりが無く自由に入る列のため伏せる（初期は最小）'),

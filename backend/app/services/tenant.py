@@ -814,6 +814,7 @@ CREATE TABLE IF NOT EXISTS {schema}.quotes (
     delivery_info TEXT,
     pdf_url VARCHAR(500),
     notes TEXT,
+    internal_note TEXT,
     created_by INTEGER,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
@@ -858,7 +859,8 @@ CREATE TABLE IF NOT EXISTS {schema}.quote_items (
     weight NUMERIC(10, 3),
     subtotal NUMERIC(15, 2) NOT NULL,
     hs_code VARCHAR(20),
-    sort_order INTEGER DEFAULT 0
+    sort_order INTEGER DEFAULT 0,
+    bundle_size INTEGER CONSTRAINT chk_quote_items_bundle_size CHECK (bundle_size IS NULL OR bundle_size >= 2)
 );
 
 -- 請求書ヘッダー
@@ -913,6 +915,7 @@ CREATE TABLE IF NOT EXISTS {schema}.invoices (
     payment_fee_charged NUMERIC(15, 2),
     payment_fee_snapshot JSONB,
     notes TEXT,
+    internal_note TEXT,
     created_by INTEGER,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
@@ -935,7 +938,8 @@ CREATE TABLE IF NOT EXISTS {schema}.invoice_items (
     weight NUMERIC(10, 3),
     subtotal NUMERIC(15, 2) NOT NULL,
     hs_code VARCHAR(20),
-    sort_order INTEGER DEFAULT 0
+    sort_order INTEGER DEFAULT 0,
+    bundle_size INTEGER CONSTRAINT chk_invoice_items_bundle_size CHECK (bundle_size IS NULL OR bundle_size >= 2)
 );
 
 CREATE TABLE IF NOT EXISTS {schema}.order_items (
@@ -1239,6 +1243,88 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_own_inventory_product_condition
 -- 在庫の出どころの説明（migrations/20261225_150000_add_own_inventory_source_kind.sql と同じ文）
 COMMENT ON TABLE {schema}.own_inventory IS '自社在庫（A在庫）の正本。会社ごと。仕入元の在庫は LINE 解析の結果（public.analysis_results）にあり、ここには入れない。source_kind は常に A_own';
 COMMENT ON COLUMN {schema}.own_inventory.source_kind IS '在庫の出どころ。A_own=自社在庫。仕入元側は B_feed';
+
+-- invoice-order-link 便1-DB: 見積と請求書の商品行ごとの仕入元の控え
+-- （migrations/20261229_100000_add_quote_invoice_item_sources.sql を当てた後と同じ形・同じ説明）
+CREATE TABLE IF NOT EXISTS {schema}.quote_item_sources (
+    id SERIAL PRIMARY KEY,
+    quote_item_id INTEGER NOT NULL CONSTRAINT quote_item_sources_item_fkey REFERENCES {schema}.quote_items(id) ON DELETE CASCADE,
+    source_kind VARCHAR(10) NOT NULL,
+    supplier_id INTEGER CONSTRAINT quote_item_sources_supplier_fkey REFERENCES public.suppliers(id) ON DELETE RESTRICT,
+    own_inventory_id INTEGER CONSTRAINT quote_item_sources_own_inventory_fkey REFERENCES {schema}.own_inventory(id) ON DELETE RESTRICT,
+    source_name VARCHAR(255) NOT NULL,
+    quantity INTEGER NOT NULL,
+    unit_cost INTEGER,
+    feed_row_id UUID,
+    feed_posted_at TIMESTAMPTZ,
+    unit VARCHAR(50),
+    bundle_size INTEGER,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_quote_item_sources_kind CHECK (source_kind IN ('A_own','B_feed','C_manual')),
+    CONSTRAINT chk_quote_item_sources_name CHECK (btrim(source_name) <> ''),
+    CONSTRAINT chk_quote_item_sources_quantity CHECK (quantity >= 1),
+    CONSTRAINT chk_quote_item_sources_unit_cost CHECK (unit_cost IS NULL OR unit_cost >= 0),
+    CONSTRAINT chk_quote_item_sources_bundle_size CHECK (bundle_size IS NULL OR bundle_size >= 2),
+    CONSTRAINT chk_quote_item_sources_ref CHECK (
+        (source_kind = 'A_own' AND own_inventory_id IS NOT NULL AND supplier_id IS NULL
+            AND feed_row_id IS NULL AND feed_posted_at IS NULL)
+        OR (source_kind = 'B_feed' AND supplier_id IS NOT NULL AND feed_row_id IS NOT NULL
+            AND own_inventory_id IS NULL)
+        OR (source_kind = 'C_manual' AND own_inventory_id IS NULL AND feed_row_id IS NULL
+            AND feed_posted_at IS NULL)
+    )
+);
+CREATE INDEX IF NOT EXISTS idx_quote_item_sources_quote_item_id ON {schema}.quote_item_sources (quote_item_id);
+CREATE INDEX IF NOT EXISTS idx_quote_item_sources_supplier_id ON {schema}.quote_item_sources (supplier_id);
+CREATE INDEX IF NOT EXISTS idx_quote_item_sources_own_inventory_id ON {schema}.quote_item_sources (own_inventory_id);
+CREATE TABLE IF NOT EXISTS {schema}.invoice_item_sources (
+    id SERIAL PRIMARY KEY,
+    invoice_item_id INTEGER NOT NULL CONSTRAINT invoice_item_sources_item_fkey REFERENCES {schema}.invoice_items(id) ON DELETE CASCADE,
+    source_kind VARCHAR(10) NOT NULL,
+    supplier_id INTEGER CONSTRAINT invoice_item_sources_supplier_fkey REFERENCES public.suppliers(id) ON DELETE RESTRICT,
+    own_inventory_id INTEGER CONSTRAINT invoice_item_sources_own_inventory_fkey REFERENCES {schema}.own_inventory(id) ON DELETE RESTRICT,
+    source_name VARCHAR(255) NOT NULL,
+    quantity INTEGER NOT NULL,
+    unit_cost INTEGER,
+    feed_row_id UUID,
+    feed_posted_at TIMESTAMPTZ,
+    unit VARCHAR(50),
+    bundle_size INTEGER,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_invoice_item_sources_kind CHECK (source_kind IN ('A_own','B_feed','C_manual')),
+    CONSTRAINT chk_invoice_item_sources_name CHECK (btrim(source_name) <> ''),
+    CONSTRAINT chk_invoice_item_sources_quantity CHECK (quantity >= 1),
+    CONSTRAINT chk_invoice_item_sources_unit_cost CHECK (unit_cost IS NULL OR unit_cost >= 0),
+    CONSTRAINT chk_invoice_item_sources_bundle_size CHECK (bundle_size IS NULL OR bundle_size >= 2),
+    CONSTRAINT chk_invoice_item_sources_ref CHECK (
+        (source_kind = 'A_own' AND own_inventory_id IS NOT NULL AND supplier_id IS NULL
+            AND feed_row_id IS NULL AND feed_posted_at IS NULL)
+        OR (source_kind = 'B_feed' AND supplier_id IS NOT NULL AND feed_row_id IS NOT NULL
+            AND own_inventory_id IS NULL)
+        OR (source_kind = 'C_manual' AND own_inventory_id IS NULL AND feed_row_id IS NULL
+            AND feed_posted_at IS NULL)
+    )
+);
+CREATE INDEX IF NOT EXISTS idx_invoice_item_sources_invoice_item_id ON {schema}.invoice_item_sources (invoice_item_id);
+CREATE INDEX IF NOT EXISTS idx_invoice_item_sources_supplier_id ON {schema}.invoice_item_sources (supplier_id);
+CREATE INDEX IF NOT EXISTS idx_invoice_item_sources_own_inventory_id ON {schema}.invoice_item_sources (own_inventory_id);
+COMMENT ON TABLE {schema}.quote_item_sources IS '見積の商品行ごとに選んだ仕入元の控え。お客様の用紙には載せない。ADR-1098';
+COMMENT ON TABLE {schema}.invoice_item_sources IS '請求書の商品行ごとに選んだ仕入元の控え。発行した時点の選択をそのまま残す。お客様の用紙には載せない。ADR-1098';
+COMMENT ON COLUMN {schema}.quote_item_sources.source_kind IS 'A_own=自社在庫、B_feed=在庫表の仕入元の行、C_manual=在庫表の行を選ばずに入れた仕入元';
+COMMENT ON COLUMN {schema}.invoice_item_sources.source_kind IS 'A_own=自社在庫、B_feed=在庫表の仕入元の行、C_manual=在庫表の行を選ばずに入れた仕入元';
+COMMENT ON COLUMN {schema}.quote_item_sources.unit_cost IS '1つあたりの払い（円）。自社在庫の行は、自社在庫の単価＝仕入れた値段';
+COMMENT ON COLUMN {schema}.invoice_item_sources.unit_cost IS '1つあたりの払い（円）。自社在庫の行は、自社在庫の単価＝仕入れた値段';
+COMMENT ON COLUMN {schema}.quote_item_sources.feed_row_id IS '選んだ在庫表の行の番号の控え。在庫の行は入れ替わるので外部キーにしない';
+COMMENT ON COLUMN {schema}.invoice_item_sources.feed_row_id IS '選んだ在庫表の行の番号の控え。在庫の行は入れ替わるので外部キーにしない';
+COMMENT ON COLUMN {schema}.quotes.internal_note IS '備考（社内用）。お客様の用紙には載せない';
+COMMENT ON COLUMN {schema}.invoices.internal_note IS '備考（社内用）。お客様の用紙には載せない';
+COMMENT ON COLUMN {schema}.quote_items.bundle_size IS 'まとめの数。空はまとめ無し。数量はまとめ1つを1と数える。ADR-1027';
+COMMENT ON COLUMN {schema}.invoice_items.bundle_size IS 'まとめの数。空はまとめ無し。数量はまとめ1つを1と数える。ADR-1027';
+COMMENT ON COLUMN {schema}.own_inventory.unit_price IS '仕入れた値段（円）。売る値段ではない';
 
 -- ADR-1061 2-2c1: 発行元の会社情報（国内用・海外用の 2 行まで）
 CREATE TABLE IF NOT EXISTS {schema}.tenant_issuer_profiles (
@@ -2393,8 +2479,10 @@ ALTER TABLE {schema}.shipping_zones ENABLE ROW LEVEL SECURITY;
 ALTER TABLE {schema}.shipping_rates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE {schema}.quotes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE {schema}.quote_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE {schema}.quote_item_sources ENABLE ROW LEVEL SECURITY;
 ALTER TABLE {schema}.invoices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE {schema}.invoice_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE {schema}.invoice_item_sources ENABLE ROW LEVEL SECURITY;
 ALTER TABLE {schema}.purchase_orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE {schema}.purchase_order_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE {schema}.team_members ENABLE ROW LEVEL SECURITY;
@@ -2550,6 +2638,24 @@ BEGIN
                 SELECT 1 FROM {schema}.invoices inv
                 WHERE inv.id = invoice_items.invoice_id
                   AND inv.tenant_id = current_setting('app.tenant_id', true)::INTEGER
+            ));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation_quote_item_sources' AND schemaname = '{schema_raw}') THEN
+        CREATE POLICY tenant_isolation_quote_item_sources ON {schema}.quote_item_sources
+            USING (EXISTS (
+                SELECT 1 FROM {schema}.quote_items li
+                JOIN {schema}.quotes h ON h.id = li.quote_id
+                WHERE li.id = quote_item_sources.quote_item_id
+                  AND h.tenant_id = current_setting('app.tenant_id', true)::INTEGER
+            ));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation_invoice_item_sources' AND schemaname = '{schema_raw}') THEN
+        CREATE POLICY tenant_isolation_invoice_item_sources ON {schema}.invoice_item_sources
+            USING (EXISTS (
+                SELECT 1 FROM {schema}.invoice_items li
+                JOIN {schema}.invoices h ON h.id = li.invoice_id
+                WHERE li.id = invoice_item_sources.invoice_item_id
+                  AND h.tenant_id = current_setting('app.tenant_id', true)::INTEGER
             ));
     END IF;
     -- Phase 3: 仕入れ・調達管理

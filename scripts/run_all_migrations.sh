@@ -1540,6 +1540,8 @@ run_sql migrations/20261225_150000_add_own_inventory_source_kind.sql
 # 自社在庫に単位とセットの数を足し、一意の索引を5つの列に張り替える（値の変更なし・冪等）
 run_sql migrations/20261228_150000_add_own_inventory_unit_bundle.sql
 # 上のロールバック用（手動実行のみ・本番デプロイでは実行しない）: migrations/20261228_150001_add_own_inventory_unit_bundle_down.sql
+# invoice-order-link 便1-DB: 見積と請求書の仕入元の控えの表2つと列・表示の設定2列（構造だけ・冪等）
+run_sql migrations/20261229_100000_add_quote_invoice_item_sources.sql
 
 # 実行済みの記録の集計（段5 5-3）。新しい手順は、この集計の行より上（上の run_ の並びの末尾）に足す。
 mr_report_summary
