@@ -102,9 +102,29 @@ async def test_fresh_only_puts_the_24h_window_inside_the_age_window(max_age: str
 async def test_fresh_only_false_sql_is_identical_to_before(same_post: bool) -> None:
     import hashlib
 
+    from app.routers import inventory_offers as io
+
     sql, params = await _view_sql(max_age="48", fresh_only=False, same_post=same_post)
     assert params["max_age_hours"] == 48 and "fresh_hours" not in params
-    assert (len(sql), hashlib.sha256(sql.encode()).hexdigest()) == _VIEW_SQL_BEFORE[same_post]
+
+    # 固定の値は、自社の行を足さない組み立て（own_select=None）の出力と比べる。受け口と同じ引数で組み立てる
+    head, final = svc.distribution_rows_parts(
+        include_flag_single=False, age_condition=svc._age_window(48)[0], merge_same_post=same_post,
+    )
+    built = io._build_inventory_view_sql(
+        head=head, final_main=final, merge=same_post, where="", sort_col=io._SORT_COLUMNS["release_date"],
+        order_dir="DESC", expiry=True, own_select=None,
+    )
+    assert (len(built), hashlib.sha256(built.encode()).hexdigest()) == _VIEW_SQL_BEFORE[same_post]
+
+    # 受け口の SQL の前半（配信行）は固定し、fresh_only の指定なしと False で同じ
+    assert sql.startswith(head)
+    db = _FakeDb()
+    async with _client(perms=frozenset({"products.view"}), db=db) as client:
+        with patch.object(io, "load_distribution_settings", AsyncMock(return_value={"max_age_hours": "48"})):
+            res = await client.get("/api/v1/inventory", params={"merge_same_post": str(same_post).lower()})
+    assert res.status_code == 200, res.text
+    assert db.calls[0][0] == sql
 
 
 @pytest.mark.asyncio
@@ -235,7 +255,7 @@ async def _client(*, perms: frozenset[str], super_admin: bool = False, db=None):
 async def test_inventory_view_allowed_with_products_view_and_empty_when_window_unset() -> None:
     from app.routers import inventory_offers as io
 
-    async with _client(perms=frozenset({"products.view"})) as client:
+    async with _client(perms=frozenset({"products.view"}), db=_FakeDb()) as client:
         with patch.object(io, "load_distribution_settings", AsyncMock(return_value={})):
             res = await client.get("/api/v1/inventory")
     assert res.status_code == 200, res.text

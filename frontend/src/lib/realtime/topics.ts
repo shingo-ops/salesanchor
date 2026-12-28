@@ -6,4 +6,5 @@ export const TOPICS = {
   notices: "notices",
   calendarEvents: "calendar.events",
   notificationChannels: "notification.channels",
+  ownInventory: "own.inventory",
 } as const;
