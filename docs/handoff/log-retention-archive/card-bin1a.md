@@ -76,11 +76,12 @@ volumes:
             # promtail は「Apply promtail」の段で反映する（ADR-1097 便1a。控えの引っ越しの前に作り直さないため）
 ```
 
-(3) 戻しの段の `                  docker compose up -d --no-build --remove-orphans`（1 か所だけ。`grep -n "docker compose up -d --no-build --remove-orphans$"` で 1 件）を、次の 3 行に置き換える（字下げは元と同じ 18 文字）。
+(3) 戻しの段の `                  docker compose up -d --no-build --remove-orphans`（1 か所だけ。`grep -n "docker compose up -d --no-build --remove-orphans$"` で 1 件）を、次の 4 行に置き換える（字下げは元と同じ 18 文字）。
 
 ```
                   # promtail は起こさない（ADR-1097 便1a。作り直すと控えの読み直しが起きる。design §1-3 の 2.）
                   _rb_svcs=$(docker compose config --services 2>/dev/null | grep -vx promtail | tr '\n' ' ')
+                  [ -n "${_rb_svcs// /}" ] || echo "::warning::rollback: compose の係の一覧を読めず、promtail を含む全部の係を起こします"
                   docker compose up -d --no-build --remove-orphans ${_rb_svcs}
 ```
 
@@ -143,9 +144,10 @@ design §1-3 の 5. の 1.〜10.（第 7 版の形）を、そのとおりに 1 
   - `PROMTAIL_APPLY_GOOD_FILE`（既定 `/home/ubuntu/salesanchor/.deploy_promtail_good.yml`）
   - `docker`・`curl`・`sleep` は PATH から呼ぶ（試験は PATH の先頭に偽物を置く）。
 - 像の名前は `docker-compose.exporters.yml` の `promtail:` の塊の `image:` の値を `awk` で読む（`docker compose config` の書式に頼らない）。
-- 指紋: `docker compose config --hash promtail 2>/dev/null | awk '{print $2}'`。空なら「指紋を読めない」として作り直しに数えず、記録に出す。
+- 指紋: `docker compose config --hash promtail 2>/dev/null | awk '{print $2}'`。空なら「指紋を読めない」として作り直しに数えず、記録に出す（この 1 点は design に無く、Opus の決定。作り直しは控えの読み直しを起こすので、分からないときは作り直さない側に倒す）。
 - 控えの数え方は `grep -cE '^[[:space:]]*(\?[[:space:]]+)?/var/'`（根拠の節の実物。1 行以上で合格）。行の数の比べは `wc -l`。
 - 6. の引っ越しの写しは `docker run --rm -i -v salesanchor-promtail-positions:/var/lib/promtail --entrypoint sh <像> -c 'cat > /var/lib/promtail/positions.yaml'` に一時ファイルを標準入力で渡し、続けて同じ形で `wc -l < /var/lib/promtail/positions.yaml` を読んで比べる。
+- 7. と 9. の「入れ物の中の設定の sha256」は、`docker cp <入れ物>:/etc/promtail/config.yml <一時ファイル>` で写してから手元で `sha256sum` を取る（止まった入れ物にも使えるため。`docker exec` は使わない）。
 - 9. の行の数: `curl -s --max-time 30 -G "${PROMTAIL_APPLY_LOKI_URL}/loki/api/v1/query" --data-urlencode 'query=sum(count_over_time({job=~".+"}[<秒>s]))'` を `python3 -c` で読み、`"result":[]` は 0 行。答えが読めない・curl が失敗は「問い合わせの失敗」。
 - 10. の伏せ字の段の数えは design §1-3 の 5. の 10. (ア) の `awk` の決まり（`^[ \t]*-[ \t]*replace:`・`- job_name:` で係を切り替え・控えに無い係は 0 本）。
 - 最後の行に結果を 1 行出す: `PROMTAIL_APPLY_RESULT=<ok|failed> recreated=<0|1> migrated=<0|1> restored=<0|1>`。
@@ -159,7 +161,7 @@ design §1-3 の 5. の 1.〜10.（第 7 版の形）を、そのとおりに 1 
   - 「Notify promtail apply failed」が job の最後の段で、`run` に `exit 1` を含まない。
   - `node-exporter promtail` の文字列がどこにも無い。戻しの段に `grep -vx promtail` がある。
   - `monitoring-check.yml` に `test_promtail_apply.py` の行と `\.github/workflows/deploy\.yml` がある。
-- 本物の像 `grafana/promtail:3.6.11` の試験（design §1-3 の 6. の最後の段落: 正しい設定で (a) は 0・(b) は 124、4 つ目の係を壊した設定で (b) は 1）。`docker` が使えないときは、環境変数 `CI` が `true` なら**失敗**、そうでなければ `skipTest`（理由を出す）。
+- 本物の像 `grafana/promtail:3.6.11` の試験（design §1-3 の 6. の最後の段落: 正しい設定で (a) は 0・(b) は 124、4 つ目の係を壊した設定で (b) は 1）。加えて同じ本物の試験の組に: (c) `docker run --rm -i -v <試験用の一時の置き場>:/var/lib/promtail --entrypoint sh grafana/promtail:3.6.11 -c 'cat > /var/lib/promtail/positions.yaml'` で写せて、同じ形の `wc -l` で行の数が合う（像に `sh` があることの確かめ。試験の後に置き場を `docker volume rm` で消す）。(d) design §1-3 の 6. の「本物の compose で 1 回比べる」: リポジトリの compose で `docker compose config --hash promtail` が `promtail <64字>` の形で 1 行返る。`docker` が使えないときは、環境変数 `CI` が `true` なら**失敗**、そうでなければ `skipTest`（理由を出す）。design §1-3 の 5. の 2. の「`docker compose start promtail` で直るか」は実装役の試験に入れない。Opus が便1a の本番反映の観測（K19）で確かめる。
 - 試験の時間は全部で 5 分以内（待ちは環境変数で 0〜1 秒にする）。
 
 ## 確かめること（出力を全部、完了報告の本文に貼る。1 つの出力が 300 行を超えたら先頭 150 行と末尾 150 行）
@@ -168,7 +170,7 @@ design §1-3 の 5. の 1.〜10.（第 7 版の形）を、そのとおりに 1 
 2. `git diff origin/main -- docker-compose.exporters.yml monitoring/promtail/promtail.yml .github/workflows/deploy.yml .github/workflows/monitoring-check.yml` の全文。
 3. `python3 monitoring/scripts/tests/test_promtail_apply.py -v` の全文（クラウドに docker が無ければ本物の像の試験は skip と出る。それ以外は全部 ok）。
 4. `bash -n monitoring/scripts/promtail_apply.sh && echo SYNTAX_OK`。`shellcheck` があれば `shellcheck monitoring/scripts/promtail_apply.sh` の全文（無ければ「shellcheck なし」）。
-5. `grep -n "set -x\|upload-artifact" monitoring/scripts/promtail_apply.sh .github/workflows/deploy.yml | wc -l` が 0。
+5. `{ cat monitoring/scripts/promtail_apply.sh; git diff origin/main -- .github/workflows/deploy.yml | grep '^+'; } | grep -c "set -x\|upload-artifact"` が 0（台本の全文と、deploy.yml の足した行だけを見る。deploy.yml には元から `set -x` を含む注釈が 1 行ある。再審査 R1）。
 6. `python3 -c "import yaml; yaml.safe_load(open('.github/workflows/deploy.yml')); yaml.safe_load(open('.github/workflows/monitoring-check.yml')); yaml.safe_load(open('docker-compose.exporters.yml')); print('YAML_OK')"`。
 7. `git diff origin/main -- monitoring/promtail/promtail.yml | grep -c replace` が 0（伏せ字を入れていない）。
 

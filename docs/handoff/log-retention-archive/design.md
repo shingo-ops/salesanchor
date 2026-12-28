@@ -7,7 +7,7 @@
 **recon**: `docs/handoff/log-retention-archive/recon.md`  
 **外部事例**: `docs/handoff/log-retention-archive/research.md`（成功 6・失敗 18、数値つき 16）  
 **設計審査**: `docs/handoff/log-retention-archive/architect-review.md`（1 回目 REVISE・重大 5／中 8／軽 6 → 第 2 版で反映）、`docs/handoff/log-retention-archive/architect-review-2.md`（2 回目 REVISE・重大 5／中 2／軽 3 → 第 3 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-3.md`（3 回目 REVISE・重大 3／中 6／軽 2 → 第 4 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-4.md`（4 回目 REVISE・重大 4／中 5／軽 3 → 第 5 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-5.md`（5 回目 REVISE・重大 2／中 4／軽 1 → 第 6 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-6.md`（6 回目 REVISE・重大 1／中 3／軽 5 → 第 7 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-7.md`（7 回目 **APPROVE**・軽 4 → 第 7.1 版で反映。§10）  
-**日付**: 2026-12-28（第 7.1 版・設計審査 7 回目 APPROVE）  
+**日付**: 2026-12-28（第 8 版。設計審査 7 回目 APPROVE の後、prod1 の実物で控えの数え方を 1 点だけ直した。§1-3）  
 **担当**: Planner（Opus）。状態: 設計審査済み（7 回目で通過）・PO の実装の了承済み（2026-12-28「1」）・便0と便0.5を実装中
 
 ---
@@ -783,7 +783,7 @@ limits_config:
 | 重大2 `ps -q` は止まった入れ物を返さず、控えを捨てて読み直す | §1-3 の 5. の 4.: `ps -aq`。止まっていても 5.・6. へ進み、止まっていた入れ物は `docker stop` せず、`trap` で起こさない。K19 に止まった入れ物の場合を足した |
 | 重大3 戻しが読み直し・伏せ字の外しを起こす・問い合わせの失敗で途中で終わる | §1-3 の 5. の 9.・10.: 戻すのは起きない・再起動を繰り返すときだけ。戻り先は場所が置き場の控えだけ。Loki に届かない・問い合わせの失敗は戻さず失敗の表示。問い合わせは `if !` で包む。K19 に場合を足した |
 | 重大4 失敗の段が `if: failure()` の段（`/design/` の緊急遮断・知らせ）を動かし、Verify・Stamp を飛ばす | §1-3 の 4.: 「Fail if promtail apply failed」を job の一番最後に置く。K19 の YAML の試験で最後の段であることを確かめる |
-| 中1 控えの行は字下げがある | §1-3 の 5. の 6.: `^[[:space:]]*/var/`。試験も字下げのある形にした |
+| 中1 控えの行は字下げがある | §1-3 の 5. の 6.: `^[[:space:]]*/var/`（第 8 版で `^[[:space:]]*(\?[[:space:]]+)?/var/` に直した）。試験も字下げのある形にした |
 | 中2 `-dry-run` は先に client の設定の行を出す | §1-3 の 5. の 3. (a): `}` の直後にタブが続く行が 1 行。出力は記録に出さない |
 | 中3 画面の出力での照合は `\x0b`・行の頭と終わりの空白が変わる | K1・K18: 試験の中の受け取り口で受けた本文を時刻の順に比べる |
 | 中4 `.deploy_prev_sha` はやり直しの回で当てにならない | 確かめに通った設定を .deploy_promtail_good.yml に控え、戻すときはそれだけを使う（nginx と同じ考え方） |
