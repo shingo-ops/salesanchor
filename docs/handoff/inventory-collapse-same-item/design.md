@@ -88,7 +88,7 @@ backend/app/routers/inventory_offers.py:283-347 の1文の中で行う（動的�
 | product_id | `oi.product_id` |
 | supplier_id | `NULL`（配信行の型に CAST） |
 | unit_canonical | `COALESCE(oi.unit, '')` |
-| price_num・qty_num | `oi.unit_price`・`oi.available_qty`（配信行の型に CAST） |
+| price_num・qty_num | `CAST(oi.unit_price AS numeric)`・`CAST(oi.available_qty AS numeric)`（桁の指定なしの numeric。配信行の `NUMERIC(14,2)` に CAST すると、自社在庫で登録できる上限 `PRICE_MAX`（schemas/own_inventory.py:24・約10兆）が桁あふれして在庫表全体が500になるため。審査 第2回の指摘5） |
 | merged_count | `1` |
 | sort_ord | `(SELECT COALESCE(MAX(m.sort_ord), 0) FROM rows_main m) + ROW_NUMBER() OVER (ORDER BY oi.id)`（配信行の後ろ） |
 | extraction_item_ids | 空の配列（配信行の型に CAST） |
@@ -103,6 +103,10 @@ backend/app/routers/inventory_offers.py:283-347 の1文の中で行う（動的�
    - 非表示の側（:223-227）: `(d.supplier_id IS NULL OR d.supplier_id NOT IN (…))`。自社在庫は非表示の対象にならない。
    - 保存の形: カスタム条件（inventory_settings.py:11-37）に `supplier_include_own: bool = False` を足す。`supplier_ids: list[int]` は変えない。「何か1つは条件を入れる」検査（:35）にも数える。
    - 画面: InventoryConditionForm.tsx:194-203 の MultiSelect の候補の先頭に「自社在庫」（値 own）を足す。onChange で own を取り除いて supplier_include_own に、残りを Number にして supplier_ids に入れる（:202 の `ids.map(Number)` に own を通さない）。在庫表の絞り込みの欄も同じ。
+   - カスタム条件と欄の重なり（審査 第2回の指摘7）: inventoryEffectiveFilters.ts:38 は今 `saved.supplier_ids` だけを重ねる。保存側の一覧を「supplier_include_own が真なら own を足した文字列の一覧」にしてから重なりを取る。送る直前（InventoryPage.tsx:242）に own を取り除いて `supplier_include_own=true` に、残りを `supplier_ids` に分ける。重なりが空なら今と同じく0件。
+   - 例: 条件が「自社在庫だけ」で欄に仕入元Aを選ぶ → 重なりは空 → 0件（条件より広くならない）。
+   - 概要（InventoryConditionForm.tsx:81 付近）: supplier_include_own が真なら提供者の並びの先頭に「自社在庫」と出す。
+   - 保存できるかの検査（InventoryConditionForm.tsx:237 の hasFilter）: supplier_include_own と collapse_method（"none" 以外）も「条件が1つある」に数える（受け口 inventory_settings.py:35 の検査と同じにする）。
    - 絞り込み候補: facet の行に source を足す。仕入元の候補（InventorySupplierFacet、id は int のまま）は source='supplier' かつ supplier_id が空でない行だけから作る。応答に `has_own_stock: bool`（候補の元に自社在庫の行があるか）を足し、真のときだけ「自社在庫」の候補を出す。
 4. 印（審査の指摘7・§9-I・K9）: 新しい段 rows_b（rows_f から）で印を付ける。まとまりは §3 の5つ `PARTITION BY product_id, status, condition, COALESCE(bundle_size, 0), COALESCE(unit_canonical, '')`（:310-321 の3つを置き換える）。まとめる前に付けるので、1行にまとめた後も「同じ物の中で最安・在庫最多だった」印が残る。
 5. 新しい段 rows_c（rows_b から）でまとめる。collapse_method='none' または条件未選択なら rows_c = rows_b。
@@ -113,6 +117,8 @@ backend/app/routers/inventory_offers.py:283-347 の1文の中で行う（動的�
    - 値段が空の行（自社在庫だけが該当）は候補にしない。その行は自社在庫の扱い（collapse_show_own）に従う。
    - 自社在庫が選ばれず collapse_show_own=true なら、その自社在庫の行も残す。
 6. 総数（:332）・ページ（:322-325）は rows_c から。rows_pg は rows_c を並べてページに切るだけにする（印は rows_b で付け済み）。
+   - 列の並び（審査 第2回の指摘4）: q_total・q_page・q_facet は UNION ALL でつなぐ（:322-341）ので、rows_pg は `d.*` で出さず列を明示する。並びは今と同じ「行の列 → `__ord` → `__badge_cheapest` → `__badge_most_stock`」。rows_b・rows_c で足す作業用の列（まとまりの最安など）は rows_pg に出さない。rows_nx（型付きの空行）にも足さない。
+   - 組み立て関数 `_build_inventory_view_sql` に足す引数（collapse など）には既定値を付ける（本物 PostgreSQL の試験が関数を直接呼ぶため）。既定値のときは rows_c = rows_b。
 7. 次に時間の枠から外れるまでの秒数（:326-330）は、source='supplier' の行だけで計算する（自社在庫の古い更新日時で負の秒数を出さない。審査の指摘6）。
 8. 受け口に問い合わせ値を足す: collapse（none|cheapest|balanced）・collapse_price_diff・collapse_qty_diff・collapse_show_own・supplier_include_own。画面はカスタム条件を選んだときに渡し、ほかの絞り込みを足しても保つ（#6000 の「カスタム条件＋足した条件」）。
 9. 行の型（審査の指摘6）: InventoryRow の supplier_id を int | None に、unit_price を int | None にする（:172 の `row["price_num"] or 0` をやめ、値段の空は空のまま返す。今の配信行は price_normalized IS NOT NULL なので仕入元の行は変わらない）。source（"supplier"|"own"）と bundle_size を足す。画面は値段の空を「-」と出す。frontend の api 型は生成し直す。原文タブ（extraction_item_ids）は自社在庫では空で、開く導線を出さない。
@@ -136,7 +142,14 @@ backend/app/routers/inventory_offers.py:283-347 の1文の中で行う（動的�
 | K5 自社在庫の2欄 | pytest: 単位の照合・一意の索引（5つ）・CSV の新旧の列。vitest: 登録画面と一覧 |
 | K6 自社在庫が出る | pytest: active かつ売れる数≧1 だけ出る。inactive・sold_out・0 は出ない |
 | K7 別の行で出す | pytest: collapse_show_own の真偽で自社在庫の行の有無 |
-| K8 条件なしは今と同じ | pytest: 条件なしの応答が自社在庫の行を除いて変更前と同じ（既存の在庫表の試験が全部通る） |
+| K8 条件なしは今と同じ | pytest（本物 PostgreSQL）: 自社在庫が0行のとき、新しい1文の総数・ページ・絞り込み候補が、今の試験の「前の3文」（test_inventory_distribution_rows_pg.py:310-382 の `_old_three_statements`）と同じ。own_inventory の表はその試験の部屋に空で作る。期待値を作り直す試験は下の一覧だけ（ほかの在庫表の試験は手を入れずに通る） |
+
+K8 のために期待値を作り直す試験（審査 第2回の指摘3。作り直す理由を PR 本文に書く）:
+
+- test_inventory_distribution_rows.py:100-107 `test_fresh_only_false_sql_is_identical_to_before`: 在庫表の1文全体の長さと SHA。1文が変わる便2・便3で `_VIEW_SQL_BEFORE` を作り直す。意味が同じことは上の本物 PostgreSQL の試験で示す。
+- test_inventory_distribution_rows.py:352-362 `test_bin3_supplier_ids_filter_takes_integers_only`: 非表示の条件の文字列が `(d.supplier_id IS NULL OR d.supplier_id NOT IN (:hsid0))` に変わる（便2）。選ぶ側は自社在庫を選ばないとき今の `d.supplier_id IN (…)` のまま。
+- test_inventory_distribution_rows_pg.py の `__` で始まる列名の一覧（印・作業用の列）: 便3で列が増えるならその一覧を直す。
+- 配信行の SHA（test_inventory_distribution_rows.py:276-286）は作り直さない（§9-H。変われば作り方の誤り）。
 | K9 印 | pytest: 1枚売りと束売りで印が別に付く |
 | GAS は変わらない | pytest: distribution_rows_parts の SQL 文字列が変更前と同じ（既存試験）・GAS 配信の受け口の試験が通る |
 | 移行の安全 | 本物 PostgreSQL で up→up（2回）・up のあと 20261223_143700 を流しても5列のまま（全件流し直しの再現）・down→down→up。本番の自社在庫は0行（2026-12-28）なので値の書き換えは無い |
@@ -167,9 +180,11 @@ backend/app/routers/inventory_offers.py:283-347 の1文の中で行う（動的�
 
 | 便 | 中身 | 危険な道 | 戻し方 |
 |---|---|---|---|
-| 便1 | 自社在庫の単位・セット数（migration・tenant.py DDL・受け口・CSV・登録画面・一覧）・ADR-099 追記 | migrations/ あり → 委任 GO | コードだけを戻す PR を作る。移行ファイルと run_all_migrations.sh の登録行は消さない・書き換えない（記録済みの手順が消えると recorded-but-not-target で本番反映が止まる・scripts/run_all_migrations.sh:166-169）。列も消すときは、新しい前進の移行を作るか、手動実行の down を PO の判断で流す |
-| 便2 | 在庫表に自社在庫の行・提供者の候補・行の型 | なし | PR を戻す |
-| 便3 | カスタム条件の4項目・まとめる段 rows_c・印の5つ・編集画面 | なし | PR を戻す（保存済みの4項目は無視されるだけ） |
+| 便1 | 自社在庫の単位・セット数（migration・tenant.py DDL・受け口・CSV・登録画面・一覧）・ADR-099 追記 | migrations/ あり → 委任 GO | コードだけを戻す PR を作る。移行ファイルと run_all_migrations.sh の登録行は消さない・書き換えない（記録済みの手順が消えると recorded-but-not-target で本番反映が止まる・scripts/run_all_migrations.sh:166-169）。列も消すときは、新しい前進の移行を作るか、手動実行の down を PO の判断で流す。tenant.py の新しい部屋の DDL（2列・5列の索引）も残す（戻している間に作った会社に2列が無いままになるため。移行は記録済みで再実行されない） |
+| 便2 | 在庫表に自社在庫の行・提供者の候補・行の型 | なし | 在庫表の計算と画面だけを戻す。保存の形の `supplier_include_own` と「条件が1つある」検査に数える部分は残す（戻すと、自社在庫だけの保存済み条件が「条件なし」扱いになり、共有設定の読み出し schemas/inventory_settings.py:35-36・routers/inventory_settings.py:26 が500になるため。審査 第2回の指摘6） |
+| 便3 | カスタム条件の4項目・まとめる段 rows_c・印の5つ・編集画面 | なし | まとめる段と画面だけを戻す。保存の形の4項目と検査に数える部分は残す（便2と同じ理由） |
+
+- 単位の無い自社在庫: 配信行は単位が分かった行だけ（tcg_distribution_svc.py:376 `unit_resolved = TRUE`）。単位を空で登録した自社在庫は仕入元の行と同じ物にならない。登録画面の単位の欄の説明に「空のままだと仕入元の行とはまとまりません」と出す（i18n キー。便1）。
 
 各便: 実装はクラウドの Sonnet → Opus の審査役 APPROVE → 全チェック緑 → 確認済みのコメント → 合流 → 本番反映 → 本番で受け入れ基準を確かめる。
 
@@ -196,4 +211,13 @@ backend/app/routers/inventory_offers.py:283-347 の1文の中で行う（動的�
   7. 1行にまとめると印が消える → まとめる前の段 rows_b で印を付ける（§5-4）。
   - 審査役が見ていない所: inventory_reservation.py:41-127・line_analysis_v102_svc.py:767-769。審査の返事の指摘7より後ろは記録が切れて読めなかった（第2回で全体を見直す）。
 - 直し（2026-12-28・Opus）: 上の7件を §4-2・§5・§7・§10・card-bin1.md §3-1/§3-2/§3-5 に入れた。PO に見える振る舞いで新しく決めたこと: 自社在庫は時間の枠で絞らない（§5-2）・値段の空は「-」と出す（§5-9）。どちらも §9-E（有効かつ売れる数1以上を出す）から導いた。
-- 第2回: 未実施（直しのあとクラウドで審査する）。
+- 第2回（2026-12-28・クラウドの審査役・読むだけ・HEAD bbf34f77e・cse_01HHUUpQPWj9mWs9ZH6A6hrA）: REVISE。第1回の7件は直ったと判定。inventory_reservation.py・line_analysis_v102_svc.py への影響なし。新しい指摘:
+  3.【作れない】K8「既存の試験が全部通る」は成り立たない（固定 SHA と文字列一致の試験）→ §7 に作り直す試験の一覧と、本物 PostgreSQL で前の3文と比べる確かめ方。
+  4.【直すとよい】rows_pg の列の並びが UNION とずれる → §5-6 に列を明示。新しい引数に既定値。
+  5.【直すとよい】自社在庫の値段の上限が NUMERIC(14,2) を超える → §5-2 で桁の指定なしの numeric。
+  6.【直すとよい】戻すと保存済み条件の読み出しが500 → §10 で保存の形と検査は残す。便1は tenant.py の DDL も残す。
+  7.【作れない】画面の絞り込みの重なりに自社在庫が無い → §5-3 に重なりの取り方・概要・保存の検査。
+  - 補足: 単位の無い自社在庫は仕入元の行とまとまらない → §10 の末尾と card-bin1 §3-3 に説明文。
+  - 審査の返事は指摘7の途中から後ろ（約800字）が記録で切れて読めなかった。第3回で、切れた部分も含めて全体を見直す。
+- 直し（2026-12-28・Opus）: 上を §5・§7・§10・card-bin1 に入れた。PO に見える振る舞いで新しく決めたことは無い（単位の説明文を足しただけ）。
+- 第3回: 未実施。

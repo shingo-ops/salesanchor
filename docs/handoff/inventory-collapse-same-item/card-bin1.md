@@ -72,7 +72,7 @@ mode: handoff
   - 単位かセットの数に値が入った行があれば `RAISE EXCEPTION` で止める（3列の索引が作れなくなるため）。
   - 索引が5列なら、仮の名前で3列の索引を作る → 5列の索引を消す → 元の名前に改名する。
   - CHECK を `DROP CONSTRAINT IF EXISTS`、2列を `DROP COLUMN IF EXISTS` で消す。
-- 本番反映のあとに戻すときも、移行ファイルと `run_all_migrations.sh` の登録行は消さない・書き換えない（記録済みの手順が消えると `recorded-but-not-target` で本番反映が止まる）。戻すのはコードだけにする。
+- 本番反映のあとに戻すときも、移行ファイルと `run_all_migrations.sh` の登録行は消さない・書き換えない（記録済みの手順が消えると `recorded-but-not-target` で本番反映が止まる）。戻すのはコードだけにする。`tenant.py` の新しい部屋の DDL（2列・5列の索引）も戻さない（戻している間に作った会社に2列が無いままになるため）。
 
 ### 3-2. 受け口（backend）
 
@@ -94,7 +94,7 @@ mode: handoff
 
 - `OwnInventoryFormFields.tsx`: 状態の Select の直後に、既存の `Select` 部品で「単位」（`/own-inventory/unit-options` から。先頭に「単位なし」の空の選択肢）、既存の `TextField` 部品で「セットの数」（数だけ・空は1つ売り・説明文「1つ売りなら空のまま」）。生の select・input・色の直値は使わない。
 - `OwnInventoryPage.tsx`: 一覧の列に「単位」（label を出す。空は「-」）と「セットの数」（空は「-」）を状態の列の後に足す。追加・変更の送る値に2つを足す。
-- 文言は ja.json / en.json の `ownInventory` に同じキーで足す（例: `col.unit`「単位」/ "Unit"、`col.bundleSize`「セットの数」/ "Set count"、`noUnit`「単位なし」/ "No unit"、`bundleSizeHint`「1つ売りなら空のまま」/ "Leave blank for single items"）。理由コード `own_inventory_unit_unknown`・`unit_unknown`・`bundle_size_invalid` の文を `apiErrorReason.ts` と ja/en に足す。文は「起きたこと＋次にすること」。
+- 文言は ja.json / en.json の `ownInventory` に同じキーで足す（例: `col.unit`「単位」/ "Unit"、`col.bundleSize`「セットの数」/ "Set count"、`noUnit`「単位なし」/ "No unit"、`bundleSizeHint`「1つ売りなら空のまま」/ "Leave blank for single items"、`unitHint`「空のままだと仕入元の行とはまとまりません」/ "Without a unit, this row is not grouped with supplier rows"）。単位の Select の下に `unitHint` を出す（design §10 の「単位の無い自社在庫」）。理由コード `own_inventory_unit_unknown`・`unit_unknown`・`bundle_size_invalid` の文を `apiErrorReason.ts` と ja/en に足す。文は「起きたこと＋次にすること」。
 - 取り込み画面に列の説明があれば、2列を足す。
 
 ### 3-4. ADR-099
