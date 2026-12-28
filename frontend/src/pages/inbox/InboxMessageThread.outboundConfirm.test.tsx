@@ -17,22 +17,11 @@ vi.mock("../../hooks/useIsMobile", () => ({ useIsMobile: () => false }));
 vi.mock("../../lib/api", () => ({
   api: { get: vi.fn(() => Promise.resolve([])), post: vi.fn(() => Promise.resolve({})) },
 }));
-// docs/handoff/inbox-dialogs-to-modal/design.md §2-4: 背面スクロール固定は OutboundTranslationPreview
-// が内側で使う Modal（frontend/src/components/Modal.tsx）自身が持つようになり、呼び出し側
-// （InboxMessageThread.tsx）はもう面倒を見ない。ここでは翻訳処理そのものを差し替えているため
-// 実物の Modal は描かれないが、「開いている間は背面が止まる」という利用者から見た約束は
-// 実物と同じ共通フック useBodyScrollLock で模す（動的 import は vi.mock のホイスト制約のため）。
-vi.mock("./OutboundTranslationPreview", async () => {
-  const { useBodyScrollLock } = await import("../../hooks/useBodyScrollLock");
-  return {
-    OutboundTranslationPreview: ({ onClose }: { onClose: () => void }) => {
-      useBodyScrollLock(true);
-      return (
-        <button type="button" onClick={onClose}>close-preview</button>
-      );
-    },
-  };
-});
+vi.mock("./OutboundTranslationPreview", () => ({
+  OutboundTranslationPreview: ({ onClose }: { onClose: () => void }) => (
+    <button type="button" onClick={onClose}>close-preview</button>
+  ),
+}));
 
 import { InboxMessageThread } from "./InboxMessageThread";
 
@@ -118,17 +107,12 @@ describe("InboxMessageThread outbound confirmation state", () => {
     expect(onChange).toHaveBeenLastCalledWith(false);
   });
 
-  it("locks document.body scroll while the translation preview is open and restores it on close", () => {
-    document.body.style.overflow = "";
-    renderThread({});
-    expect(document.body.style.overflow).toBe("");
-
-    fireEvent.click(screen.getByRole("button", { name: "translation.outbound.buttonTitle" }));
-    expect(document.body.style.overflow).toBe("hidden");
-
-    fireEvent.click(screen.getByText("close-preview"));
-    expect(document.body.style.overflow).toBe("");
-  });
+  // 送信下訳プレビューの背面スクロール固定の検証は、ここ（InboxMessageThread）の責務ではなくなった。
+  // docs/handoff/inbox-dialogs-to-modal/design.md §2-4 で OutboundTranslationPreview が内側で
+  // 使う Modal（frontend/src/components/Modal.tsx）自身が背面固定を持つようになったため、
+  // 検証は frontend/src/pages/inbox/OutboundTranslationPreview.test.tsx（実物の部品を描く）へ移設した。
+  // ここでは OutboundTranslationPreview を丸ごとモックしているため、モック自身を測ることに
+  // なってしまい意味が無い（モックを細工して通す案は採らなかった）。
 
   it("locks document.body scroll while the send guard confirmation is open and restores it on cancel", () => {
     document.body.style.overflow = "";

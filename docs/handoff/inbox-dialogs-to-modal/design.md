@@ -156,10 +156,21 @@ Modal は自前で `useBodyScrollLock(open)` を持つ（`frontend/src/component
   背面固定の面倒を見ていたのでモックでも通っていたが、寄せ替え後は背面固定の責務が
   `OutboundTranslationPreview` 内側の `Modal`（`useBodyScrollLock(open)`）に移ったため、
   丸ごと差し替えたモックには背面固定が無く、テストが「開いても止まらない」と検知した。
-  直し方: モックの中でも実物と同じ共通フック `useBodyScrollLock(true)` を呼ぶよう変更
-  （`frontend/src/pages/inbox/InboxMessageThread.outboundConfirm.test.tsx` 冒頭の `vi.mock`）。
-  翻訳処理（API呼び出し・下訳表示）は引き続きモックのままで、「開いている間は背面が止まる」という
-  利用者から見た約束だけを実物と同じ仕組みで再現した。テストの意味（背面固定の検証）は弱めていない。
+  最初の直しとして「モックの中でも `useBodyScrollLock(true)` を呼ぶ」案を試したが、これは
+  **モック自身を測ることになり検証の意味が実質ゼロ**になる（`OutboundTranslationPreview` 側が
+  背面固定を失ってもモックが肩代わりするため、このテストは常に緑のまま壊れたことに気付けない）。
+  採らなかった。
+  **正しい後始末**: 検証を「責務が移った先」へ移設した。新設した
+  `frontend/src/pages/inbox/OutboundTranslationPreview.test.tsx` が実物の `OutboundTranslationPreview`
+  を描いて、role=dialog・aria-modal・背面固定（開くと hidden・unmount で復帰）・Esc で onClose・
+  暗幕クリックで onClose されないことを測る（`../../lib/messages` の
+  `requestOutboundPreview` / `confirmOutboundDraft` だけ差し替え、翻訳処理自体は対象外のまま）。
+  `InboxMessageThread.outboundConfirm.test.tsx` 側は `OutboundTranslationPreview` を素のボタンに
+  戻すモックに戻し、該当テストは削除してコメントで移設先を明記した。
+  寄せ替え前（Modal を使わない旧 `OutboundTranslationPreview.tsx`）に対して新設テストを実行し、
+  「背面固定」と「Esc で onClose」の2本が実際に赤くなることを確認済み（role=dialog と
+  暗幕クリックの2本は旧実装でもたまたま同じ結果になるため赤くならないが、今の契約の
+  固定として残した）。
 - CSS の整理（§2-3）に伴い、`frontend/src/tokens.css:336` の `--modal-profile-max-w` トークンが
   リポジトリ全体で参照0件になった（`grep -rn "modal-profile-max-w" frontend/`で確認）。
   design.md §2-3 はクラスの削除だけを指示しトークンの削除は挙げていないため、このトークン自体は
