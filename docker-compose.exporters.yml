@@ -88,6 +88,7 @@ services:
       - ./monitoring/promtail/promtail.yml:/etc/promtail/config.yml:ro
       - /var/log:/var/log:ro
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - salesanchor-promtail-positions:/var/lib/promtail
     command:
       - "-config.file=/etc/promtail/config.yml"
       - "-config.expand-env=true"
@@ -106,3 +107,9 @@ services:
           cpus: "0.25"
     security_opt:
       - no-new-privileges:true
+
+# ADR-1097 便1a: promtail の読んだ位置の控え。名前を固定し compose に作らせない（design §1-3 の 5. の 1.）
+volumes:
+  salesanchor-promtail-positions:
+    external: true
+    name: salesanchor-promtail-positions
