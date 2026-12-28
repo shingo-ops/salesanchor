@@ -2,6 +2,7 @@
 
 使い捨て DB を試験ごとに作って消す。表の定義は tenant.py と本物の移行だけを使い、写しを持たない。
 tenant_961 は新しい会社の作り方のまま、tenant_962 は足した物を外してから移行を流す。tenant_963 は空の部屋。
+(h) の tenant_964 は足した物を外して表の名前を1つ変えた、相手の表が一部だけの部屋。
 """
 from __future__ import annotations
 
@@ -333,17 +334,28 @@ def test_f_existing_rows_are_unchanged_and_g_settings_default_to_true():
 def test_h_rooms_without_the_tables_are_skipped():
     async def _run():
         async with _database() as (admin, _app):
-            async with admin.begin() as conn:
-                await conn.execute(text("CREATE SCHEMA tenant_963"))  # 空の部屋
-                await conn.execute(text("CREATE SCHEMA tenant_964"))  # 相手の表が一部だけの部屋
-                await conn.execute(text("CREATE TABLE tenant_964.quotes (id SERIAL PRIMARY KEY)"))
-                await _strip(conn, f"tenant_{_OLD}")
-            await _migrate(admin)
-            async with admin.begin() as conn:
-                made = (await conn.execute(text(
+            await bootstrap_tenant_schema(admin, 964)  # 相手の表が一部だけの部屋にする
+
+            async def _columns(conn) -> set[tuple]:
+                rows = (await conn.execute(text(
                     "SELECT table_schema, table_name, column_name FROM information_schema.columns "
                     "WHERE table_schema IN ('tenant_963', 'tenant_964')"))).all()
-                assert [tuple(r) for r in made] == [("tenant_964", "quotes", "id")]
+                return {tuple(r) for r in rows}
+
+            async with admin.begin() as conn:
+                await conn.execute(text("CREATE SCHEMA tenant_963"))  # 空の部屋
+                await _strip(conn, "tenant_964")
+                await _strip(conn, f"tenant_{_OLD}")
+                await conn.execute(text("ALTER TABLE tenant_964.own_inventory RENAME TO own_inventory_moved"))
+                before = await _columns(conn)
+            assert not {r for r in before if r[0] == "tenant_963"}
+            assert "quotes" in {r[1] for r in before if r[0] == "tenant_964"}
+            added = {(t, "internal_note") for t in ("quotes", "invoices")}
+            added |= {(t, "bundle_size") for t in ("quote_items", "invoice_items")}
+            assert not added & {(r[1], r[2]) for r in before}
+            await _migrate(admin)
+            async with admin.begin() as conn:
+                assert await _columns(conn) == before
                 assert (await conn.execute(text(
                     f"SELECT to_regclass('tenant_{_OLD}.quote_item_sources') IS NOT NULL"))).scalar_one()
 
