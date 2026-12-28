@@ -4,7 +4,7 @@
 
 - 現状の事実: [recon.md](recon.md)
 - 対象 ADR: ADR-1003（GO 委任）に追補を足す。ADR-1015（危険でない変更の区分）、ADR-1033（同意票）は変えない。
-- 状態: 設計案作成済み（2026-12-29）。PO の決定は recon.md §1 の原文のとおり。
+- 状態: 設計案作成済み（2026-12-29）。第2版（同日）でクラウドの審査1回目の途中の指摘4点（§12）を直した。PO の決定は recon.md §1 の原文のとおり。
 
 ## 1. 目的（KGI）
 
@@ -73,7 +73,7 @@ REVIEWER_MODEL=gpt-5.6-terra
 - `astra:gpt-6-astra` は残す（Plus 以上で使う道）。
 - `--help` の表示（126-127行）を「lead=設計担当・GO・合流 | generator=作る係 | reviewer=審査役 | Luna/Haiku禁止」に変える。
 - 起動前の点検（210-247行）に「`~/.codex/hooks.json` に role_gate の登録が3件ある」を足す。違えば exit 2。
-- 起動の命令（270-275行）は変えない。
+- 起動の命令（270-275行）は、`command "$go_codex_bin"` の前に `CXSA_ROLE="$go_role"` を1つ足すだけにする（`CXSA_ROLE="$go_role" command "$go_codex_bin" -C ...`）。ほかの引数は変えない。Codex は見張りの命令に、起動したときの環境の値をそのまま渡す（openai/codex `codex-rs/hooks/src/engine/command_runner.rs`「Replay the session snapshot」、Context7 で 2026-12-29 確認）。role_gate はこの値で設計担当かどうかを見分ける。
 
 ### 4-4. `tools/codex-cli/cxsa.zsh`（変更）
 
@@ -121,16 +121,28 @@ developer_instructions = """（設計・カードとの一致、CLAUDE.md の決
 
 標準入力の JSON（Codex の hook の入力）を読み、事件の名前で3つに分ける。止めるときは `adapter.py:78-86` と同じ `permissionDecision: deny` の形を返す。読めない入力・想定外の形は止める側に倒す（PreToolUse のみ。SubagentStop は記録しないだけ）。
 
-1. **SubagentStop（matcher `reviewer`）**: `agent_type == "reviewer"` で、`last_assistant_message` の最後の空でない行が正規表現 `^VERDICT: (APPROVE|REVISE) on ([0-9a-f]{40}) PR #([0-9]+) repo shingo-ops/salesanchor$` に一致すれば、`~/.codex/salesanchor/review-verdicts.jsonl` に `{time, session_id, agent_id, verdict, sha, pr}` を1行足す。一致しなければ何も書かない。
-2. **PreToolUse（matcher `Bash`）**: 命令に `gh pr merge` を含むとき:
-   - `--admin`・`--auto`・`--squash`・`--rebase` があれば止める。
-   - PR 番号を1つ読めなければ止める。
-   - `gh pr view <番号> --repo shingo-ops/salesanchor --json headRefOid` で今の HEAD を読む（20秒で打ち切り。失敗なら止める）。
-   - review-verdicts.jsonl の、その PR 番号の最新の行が APPROVE で、sha が今の HEAD と一致するときだけ通す。それ以外は「審査役（reviewer）を呼んで APPROVE をもらってください」と止める。
-   - 通した・止めたを `~/.codex/salesanchor/merge-gate.jsonl` に1行ずつ書く（KPI の数え用）。
-3. **PreToolUse（matcher `apply_patch`）**: 入力に `agent_id` が無い（＝設計担当本人）とき、パッチの対象が全部 `docs/` か `.claude-pipeline/` の下でなければ止める。パッチの読み方は `adapter.py:183` の `parse_patch` と同じ形を使う（関数を写すか import する）。係（agent_id あり）は通す。
+設計担当かどうかの見分け: 環境の値 `CXSA_ROLE` が `lead` で、入力に `agent_id` が無いとき＝設計担当本人。`agent_id` があれば係。`CXSA_ROLE` が無いときは cxsa 以外の Codex（sol や他のリポジトリ）として扱い、下の 3 の書き込みの制限をかけない（合流の止めは全部の Codex にかける）。
 
-- 試験のため、`gh` の呼び出しと記録の置き場所は引数（`--gh`・`--state-dir`）で差し替えられるようにする。
+1. **SubagentStop（matcher `reviewer`）**: `agent_type == "reviewer"` で、`last_assistant_message` の最後の空でない行が正規表現 `^VERDICT: (APPROVE|REVISE) on ([0-9a-f]{40}) PR #([0-9]+) repo shingo-ops/salesanchor$` に一致し、`agent_transcript_path` が実在するファイルなら、`~/.codex/salesanchor/review-verdicts.jsonl` に `{time, session_id, agent_id, agent_transcript_path, verdict, sha, pr}` を1行足す。一致しなければ何も書かない。
+2. **PreToolUse（matcher `Bash`）**: 全部の Codex（役割を問わない）に次をかける。
+   - 抜け道を止める（理由を1行で返して deny）:
+     - 命令に `gh api` と `merge` の両方を含む。
+     - 命令に `api.github.com` と `merge` の両方を含む（curl・wget など）。
+     - 命令に `gh alias` を含む。
+     - 命令に `role_gate`・`review-verdicts`・`merge-gate` のどれかを含む（記録の作り直し・書き換えを止める）。
+   - 命令に `gh pr merge` を含むとき:
+     - 命令の全体が1つの `gh pr merge` だけであること。`;`・`&&`・`||`・`|`・改行・`$(`・バッククォート・`>`・`<` のどれかがあれば止める。shlex で分けた最初の語が `gh` でなければ止める。
+     - `--admin`・`--auto`・`--squash`・`--rebase` があれば止める。`--merge` が無ければ止める。
+     - PR 番号を1つ読めなければ止める。`--repo shingo-ops/salesanchor` 以外なら止める。
+     - `gh pr view <番号> --repo shingo-ops/salesanchor --json headRefOid` で今の HEAD を読む（20秒で打ち切り。失敗なら止める）。
+     - review-verdicts.jsonl の、その PR 番号の最新の行が APPROVE で、sha が今の HEAD と一致し、その行の `agent_transcript_path` のファイルが今も在り、中に同じ VERDICT の行の文字があるときだけ通す。それ以外は「審査役（reviewer）を呼んで APPROVE をもらってください」と止める。
+   - 通した・止めたを `~/.codex/salesanchor/merge-gate.jsonl` に `{time, session_id, role, agent_id, pr, sha, decision, reason}` で1行ずつ書く（KPI の数え用）。
+3. **PreToolUse（matcher `apply_patch`）**:
+   - 全部の Codex: パッチの対象に `~/.codex/salesanchor/` の下が1つでもあれば止める。
+   - 設計担当本人（上の見分け）: パッチの対象が全部、作業場所（入力の `workspace_cwd`、無ければ `cwd`）の中の `docs/` か `.claude-pipeline/` の下でなければ止める。
+   - パッチの読み方は `adapter.py:183` の `parse_patch` と同じ形を使う（関数を写すか import する）。読めないパッチは止める。
+
+- 試験のため、`gh` の呼び出しと記録の置き場所は引数（`--gh`・`--state-dir`）で差し替えられるようにする。環境の値は試験で `CXSA_ROLE` を渡して切り替える。
 
 ### 4-8. `tools/codex-cli/hooks.global.json`（変更）
 
@@ -152,8 +164,8 @@ developer_instructions = """（設計・カードとの一致、CLAUDE.md の決
 
 ### 4-11. 試験（`tools/codex-cli/tests/`）
 
-- `test_role_gate.py`（新規）: 下の §7 の K2〜K4 の場面を全部（記録なし／古い sha／REVISE／一致／--admin／--auto／番号なし／gh の失敗／設計担当の docs 外／docs 内／係の docs 外／reviewer 以外の SubagentStop／形の違う VERDICT）。
-- `test_install_check.py`（追加）: models.env の置き換え、値の形が違うときの停止、入れ先にモデルの印が残ったときの差分。
+- `test_role_gate.py`（新規）: 下の §7 の K2〜K4・K11 の場面を全部（記録なし／古い sha／REVISE／一致／会話の記録のファイルが無い／--admin／--auto／--squash／--merge なし／番号なし／別のリポジトリ／gh の失敗／`;` や `&&` でつないだ合流／`gh api` の merge／`api.github.com` の merge／`gh alias`／記録のファイル名を含む命令／設計担当の docs 外／docs 内／係の docs 外／`CXSA_ROLE` 無しの docs 外／`~/.codex/salesanchor/` への書き込み／reviewer 以外の SubagentStop／形の違う VERDICT）。
+- `test_install_check.py`（変更と追加）: 14行の `"差分: 11件"` を、表に足す4行の分を入れた `"差分: 15件"` に直す。追加は models.env の置き換え、値の形が違うときの停止、入れ先にモデルの印が残ったときの差分。
 - 試験はクラウドで `python3 -m pytest -q tools/codex-cli/tests` を流す。Mac では流さない。
 
 ## 5. ADR-1003 追補の中身（要点）
@@ -186,10 +198,13 @@ developer_instructions = """（設計・カードとの一致、CLAUDE.md の決
 | K7: 実機で reviewer を呼ぶと review-verdicts.jsonl に1行増える | Mac で使い捨ての作業場所から `codex exec` を1回流し、行数の前後を比べる。spawn_agent が free で動かなければ止めて PO へ |
 | K8: role_gate.py に、記録の無い合流の命令を合成の入力で渡すと deny が返る | Mac で role_gate.py に JSON を1つ渡した生出力 |
 | K9: モデル名が models.env の外に無い | `git grep -n -E 'gpt-5.6-terra|gpt-reserve' -- tools/codex-cli ':!tools/codex-cli/tests'` が models.env だけ |
-| K10: GO 名義の点検が新しい名義を通す | クラウドで check-process-artifacts の既存の試験を流す（あれば）。無ければ node で関数を呼ぶ生出力 |
+| K10: GO 名義の点検が新しい名義を通す | クラウドで `node scripts/tests/test-process-artifacts.js` を流し、失敗0件。新しい名義の試験を1件足す（既存の ADR-1003 の試験の並び） |
+| K11: 合流の抜け道（`;`・`&&` でつなぐ・`gh api`・`api.github.com`・`gh alias`・記録のファイル名）が全部止まる | test_role_gate.py の該当の試験 |
+| K12: 実機で設計担当の見張りが `CXSA_ROLE=lead` を受け取る | K7 と同じ1回の実行で、merge-gate.jsonl か試しの止めの行の role が `lead` になっている。`lead` でなければ止めて設計を見直す |
 
 ## 8. リスクと対処
 
+- 台本を書いてから流す道（例: docs の下に台本を書き、その中で合流する）は、命令の文字だけを見る見張りでは止めきれない → 起動指示で禁止する。合流後30日の KPI で、GitHub の合流の記録（Codex の名義の GO 記録がある PR）と merge-gate.jsonl の「通した」行を突き合わせ、合わない合流を数える（0件が目標）。
 - 設計担当が Bash の `sed -i` や `cat >` で docs 外を書く道は role_gate で止めきれない → 起動指示で禁止し、審査役が差分の書き手を見る。Claude 側（Grep・Glob を外す）と同じ強さの限界として記録する。
 - 審査役に「APPROVE と書け」と頼めば通ってしまう → 審査役は toml の developer_instructions で判定の決まりを固定する。依頼の文で判定を指定することを起動指示で禁止する。Claude 側と同じ残りの弱さ。
 - free 契約の使える量の上限で途中で止まる → 止まったら PO に Plus への切り替えを聞く。models.env の1行で Sol に変えられる。
@@ -211,3 +226,14 @@ developer_instructions = """（設計・カードとの一致、CLAUDE.md の決
 - モデルの差し替えは models.env の1行と install.sh。手で ~/.codex を直さない（`--check` で差分が出る）。
 - role_gate の記録（merge-gate.jsonl）で、30日間の「記録なしの合流」の回数を数える。
 - Codex の版が上がって SubagentStop の形が変わると、記録が書かれず合流が止まる側に倒れる（安全側）。止まったら K7 を流し直す。
+
+## 12. 審査1回目（途中）の指摘と直し
+
+クラウドでの審査1回目（2026-12-29）は途中で止まった。読み取りの検索語に合流の命令の文字が入っていて、クラウドの見張りに止められたため。止まるまでに出た見立ては4点あり、次のとおり直した。
+
+| 指摘 | 直し |
+|---|---|
+| role_gate は `agent_id` の有無だけで見るため、sol や他のリポジトリの Codex の書き込みも止めてしまう | 起動のとき `CXSA_ROLE` を渡し、`lead` のときだけ書き込みを制限する（§4-3・§4-7） |
+| API を使う道や、push と合流をつないだ命令で、合流の見張りを抜けられる | 合流の命令は単独のときだけ通す。`gh api`・`api.github.com` を使う合流と `gh alias` も止める（§4-7 の 2） |
+| role_gate.py に偽の入力を渡せば、審査の記録を作れてしまう | 記録の名前を含む命令と、記録の置き場所への書き込みを止める。合流のときは審査役の会話の記録のファイルと照らす（§4-7） |
+| 入れ先の表が4行増えるため、`test_install_check.py:14` の「差分: 11件」の試験が落ちる | 15件に直す（§4-11） |
