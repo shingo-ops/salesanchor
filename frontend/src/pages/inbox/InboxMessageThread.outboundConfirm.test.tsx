@@ -17,11 +17,22 @@ vi.mock("../../hooks/useIsMobile", () => ({ useIsMobile: () => false }));
 vi.mock("../../lib/api", () => ({
   api: { get: vi.fn(() => Promise.resolve([])), post: vi.fn(() => Promise.resolve({})) },
 }));
-vi.mock("./OutboundTranslationPreview", () => ({
-  OutboundTranslationPreview: ({ onClose }: { onClose: () => void }) => (
-    <button type="button" onClick={onClose}>close-preview</button>
-  ),
-}));
+// docs/handoff/inbox-dialogs-to-modal/design.md §2-4: 背面スクロール固定は OutboundTranslationPreview
+// が内側で使う Modal（frontend/src/components/Modal.tsx）自身が持つようになり、呼び出し側
+// （InboxMessageThread.tsx）はもう面倒を見ない。ここでは翻訳処理そのものを差し替えているため
+// 実物の Modal は描かれないが、「開いている間は背面が止まる」という利用者から見た約束は
+// 実物と同じ共通フック useBodyScrollLock で模す（動的 import は vi.mock のホイスト制約のため）。
+vi.mock("./OutboundTranslationPreview", async () => {
+  const { useBodyScrollLock } = await import("../../hooks/useBodyScrollLock");
+  return {
+    OutboundTranslationPreview: ({ onClose }: { onClose: () => void }) => {
+      useBodyScrollLock(true);
+      return (
+        <button type="button" onClick={onClose}>close-preview</button>
+      );
+    },
+  };
+});
 
 import { InboxMessageThread } from "./InboxMessageThread";
 
@@ -129,6 +140,30 @@ describe("InboxMessageThread outbound confirmation state", () => {
 
     fireEvent.click(screen.getByText("translation.sendGuard.cancel"));
     expect(document.body.style.overflow).toBe("");
+  });
+
+  it("renders the send guard confirmation as a Modal dialog that closes on Escape", () => {
+    const { onChange } = renderThread({ draft: KANA, trimmedDraft: KANA });
+    fireEvent.click(screen.getByRole("button", { name: "inbox.send" }));
+    expect(onChange).toHaveBeenLastCalledWith(true);
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onChange).toHaveBeenLastCalledWith(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("does not close the send guard confirmation when the overlay is clicked", () => {
+    const { onChange } = renderThread({ draft: KANA, trimmedDraft: KANA });
+    fireEvent.click(screen.getByRole("button", { name: "inbox.send" }));
+    expect(onChange).toHaveBeenLastCalledWith(true);
+
+    fireEvent.click(screen.getByRole("dialog").parentElement as HTMLElement);
+
+    expect(onChange).toHaveBeenLastCalledWith(true);
+    expect(screen.getByRole("dialog")).not.toBeNull();
   });
 
   it("locks document.body scroll while the image lightbox is open and restores it on close", () => {

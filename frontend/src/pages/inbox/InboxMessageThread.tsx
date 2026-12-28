@@ -18,6 +18,7 @@ import { Button } from "../../components/Button";
 import { ChatBubble } from "../../components/ChatBubble";
 import { ChatComposer } from "../../components/ChatComposer";
 import { IconToggleButton } from "../../components/IconToggleButton";
+import { Modal } from "../../components/Modal";
 import { SelectControl } from "../../components/Select";
 import { TextareaControl } from "../../components/Textarea";
 import { usePermissions } from "../../hooks/usePermissions";
@@ -225,10 +226,11 @@ export function InboxMessageThread({
     onOutboundConfirmOpenChange(outboundConfirmOpen);
     return () => onOutboundConfirmOpenChange(false);
   }, [outboundConfirmOpen, onOutboundConfirmOpenChange]);
-  // 送信下訳プレビュー・送信ガード確認・画像ライトボックスの3つは、全画面を覆う点が共通
-  // なので背面スクロール固定も1回でまとめて呼ぶ（frontend/src/hooks/useBodyScrollLock.ts。
-  // 参照カウントなので useInboxState 側のカルテパネルと同時に開いても片方だけでは解けない）
-  useBodyScrollLock(outboundConfirmOpen || lightboxUrl !== null);
+  // 送信下訳プレビュー・送信ガード確認は Modal（frontend/src/components/Modal.tsx）に寄せたため、
+  // 背面スクロール固定は Modal 自身の useBodyScrollLock(open) が持つ。ここでは画像の拡大表示の
+  // ぶんだけを呼ぶ（design.md §2-4。正本は参照カウントなので二重に呼んでも害は無いが、
+  // 同じことを2か所で決めない）
+  useBodyScrollLock(lightboxUrl !== null);
 
   // Discord リアクション（ハートのみ）。タッチ端末は吹き出し長押しでハートを表示する
   const { revealedId, hide: hideRevealedHeart, bind: bindLongPress } = useLongPressReveal();
@@ -717,43 +719,44 @@ export function InboxMessageThread({
 
       {/* ADR-142: 送信ガード確認ダイアログ */}
       {showSendGuardDialog && (
-        <div className="send-guard-overlay" role="dialog" aria-modal="true" aria-labelledby="send-guard-title">
-          <div className="send-guard-dialog">
-            <h3 id="send-guard-title" className="send-guard-title">
-              {t("translation.sendGuard.dialogTitle")}
-            </h3>
-            <p className="send-guard-body">{t("translation.sendGuard.dialogBody")}</p>
-            <div className="send-guard-actions">
-              <button
-                type="button"
-                className="send-guard-btn send-guard-btn--translate"
-                onClick={() => {
-                  setShowSendGuardDialog(false);
-                  setShowOutboundPreview(true);
-                }}
-              >
-                {t("translation.sendGuard.translateAndSend")}
-              </button>
-              <button
-                type="button"
-                className="send-guard-btn send-guard-btn--asis"
-                onClick={() => {
-                  setShowSendGuardDialog(false);
-                  submitSend();
-                }}
-              >
-                {t("translation.sendGuard.sendAsIs")}
-              </button>
-              <button
-                type="button"
-                className="send-guard-btn send-guard-btn--cancel"
-                onClick={() => setShowSendGuardDialog(false)}
-              >
-                {t("translation.sendGuard.cancel")}
-              </button>
-            </div>
+        <Modal
+          open={showSendGuardDialog}
+          onClose={() => setShowSendGuardDialog(false)}
+          title={t("translation.sendGuard.dialogTitle")}
+          size="sm"
+          dismissOnOverlay={false}
+        >
+          <p className="send-guard-body">{t("translation.sendGuard.dialogBody")}</p>
+          <div className="send-guard-actions">
+            <button
+              type="button"
+              className="send-guard-btn send-guard-btn--translate"
+              onClick={() => {
+                setShowSendGuardDialog(false);
+                setShowOutboundPreview(true);
+              }}
+            >
+              {t("translation.sendGuard.translateAndSend")}
+            </button>
+            <button
+              type="button"
+              className="send-guard-btn send-guard-btn--asis"
+              onClick={() => {
+                setShowSendGuardDialog(false);
+                submitSend();
+              }}
+            >
+              {t("translation.sendGuard.sendAsIs")}
+            </button>
+            <button
+              type="button"
+              className="send-guard-btn send-guard-btn--cancel"
+              onClick={() => setShowSendGuardDialog(false)}
+            >
+              {t("translation.sendGuard.cancel")}
+            </button>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* 送信エリア */}

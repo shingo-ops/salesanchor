@@ -1601,38 +1601,6 @@ input[type="date"].karte-field-empty:not(:focus)::-webkit-datetime-edit { color:
 .inbox-translate-outbound-label { font-size: var(--font-xs); font-weight: 600; }
 
 /* ====== ADR-110: 送信下訳プレビューモーダル ====== */
-.outbound-translation-overlay {
-  position: fixed; inset: 0; z-index: var(--z-modal); /* fixed-ok: 送信下訳確認モーダルオーバーレイ */
-  background: var(--overlay-bg);
-  display: flex; align-items: center; justify-content: center;
-  padding: var(--space-4);
-  /* touch-action は書かない（docs/handoff/inbox-dialog-scroll-lock/design.md §2-4）。
-     この暗幕はダイアログ本体の「親」（上の flex 中央寄せがそのため）。touch-action は
-     祖先から子孫への値の積で決まるため、親に none を書くと中の .outbound-translation-modal /
-     .send-guard-dialog まで指でスクロールできなくなる。背面を止めるのは
-     useBodyScrollLock、中身の連鎖止めはスクロールコンテナ自身の overscroll-behavior が担う
-     （前便 Modal.css と同じ判断）。 */
-}
-.outbound-translation-modal {
-  background: var(--bg-surface); border: 1px solid var(--border);
-  border-radius: var(--radius-lg); padding: var(--space-6);
-  width: 100%; max-width: var(--modal-profile-max-w); max-height: 85vh;
-  overflow-y: auto; overscroll-behavior: contain; box-shadow: var(--shadow-lg);
-  display: flex; flex-direction: column; gap: var(--space-4);
-}
-.outbound-translation-header {
-  display: flex; align-items: center; justify-content: space-between;
-}
-.outbound-translation-title {
-  font-size: var(--font-sm); font-weight: 600; color: var(--text-primary);
-}
-.outbound-translation-close {
-  background: transparent; border: none; cursor: pointer;
-  color: var(--text-muted); font-size: var(--font-base);
-  display: flex; align-items: center; padding: var(--space-1);
-  border-radius: var(--radius-sm);
-}
-.outbound-translation-close:hover { opacity: var(--opacity-hover); }
 .outbound-translation-section { display: flex; flex-direction: column; gap: var(--space-2); }
 .outbound-translation-label {
   font-size: var(--font-xs); font-weight: 600; color: var(--text-muted);
@@ -1766,32 +1734,6 @@ input[type="date"].karte-field-empty:not(:focus)::-webkit-datetime-edit { color:
 /* ADR-143: 送信ガード Phase A -------------------------------------------------------- */
 
 /* 確認ダイアログ */
-.send-guard-overlay {
-  position: fixed; /* fixed-ok: 送信ガード確認ダイアログ オーバーレイ */
-  inset: 0;
-  background: var(--overlay-bg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: var(--z-modal, 300);
-}
-.send-guard-dialog {
-  background: var(--bg-surface);
-  border-radius: var(--radius-md);
-  padding: var(--space-6);
-  max-width: var(--modal-max-w-sm);
-  width: 90%;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  box-shadow: var(--shadow-md);
-}
-.send-guard-title {
-  font-size: var(--font-md);
-  font-weight: 700;
-  color: var(--text-primary);
-  margin: 0;
-}
 .send-guard-body {
   font-size: var(--font-sm);
   color: var(--text-muted);
