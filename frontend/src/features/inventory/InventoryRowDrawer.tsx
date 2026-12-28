@@ -19,6 +19,7 @@ import type { InventoryRow } from "./inventoryColumns";
 import { fmtOfferedAt, supplierLabel } from "./inventoryFormat";
 import "./inventory-row-drawer.css";
 import { LoadingBlock } from "../../components/loading";
+import { OwnInventoryRowPane } from "./OwnInventoryRowPane";
 
 interface Props {
   row: InventoryRow;
@@ -173,7 +174,7 @@ function RawTextPane({ row, onClose, modeTabs }: PaneProps) {
     <Drawer
       open
       size="wide"
-      title={t("inventory.rowDrawer.rawTextTitle", { supplier: supplierLabel(row), postedAt: fmtOfferedAt(row.offered_at) })}
+      title={t("inventory.rowDrawer.rawTextTitle", { supplier: supplierLabel(row), postedAt: fmtOfferedAt(row.offered_at ?? "") })}
       onClose={onClose}
     >
       <Stack gap="4" className="inventory-rawtext-pane">
@@ -202,6 +203,9 @@ function RawTextPane({ row, onClose, modeTabs }: PaneProps) {
 export function InventoryRowDrawer({ row, onClose, onChanged, isSuperAdmin }: Props) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<DrawerTab>("analysis");
+
+  // 自社在庫の行には原文も解析も無い（super admin も同じ中身）
+  if (row.source_kind === "A_own") return <OwnInventoryRowPane row={row} onClose={onClose} />;
 
   if (!isSuperAdmin) return <RawTextPane row={row} onClose={onClose} onChanged={onChanged} />;
 

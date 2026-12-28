@@ -128,6 +128,27 @@ def test_super_admin_write_routes_in_signal_table_are_global():
             assert scope == SCOPE_GLOBAL, f"super admin 専用なのに global でない: {key}"
 
 
+def test_own_inventory_writes_signal_own_inventory_to_the_tenant():
+    """(k) 自社在庫の書き込み7経路は own.inventory を会社の範囲で出す。下見は出さない。"""
+    from app.realtime.topics import NO_SIGNAL_ROUTES, TOPIC_OWN_INVENTORY
+
+    base = "/api/v1/own-inventory"
+    writes = {
+        ("POST", base),
+        ("POST", f"{base}/import/commit"),
+        ("DELETE", f"{base}/{{own_inventory_id}}"),
+        ("PATCH", f"{base}/{{own_inventory_id}}"),
+        ("POST", f"{base}/{{own_inventory_id}}/release"),
+        ("POST", f"{base}/{{own_inventory_id}}/reserve"),
+        ("POST", f"{base}/{{own_inventory_id}}/ship"),
+    }
+    assert TOPIC_OWN_INVENTORY == "own.inventory"
+    assert {k for k, v in WRITE_ROUTE_TOPICS.items() if v[0] == TOPIC_OWN_INVENTORY} == writes
+    assert {WRITE_ROUTE_TOPICS[k] for k in writes} == {(TOPIC_OWN_INVENTORY, SCOPE_TENANT)}
+    preview = ("POST", f"{base}/import/preview")
+    assert preview in NO_SIGNAL_ROUTES and preview not in WRITE_ROUTE_TOPICS
+
+
 def test_frontend_topic_names_match_backend():
     from app.realtime.topics import USER_TOPICS
 
