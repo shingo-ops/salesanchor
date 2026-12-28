@@ -172,3 +172,40 @@ mode: handoff
 - 最後の行は `DONE`、`BLOCKED: 理由`、`NEEDS_DECISION: 内容` のどれか。
 
 END OF CARD
+
+## 7. 追記（2026-12-28・設計役 Opus）: 自社在庫の「単位」の列をクラウドAIの分類表に足す
+
+### 7-1. なぜ
+- 試験 `backend/tests/ops/test_ai_cloud_views.py::test_t10_classification_covers_real_shaped_tables` が赤。
+- 生の出力: `T10 GAP ('tenant_001', 'own_inventory', 'unit', 'varchar', '分類なし')`（Backend Tests の実行 52249508308・52250302662）。
+- 原因は設計の入れ忘れ。新しい文字の列は、クラウドAIの分類表に1行足す決まりがある（PR 5988 が `source_kind` で同じことをした）。
+- `bundle_size` は数の列なので、分類しなくても通る。足さない。
+
+### 7-2. 決め（設計役）
+- `own_inventory.unit` は `mask`（伏せる）。
+- 理由: 値の決まり（CHECK）が無い文字の列だから。同じ SQL のほかの `unit` 列（public.inventory・invoice_items・order_items・quote_items）も全部 `mask`。
+
+### 7-3. 直すファイル（この4つだけ）
+1. `migrations/20261024_100300_create_ai_cloud_views.sql`
+   - `('tenant_*','own_inventory',ARRAY['status'],'allow',...)` の行のすぐ後に、次の1行を足す:
+     `  ('tenant_*','own_inventory',ARRAY['unit'],'mask','値の決まりが無く自由に入る列のため伏せる（初期は最小）'),`
+   - 3行目の説明の `1179 行` を `1180 行` に変える。
+2. `docs/handoff/cloud-case-ai/stage1-column-class.tsv`
+   - `tenant_*	own_inventory	status	allow	...` の行のすぐ後に、タブ区切りで次の1行を足す:
+     `tenant_*	own_inventory	unit	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying`
+3. `backend/tests/ops/test_ai_cloud_views.py`
+   - `== n0 == 1179` を `== n0 == 1180` に変える（1か所）。
+4. `scripts/migration-guard/reference-allowlist.tsv`
+   - `migrations/20261024_100300_create_ai_cloud_views.sql` の行の2列目（sha256）を、直した後のファイルの `shasum -a 256` の値に変える。
+   - 3列目の末尾に ` / inventory-collapse-same-item card-bin1 §7（分類1行追加: own_inventory.unit）` を足す。
+   - ほかの列と行は変えない。
+
+### 7-4. 守ること
+- この4ファイルのほかは触らない。ほかの行の並びと文字を変えない。
+- 本物の DB での試験は PR の CI で行う。手元で PostgreSQL は立てない。
+
+### 7-5. 確かめること
+1. `grep -c "^  ('" migrations/20261024_100300_create_ai_cloud_views.sql` の数が、直す前より1増えている。
+2. `grep -n "own_inventory" docs/handoff/cloud-case-ai/stage1-column-class.tsv` に unit の行がある。
+3. `shasum -a 256 migrations/20261024_100300_create_ai_cloud_views.sql` の値が、allowlist の2列目と同じ。
+4. `git diff --stat` が4ファイルだけ。
