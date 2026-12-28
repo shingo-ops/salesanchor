@@ -121,7 +121,7 @@ DB・バックエンド・migration・運用スクリプト・CI 設定ファイ
   - `frontend/src/lib/auth/selfAuth.ts:22` の `super(detail ?? \`HTTP ${status}\`)`。便6 card-6.md 判断4 で残した1か所
   - `frontend/src/pages/integrations/PaypalIntegrationPage.tsx:214` の `` `（HTTP ${result.status_code}）` ``。便1〜6 の対象一覧（R§3・R§6）に入っていなかった1か所
 - 判断1（便6 判断4 を見直す）: 便6 の時点では selfAuth.ts が i18n を関数の中の動的 import で読んでいた。18628fd97 では selfAuth.ts に `import(` も `i18n` も無い（`git show origin/main:frontend/src/lib/auth/selfAuth.ts | grep -n -E 'import\(|i18n'` が0行）。`frontend/src/main.tsx:3` が `import './i18n'` を App より先に読み、`frontend/src/lib/api.ts:26` は既に `i18n` を静的 import し、同じ api.ts が `:29` で selfAuth を import している。`frontend/src/i18n.ts` の import は i18next・react-i18next・辞書2つだけで、selfAuth を読まない。よって selfAuth.ts に静的 import を足しても、読み込まれる部品は増えず、循環もしない。残る心配（循環の警告・試験の失敗）はカード §5 で止まる分岐にした
-- 判断2: `detail` がある時の message（`invalid_credentials` などの識別子）は変えない。画面は `authErrorMessage.ts` が detail を辞書の言葉に直して出す。識別子そのものは英語の直書きの文ではなく、K1 の対象（文字の直書き）に入らない
+- 判断2: `detail` がある時の message（`invalid_credentials` などの識別子）は変えない。画面は `frontend/src/lib/auth/authErrorMessage.ts` が detail を辞書の言葉に直して出す。識別子そのものは英語の直書きの文ではなく、K1 の対象（文字の直書き）に入らない
 - 判断3: PayPal の行は「（HTTP 番号）」の部分だけをキー `paypalIntegration.httpStatus` にする。同じ段落の `：{result.message}` の全角コロンは日本語の記号で、英語の直書きの検査（`englishUiLiteral`）の対象外。直すなら別に決める
 - 受入条件: カード §7 の表（2か所の grep 0行・状態番号が文に残る・識別子の message は変わらない・辞書がそろう・触る範囲の外を変えていない）
 - 戻し方: PR の merge commit を revert する。画面だけで終わる
