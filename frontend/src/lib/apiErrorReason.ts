@@ -56,6 +56,17 @@ export const API_ERROR_REASON_KEYS: Readonly<Record<string, string>> = {
   unit_unknown: "apiError.ownInventoryCsvUnitUnknown",
   bundle_size_invalid: "apiError.ownInventoryCsvBundleSizeInvalid",
   unit_column_required: "apiError.ownInventoryCsvUnitColumnRequired",
+  item_source_row_gone: "apiError.itemSourceRowGone",
+  item_source_not_allowed: "apiError.itemSourceNotAllowed",
+  item_source_unit_mismatch: "apiError.itemSourceUnitMismatch",
+  item_source_quantity_over: "apiError.itemSourceQuantityOver",
+  item_source_total_over: "apiError.itemSourceTotalOver",
+  item_source_duplicate: "apiError.itemSourceDuplicate",
+  item_price_required: "apiError.itemPriceRequired",
+  quote_already_invoiced: "apiError.quoteAlreadyInvoiced",
+  archive_not_supported: "apiError.archiveNotSupported",
+  own_inventory_in_use: "apiError.ownInventoryInUse",
+  supplier_names_hidden: "apiError.supplierNamesHidden",
 };
 
 /** detail が表のコードなら文言キー、そうでなければ null */

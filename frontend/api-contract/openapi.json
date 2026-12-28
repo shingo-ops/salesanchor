@@ -15197,6 +15197,17 @@
             "title": "Badge Most Stock",
             "type": "boolean"
           },
+          "bundle_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bundle Size"
+          },
           "category": {
             "anyOf": [
               {
@@ -15795,6 +15806,19 @@
             ],
             "title": "Due Date"
           },
+          "internal_note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "備考（社内用）。お客様の用紙には載せない",
+            "title": "Internal Note"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/InvoiceItemInput"
@@ -16006,6 +16030,17 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "internal_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Internal Note"
           },
           "invoice_number": {
             "anyOf": [
@@ -16449,6 +16484,20 @@
       },
       "InvoiceItemInput": {
         "properties": {
+          "bundle_size": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 2.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "まとめの数（空はまとめ無し）",
+            "title": "Bundle Size"
+          },
           "condition": {
             "anyOf": [
               {
@@ -16495,6 +16544,15 @@
             "minimum": 1.0,
             "title": "Quantity",
             "type": "integer"
+          },
+          "sources": {
+            "description": "仕入元の控え",
+            "items": {
+              "$ref": "#/components/schemas/ItemSourceInput"
+            },
+            "maxItems": 20,
+            "title": "Sources",
+            "type": "array"
           },
           "unit": {
             "anyOf": [
@@ -16546,6 +16604,17 @@
       },
       "InvoiceItemResponse": {
         "properties": {
+          "bundle_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bundle Size"
+          },
           "condition": {
             "anyOf": [
               {
@@ -16606,6 +16675,14 @@
             "title": "Sort Order",
             "type": "integer"
           },
+          "sources": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ItemSourceResponse"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
           "subtotal": {
             "title": "Subtotal",
             "type": "string"
@@ -16648,6 +16725,545 @@
           "sort_order"
         ],
         "title": "InvoiceItemResponse",
+        "type": "object"
+      },
+      "InvoiceItemSourcesUpdate": {
+        "additionalProperties": false,
+        "description": "下書きの仕入元の選び直し。商品行の控えを全部入れ替える。",
+        "properties": {
+          "sources": {
+            "description": "残す行は source_id で送る",
+            "items": {
+              "$ref": "#/components/schemas/ItemSourceInput"
+            },
+            "maxItems": 20,
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sources"
+        ],
+        "title": "InvoiceItemSourcesUpdate",
+        "type": "object"
+      },
+      "InvoiceNoteResponse": {
+        "description": "社内用の備考つきの請求書（詳細と更新の応答だけ。一覧には足さない）。",
+        "properties": {
+          "amount_jpy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Jpy"
+          },
+          "amount_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Usd"
+          },
+          "bill_to_snapshot": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bill To Snapshot"
+          },
+          "branch_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Number"
+          },
+          "company_id": {
+            "title": "Company Id",
+            "type": "integer"
+          },
+          "contact_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "duty_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duty Amount"
+          },
+          "duty_policy_snapshot": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duty Policy Snapshot"
+          },
+          "erp_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Erp Key"
+          },
+          "exchange_rate_jpy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exchange Rate Jpy"
+          },
+          "exchange_rate_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exchange Rate Usd"
+          },
+          "fx_rate_snapshot": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Rate Snapshot"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "internal_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Internal Note"
+          },
+          "invoice_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Number"
+          },
+          "issue_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issue Mode"
+          },
+          "issued_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued At"
+          },
+          "issuer_region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issuer Region"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "paid_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid At"
+          },
+          "payment_fee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Fee"
+          },
+          "payment_fee_charged": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Fee Charged"
+          },
+          "payment_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Method"
+          },
+          "payment_method_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Method Id"
+          },
+          "paypal_approval_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paypal Approval Url"
+          },
+          "paypal_copy_pdf_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paypal Copy Pdf At"
+          },
+          "paypal_invoicer_view_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paypal Invoicer View Url"
+          },
+          "paypal_order_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paypal Order Id"
+          },
+          "pdf_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pdf Url"
+          },
+          "quote_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Id"
+          },
+          "ship_to_snapshot": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ship To Snapshot"
+          },
+          "shipping_carrier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shipping Carrier"
+          },
+          "shipping_fee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shipping Fee"
+          },
+          "shipping_service": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shipping Service"
+          },
+          "shipping_snapshot": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shipping Snapshot"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "subtotal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtotal"
+          },
+          "tax_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Amount"
+          },
+          "tax_rate_percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Rate Percent"
+          },
+          "total_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Amount"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "void_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Reason"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At"
+          }
+        },
+        "required": [
+          "id",
+          "invoice_number",
+          "quote_id",
+          "company_id",
+          "contact_id",
+          "currency",
+          "subtotal",
+          "shipping_fee",
+          "tax_amount",
+          "total_amount",
+          "exchange_rate_jpy",
+          "exchange_rate_usd",
+          "amount_jpy",
+          "amount_usd",
+          "payment_method",
+          "status",
+          "branch_number",
+          "pdf_url",
+          "erp_key",
+          "issued_at",
+          "due_date",
+          "paid_at",
+          "voided_at",
+          "void_reason",
+          "notes",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "InvoiceNoteResponse",
         "type": "object"
       },
       "InvoicePreviewItem": {
@@ -17374,6 +17990,19 @@
             ],
             "title": "Due Date"
           },
+          "internal_note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "備考（社内用）。お客様の用紙には載せない",
+            "title": "Internal Note"
+          },
           "notes": {
             "anyOf": [
               {
@@ -17725,6 +18354,509 @@
           }
         },
         "title": "IssuerProfilesResponse",
+        "type": "object"
+      },
+      "ItemCandidateDefaultPriceResponse": {
+        "properties": {
+          "unit_price": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "請求単価の初めの値（円）。入れられない時は null",
+            "title": "Unit Price"
+          }
+        },
+        "title": "ItemCandidateDefaultPriceResponse",
+        "type": "object"
+      },
+      "ItemCandidateListResponse": {
+        "description": "候補のページング付き一覧。",
+        "properties": {
+          "categories": {
+            "description": "カテゴリーの候補",
+            "items": {
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "conditions": {
+            "description": "状態の候補",
+            "items": {
+              "type": "string"
+            },
+            "title": "Conditions",
+            "type": "array"
+          },
+          "items": {
+            "description": "候補の行",
+            "items": {
+              "$ref": "#/components/schemas/ItemCandidateRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "description": "ページ",
+            "title": "Page",
+            "type": "integer"
+          },
+          "per_page": {
+            "description": "1ページの行数",
+            "title": "Per Page",
+            "type": "integer"
+          },
+          "show_supplier_names": {
+            "description": "仕入元名を出す会社か",
+            "title": "Show Supplier Names",
+            "type": "boolean"
+          },
+          "suppliers": {
+            "description": "仕入元の絞り込みの候補",
+            "items": {
+              "$ref": "#/components/schemas/InventorySupplierFacet"
+            },
+            "title": "Suppliers",
+            "type": "array"
+          },
+          "total": {
+            "description": "条件に合う行の数",
+            "title": "Total",
+            "type": "integer"
+          },
+          "units": {
+            "description": "単位の候補",
+            "items": {
+              "type": "string"
+            },
+            "title": "Units",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "per_page",
+          "show_supplier_names"
+        ],
+        "title": "ItemCandidateListResponse",
+        "type": "object"
+      },
+      "ItemCandidateRow": {
+        "description": "見積と請求書の商品の候補の1行。値は在庫表の同じ行と同じ（invoice-order-link 便1-API）。",
+        "properties": {
+          "box_weight_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "BOX の重さ",
+            "title": "Box Weight Kg"
+          },
+          "bundle_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "まとめの数",
+            "title": "Bundle Size"
+          },
+          "case_weight_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ケースの重さ",
+            "title": "Case Weight Kg"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "カテゴリー",
+            "title": "Category"
+          },
+          "condition": {
+            "description": "状態",
+            "title": "Condition",
+            "type": "string"
+          },
+          "mark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "型番",
+            "title": "Mark"
+          },
+          "name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "英語名",
+            "title": "Name En"
+          },
+          "offered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "掲載時間（自社は null）",
+            "title": "Offered At"
+          },
+          "own_inventory_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "自社在庫の番号。名前を出さない会社では null",
+            "title": "Own Inventory Id"
+          },
+          "product_id": {
+            "description": "商品",
+            "title": "Product Id",
+            "type": "integer"
+          },
+          "product_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "商品名",
+            "title": "Product Name"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "数量（空の行は null）",
+            "title": "Quantity"
+          },
+          "row_id": {
+            "description": "在庫表の行の番号（仕入元の行は解析結果の番号、自社は own- ＋番号）",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "source_kind": {
+            "description": "出どころ",
+            "enum": [
+              "A_own",
+              "B_feed"
+            ],
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "source_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "仕入元名。自社と名前を出さない会社では null",
+            "title": "Source Name"
+          },
+          "supplier_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "仕入元。自社と名前を出さない会社では null",
+            "title": "Supplier Id"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "単位",
+            "title": "Unit"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "払いの初めの値（円・四捨五入）。空は null",
+            "title": "Unit Price"
+          },
+          "work_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "作品の符号",
+            "title": "Work Code"
+          }
+        },
+        "required": [
+          "row_id",
+          "source_kind",
+          "product_id",
+          "condition"
+        ],
+        "title": "ItemCandidateRow",
+        "type": "object"
+      },
+      "ItemSourceInput": {
+        "additionalProperties": false,
+        "description": "仕入元1つの指定。source_id / row_id / manual のうちちょうど1つと quantity。",
+        "properties": {
+          "manual": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ManualSourceInput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "在庫表に無い仕入元"
+          },
+          "quantity": {
+            "description": "この仕入元から取る数",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "row_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "在庫表の行の番号",
+            "title": "Row Id"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "控えてある行をそのまま残す",
+            "title": "Source Id"
+          }
+        },
+        "required": [
+          "quantity"
+        ],
+        "title": "ItemSourceInput",
+        "type": "object"
+      },
+      "ItemSourceResponse": {
+        "properties": {
+          "bundle_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bundle Size"
+          },
+          "changes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SourceChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "feed_posted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feed Posted At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "own_inventory_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Own Inventory Id"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "source_kind": {
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "source_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Name"
+          },
+          "supplier_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Id"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "unit_cost": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Cost"
+          }
+        },
+        "required": [
+          "id",
+          "source_kind",
+          "supplier_id",
+          "own_inventory_id",
+          "source_name",
+          "quantity",
+          "unit_cost",
+          "unit",
+          "bundle_size",
+          "feed_posted_at"
+        ],
+        "title": "ItemSourceResponse",
+        "type": "object"
+      },
+      "ItemSourceSettings": {
+        "description": "仕入元名の表示（invoice-order-link D8）。最初は表示。",
+        "properties": {
+          "invoice_show_supplier_names": {
+            "description": "見積と請求書の画面で仕入元名を出すか",
+            "title": "Invoice Show Supplier Names",
+            "type": "boolean"
+          },
+          "orders_show_supplier_names": {
+            "description": "受注管理で仕入元名を出すか",
+            "title": "Orders Show Supplier Names",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "invoice_show_supplier_names",
+          "orders_show_supplier_names"
+        ],
+        "title": "ItemSourceSettings",
         "type": "object"
       },
       "KarteIn": {
@@ -21128,6 +22260,53 @@
           "name"
         ],
         "title": "LookupOption",
+        "type": "object"
+      },
+      "ManualSourceInput": {
+        "additionalProperties": false,
+        "properties": {
+          "source_name": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "登録の無い相手の名前",
+            "title": "Source Name"
+          },
+          "supplier_id": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "登録済みの仕入元",
+            "title": "Supplier Id"
+          },
+          "unit_cost": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "払い（円）。空可",
+            "title": "Unit Cost"
+          }
+        },
+        "title": "ManualSourceInput",
         "type": "object"
       },
       "MarkReadRequest": {
@@ -32763,6 +33942,19 @@
             ],
             "title": "Delivery Info"
           },
+          "internal_note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "備考（社内用）。お客様の用紙には載せない",
+            "title": "Internal Note"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/QuoteItemInput"
@@ -32938,6 +34130,17 @@
             "title": "Id",
             "type": "integer"
           },
+          "internal_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Internal Note"
+          },
           "items": {
             "default": [],
             "items": {
@@ -33105,6 +34308,20 @@
       },
       "QuoteItemInput": {
         "properties": {
+          "bundle_size": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 2.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "まとめの数（空はまとめ無し）",
+            "title": "Bundle Size"
+          },
           "condition": {
             "anyOf": [
               {
@@ -33151,6 +34368,15 @@
             "minimum": 1.0,
             "title": "Quantity",
             "type": "integer"
+          },
+          "sources": {
+            "description": "仕入元の控え",
+            "items": {
+              "$ref": "#/components/schemas/ItemSourceInput"
+            },
+            "maxItems": 20,
+            "title": "Sources",
+            "type": "array"
           },
           "unit": {
             "anyOf": [
@@ -33202,6 +34428,17 @@
       },
       "QuoteItemResponse": {
         "properties": {
+          "bundle_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bundle Size"
+          },
           "condition": {
             "anyOf": [
               {
@@ -33251,6 +34488,14 @@
             "title": "Sort Order",
             "type": "integer"
           },
+          "sources": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ItemSourceResponse"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
           "subtotal": {
             "title": "Subtotal",
             "type": "string"
@@ -33293,6 +34538,260 @@
           "sort_order"
         ],
         "title": "QuoteItemResponse",
+        "type": "object"
+      },
+      "QuoteNoteResponse": {
+        "description": "社内用の備考つきの見積（詳細と更新の応答だけ。一覧には足さない）。",
+        "properties": {
+          "company_id": {
+            "title": "Company Id",
+            "type": "integer"
+          },
+          "company_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Name"
+          },
+          "contact_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Id"
+          },
+          "contact_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Name"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "created_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Name"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "delivery_info": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Info"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "internal_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Internal Note"
+          },
+          "lead_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Id"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "pdf_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pdf Url"
+          },
+          "quote_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Code"
+          },
+          "shipping_carrier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shipping Carrier"
+          },
+          "shipping_country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shipping Country"
+          },
+          "shipping_fee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shipping Fee"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "subtotal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtotal"
+          },
+          "tax_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Amount"
+          },
+          "total_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Amount"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "validity_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Validity Date"
+          }
+        },
+        "required": [
+          "id",
+          "quote_code",
+          "lead_id",
+          "company_id",
+          "contact_id",
+          "currency",
+          "subtotal",
+          "shipping_fee",
+          "tax_amount",
+          "total_amount",
+          "status",
+          "validity_date",
+          "shipping_country",
+          "shipping_carrier",
+          "delivery_info",
+          "pdf_url",
+          "notes",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "QuoteNoteResponse",
         "type": "object"
       },
       "QuoteResponse": {
@@ -33563,6 +35062,19 @@
               }
             ],
             "title": "Delivery Info"
+          },
+          "internal_note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "備考（社内用）。お客様の用紙には載せない",
+            "title": "Internal Note"
           },
           "notes": {
             "anyOf": [
@@ -37157,6 +38669,34 @@
           "as_of"
         ],
         "title": "SoldOutResultsResponse",
+        "type": "object"
+      },
+      "SourceChange": {
+        "description": "下書きの請求書の知らせ。code ごとの value は今の値（gone・product は無し）。",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "SourceChange",
         "type": "object"
       },
       "SpeechIn": {
@@ -55361,6 +56901,839 @@
         ]
       }
     },
+    "/api/v1/inventory/item-candidates": {
+      "get": {
+        "description": "見積と請求書の商品の候補。在庫表と同じ部品から読み、同じ行を返す（D7・D59）。\n\n投稿のまとめ（merge_same_post）はしない。無効の仕入元の行は出さない（D49）。",
+        "operationId": "list_item_candidates_api_v1_inventory_item_candidates_get",
+        "parameters": [
+          {
+            "description": "日本語名/英語名/型番/検索ワード（NFKC・かな同一視・空白区切りAND）",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "日本語名/英語名/型番/検索ワード（NFKC・かな同一視・空白区切りAND）",
+              "title": "Q"
+            }
+          },
+          {
+            "description": "作品の符号（products.work_id → type_master.code）",
+            "in": "query",
+            "name": "work_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 50,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "作品の符号（products.work_id → type_master.code）",
+              "title": "Work Code"
+            }
+          },
+          {
+            "description": "カテゴリー絞り込み (public.products.category)",
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "カテゴリー絞り込み (public.products.category)",
+              "title": "Category"
+            }
+          },
+          {
+            "description": "区分: in_stock(在庫) / pre_order(予約)",
+            "in": "query",
+            "name": "offer_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(in_stock|pre_order)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "区分: in_stock(在庫) / pre_order(予約)",
+              "title": "Offer Type"
+            }
+          },
+          {
+            "description": "非表示にする仕入元IDのCSV（ユーザー別フィルタ用）",
+            "in": "query",
+            "name": "hide_supplier_ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "非表示にする仕入元IDのCSV（ユーザー別フィルタ用）",
+              "title": "Hide Supplier Ids"
+            }
+          },
+          {
+            "description": "表示する仕入元IDのCSV（選んだ仕入元だけ。own は自社在庫）",
+            "in": "query",
+            "name": "supplier_ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "表示する仕入元IDのCSV（選んだ仕入元だけ。own は自社在庫）",
+              "title": "Supplier Ids"
+            }
+          },
+          {
+            "description": "非表示にするカテゴリーのCSV（ユーザー別フィルタ用）",
+            "in": "query",
+            "name": "hide_categories",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "非表示にするカテゴリーのCSV（ユーザー別フィルタ用）",
+              "title": "Hide Categories"
+            }
+          },
+          {
+            "description": "表示する状態(condition)の単一指定",
+            "in": "query",
+            "name": "condition",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "表示する状態(condition)の単一指定",
+              "title": "Condition"
+            }
+          },
+          {
+            "description": "表示する状態(condition)のCSV",
+            "in": "query",
+            "name": "condition_in",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "表示する状態(condition)のCSV",
+              "title": "Condition In"
+            }
+          },
+          {
+            "description": "表示する形態(unit)のCSV",
+            "in": "query",
+            "name": "unit_in",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "表示する形態(unit)のCSV",
+              "title": "Unit In"
+            }
+          },
+          {
+            "description": "表示する区分(offer_type)のCSV",
+            "in": "query",
+            "name": "offer_type_in",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "表示する区分(offer_type)のCSV",
+              "title": "Offer Type In"
+            }
+          },
+          {
+            "description": "数量の下限（以上）",
+            "in": "query",
+            "name": "qty_min",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "数量の下限（以上）",
+              "title": "Qty Min"
+            }
+          },
+          {
+            "description": "数量の上限（以下）",
+            "in": "query",
+            "name": "qty_max",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "数量の上限（以下）",
+              "title": "Qty Max"
+            }
+          },
+          {
+            "description": "単価の下限（以上）",
+            "in": "query",
+            "name": "price_min",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "単価の下限（以上）",
+              "title": "Price Min"
+            }
+          },
+          {
+            "description": "単価の上限（以下）",
+            "in": "query",
+            "name": "price_max",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "単価の上限（以下）",
+              "title": "Price Max"
+            }
+          },
+          {
+            "description": "LINE 投稿が24時間以内の行だけ出す",
+            "in": "query",
+            "name": "fresh_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "LINE 投稿が24時間以内の行だけ出す",
+              "title": "Fresh Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "ソート列。全列対応（ADR-093 在庫表改修）",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "release_date",
+              "description": "ソート列。全列対応（ADR-093 在庫表改修）",
+              "pattern": "^(name|category|mark|condition|unit|offer_type|quantity|unit_price|supplier|offered_at|release_date)$",
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "pattern": "^(asc|desc)$",
+              "title": "Order",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "この商品の行だけ（仕入元を追加する時）",
+            "in": "query",
+            "name": "product_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "この商品の行だけ（仕入元を追加する時）",
+              "title": "Product Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemCandidateListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Item Candidates",
+        "tags": [
+          "super-admin"
+        ]
+      }
+    },
+    "/api/v1/inventory/item-candidates/default-price": {
+      "get": {
+        "description": "請求単価の初めの値（D35）。自社の行は null（売る値段は担当者が入れる）。\n\n仕入元の行は、同じ条件で見えている行のうち、商品・状態・単位・まとめの数が同じ組を今の集計の決まりで\nまとめた値段。自社の行と値段の無い行は集計に入れない。ページで切らない。",
+        "operationId": "get_item_candidate_default_price_api_v1_inventory_item_candidates_default_price_get",
+        "parameters": [
+          {
+            "description": "最初に選んだ行の番号",
+            "in": "query",
+            "name": "row_id",
+            "required": true,
+            "schema": {
+              "description": "最初に選んだ行の番号",
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Row Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "選んだ行の商品",
+            "in": "query",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "description": "選んだ行の商品",
+              "minimum": 1,
+              "title": "Product Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "日本語名/英語名/型番/検索ワード（NFKC・かな同一視・空白区切りAND）",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "日本語名/英語名/型番/検索ワード（NFKC・かな同一視・空白区切りAND）",
+              "title": "Q"
+            }
+          },
+          {
+            "description": "作品の符号（products.work_id → type_master.code）",
+            "in": "query",
+            "name": "work_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 50,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "作品の符号（products.work_id → type_master.code）",
+              "title": "Work Code"
+            }
+          },
+          {
+            "description": "カテゴリー絞り込み (public.products.category)",
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "カテゴリー絞り込み (public.products.category)",
+              "title": "Category"
+            }
+          },
+          {
+            "description": "区分: in_stock(在庫) / pre_order(予約)",
+            "in": "query",
+            "name": "offer_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(in_stock|pre_order)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "区分: in_stock(在庫) / pre_order(予約)",
+              "title": "Offer Type"
+            }
+          },
+          {
+            "description": "非表示にする仕入元IDのCSV（ユーザー別フィルタ用）",
+            "in": "query",
+            "name": "hide_supplier_ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "非表示にする仕入元IDのCSV（ユーザー別フィルタ用）",
+              "title": "Hide Supplier Ids"
+            }
+          },
+          {
+            "description": "表示する仕入元IDのCSV（選んだ仕入元だけ。own は自社在庫）",
+            "in": "query",
+            "name": "supplier_ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "表示する仕入元IDのCSV（選んだ仕入元だけ。own は自社在庫）",
+              "title": "Supplier Ids"
+            }
+          },
+          {
+            "description": "非表示にするカテゴリーのCSV（ユーザー別フィルタ用）",
+            "in": "query",
+            "name": "hide_categories",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "非表示にするカテゴリーのCSV（ユーザー別フィルタ用）",
+              "title": "Hide Categories"
+            }
+          },
+          {
+            "description": "表示する状態(condition)の単一指定",
+            "in": "query",
+            "name": "condition",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "表示する状態(condition)の単一指定",
+              "title": "Condition"
+            }
+          },
+          {
+            "description": "表示する状態(condition)のCSV",
+            "in": "query",
+            "name": "condition_in",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "表示する状態(condition)のCSV",
+              "title": "Condition In"
+            }
+          },
+          {
+            "description": "表示する形態(unit)のCSV",
+            "in": "query",
+            "name": "unit_in",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "表示する形態(unit)のCSV",
+              "title": "Unit In"
+            }
+          },
+          {
+            "description": "表示する区分(offer_type)のCSV",
+            "in": "query",
+            "name": "offer_type_in",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "表示する区分(offer_type)のCSV",
+              "title": "Offer Type In"
+            }
+          },
+          {
+            "description": "数量の下限（以上）",
+            "in": "query",
+            "name": "qty_min",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "数量の下限（以上）",
+              "title": "Qty Min"
+            }
+          },
+          {
+            "description": "数量の上限（以下）",
+            "in": "query",
+            "name": "qty_max",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "数量の上限（以下）",
+              "title": "Qty Max"
+            }
+          },
+          {
+            "description": "単価の下限（以上）",
+            "in": "query",
+            "name": "price_min",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "単価の下限（以上）",
+              "title": "Price Min"
+            }
+          },
+          {
+            "description": "単価の上限（以下）",
+            "in": "query",
+            "name": "price_max",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "単価の上限（以下）",
+              "title": "Price Max"
+            }
+          },
+          {
+            "description": "LINE 投稿が24時間以内の行だけ出す",
+            "in": "query",
+            "name": "fresh_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "LINE 投稿が24時間以内の行だけ出す",
+              "title": "Fresh Only",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemCandidateDefaultPriceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Item Candidate Default Price",
+        "tags": [
+          "super-admin"
+        ]
+      }
+    },
+    "/api/v1/inventory/item-source-settings": {
+      "get": {
+        "operationId": "get_item_source_settings_api_v1_inventory_item_source_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemSourceSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Item Source Settings",
+        "tags": [
+          "inventory"
+        ]
+      },
+      "put": {
+        "operationId": "put_item_source_settings_api_v1_inventory_item_source_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemSourceSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemSourceSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Item Source Settings",
+        "tags": [
+          "inventory"
+        ]
+      }
+    },
     "/api/v1/inventory/raw-texts": {
       "get": {
         "description": "在庫表スライドの原文タブ。配信行（dist_base）に入る extraction_item だけの原文を返す。\n\n行の定義は distribution_rows_parts の1か所だけ（ここに配信の WHERE は書かない。ADR-1014）。\n配信行に無い ID・該当 0 件は 404。返す項目は extraction_item_id・raw_text・line_start・line_end のみ。",
@@ -56100,7 +58473,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvoiceResponse"
+                  "$ref": "#/components/schemas/InvoiceNoteResponse"
                 }
               }
             },
@@ -56171,6 +58544,73 @@
           }
         ],
         "summary": "Issue Invoice",
+        "tags": [
+          "invoices"
+        ]
+      }
+    },
+    "/api/v1/invoices/{invoice_id}/items/{item_id}/sources": {
+      "put": {
+        "description": "下書きの仕入元の選び直し（D22）。商品行の数・単価・単位・まとめの数は変えず、請求も計算し直さない。",
+        "operationId": "replace_invoice_item_sources_api_v1_invoices__invoice_id__items__item_id__sources_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "title": "Invoice Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceItemSourcesUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceDetailResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Replace Invoice Item Sources",
         "tags": [
           "invoices"
         ]
@@ -64911,7 +67351,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/QuoteResponse"
+                  "$ref": "#/components/schemas/QuoteNoteResponse"
                 }
               }
             },

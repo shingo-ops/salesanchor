@@ -143,6 +143,7 @@ class InventoryRow(BaseModel):
     mark: str | None = None           # マーク（例: M4）
     condition: str                    # 状態（LINE 解析の canonical をそのまま。GAS 在庫一覧と同じ英語）
     unit: str | None = None           # 形態（LINE 解析の unit_canonical をそのまま）
+    bundle_size: int | None = None    # まとめの数（空はまとめ無し。数量はまとめ1つを1と数える）
     offer_type: str | None = "in_stock"  # 区分 在庫/予約。status から写す。対応外の status は None
     ship_timing: str | None = None    # 常に None（発送は ship_ja）
     source_kind: Literal["A_own", "B_feed"]  # 在庫の出どころ（A_own=自社在庫・B_feed=仕入元）
@@ -210,7 +211,52 @@ class InventoryListResponse(BaseModel):
     next_expiry_in_seconds: int | None = None
 
 
+class ItemCandidateRow(BaseModel):
+    """見積と請求書の商品の候補の1行。値は在庫表の同じ行と同じ（invoice-order-link 便1-API）。"""
+
+    row_id: str = Field(..., description="在庫表の行の番号（仕入元の行は解析結果の番号、自社は own- ＋番号）")
+    source_kind: Literal["A_own", "B_feed"] = Field(..., description="出どころ")
+    supplier_id: int | None = Field(None, description="仕入元。自社と名前を出さない会社では null")
+    own_inventory_id: int | None = Field(None, description="自社在庫の番号。名前を出さない会社では null")
+    source_name: str | None = Field(None, description="仕入元名。自社と名前を出さない会社では null")
+    quantity: int | None = Field(None, description="数量（空の行は null）")
+    unit_price: int | None = Field(None, description="払いの初めの値（円・四捨五入）。空は null")
+    product_id: int = Field(..., description="商品")
+    product_name: str | None = Field(None, description="商品名")
+    name_en: str | None = Field(None, description="英語名")
+    category: str | None = Field(None, description="カテゴリー")
+    mark: str | None = Field(None, description="型番")
+    work_code: str | None = Field(None, description="作品の符号")
+    condition: str = Field(..., description="状態")
+    unit: str | None = Field(None, description="単位")
+    bundle_size: int | None = Field(None, description="まとめの数")
+    offered_at: datetime | None = Field(None, description="掲載時間（自社は null）")
+    box_weight_kg: float | None = Field(None, description="BOX の重さ")
+    case_weight_kg: float | None = Field(None, description="ケースの重さ")
+
+
+class ItemCandidateListResponse(BaseModel):
+    """候補のページング付き一覧。"""
+
+    items: list[ItemCandidateRow] = Field(..., description="候補の行")
+    total: int = Field(..., description="条件に合う行の数")
+    page: int = Field(..., description="ページ")
+    per_page: int = Field(..., description="1ページの行数")
+    suppliers: list[InventorySupplierFacet] = Field(default_factory=list, description="仕入元の絞り込みの候補")
+    categories: list[str] = Field(default_factory=list, description="カテゴリーの候補")
+    conditions: list[str] = Field(default_factory=list, description="状態の候補")
+    units: list[str] = Field(default_factory=list, description="単位の候補")
+    show_supplier_names: bool = Field(..., description="仕入元名を出す会社か")
+
+
+class ItemCandidateDefaultPriceResponse(BaseModel):
+    unit_price: int | None = Field(None, description="請求単価の初めの値（円）。入れられない時は null")
+
+
 __all__ = [
+    "ItemCandidateRow",
+    "ItemCandidateListResponse",
+    "ItemCandidateDefaultPriceResponse",
     "InventoryCondition",
     "InventoryOfferBase",
     "InventoryOfferCreate",

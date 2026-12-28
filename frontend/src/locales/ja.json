@@ -6994,7 +6994,18 @@
     "ownInventoryUnitUnknown": "この単位は選べません。画面を読み込み直して、一覧の中から単位を選んでください。",
     "ownInventoryCsvUnitUnknown": "単位の一覧に無い名前があります。一覧にある単位にするか空にして、もう一度下見してください。",
     "ownInventoryCsvBundleSizeInvalid": "セットの数が正しくありません。2以上の整数にするか空にして、もう一度下見してください。",
-    "ownInventoryCsvUnitColumnRequired": "この商品は単位違いの行が複数あります。unit と bundle_size の列を足した表で取り込み直してください。"
+    "ownInventoryCsvUnitColumnRequired": "この商品は単位違いの行が複数あります。unit と bundle_size の列を足した表で取り込み直してください。",
+    "itemSourceRowGone": "選んだ在庫が今はありません。候補から選び直してください。",
+    "itemSourceNotAllowed": "選んだ仕入元が商品か状態と合いません。候補から選び直してください。",
+    "itemSourceUnitMismatch": "単位が違うため、別の商品行にしてください。",
+    "itemSourceQuantityOver": "仕入元の数が在庫の数を超えています。数を減らしてください。",
+    "itemSourceTotalOver": "仕入元の数の合計が請求の数を超えています。数を直してください。",
+    "itemSourceDuplicate": "同じ仕入元が2回選ばれています。1つにまとめてください。",
+    "itemPriceRequired": "単価が入っていない商品があります。単価を入れてください。",
+    "quoteAlreadyInvoiced": "この見積の請求書はもうあります。作り直す時は、先に請求書を取り消してください。",
+    "archiveNotSupported": "この記録は保管と復元の対象外です。",
+    "ownInventoryInUse": "見積か請求書の記録があるため消せません。無効にしてください。",
+    "supplierNamesHidden": "仕入元名を表示しない設定のため、名前では探せません。"
   },
   "paymentMethods": {
     "sectionTitle": "振込先",

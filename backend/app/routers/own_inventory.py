@@ -433,10 +433,20 @@ async def delete_own_inventory(
             status_code=status.HTTP_409_CONFLICT,
             detail="own_inventory_reserved",
         )
-    await db.execute(
-        text("DELETE FROM own_inventory WHERE id = :id AND tenant_id = :tenant_id"),
-        {"id": own_inventory_id, "tenant_id": tenant_id},
-    )
+    try:
+        await db.execute(
+            text("DELETE FROM own_inventory WHERE id = :id AND tenant_id = :tenant_id"),
+            {"id": own_inventory_id, "tenant_id": tenant_id},
+        )
+    except IntegrityError as exc:
+        # 見積か請求書の仕入元の控えが参照している行は消せない（外部キー RESTRICT）
+        if "item_sources_own_inventory_fkey" not in str(exc.orig):
+            raise
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="own_inventory_in_use",
+        ) from exc
     await record_audit_log(
         db=db, tenant_id=tenant_id, user_id=user_id,
         action="delete", table_name="own_inventory", record_id=own_inventory_id,

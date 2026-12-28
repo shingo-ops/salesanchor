@@ -44,7 +44,7 @@ def own_inventory_rows_select() -> str:
             CONCAT('own-', oi.id)                                    AS row_key,
             oi.product_id                                            AS product_id,
             NULL::integer                                            AS supplier_id,
-            ''::text                                                 AS unit_canonical,
+            COALESCE(oi.unit, '')::text                              AS unit_canonical,
             oi.unit_price                                            AS price_num,
             oi.available_qty::numeric                                AS qty_num,
             1                                                        AS merged_count,

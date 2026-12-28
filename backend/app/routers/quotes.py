@@ -36,9 +36,11 @@ from app.schemas.quote import (
     QuoteCreate,
     QuoteDetailResponse,
     QuoteItemResponse,
+    QuoteNoteResponse,
     QuoteResponse,
     QuoteUpdate,
 )
+from app.services import item_sources
 from app.services.audit import record_audit_log
 
 router = APIRouter()
@@ -53,20 +55,40 @@ _QUOTE_COLUMNS = """
 
 _UPDATABLE_COLUMNS = {
     "currency", "shipping_fee", "tax_amount",
-    "shipping_country", "shipping_carrier", "delivery_info", "notes",
+    "shipping_country", "shipping_carrier", "delivery_info", "notes", "internal_note",
 }
+
+# 社内用の備考は詳細と更新の応答だけに付ける（一覧・監査の本文には入れない）
+_QUOTE_DETAIL_COLUMNS = f"{_QUOTE_COLUMNS}, internal_note"
+
+
+def _audit_values(values) -> dict:
+    """監査の本文には社内用の備考を書かない。"""
+    return {k: v for k, v in dict(values).items() if k != "internal_note"}
 
 
 async def _get_quote_items(db: AsyncSession, quote_id: int) -> list[dict]:
     result = await db.execute(
         text("""
             SELECT id, product_id, product_name, name_en, condition, unit,
-                   quantity, unit_price, weight, subtotal, sort_order
+                   quantity, unit_price, weight, subtotal, sort_order, bundle_size
             FROM quote_items WHERE quote_id = :qid ORDER BY sort_order, id
         """),
         {"qid": quote_id},
     )
     return [dict(row) for row in result.mappings().all()]
+
+
+async def _quote_detail(db: AsyncSession, tenant_id: int, quote_id: int) -> QuoteDetailResponse | None:
+    result = await db.execute(
+        text(f"SELECT {_QUOTE_DETAIL_COLUMNS} FROM quotes WHERE id = :id"),
+        {"id": quote_id},
+    )
+    row = result.mappings().first()
+    if not row:
+        return None
+    items = await item_sources.attach_sources(db, tenant_id, "quote", await _get_quote_items(db, quote_id))
+    return QuoteDetailResponse(**dict(row), items=[QuoteItemResponse(**i) for i in items])
 
 
 @router.get(
@@ -131,16 +153,10 @@ async def get_quote(
     tenant_id: int = Depends(get_current_tenant),
     current_user: User = Depends(get_current_user),
 ):
-    result = await db.execute(
-        text(f"SELECT {_QUOTE_COLUMNS} FROM quotes WHERE id = :id"),
-        {"id": quote_id},
-    )
-    row = result.mappings().first()
-    if not row:
+    detail = await _quote_detail(db, tenant_id, quote_id)
+    if detail is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:quote")
-
-    items = await _get_quote_items(db, quote_id)
-    return QuoteDetailResponse(**dict(row), items=[QuoteItemResponse(**i) for i in items])
+    return detail
 
 
 @router.post(
@@ -190,6 +206,16 @@ async def create_quote(
     total = subtotal + shipping + tax
     validity = datetime.now(_JST).date() + timedelta(days=data.validity_days)
 
+    # 仕入元は、何も保存する前に全部確かめる（1つでも外れたら全部断る）
+    stock = await item_sources.Stock.load(db, tenant_id, inputs=[s for item in data.items for s in item.sources])
+    resolved = [
+        item_sources.resolve_sources(
+            item_sources.Item(item.product_id, item.condition, item.unit, item.bundle_size, item.quantity, item.unit_price),
+            item.sources, stock, creating=True,
+        )
+        for item in data.items
+    ]
+
     # ヘッダー作成
     header_result = await db.execute(
         text("""
@@ -197,12 +223,12 @@ async def create_quote(
                 tenant_id, lead_id, company_id, contact_id, currency,
                 subtotal, shipping_fee, tax_amount, total_amount,
                 status, validity_date, shipping_country, shipping_carrier,
-                delivery_info, notes, created_by
+                delivery_info, notes, internal_note, created_by
             ) VALUES (
                 :tid, :lid, :company_id, :contact_id, :currency,
                 :subtotal, :shipping, :tax, :total,
                 'draft', :validity, :country, :carrier,
-                :delivery, :notes, :created_by
+                :delivery, :notes, :internal_note, :created_by
             ) RETURNING id
         """),
         {
@@ -211,7 +237,7 @@ async def create_quote(
             "currency": data.currency, "subtotal": subtotal, "shipping": shipping,
             "tax": tax, "total": total, "validity": validity,
             "country": data.shipping_country, "carrier": data.shipping_carrier,
-            "delivery": data.delivery_info, "notes": data.notes,
+            "delivery": data.delivery_info, "notes": data.notes, "internal_note": data.internal_note,
             "created_by": current_user.id,
         },
     )
@@ -224,20 +250,22 @@ async def create_quote(
     )
 
     # 明細行の作成
-    for i, item in enumerate(data.items):
+    for i, (item, (sources, target)) in enumerate(zip(data.items, resolved)):
         line_subtotal = item.quantity * item.unit_price
-        await db.execute(
+        item_result = await db.execute(
             text("""
-                INSERT INTO quote_items (quote_id, product_id, product_name, name_en, condition, unit, quantity, unit_price, weight, subtotal, sort_order)
-                VALUES (:qid, :pid, :pname, :name_en, :condition, :unit, :qty, :price, :weight, :sub, :sort)
+                INSERT INTO quote_items (quote_id, product_id, product_name, name_en, condition, unit, quantity, unit_price, weight, subtotal, sort_order, bundle_size)
+                VALUES (:qid, :pid, :pname, :name_en, :condition, :unit, :qty, :price, :weight, :sub, :sort, :bundle_size)
+                RETURNING id
             """),
             {
                 "qid": quote_id, "pid": item.product_id, "pname": item.product_name,
-                "name_en": item.name_en, "condition": item.condition, "unit": item.unit,
+                "name_en": item.name_en, "condition": item.condition, "unit": target.unit,
                 "qty": item.quantity, "price": item.unit_price, "weight": item.weight,
-                "sub": line_subtotal, "sort": i,
+                "sub": line_subtotal, "sort": i, "bundle_size": target.bundle_size,
             },
         )
+        await item_sources.insert_sources(db, "quote", item_result.scalar_one(), sources)
 
     await record_audit_log(
         db=db, tenant_id=tenant_id, user_id=current_user.id,
@@ -255,15 +283,12 @@ async def create_quote(
     await invalidate_dashboard_cache(tenant_id)
 
     # 結果取得
-    fetched = await db.execute(text(f"SELECT {_QUOTE_COLUMNS} FROM quotes WHERE id = :id"), {"id": quote_id})
-    row = fetched.mappings().first()
-    items = await _get_quote_items(db, quote_id)
-    return QuoteDetailResponse(**dict(row), items=[QuoteItemResponse(**i) for i in items])
+    return await _quote_detail(db, tenant_id, quote_id)
 
 
 @router.patch(
     "/quotes/{quote_id}",
-    response_model=QuoteResponse,
+    response_model=QuoteNoteResponse,
     dependencies=[Depends(require_permission("quotes.update"))],
 )
 async def update_quote(
@@ -295,7 +320,7 @@ async def update_quote(
     update_data["id"] = quote_id
 
     result = await db.execute(
-        text(f"UPDATE quotes SET {set_clauses}, updated_at = NOW() WHERE id = :id RETURNING {_QUOTE_COLUMNS}"),
+        text(f"UPDATE quotes SET {set_clauses}, updated_at = NOW() WHERE id = :id RETURNING {_QUOTE_DETAIL_COLUMNS}"),
         update_data,
     )
     row = result.mappings().first()
@@ -303,12 +328,12 @@ async def update_quote(
     await record_audit_log(
         db=db, tenant_id=tenant_id, user_id=current_user.id,
         action="update", table_name="quotes", record_id=quote_id,
-        old_data=dict(old_row), new_data=update_data,
+        old_data=_audit_values(old_row), new_data=_audit_values(update_data),
     )
     await db.commit()
     await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
     await invalidate_dashboard_cache(tenant_id)
-    return QuoteResponse(**dict(row))
+    return QuoteNoteResponse(**dict(row))
 
 
 @router.post(

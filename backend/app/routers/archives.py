@@ -28,7 +28,24 @@ from app.services.audit import record_audit_log
 
 router = APIRouter()
 
-ARCHIVABLE_TABLES = {"orders", "leads", "quotes", "invoices"}
+ARCHIVABLE_TABLES = {"leads", "quotes"}
+# 復元は番号を捨てて入れ直すので、結び付きが切れる。注文と請求書は保管も復元もしない（invoice-order-link D26）
+_UNSUPPORTED_TABLES = {"orders", "invoices"}
+
+
+def _not_supported() -> HTTPException:
+    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail="archive_not_supported")
+
+
+async def _quote_has_sources(db: AsyncSession, quote_id: int) -> bool:
+    result = await db.execute(
+        text(
+            "SELECT 1 FROM quote_item_sources s JOIN quote_items i ON i.id = s.quote_item_id "
+            "WHERE i.quote_id = :id LIMIT 1"
+        ),
+        {"id": quote_id},
+    )
+    return result.first() is not None
 
 
 class ArchiveRequest(BaseModel):
@@ -79,6 +96,8 @@ async def archive_record(
     current_user: User = Depends(get_current_user),
 ):
     """レコードをアーカイブする（元データをJSONB保存後、元テーブルから削除）"""
+    if data.source_table in _UNSUPPORTED_TABLES:
+        raise _not_supported()
     if data.source_table not in ARCHIVABLE_TABLES:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
                             detail=f"アーカイブ対象外のテーブルです。対象: {', '.join(sorted(ARCHIVABLE_TABLES))}")
@@ -91,6 +110,9 @@ async def archive_record(
     row = result.mappings().first()
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:archive_target")
+    # 仕入元の控えを持つ見積は保管しない（保管すると控えが消える）
+    if data.source_table == "quotes" and await _quote_has_sources(db, data.source_id):
+        raise _not_supported()
 
     archived_data = json.dumps(dict(row), ensure_ascii=False, default=str)
 
@@ -111,7 +133,7 @@ async def archive_record(
 
     await record_audit_log(db=db, tenant_id=tenant_id, user_id=current_user.id,
                            action="archive", table_name=data.source_table, record_id=data.source_id,
-                           old_data=dict(row))
+                           old_data={k: v for k, v in dict(row).items() if k != "internal_note"})
     await db.commit()
     await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
     return ArchiveResponse(**dict(arch_row))
@@ -133,6 +155,8 @@ async def restore_record(
     arch = result.mappings().first()
     if not arch:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:archive")
+    if arch["source_table"] in _UNSUPPORTED_TABLES:
+        raise _not_supported()
     if arch["restored_at"] is not None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="既に復元済みです")
 

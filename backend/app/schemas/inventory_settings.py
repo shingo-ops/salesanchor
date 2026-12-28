@@ -36,6 +36,13 @@ class InventoryCustomCondition(BaseModel):
             raise ValueError("at least one filter must be configured")
         return self
 
+class ItemSourceSettings(BaseModel):
+    """仕入元名の表示（invoice-order-link D8）。最初は表示。"""
+
+    invoice_show_supplier_names: bool = Field(..., description="見積と請求書の画面で仕入元名を出すか")
+    orders_show_supplier_names: bool = Field(..., description="受注管理で仕入元名を出すか")
+
+
 class InventorySharedSettings(BaseModel):
     hidden_columns: list[str] = Field(default_factory=list, max_length=7, description="非表示列")
     custom_conditions: list[InventoryCustomCondition] = Field(default_factory=list, max_length=6, description="保存条件")
