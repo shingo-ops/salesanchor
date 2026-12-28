@@ -64,7 +64,7 @@ mode: handoff
 | 自社在庫の数と仕入れた値段 | `own_inventory` | 今ある列 `unit_price` を使う。列は足さず、列の説明文に「仕入れた値段（円）」と書く |
 | 返品の検品の結果 | 新しい表 `order_item_returns` | 担当者が選ぶ |
 | なぜ・引き継ぎ | `quotes.internal_note` と `invoices.internal_note`（新しい列） | 作る時に担当者が書く。変換の時は見積から引き継ぐ |
-| 会社ごとの設定 | `public.tenant_settings` に3列 | 取り置きのタイミング、請求書での表示、受注管理での表示 |
+| 会社ごとの設定 | `public.tenant_settings` に3列 | 請求書での表示、受注管理での表示（この2列は便1）、取り置きのタイミング（この1列は便2） |
 
 ### 3-1. 新しい表
 

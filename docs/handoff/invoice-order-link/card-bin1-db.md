@@ -193,4 +193,17 @@ mode: handoff
 - 止まった時は、手順の番号・最後のコマンド・止まった理由の原文を書く。
 - 最後の行は `DONE`、`BLOCKED: 理由`、`NEEDS_DECISION: 内容` のどれか。
 
+## 7. 審査の後の直し（2026-12-28。試験 (h) だけ）
+
+- 理由: 試験 (h) が、相手の表の定義を自分で書いている。§3 の「表の定義の写しを試験に書かない」に反し、自動の確かめ（test-schema-dup）も赤になった。
+- 直すファイルは `backend/tests/test_item_sources_migration_pg.py` だけ。直す所は `test_h_rooms_without_the_tables_are_skipped` と、要る時だけ先頭の説明と定数。
+- 変更後の形:
+  1. `tenant_963` は今と同じ空の部屋のまま。
+  2. `tenant_964` は `bootstrap_tenant_schema(admin, 964)` で普通に作る（取引を開く前に呼ぶ）。
+  3. `_strip` で `tenant_964` と `tenant_962` の足した物を外す。そのあと `tenant_964` から `own_inventory` の表を外して「一部だけの部屋」にする。ほかの表に指されていて外せない時は、停止して原文を報告する。
+  4. 移行の前後で、`tenant_963` と `tenant_964` の列の一覧（表の名前と列の名前）が同じことを確かめる。前の一覧について、`tenant_963` の行が0件、`tenant_964` に `quotes` がある、`quotes` と `invoices` に `internal_note` が無い、`quote_items` と `invoice_items` に `bundle_size` が無い、も確かめる。
+  5. `tenant_962` に新しい表ができることを、今と同じように確かめる。
+- 文字列を分けて書くなど、点検を避けるだけの直しはしない。ほかの試験は変えない。
+- 確かめ方: この試験ファイルの全部と、`.github/workflows/` にある test-schema-dup の点検と同じ命令を流す。
+
 END OF CARD
