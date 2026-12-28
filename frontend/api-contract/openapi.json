@@ -26137,6 +26137,20 @@
             "description": "古物台帳の id",
             "title": "Antique Ledger Id"
           },
+          "bundle_size": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 2.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "セットの数（空は1つ売り）",
+            "title": "Bundle Size"
+          },
           "condition": {
             "description": "状態の名前（状態マスタの canonical）",
             "maxLength": 50,
@@ -26203,6 +26217,19 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "単位の名前（単位マスタの canonical。空は単位なし）",
+            "title": "Unit"
           },
           "unit_price": {
             "anyOf": [
@@ -26360,6 +26387,18 @@
             "description": "売れる数（在庫数 - 引当済み数）",
             "title": "Available Qty"
           },
+          "bundle_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "セットの数（null は1つ売り）",
+            "title": "Bundle Size"
+          },
           "condition": {
             "anyOf": [
               {
@@ -26468,6 +26507,18 @@
             "title": "Tenant Id",
             "type": "integer"
           },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "単位の名前",
+            "title": "Unit"
+          },
           "unit_price": {
             "anyOf": [
               {
@@ -26501,9 +26552,31 @@
           "note_en",
           "antique_ledger_id",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "unit",
+          "bundle_size"
         ],
         "title": "OwnInventoryResponse",
+        "type": "object"
+      },
+      "OwnInventoryUnitOption": {
+        "properties": {
+          "label": {
+            "description": "画面に出す呼び名",
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "description": "単位の名前（保存する値）",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "OwnInventoryUnitOption",
         "type": "object"
       },
       "OwnInventoryUpdate": {
@@ -26519,6 +26592,20 @@
             ],
             "description": "古物台帳の id",
             "title": "Antique Ledger Id"
+          },
+          "bundle_size": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 2.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "セットの数（null は1つ売り）",
+            "title": "Bundle Size"
           },
           "condition": {
             "anyOf": [
@@ -26604,6 +26691,19 @@
             ],
             "description": "販売の状態",
             "title": "Status"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "単位の名前（null は単位なし）",
+            "title": "Unit"
           },
           "unit_price": {
             "anyOf": [
@@ -62220,6 +62320,36 @@
           }
         ],
         "summary": "Preview Own Inventory Import",
+        "tags": [
+          "own-inventory"
+        ]
+      }
+    },
+    "/api/v1/own-inventory/unit-options": {
+      "get": {
+        "operationId": "list_own_inventory_unit_options_api_v1_own_inventory_unit_options_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OwnInventoryUnitOption"
+                  },
+                  "title": "Response List Own Inventory Unit Options Api V1 Own Inventory Unit Options Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Own Inventory Unit Options",
         "tags": [
           "own-inventory"
         ]

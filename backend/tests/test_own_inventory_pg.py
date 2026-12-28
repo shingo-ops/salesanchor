@@ -43,6 +43,8 @@ _A = 961
 _B = 962
 _NO_TABLE = 963
 _MIGRATION = "20261223_143700_add_own_inventory_unique.sql"
+_UNIT_MIGRATION = "20261228_150000_add_own_inventory_unit_bundle.sql"
+_UNIT_DOWN = "20261228_150001_add_own_inventory_unit_bundle_down.sql"
 _INDEX = "uq_own_inventory_product_condition"
 _URL = "/api/v1/own-inventory"
 _ALL_PERMS = {"products.view", "products.create", "products.update", "products.delete"}
@@ -50,6 +52,8 @@ _CSV_HEADER = [
     "product_id", "product_code", "product_name", "condition", "physical_qty",
     "unit_price", "status", "note_ja", "note_en",
 ]
+# 単位とセットの数の列がある表（_CSV_HEADER は2列の無い古い表）
+_UNIT_HEADER = [*_CSV_HEADER[:4], "unit", "bundle_size", *_CSV_HEADER[4:]]
 
 
 def _with_db(url: str, name: str) -> str:
@@ -99,6 +103,24 @@ async def _setup_database(admin_engine) -> dict[str, int]:
                 "('T06','Error item',TRUE,6,'EXCLUDE',NULL),"
                 "('T07','Old name',FALSE,7,'OUTPUT',NULL),"
                 f"('T08','Only B',TRUE,8,'OUTPUT',{_B})"
+            )
+        )
+        # 単位の正本: 本番と同じ名前替え（units → line_units）のあと、会社の番号と呼び名の列を足す
+        await conn.execute(text("ALTER TABLE public.units RENAME TO line_units"))
+        await conn.execute(
+            text(
+                "ALTER TABLE public.line_units ADD COLUMN IF NOT EXISTS tenant_id INTEGER,"
+                " ADD COLUMN IF NOT EXISTS name_ja TEXT, ADD COLUMN IF NOT EXISTS name_en TEXT"
+            )
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO public.line_units (code, canonical, is_active, tenant_id, name_ja) VALUES "
+                "('U01','Box',TRUE,NULL,'共用の箱'),"
+                "('U02','Case',TRUE,NULL,NULL),"
+                "('U03','Old unit',FALSE,NULL,'旧単位'),"
+                f"('U04','Only B',TRUE,{_B},'Bだけ'),"
+                f"('U05','Box',TRUE,{_A},'A社の箱')"
             )
         )
         products: dict[str, int] = {}
@@ -700,3 +722,245 @@ async def test_stale_qty_is_reported_before_the_reservation_check():
         response = await env.client.patch(url, json={"physical_qty": 3, "expected_physical_qty": 6})
         assert (response.status_code, response.json().get("detail")) == (409, "own_inventory_qty_changed")
         assert await _stock(env) == [(5, 4)]
+
+
+# ── 単位とセットの数（inventory-collapse-same-item 便1・card-bin1 §3-5）──────────
+
+
+async def _shape(env: Env, schema: str) -> tuple:
+    """(索引の列数, 仮の名前の索引の数, 単位とセットの列の数)"""
+    keys = await env.sql(
+        "SELECT i.indnatts FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
+        "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = :s AND c.relname = :i",
+        {"s": schema, "i": _INDEX},
+    )
+    temporary = await env.sql(
+        "SELECT count(*) FROM pg_indexes WHERE schemaname = :s AND indexname LIKE '%\\_tmp'", {"s": schema}
+    )
+    columns = await env.sql(
+        "SELECT count(*) FROM information_schema.columns WHERE table_schema = :s "
+        "AND table_name = 'own_inventory' AND column_name IN ('unit', 'bundle_size')",
+        {"s": schema},
+    )
+    return (keys[0][0] if keys else None, temporary[0][0], columns[0][0])
+
+
+# 便1 (1)
+async def test_unit_bundle_migration_runs_twice_and_survives_the_old_migration():
+    async with _env() as env:
+        schema = f"tenant_{_A}"
+        assert await _shape(env, schema) == (5, 0, 2)  # tenant.py の定義
+        await env.sql(f"CREATE SCHEMA tenant_{_NO_TABLE}")
+        await _apply_migration(env.admin, _UNIT_DOWN)  # 本番の今の形にする
+        assert await _shape(env, schema) == (3, 0, 0)
+        await _apply_migration(env.admin, _UNIT_MIGRATION)
+        await _apply_migration(env.admin, _UNIT_MIGRATION)
+        assert await _shape(env, schema) == (5, 0, 2)
+        await _apply_migration(env.admin, _MIGRATION)  # 全件流し直しの再現
+        assert await _shape(env, schema) == (5, 0, 2)
+        assert await _index_defs(env, f"tenant_{_NO_TABLE}") == []
+
+
+# 便1 (2)
+async def test_different_unit_or_bundle_is_a_separate_row():
+    async with _env() as env:
+        for extra in ({}, {"unit": "Box"}, {"unit": "Case"}, {"bundle_size": 3}, {"unit": "Box", "bundle_size": 3}):
+            response = await _create(env, **extra)
+            assert response.status_code == 201, response.text
+            assert response.json()["unit"] == extra.get("unit")
+            assert response.json()["bundle_size"] == extra.get("bundle_size")
+        assert len(await env.rows()) == 5
+
+
+# 便1 (3)
+async def test_same_five_keys_is_409_including_nulls():
+    async with _env() as env:
+        for extra in ({}, {"unit": "Box", "bundle_size": 3}):
+            assert (await _create(env, **extra)).status_code == 201
+            again = await _create(env, **extra)
+            assert (again.status_code, again.json()["detail"]) == (409, "duplicate:own_inventory")
+        assert len(await env.rows()) == 2
+
+
+# 便1 (4)
+async def test_unknown_unit_and_small_bundle_are_rejected():
+    async with _env() as env:
+        for unit in ("no such", "Old unit", "Only B"):
+            response = await _create(env, unit=unit)
+            assert (response.status_code, response.json()["detail"]) == (422, "own_inventory_unit_unknown")
+        for size in (1, 0):
+            assert (await _create(env, bundle_size=size)).status_code == 422
+        assert await env.rows() == []
+
+        row = (await _create(env)).json()
+        patched = await env.client.patch(f"{_URL}/{row['id']}", json={"unit": "Old unit"})
+        assert (patched.status_code, patched.json()["detail"]) == (422, "own_inventory_unit_unknown")
+        assert (await env.client.patch(f"{_URL}/{row['id']}", json={"bundle_size": 1})).status_code == 422
+
+        p2 = env.products["OI-2"]
+        raw = _csv(
+            [
+                [p2, "", "", "Case", "no such", "", "1", "", "active", "", ""],
+                [p2, "", "", "Case", "", "1", "1", "", "active", "", ""],
+                [p2, "", "", "Case", "", "x", "1", "", "active", "", ""],
+            ],
+            header=_UNIT_HEADER,
+        )
+        errors = (await _preview(env, raw)).json()["errors"]
+        assert [(e["row"], e["code"]) for e in errors] == [
+            (2, "unit_unknown"),
+            (3, "bundle_size_invalid"),
+            (4, "bundle_size_invalid"),
+        ]
+
+
+# 便1 (5)
+async def test_unit_bundle_down_migration_stops_with_values_and_restores_the_old_shape():
+    from asyncpg.exceptions import RaiseError
+
+    async with _env() as env:
+        schema = f"tenant_{_A}"
+        assert (await _create(env, unit="Box")).status_code == 201
+        with pytest.raises(RaiseError):
+            await _apply_migration(env.admin, _UNIT_DOWN)
+        assert await _shape(env, schema) == (5, 0, 2)
+        await env.sql(f"UPDATE {schema}.own_inventory SET unit = NULL")
+        await _apply_migration(env.admin, _UNIT_DOWN)
+        await _apply_migration(env.admin, _UNIT_DOWN)
+        assert await _shape(env, schema) == (3, 0, 0)
+        await _apply_migration(env.admin, _UNIT_MIGRATION)
+        assert await _shape(env, schema) == (5, 0, 2)
+
+
+# 便1 (6)
+async def test_csv_round_trip_with_units_leaves_rows_unchanged():
+    async with _env() as env:
+        for extra in ({}, {"unit": "Box"}, {"unit": "Box", "bundle_size": 3}, {"bundle_size": 2}):
+            assert (await _create(env, **extra)).status_code == 201
+        before = await env.rows()
+        exported = (await env.client.get(f"{_URL}/export")).content
+        assert [(r["unit"], r["bundle_size"]) for r in _records(exported)] == [
+            ("", ""), ("Box", ""), ("Box", "3"), ("", "2"),
+        ]
+        preview = (await _preview(env, exported)).json()
+        assert preview["errors"] == []
+        assert (preview["unchanged"], preview["inserts"], preview["updates"]) == (4, 0, 0)
+        committed = await _commit(env, exported, preview["digest"])
+        assert committed.json() == {"inserted": 0, "updated": 0, "unchanged": 4}
+        assert await env.rows() == before
+
+
+# 便1 (7)
+async def test_old_csv_without_unit_columns():
+    async with _env() as env:
+        target = (await _create(env, unit="Box", bundle_size=3)).json()
+        p1, p2 = env.products["OI-1"], env.products["OI-2"]
+        raw = _csv([
+            [p1, "", "", "Sealed box", "9", "", "active", "", ""],
+            [p2, "", "", "Case", "1", "", "active", "", ""],
+        ])
+        preview = (await _preview(env, raw)).json()
+        assert (preview["errors"], preview["inserts"], preview["updates"]) == ([], 1, 1)
+        assert (await _commit(env, raw, preview["digest"])).status_code == 200
+        listed = {r["product_id"]: r for r in (await env.client.get(_URL)).json()}
+        assert (listed[p1]["id"], listed[p1]["physical_qty"]) == (target["id"], 9)
+        assert (listed[p1]["unit"], listed[p1]["bundle_size"]) == ("Box", 3)
+        assert (listed[p2]["unit"], listed[p2]["bundle_size"]) == (None, None)
+
+        assert (await _create(env)).status_code == 201  # 同じ商品・状態の行が2件になる
+        before = await env.rows()
+        blocked = (await _preview(env, raw)).json()
+        assert [(e["row"], e["code"]) for e in blocked["errors"]] == [(2, "unit_column_required")]
+        assert (await _commit(env, raw, blocked["digest"])).status_code == 422
+        assert await env.rows() == before
+
+
+# 便1 (8)
+async def test_csv_rows_that_differ_only_by_unit_become_separate_rows():
+    async with _env() as env:
+        p1 = env.products["OI-1"]
+        raw = _csv(
+            [
+                [p1, "", "", "Case", "Box", "", "1", "", "active", "", ""],
+                [p1, "", "", "Case", "Case", "", "2", "", "active", "", ""],
+            ],
+            header=_UNIT_HEADER,
+        )
+        preview = (await _preview(env, raw)).json()
+        assert (preview["errors"], preview["inserts"]) == ([], 2)
+        assert (await _commit(env, raw, preview["digest"])).status_code == 200
+        assert sorted(r["unit"] for r in (await env.client.get(_URL)).json()) == ["Box", "Case"]
+
+        # 名簿から外れた単位でも、既存の行にある値なら取り込める
+        await env.sql("UPDATE public.line_units SET is_active = FALSE WHERE canonical = 'Case'")
+        again = (await _preview(env, raw)).json()
+        assert (again["errors"], again["unchanged"]) == ([], 2)
+
+
+# 便1 (9)
+async def test_reserve_release_ship_work_on_a_row_with_unit_and_bundle():
+    async with _env() as env:
+        url = f"{_URL}/{(await _create(env, unit='Box', bundle_size=3)).json()['id']}"
+        assert (await env.client.post(f"{url}/reserve", json={"qty": 3})).status_code == 204
+        assert (await env.client.post(f"{url}/release", json={"qty": 1})).status_code == 204
+        assert (await env.client.post(f"{url}/ship", json={"qty": 2})).status_code == 204
+        assert await _stock(env) == [(3, 0)]
+
+
+# 便1 (10)
+async def test_unit_options_hide_inactive_and_other_tenants_and_merge_names():
+    async with _env() as env:
+        options = await env.client.get(f"{_URL}/unit-options")
+        assert options.json() == [
+            {"value": "Box", "label": "A社の箱"},
+            {"value": "Case", "label": "Case"},
+        ]
+        env.as_tenant(_B)
+        assert (await env.client.get(f"{_URL}/unit-options")).json() == [
+            {"value": "Box", "label": "共用の箱"},
+            {"value": "Case", "label": "Case"},
+            {"value": "Only B", "label": "Bだけ"},
+        ]
+
+
+# 便1 (11)
+async def test_blank_unit_is_saved_as_null():
+    async with _env() as env:
+        first = await _create(env, unit="")
+        assert first.status_code == 201, first.text
+        assert first.json()["unit"] is None
+        again = await _create(env, unit="   ")
+        assert (again.status_code, again.json()["detail"]) == (409, "duplicate:own_inventory")
+
+
+# 便1 (12)
+async def test_patch_changes_and_clears_unit_and_bundle():
+    async with _env() as env:
+        url = f"{_URL}/{(await _create(env)).json()['id']}"
+        changed = await env.client.patch(url, json={"unit": "Box", "bundle_size": 3})
+        assert changed.status_code == 200, changed.text
+        assert (changed.json()["unit"], changed.json()["bundle_size"]) == ("Box", 3)
+        cleared = await env.client.patch(url, json={"unit": None, "bundle_size": None})
+        assert cleared.status_code == 200, cleared.text
+        assert (cleared.json()["unit"], cleared.json()["bundle_size"]) == (None, None)
+
+
+# 便1 (13)
+async def test_csv_mixed_empty_and_value_keys_do_not_fail():
+    async with _env() as env:
+        p1 = env.products["OI-1"]
+        raw = _csv(
+            [
+                [p1, "", "", "Case", "Box", "3", "1", "", "active", "", ""],
+                [p1, "", "", "Case", "", "", "1", "", "active", "", ""],
+                [p1, "", "", "Case", "Box", "", "1", "", "active", "", ""],
+                [p1, "", "", "Case", "", "3", "1", "", "active", "", ""],
+            ],
+            header=_UNIT_HEADER,
+        )
+        preview = await _preview(env, raw)
+        assert preview.status_code == 200, preview.text
+        assert (preview.json()["errors"], preview.json()["inserts"]) == ([], 4)
+        committed = await _commit(env, raw, preview.json()["digest"])
+        assert committed.status_code == 200, committed.text
+        assert len(await env.rows()) == 4
