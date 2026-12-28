@@ -1140,6 +1140,16 @@ def test_purchase_detail_takes_no_values_from_an_invoice_order(env):
     api(env, "PATCH", path, {"purchase_date": "2026-01-02"})
     assert api(env, "PATCH", status_path, status=409)["detail"] == "order_use_purchase_confirm"
 
+    # 確定の状態は POST と PATCH でも受け取らない。断った後、行は変わらない
+    row = f"SELECT purchase_status, purchase_date, transaction_no, updated_at FROM {S}.order_purchase_details " \
+          "WHERE order_id = %s"
+    before = _sql(env, row, (order_id,))
+    for value in ("confirmed", "", None):
+        for method in ("POST", "PATCH"):
+            answer = api(env, method, path, {"purchase_status": value, "transaction_no": "T-2"}, status=409)
+            assert answer["detail"] == "order_use_purchase_confirm", (method, value)
+    assert _sql(env, row, (order_id,)) == before
+
     manual_order = _scalar(
         env,
         f"INSERT INTO {S}.orders (tenant_id, company_id, contact_id, order_number, status) "
@@ -1159,3 +1169,97 @@ def test_purchase_detail_takes_no_values_from_an_invoice_order(env):
     ]
     found = api(env, "GET", "/purchase/by-supplier?supplier_name=甲の")
     assert [(r["order_id"], r["transaction_no"]) for r in found["items"]] == [(order_id, "T-1")]
+
+
+# ---------------------------------------------------------------------------
+# 便2-API の B §0: A の仕上げ（D16・D48・2-9）
+# ---------------------------------------------------------------------------
+
+
+def test_b0_a_shipped_order_in_trouble_cannot_be_cancelled(env):
+    own_id = manual_own(env, env.ids.p1, physical=5, manual=1)
+    made = ready_to_ship(env, [own_item(env, env.ids.p1, own_id, 2)])
+    ship(env, made.order_id)
+    api(env, "POST", f"/orders/{made.order_id}/trouble", {"reason": "架空のトラブル"})
+    before = (snapshot(env, made.order_id), stock(env, own_id), allocations(env, made.order_id))
+    assert api(env, "POST", f"/orders/{made.order_id}/cancel", status=409)["detail"] == "order_status_not_allowed"
+    assert (snapshot(env, made.order_id), stock(env, own_id), allocations(env, made.order_id)) == before
+    assert stock(env, own_id) == (3, 1)
+
+
+@pytest.mark.parametrize("table", ["order_items", "own_inventory"])
+def test_b0_a_product_used_only_by_one_table_cannot_be_deleted(env, table):
+    # この使い捨て DB の public.products は列が少なく削除の受け口は動かないので、
+    # 受け口が断るかどうかを決める部品を本物の DB で呼ぶ
+    from app.routers.products import _check_product_references
+
+    product_id = env.ids.p2
+    if table == "own_inventory":
+        manual_own(env, product_id)
+    else:
+        order_id = _scalar(
+            env,
+            f"INSERT INTO {S}.orders (tenant_id, company_id, contact_id, order_number, status) "
+            "VALUES (%s,%s,%s,'MANUAL-DEL','sourcing') RETURNING id",
+            (TID, env.company, env.contact),
+        )
+        _sql(
+            env,
+            f"INSERT INTO {S}.order_items (tenant_id, order_id, product_id, product_name, quantity, unit_price, "
+            "subtotal) VALUES (%s,%s,%s,'架空',1,1,1)",
+            (TID, order_id, product_id),
+        )
+
+    async def _check(target: int) -> list[str]:
+        engine = create_async_engine(env.pg[2])
+        try:
+            async with async_sessionmaker(engine, class_=AsyncSession)() as session:
+                await set_tenant_context(session, TID)
+                return await _check_product_references(session, target, TID)
+        finally:
+            await engine.dispose()
+
+    assert asyncio.run(_check(product_id)) == [table]
+    assert asyncio.run(_check(env.ids.p1)) == []
+
+
+@pytest.mark.parametrize("path", ["webhook", "return"])
+def test_b0_a_background_paypal_payment_signals_own_stock_once_after_commit(env, monkeypatch, path):
+    from app.routers import integrations as integ
+
+    own_id = manual_own(env, env.ids.p1, physical=5)
+    doc = issued(env, [own_item(env, env.ids.p1, own_id, 2)])
+    _sql(env, f"UPDATE {S}.invoices SET paypal_order_id = 'PP-B0' WHERE id = %s", (doc["id"],))
+    signals: list[tuple] = []
+
+    async def _publish(topic, scope, tenant_id):
+        # 別の接続から入金済みに見える = commit の後に送っている
+        status = _scalar(env, f"SELECT status FROM {S}.invoices WHERE id = %s", (doc["id"],))
+        signals.append((topic, scope, tenant_id, status))
+
+    async def _creds(db, tenant_id):
+        return {"client_id": "架空", "client_secret": "架空", "environment": "sandbox"}
+
+    async def _webhook_id(db, tenant_id):
+        return "WH-B0"
+
+    monkeypatch.setattr(integ, "publish_change", _publish)
+    monkeypatch.setattr(integ.paypal_payments, "get_credentials", _creds)
+    monkeypatch.setattr(integ.paypal_payments, "get_webhook_id", _webhook_id)
+    monkeypatch.setattr(integ.paypal_payments, "verify_webhook", lambda *a, **k: True)
+    monkeypatch.setattr(integ.paypal_payments, "get_invoice_status",
+                        lambda *a, **k: {"ok": True, "status": "PAID", "paid": True, "fee": None, "payment_date": None})
+    monkeypatch.setattr(integ.paypal_payments, "parse_return_token", lambda t: (TID, doc["id"]))
+    monkeypatch.setattr(integ.paypal_payments, "capture_order",
+                        lambda *a, **k: {"captured": True, "fee": None, "payment_date": None})
+    if path == "webhook":
+        event = {"event_type": "INVOICING.INVOICE.PAID",
+                 "resource": {"invoice": {"id": "PP-B0", "detail": {"reference": f"{TID}:{doc['id']}"}}}}
+        request = ("POST", "/integrations/paypal/webhook", event)
+    else:
+        request = ("GET", "/integrations/paypal/return?t=dummy&token=PP-B0", None)
+    for _ in range(2):
+        res = run(env, [request])[0]
+        assert res.status_code == 200, res.text
+    assert signals == [(integ.TOPIC_OWN_INVENTORY, integ.SCOPE_TENANT, TID, "paid")]
+    assert order_of(env, doc["id"])["status"] == "sourcing"

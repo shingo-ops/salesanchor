@@ -122,8 +122,14 @@ _FROM_ALLOCATION_FIELDS = frozenset({"supplier_name", "purchase_amount", "purcha
 
 
 async def _refuse_values_from_invoice(db: AsyncSession, order_id: int, sent: set[str]) -> None:
-    if sent & _FROM_ALLOCATION_FIELDS and await order_flow.load_invoice_order_flag(db, order_id):
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="order_value_from_invoice")
+    """請求書から作った注文では、割り当てから決まる項目と、確定の状態を受け取らない。
+    確定の道は /purchase/confirm の1つだけ（D6・D30）。"""
+    if not sent & (_FROM_ALLOCATION_FIELDS | {"purchase_status"}):
+        return
+    if not await order_flow.load_invoice_order_flag(db, order_id):
+        return
+    detail = "order_use_purchase_confirm" if "purchase_status" in sent else "order_value_from_invoice"
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
 
 
 async def _fetch_purchase_row(db: AsyncSession, order_id: int, tenant_id: int) -> dict | None:
