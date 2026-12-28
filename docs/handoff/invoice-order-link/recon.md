@@ -71,12 +71,15 @@
 - `docs/adr/ADR-104-sa-payment-confirmation-status-pnl.md` は、原価を仕入れの実額から自動で出し、手入力にしないと定める。
 - `docs/adr/ADR-105-sa-trouble-refund.md` は、返品の在庫処理を3つから必ず選ぶと定める。
 
-- ライブラリの仕様: PayPal の請求の取り下げは `POST /v2/invoicing/invoices/{invoice_id}/cancel`、成功は204（Context7 `/paypal/paypal-rest-api-specifications`、2026-12-28 に確認）。
+- ライブラリの仕様: PayPal の請求の取り下げは `POST /v2/invoicing/invoices/{invoice_id}/cancel`、成功は204（Context7 `/paypal/paypal-rest-api-specifications`、2026-12-28 に確認）。取り下げ済みの請求をもう一度取り下げた時の応答は未確認。D42 は先に状態を読むので、この応答に頼らない。
+- PayPal の入金の通知は、自社の参照（会社の番号と請求書の番号）を持つ（`backend/app/routers/invoices.py:1045` 付近の `reference`）。PayPal の番号が合わなくても請求書を特定できる。
 
 ## 本番の実物
 
 - 2026-12-28 12:39 JST に、テナント 001・003・004・005・006 で `orders`・`order_purchase_details`・`purchase_orders`・`invoices` を数えた。すべて0件。古いデータの移し替えは要らない。
 - 2026-12-28 13:10 JST に、保管中を除く `public.products` 1,473件の分類の埋まり具合を数えた。大分類 `product_kind_id` 1,473、中分類 `work_id` 1,473、小分類 `product_line_id` 1,345、細分類 `product_format_id` 1,303、発売日 1,308、メーカー `manufacturer_id` 534。
+- 2026-12-28 14:13 JST に、`public.analysis_results` のうち現行で商品が決まっている行の単位を数えた。値段などの配信の条件は掛けていない。同じ状態の番号14でも、単位は Box 4,288・Set 101・個 17・点 1 と混ざる。状態の番号19は単位の空欄が 640。まとめ売り（`bundle_size` あり）は43行で、番号46の Piece はまとめ無し49行とまとめ売り37行が並ぶ。同じ商品・同じ状態で、単位かまとめの数が2通り以上ある組は264。
+- 自社在庫 `own_inventory` に単位の列は無い（`backend/app/services/tenant.py:1212`）。
 
 ## 変えると影響を受ける所
 
