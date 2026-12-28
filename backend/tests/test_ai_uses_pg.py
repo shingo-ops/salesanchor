@@ -386,6 +386,8 @@ async def test_secretary_row_does_not_leak_into_translation(world):
         "INSERT INTO public.tenants (id, tenant_code, tenant_name, company_name)"
         " VALUES (5, 'tenant_005', 'Test Five', 'Test Five') ON CONFLICT (id) DO NOTHING"
     )
+    # ChatGPT（月額）へ切り替えるには、会社ごとの印が要る（会社4は準備で付けてある）
+    await _feature(env, 5, "codex_subscription")
     # 会社4と5は翻訳の行が無い（移行の後に足した会社）。会社4にだけ秘書の行を入れる
     await _set_company(env, 4, "secretary_intent", "claude", "sonnet")
     s = await _operator(env)
