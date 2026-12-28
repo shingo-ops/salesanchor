@@ -67,16 +67,20 @@ mode: handoff
 - trigger の断りの見分け: `IntegrityError` の `orig` の制約名が `unit_shared_word`（asyncpg なら `exc.orig.__cause__` の `constraint_name`、または sqlstate `23514`）。見分けられないときは文字列 `unit_shared_word_conflict` を含むかで見る。どれを使ったかを報告に書く。
 - code の重複（23505）は 409 `conflict_constraint`。
 - 運営の一覧の道は `/super-admin/units/{unit_id}` のような番号の道より前に置く。
+- 変更（PATCH）と CSV は「今の行と比べて、変わったときだけ照らす」（design §5-2）。送られた項目の有無で決めない。
+- CSV の全社共通の行を飛ばす規則と `skipped_shared` は design §5-2 のとおり。下見と確定で同じ関数を使い、規則を2か所に書かない。
 - 画面に出す英語の文をサーバーに足さない。
 
 ### 3-3. 画面
 
 - design §5-3 のとおり。文言は ja/en に同じキー。直書きの日本語・英語を置かない。金型（`Callout`・`DataTable`）だけを使う。
+- UnitsPage の断りの文は Modal の中に出す（ページ本文の誤り表示は Modal の背面で見えない）。
+- UnitImportPage の確定の失敗は、unit_shared_word_conflict の判定を 409 → digestMismatch の枝より前に置く。
 
 ### 3-4. 試験
 
-- `backend/tests/test_tenant_unit_shared_word_pg.py`: `backend/tests/test_own_inventory_pg.py` の型（使い捨て DB・`RLS_ADMIN_DATABASE_URL` が無ければ skip）。単位の表は、20260919_020000 と 20260922_080000（名前替え）を当てたあと、`tenant_id`・`name_ja`・`name_en` 列が無ければ足し、本番と同じ形（recon §2）にしてから、この移行を当てる。共通単位 Case(name_ja カートン)・Box(BOX)・Pack(パック) と呼び方 ケース・ｹース・箱・PACK を入れる。
-- design §6 の K1〜K9 をそれぞれ1つ以上の試験にする。K4 の重なった行は、会社の行「Tray」を作ってから共通の呼び方「tray」を足して作る。
+- `backend/tests/test_tenant_unit_shared_word_pg.py`: `backend/tests/test_own_inventory_pg.py` の型（使い捨て DB・`RLS_ADMIN_DATABASE_URL` が無ければ skip）。単位の表は、本番と同じ形にしてから、この移行を当てる。本番の形（2026-12-29 読み取りの鍵で確認）: 実体の表 `public.line_units` は `id,code,canonical,kubun,is_active,created_at,updated_at,tenant_id,line_id,name_ja,name_en`、view `public.units` は `id` から `line_id` まで（name_ja・name_en は無い）。作り順は (1) `migrations/20260919_020000_master_ssot_public_tables.sql` を当てる (2) まだ表のうちに `ALTER TABLE public.units ADD COLUMN IF NOT EXISTS tenant_id INTEGER` と `ADD COLUMN IF NOT EXISTS line_id INTEGER` を流す（view は作成時の列で固まるため、名前替えの前に足す） (3) `migrations/20260922_080000_rename_line_analysis_tables.sql` を当てる (4) `migrations/20261017_220100_add_line_units_display_names.sql` を当てる。作った後に view と表の列が上の本番の形と同じことを試験の最初で確かめる。共通単位 Case(name_ja カートン)・Box(BOX)・Pack(パック) と呼び方 ケース・ｹース・箱・PACK を入れる。
+- design §6 の K1〜K9 をそれぞれ1つ以上の試験にする。K4 の重なった行は、会社の行「Tray」を作ってから共通の呼び方「tray」を足して作る。K4 の変更は4項目（code・canonical・kubun・is_active）を全部送る。K6 には「区分だけ変えた再取込が 200」と「共通の行入りの CSV で skipped_shared」の2つを入れる。
 - 画面の試験（vitest）: K10。
 - 既存の試験は緑のまま。
 
