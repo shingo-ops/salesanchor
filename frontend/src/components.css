@@ -208,7 +208,7 @@
   border-collapse: collapse;
 }
 
-.card th {
+.card :where(table:not(.comp-table__table)) th {
   text-align: left;
   padding: var(--space-2) 0;
   font-size: var(--font-xs);
@@ -217,7 +217,7 @@
 }
 
 /* stylelint-disable-next-line no-descending-specificity -- intentional: .card td overrides .data-table tr:hover td */
-.card td {
+.card :where(table:not(.comp-table__table)) td {
   padding: var(--space-2) 0;
   font-size: var(--font-sm);
   color: var(--text-primary);

@@ -3,6 +3,7 @@
  * どの使い所で、どの AI が、どのアカウントで動くかを出し、会社の管理者は翻訳と秘書の AI を選べる。
  * 値はすべてサーバーの uses から出す（AI・モデルの一覧を画面に持たない）。
  * uses が無い答え（配備の途中の古いサーバー）では、今の翻訳の1行だけを出す。
+ * 文言を持たない使い所（古いサーバーが返す物）は描く前に除く。
  */
 
 import { useState } from "react";
@@ -13,9 +14,11 @@ import type { components } from "../../api/generated/schema";
 import { Badge } from "../../components/Badge";
 import type { BadgeProps } from "../../components/Badge";
 import { Button } from "../../components/Button";
+import { Card } from "../../components/Card";
 import { DataTable } from "../../components/DataTable";
 import type { DataTableColumn } from "../../components/DataTable";
 import { Modal } from "../../components/Modal";
+import { SectionCard } from "../../components/SectionCard";
 import { Select } from "../../components/Select";
 
 type AiAccounts = components["schemas"]["AiAccountsOut"];
@@ -35,13 +38,11 @@ const USE_TEXT: Record<AiUse["use_key"], { name: string; hint: string }> = {
   translation: { name: "aiAccounts.useTranslation", hint: "aiAccounts.useTranslationHint" },
   secretary: { name: "aiAccounts.useSecretary", hint: "aiAccounts.useSecretaryHint" },
   secretary_voice: { name: "aiAccounts.useVoice", hint: "aiAccounts.useVoiceHint" },
-  line_extraction: { name: "aiAccounts.useExtraction", hint: "aiAccounts.useExtractionHint" },
 };
 
 /** 変えられない使い所の理由の文 */
 const FIXED_REASON_KEYS: Partial<Record<AiUse["use_key"], string>> = {
   secretary_voice: "aiAccounts.useVoiceFixed",
-  line_extraction: "aiAccounts.useExtractionFixed",
 };
 
 const ACCOUNT_STATES: Record<AiUse["account"], { key: string; variant: BadgeProps["variant"] }> = {
@@ -92,16 +93,18 @@ export default function AiUsesSection({ data }: { data: AiAccounts }) {
 
   if (!data.uses) {
     return (
-      <section className="card">
+      <Card>
         <p>
           {t("aiAccounts.translationNow", {
             provider: providerName(data.translation.provider),
             model: data.translation.model,
           })}
         </p>
-      </section>
+      </Card>
     );
   }
+
+  const uses = data.uses.filter((u) => u.use_key in USE_TEXT);
 
   const open = (use: AiUse) => {
     setEditing(use.use_key);
@@ -115,7 +118,7 @@ export default function AiUsesSection({ data }: { data: AiAccounts }) {
     setEditing(null);
   };
 
-  const current = data.uses.find((u) => u.use_key === editing) ?? null;
+  const current = uses.find((u) => u.use_key === editing) ?? null;
   const currentValue = current ? choiceValue({ provider: current.provider, model: current.model ?? "" }) : "";
   const target = current?.choices.find((c) => choiceValue(c) === selected) ?? null;
   const changed = target !== null && selected !== currentValue;
@@ -170,6 +173,7 @@ export default function AiUsesSection({ data }: { data: AiAccounts }) {
     {
       key: "changeable",
       header: t("aiAccounts.colChange"),
+      align: "right",
       renderCell: (row) => {
         if (!row.changeable) {
           const reason = FIXED_REASON_KEYS[row.use_key];
@@ -187,9 +191,8 @@ export default function AiUsesSection({ data }: { data: AiAccounts }) {
   ];
 
   return (
-    <section className="card">
-      <h3>{t("aiAccounts.usesTitle")}</h3>
-      <DataTable columns={columns} data={data.uses} rowKey={(row) => row.use_key} mobileCards />
+    <SectionCard title={t("aiAccounts.usesTitle")}>
+      <DataTable columns={columns} data={uses} rowKey={(row) => row.use_key} mobileCards />
       {saved && <p className="success-message">{t("aiAccounts.useSaved")}</p>}
 
       <Modal
@@ -228,6 +231,6 @@ export default function AiUsesSection({ data }: { data: AiAccounts }) {
         )}
         {errorKey && <p className="error-message">{t(errorKey)}</p>}
       </Modal>
-    </section>
+    </SectionCard>
   );
 }

@@ -21,6 +21,8 @@ import { ButtonLink } from "../../components/ButtonLink";
 import ConfirmModal from "../../components/ConfirmModal";
 import { TextFieldControl } from "../../components/TextField";
 import { LoadingBlock } from "../../components/loading";
+import { SectionCard } from "../../components/SectionCard";
+import { Stack } from "../../components/Stack";
 import AiUsesSection from "./AiUsesSection";
 
 type AiAccounts = components["schemas"]["AiAccountsOut"];
@@ -172,8 +174,7 @@ function KeyCard({
   };
 
   return (
-    <section className="card">
-      <h3>{t(card.titleKey)}</h3>
+    <SectionCard title={t(card.titleKey)}>
       <p>
         <Badge variant={own ? (status.hint ? "success" : "warning") : "neutral"}>
           {own
@@ -247,7 +248,7 @@ function KeyCard({
           void run("delete", () => api.delete(keyPath), card.deletedKey);
         }}
       />
-    </section>
+    </SectionCard>
   );
 }
 
@@ -396,8 +397,7 @@ function ChatgptCard({ status, canManage }: { status: ChatgptStatus; canManage: 
   const remaining = attempt ? Math.max(0, Math.ceil((attempt.deadline - now) / 1000)) : 0;
 
   return (
-    <section className="card">
-      <h3>{t("aiAccounts.chatgptTitle")}</h3>
+    <SectionCard title={t("aiAccounts.chatgptTitle")}>
       <p>
         <Badge variant={current.variant}>{t(current.key)}</Badge>
       </p>
@@ -471,7 +471,7 @@ function ChatgptCard({ status, canManage }: { status: ChatgptStatus; canManage: 
           void remove();
         }}
       />
-    </section>
+    </SectionCard>
   );
 }
 
@@ -486,7 +486,7 @@ export default function AiAccountsPage() {
       {query.isPending && !query.isError && <LoadingBlock />}
 
       {data && data.gemini && (
-        <>
+        <Stack gap="4">
           <AiUsesSection data={data} />
 
           <KeyCard provider="gemini" status={data.gemini} canManage={data.can_manage} />
@@ -494,7 +494,7 @@ export default function AiAccountsPage() {
           {data.openai && <KeyCard provider="openai" status={data.openai} canManage={data.can_manage} />}
           {/* 月額の対象でない会社と古いサーバーには chatgpt の欄が無い */}
           {data.chatgpt && <ChatgptCard status={data.chatgpt} canManage={data.can_manage} />}
-        </>
+        </Stack>
       )}
     </PageLayout>
   );

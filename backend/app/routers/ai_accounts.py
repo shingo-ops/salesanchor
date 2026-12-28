@@ -100,7 +100,7 @@ class AiChatgptStatusOut(BaseModel):
     login_pending: bool
 
 
-UseKey = Literal["translation", "secretary", "secretary_voice", "line_extraction"]
+UseKey = Literal["translation", "secretary", "secretary_voice"]
 # 選べない理由の合図（選べる時は null）
 ChoiceReason = Literal["codex_not_allowed", "key_missing", "not_ready"]
 AccountKind = Literal["own", "own_unready", "shared", "none", "unknown"]
@@ -251,7 +251,6 @@ async def get_ai_accounts(
 
 _SECRETARY_FEATURE = "secretary_chat"
 _TRANSLATION_JOB_KEY = "translation_inbound"
-_EXTRACTION_JOB_KEY = "line_extraction"
 # 翻訳の選択肢を出す順
 _TRANSLATION_PROVIDERS = ("gemini", "codex", "openai")
 _CHANGEABLE_USES = frozenset({"translation", "secretary"})
@@ -347,12 +346,6 @@ async def _uses(db: AsyncSession, tenant_id: int, page: AiAccountsOut) -> list[A
             AiUseOut(use_key="secretary_voice", provider="google", model=None, uses_default=False,
                      account="shared", changeable=False, choices=[])
         )
-    # 在庫の解析は全社で1回なので、全社の行を読むだけ
-    extraction = await get_ai_assignment(db, _EXTRACTION_JOB_KEY)
-    uses.append(
-        AiUseOut(use_key="line_extraction", provider=extraction.provider, model=extraction.model,
-                 uses_default=True, account="shared", changeable=False, choices=[])
-    )
     return uses
 
 
