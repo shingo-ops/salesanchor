@@ -72,7 +72,7 @@
 | `key_missing` | openai で、会社の鍵が無い |
 | `not_ready` | codex でログインの状態が own・shared のどちらでもない。claude で容器の `/health` が ready でない |
 
-- 容器を待つ間は取引を開いたままにしない（commit してから待ち、`reset_tenant_context` で張り直す。ADR-072）。Claude の確かめは秘書の入口がある会社だけ、2秒まで。今スーパー管理の口にある `/health` の読み方（`super_admin_ai_jobs.py:205`）を `backend/app/services/codex_agent.py` へ移し、両方がそれを使う。
+- 容器を待つ間は取引を開いたままにしない（commit してから待ち、`reset_tenant_context` で張り直す。ADR-072）。Claude の確かめは秘書の入口がある会社だけ、2秒まで。今スーパー管理の口にある `/health` の読み方（`backend/app/routers/super_admin_ai_jobs.py:205`）を `backend/app/services/codex_agent.py` へ移し、両方がそれを使う。
 
 `PUT /integrations/ai/uses/{use_key}`（新規）: 本文 `{provider, model}`、会社の管理者だけ。成功は 204。
 
@@ -95,11 +95,11 @@
 
 ## 5. 画面
 
-- `frontend/src/pages/integrations/AiAccountsPage.tsx` の一番上のカードを、`DataTable` の表に替える。変更は `Modal` の中の `Select` と `Button`（`AiJobsSection.tsx` と同じ金型）。新しい部品・色や寸法の直書きは作らない。
+- `frontend/src/pages/integrations/AiAccountsPage.tsx` の一番上のカードを、`DataTable` の表に替える。変更は `Modal` の中の `Select` と `Button`（`frontend/src/pages/super-admin/components/AiJobsSection.tsx` と同じ金型）。新しい部品・色や寸法の直書きは作らない。
 - 列: 使い所（名前と短い説明）・今の AI（「ChatGPT・gpt-5.6-terra」の形）・使うアカウント・「変更」。変えられない行は、ボタンの代わりに理由の文。
 - 「変更」は会社の管理者にだけ出す。選べない AI は理由つきで選べなくする。違う物を選ぶと「〇〇から△△に変えます」の文を出し、押すと保存する。失敗した時は次にすることを出す（ADR-1071）。
 - `uses` が無い答え（配備の途中の古いサーバー）では、今の1行を出す。
-- 文は全部 `t()`、`ja.json` と `en.json` に同じキー。「担当」という語は会社の画面に出さない。
+- 文は全部 `t()`、`frontend/src/locales/ja.json` と `frontend/src/locales/en.json` に同じキー。「担当」という語は会社の画面に出さない。
 - 運営の表に「チャット秘書」の列を1つ足す。
 
 ## 比べて選ばなかった案

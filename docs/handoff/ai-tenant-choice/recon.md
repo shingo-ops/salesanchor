@@ -22,7 +22,7 @@
 | 秘書の声（読み上げ） | `backend/app/services/secretary_tts.py:105` | Google の読み上げに固定。担当表の外 |
 | 在庫の解析 | `backend/app/services/gemini_extraction_svc.py:257` | コードに固定（gemini-3.1-flash-lite）。担当表の `line_extraction` の行と同じ値 |
 
-ほかに、手で動かす測定の道具が2つある（`backend/tools/prompt_ab.py`・`backend/tools/reextract_v6_with_v102.py`）。会社の画面には出さない。
+ほかに、手で動かす測定の道具が2つある（`backend/app/tools/prompt_ab.py`・`backend/app/tools/reextract_v6_with_v102.py`）。会社の画面には出さない。
 
 ## 3. 保存先（正本）
 
