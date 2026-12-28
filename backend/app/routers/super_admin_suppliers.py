@@ -627,7 +627,7 @@ async def delete_routing(routing_id: int, db: AsyncSession = Depends(get_db)):
 
 # ============================================================================
 # 仕入元抽出ルール (public.suppliers.extraction_* 列)
-#   GET  /super-admin/suppliers/extraction-overview  — 全仕入元 + unit_ng数 + ルール有無
+#   GET  /super-admin/suppliers/extraction-overview  — 全仕入元 + 解析結果数 + unit_ng数 + ルール有無
 #   GET  /super-admin/suppliers/{id}/extraction-rules — ルール取得 + 最新原文
 #   PATCH /super-admin/suppliers/{id}/extraction-rules — ルール更新
 # ============================================================================
@@ -657,12 +657,12 @@ _EXTRACTION_RULE_UPDATABLE = {
     "/super-admin/suppliers/extraction-overview",
     response_model=list[SupplierExtractionOverviewItem],
     dependencies=[Depends(require_super_admin)],
-    summary="全仕入元の抽出ルール有無 + unit_ng件数一覧",
+    summary="全仕入元の抽出ルール有無 + 解析結果数・unit_ng件数一覧",
 )
 async def list_supplier_extraction_overview(
     db: AsyncSession = Depends(get_db),
 ) -> list[SupplierExtractionOverviewItem]:
-    """全仕入元（tenant_id IS NULL）の抽出ルール設定有無と unit_ng 件数を返す。"""
+    """全仕入元（tenant_id IS NULL）の抽出ルール設定有無・解析結果数・unit_ng 件数を返す。"""
     result = await db.execute(
         text(
             """
@@ -678,20 +678,23 @@ async def list_supplier_extraction_overview(
                     OR s.extraction_notes IS NOT NULL
                     OR s.extraction_state_format IS NOT NULL
                 ) AS has_extraction_rules,
-                COALESCE(ng.unit_ng_count, 0) AS unit_ng_count
+                COALESCE(c.total_items, 0) AS total_items,
+                COALESCE(c.unit_ng_count, 0) AS unit_ng_count
             FROM public.suppliers s
-            LEFT JOIN LATERAL (
-                SELECT COUNT(ar.id) AS unit_ng_count
+            LEFT JOIN (
+                SELECT
+                    sc.supplier_id,
+                    COUNT(ar.id) AS total_items,
+                    COUNT(ar.id) FILTER (WHERE ar.unit_resolved = FALSE) AS unit_ng_count
                 FROM public.supplier_channels sc
                 JOIN public.source_messages sm ON sm.supplier_channel_id = sc.id AND sm.is_active = TRUE
                 JOIN public.extraction_jobs ej ON ej.source_message_id = sm.id
                 JOIN public.extraction_items ei ON ei.extraction_job_id = ej.id
                 JOIN public.analysis_results ar ON ar.extraction_item_id = ei.id
-                WHERE sc.supplier_id = s.id
-                  AND ar.unit_resolved = FALSE
-            ) ng ON TRUE
+                GROUP BY sc.supplier_id
+            ) c ON c.supplier_id = s.id
             WHERE s.tenant_id IS NULL AND s.is_active = TRUE
-            ORDER BY ng.unit_ng_count DESC, s.name ASC
+            ORDER BY COALESCE(c.unit_ng_count, 0) DESC, s.name ASC
             """
         )
     )
@@ -701,6 +704,7 @@ async def list_supplier_extraction_overview(
             supplier_code=row["supplier_code"],
             name=row["name"],
             has_extraction_rules=bool(row["has_extraction_rules"]),
+            total_items=int(row["total_items"]),
             unit_ng_count=int(row["unit_ng_count"] or 0),
         )
         for row in result.mappings().all()

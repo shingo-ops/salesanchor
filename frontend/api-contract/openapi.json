@@ -39016,6 +39016,10 @@
             "title": "Supplier Id",
             "type": "integer"
           },
+          "total_items": {
+            "title": "Total Items",
+            "type": "integer"
+          },
           "unit_ng_count": {
             "title": "Unit Ng Count",
             "type": "integer"
@@ -39025,6 +39029,7 @@
           "supplier_id",
           "name",
           "has_extraction_rules",
+          "total_items",
           "unit_ng_count"
         ],
         "title": "SupplierExtractionOverviewItem",
@@ -74351,7 +74356,7 @@
     },
     "/api/v1/super-admin/suppliers/extraction-overview": {
       "get": {
-        "description": "全仕入元（tenant_id IS NULL）の抽出ルール設定有無と unit_ng 件数を返す。",
+        "description": "全仕入元（tenant_id IS NULL）の抽出ルール設定有無・解析結果数・unit_ng 件数を返す。",
         "operationId": "list_supplier_extraction_overview_api_v1_super_admin_suppliers_extraction_overview_get",
         "responses": {
           "200": {
@@ -74374,7 +74379,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "全仕入元の抽出ルール有無 + unit_ng件数一覧",
+        "summary": "全仕入元の抽出ルール有無 + 解析結果数・unit_ng件数一覧",
         "tags": [
           "super-admin"
         ]
