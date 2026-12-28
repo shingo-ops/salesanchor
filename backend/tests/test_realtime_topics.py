@@ -147,6 +147,11 @@ def test_own_inventory_writes_signal_own_inventory_to_the_tenant():
         ("POST", f"/api/v1/invoices/{{invoice_id}}/{action}")
         for action in ("issue", "pay", "paypal-confirm", "void")
     } | {("POST", "/api/v1/orders/{order_id}/cancel")}
+    writes |= {
+        ("PUT", "/api/v1/orders/{order_id}/items/{order_item_id}/allocations"),
+        ("POST", "/api/v1/orders/{order_id}/purchase/confirm"),
+        ("POST", "/api/v1/orders/{order_id}/purchase/unconfirm"),
+    }
     assert TOPIC_OWN_INVENTORY == "own.inventory"
     assert {k for k, v in WRITE_ROUTE_TOPICS.items() if v[0] == TOPIC_OWN_INVENTORY} == writes
     assert {WRITE_ROUTE_TOPICS[k] for k in writes} == {(TOPIC_OWN_INVENTORY, SCOPE_TENANT)}

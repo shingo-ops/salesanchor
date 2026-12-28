@@ -49,6 +49,7 @@ from app.schemas.order_purchase_detail import (
     PurchaseBySupplierResponse,
     compute_derived,
 )
+from app.services import order_flow
 from app.services.audit import record_audit_log
 from app.services.item_sources import load_supplier_name_settings
 
@@ -116,6 +117,15 @@ async def _ensure_order_exists(db: AsyncSession, order_id: int, tenant_id: int) 
         )
 
 
+# 請求書から作った注文では、請求書と割り当てから決まるので受け取らない項目
+_FROM_ALLOCATION_FIELDS = frozenset({"supplier_name", "purchase_amount", "purchase_total", "purchase_quantity"})
+
+
+async def _refuse_values_from_invoice(db: AsyncSession, order_id: int, sent: set[str]) -> None:
+    if sent & _FROM_ALLOCATION_FIELDS and await order_flow.load_invoice_order_flag(db, order_id):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="order_value_from_invoice")
+
+
 async def _fetch_purchase_row(db: AsyncSession, order_id: int, tenant_id: int) -> dict | None:
     order_purchase_details_t = tenant_table_ref(db, tenant_id, "order_purchase_details")
     res = await db.execute(
@@ -148,6 +158,7 @@ async def create_order_purchase(
 ):
     """受注に仕入情報を新規登録する。既存があれば 409。"""
     await _ensure_order_exists(db, order_id, tenant_id)
+    await _refuse_values_from_invoice(db, order_id, data.model_fields_set)
 
     existing = await _fetch_purchase_row(db, order_id, tenant_id)
     if existing:
@@ -236,6 +247,7 @@ async def update_order_purchase(
             detail="not_found:order_purchase",
         )
 
+    await _refuse_values_from_invoice(db, order_id, data.model_fields_set)
     update_data = data.model_dump(exclude_unset=True, mode="python")
     # ホワイトリスト経由でのみ列を許可（FK / id / tenant_id / *_at は変更不可）
     update_data = {k: v for k, v in update_data.items() if k in _UPDATABLE_COLUMNS}
@@ -331,6 +343,10 @@ async def update_order_purchase_status(
     body 省略時は `purchase_status='confirmed'` に切り替える（最頻ユースケース）。
     body で `status: ""` を渡された場合は確認中に戻す（取り消し用途）。
     """
+    # 請求書から作った注文の確定は /purchase/confirm だけ。詳細の行が無くても404にしない（D30）
+    if await order_flow.load_invoice_order_flag(db, order_id):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="order_use_purchase_confirm")
+
     old_row = await _fetch_purchase_row(db, order_id, tenant_id)
     if not old_row:
         raise HTTPException(
@@ -367,6 +383,40 @@ async def update_order_purchase_status(
     await db.commit()
 
     return _build_response(dict(new_row))
+
+
+def _supplier_history_source(db: AsyncSession, tenant_id: int) -> str:
+    """仕入元ごとの履歴の出どころ。請求書から作った注文は割り当て（注文と仕入元名ごとに1行）、
+    それ以外の注文は仕入情報の行。1つの注文が両方から出ないようにする。"""
+    details = tenant_table_ref(db, tenant_id, "order_purchase_details")
+    orders = tenant_table_ref(db, tenant_id, "orders")
+    items = tenant_table_ref(db, tenant_id, "order_items")
+    allocations = tenant_table_ref(db, tenant_id, "order_item_allocations")
+    return f"""
+        SELECT
+            d.id, d.order_id, o.order_number, d.purchase_date, d.transaction_no, d.supplier_name, d.supplier_url,
+            d.purchase_amount, d.purchase_quantity, d.purchase_total, d.purchase_shipping, d.purchase_status,
+            d.created_at, d.updated_at
+        FROM {details} d
+        LEFT JOIN {orders} o ON o.id = d.order_id
+        WHERE o.reservation_timing IS NULL
+        UNION ALL
+        SELECT
+            MIN(a.id), o.id, o.order_number, d.purchase_date, d.transaction_no, a.source_name, NULL,
+            CASE WHEN COUNT(a.unit_cost) = COUNT(*) AND MIN(a.unit_cost) = MAX(a.unit_cost)
+                 THEN MIN(a.unit_cost) END,
+            SUM(a.quantity),
+            CASE WHEN COUNT(a.unit_cost) = COUNT(*) THEN SUM(a.subtotal) END,
+            d.purchase_shipping,
+            CASE WHEN COUNT(a.confirmed_at) = COUNT(*) THEN 'confirmed' ELSE '' END,
+            MIN(a.created_at), MAX(a.updated_at)
+        FROM {allocations} a
+        JOIN {items} i ON i.id = a.order_item_id
+        JOIN {orders} o ON o.id = i.order_id
+        LEFT JOIN {details} d ON d.order_id = o.id
+        WHERE o.reservation_timing IS NOT NULL
+        GROUP BY o.id, o.order_number, a.source_name, d.purchase_date, d.transaction_no, d.purchase_shipping
+    """
 
 
 @router.get(
@@ -421,20 +471,16 @@ async def list_purchase_by_supplier(
             detail="supplier_names_hidden",
         )
 
-    where_parts: list[str] = []
+    where_sql = ""
     params: dict = {}
     if sanitized:
-        where_parts.append("p.supplier_name ILIKE :supplier_search ESCAPE '\\'")
+        where_sql = "WHERE p.supplier_name ILIKE :supplier_search ESCAPE '\\'"
         params["supplier_search"] = f"%{sanitized}%"
 
-    where_sql = ("WHERE " + " AND ".join(where_parts)) if where_parts else ""
-
-    # COUNT は同じ where を使う（JOIN なし）
-    order_purchase_details_t = tenant_table_ref(db, tenant_id, "order_purchase_details")
-    orders_t = tenant_table_ref(db, tenant_id, "orders")
+    source_sql = _supplier_history_source(db, tenant_id)
     count_sql = text(f"""
         SELECT COUNT(*) AS total
-        FROM {order_purchase_details_t} p
+        FROM ({source_sql}) p
         {where_sql}
     """)
     cnt_res = await db.execute(count_sql, params)
@@ -448,16 +494,14 @@ async def list_purchase_by_supplier(
 
     list_sql = text(f"""
         SELECT
-            p.id, p.order_id,
-            o.order_number AS order_number,
+            p.id, p.order_id, p.order_number,
             p.purchase_date, p.transaction_no,
             p.supplier_name, p.supplier_url,
             p.purchase_amount, p.purchase_quantity,
             p.purchase_total, p.purchase_shipping,
             p.purchase_status,
             p.created_at, p.updated_at
-        FROM {order_purchase_details_t} p
-        LEFT JOIN {orders_t} o ON o.id = p.order_id
+        FROM ({source_sql}) p
         {where_sql}
         ORDER BY p.{sort_by} {sort_dir}, p.id DESC
         LIMIT :limit OFFSET :offset

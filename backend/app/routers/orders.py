@@ -38,6 +38,8 @@ from app.cache import invalidate_dashboard_cache
 from app.database import get_db
 from app.models import User
 from app.schemas.order import (
+    OrderAllocationsResponse,
+    OrderAllocationsUpdate,
     OrderCreate,
     OrderGroupCountsResponse,
     OrderItemCreate,
@@ -654,6 +656,92 @@ async def delete_order(
     )
     await db.commit()
     await invalidate_dashboard_cache(tenant_id)
+
+
+async def _allocation_view(db: AsyncSession, tenant_id: int, order_id: int, warnings: list[dict] | None = None):
+    try:
+        view = await order_flow.load_allocation_view(db, tenant_id, order_id)
+    except order_flow.OrderFlowError as exc:
+        raise exc.as_http() from exc
+    return OrderAllocationsResponse(**view, warnings=warnings or [])
+
+
+async def _commit_stock_change(db: AsyncSession, tenant_id: int) -> None:
+    await db.commit()
+    await reset_tenant_context(db, tenant_id)  # ADR-072
+    await invalidate_dashboard_cache(tenant_id)
+
+
+@router.get("/orders/{order_id}/allocations", response_model=OrderAllocationsResponse,
+            dependencies=[Depends(require_permission("orders.view"))])
+async def get_order_allocations(
+    order_id: int,
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+    current_user: User = Depends(get_current_user),  # noqa: ARG001
+):
+    """仕入れ中の画面の読み取り（商品行ごとの仕入元・払い・見込み利益）。"""
+    return await _allocation_view(db, tenant_id, order_id)
+
+
+@router.put("/orders/{order_id}/items/{order_item_id}/allocations", response_model=OrderAllocationsResponse,
+            dependencies=[Depends(require_permission("orders.confirm_purchase"))])
+async def replace_order_allocations(
+    order_id: int,
+    order_item_id: int,
+    data: OrderAllocationsUpdate,
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+    current_user: User = Depends(get_current_user),
+):
+    """商品行の仕入元の割り当てを全部入れ替える（D5・D54）。"""
+    try:
+        await order_flow.replace_allocations(
+            db, tenant_id, order_id, order_item_id, data.allocations,
+            actor_user_id=current_user.id, audit=record_audit_log,
+        )
+    except order_flow.OrderFlowError as exc:
+        raise exc.as_http() from exc
+    await _commit_stock_change(db, tenant_id)
+    return await _allocation_view(db, tenant_id, order_id)
+
+
+@router.post("/orders/{order_id}/purchase/confirm", response_model=OrderAllocationsResponse,
+             dependencies=[Depends(require_permission("orders.confirm_purchase"))])
+async def confirm_order_purchase(
+    order_id: int,
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+    current_user: User = Depends(get_current_user),
+):
+    """仕入れを確定して発送待ちにする（D6）。"""
+    try:
+        warnings = await order_flow.confirm_purchase(
+            db, tenant_id, order_id, actor_user_id=current_user.id, audit=record_audit_log,
+        )
+    except order_flow.OrderFlowError as exc:
+        raise exc.as_http() from exc
+    await _commit_stock_change(db, tenant_id)
+    return await _allocation_view(db, tenant_id, order_id, warnings)
+
+
+@router.post("/orders/{order_id}/purchase/unconfirm", response_model=OrderAllocationsResponse,
+             dependencies=[Depends(require_permission("orders.confirm_purchase"))])
+async def unconfirm_order_purchase(
+    order_id: int,
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+    current_user: User = Depends(get_current_user),
+):
+    """発送前の仕入れの確定を取り消す。"""
+    try:
+        await order_flow.unconfirm_purchase(
+            db, tenant_id, order_id, actor_user_id=current_user.id, audit=record_audit_log,
+        )
+    except order_flow.OrderFlowError as exc:
+        raise exc.as_http() from exc
+    await _commit_stock_change(db, tenant_id)
+    return await _allocation_view(db, tenant_id, order_id)
 
 
 @router.post("/orders/{order_id}/cancel", response_model=OrderResponse,

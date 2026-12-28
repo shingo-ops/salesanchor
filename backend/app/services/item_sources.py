@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 
@@ -71,6 +71,28 @@ class ItemSourceInput(BaseModel):
         if sum(v is not None for v in (self.source_id, self.row_id, self.manual)) != 1:
             raise ValueError("exactly_one_of_source_id_row_id_manual")
         return self
+
+
+class AllocationInput(BaseModel):
+    """仕入れ中の割り当て1つの指定（便2）。id / row_id / manual のうちちょうど1つと quantity。"""
+
+    model_config = ConfigDict(extra="forbid")
+    id: int | None = Field(default=None, ge=1, description="今ある割り当てをそのまま残す（番号は変わらない）")
+    row_id: str | None = Field(default=None, min_length=1, max_length=64, description="在庫表の行の番号")
+    manual: ManualSourceInput | None = Field(default=None, description="在庫表に無い仕入元")
+    quantity: int = Field(ge=1, le=_INT_MAX, description="この仕入元から取る数")
+    unit_cost: int | None = Field(
+        default=None, ge=0, le=_INT_MAX, description="払い（円）。送った時だけ書き換える。null は空にする",
+    )
+
+    @model_validator(mode="after")
+    def _exactly_one(self):
+        if sum(v is not None for v in (self.id, self.row_id, self.manual)) != 1:
+            raise ValueError("exactly_one_of_id_row_id_manual")
+        return self
+
+    def as_source(self) -> ItemSourceInput:
+        return ItemSourceInput(source_id=self.id, row_id=self.row_id, manual=self.manual, quantity=self.quantity)
 
 
 class SourceChange(BaseModel):
@@ -336,13 +358,49 @@ def _identity(row: dict) -> tuple:
     return ("name", row["source_name"])
 
 
+def own_ids_of(inputs: Sequence[AllocationInput]) -> set[int]:
+    """指定のうち、自社在庫の行を指す番号（行の鍵を先に取るために使う）。"""
+    found = (_own_id_of(s.row_id) for s in inputs if s.row_id is not None)
+    return {own_id for own_id in found if own_id is not None}
+
+
+def resolve_allocations(
+    item: Item, inputs: list[AllocationInput], stock: Stock, *, stored: Sequence[dict],
+) -> list[dict]:
+    """仕入れ中の割り当ての入れ替えの確かめ（D33・D53・D54）。
+
+    足す・選び直す・数を増やす時だけ在庫を確かめる。自社の行の残りには、この商品行の割り当てが
+    自分で取り置いている数を足して比べる。払いは送られた時だけ書き換える。
+    """
+    held: dict[int, int] = {}
+    for row in stored:
+        if row["own_inventory_id"] is not None:
+            own_id = int(row["own_inventory_id"])
+            held[own_id] = held.get(own_id, 0) + row["reserved_qty"]
+    own = {
+        own_id: replace(row, quantity=(row.quantity or 0) + held.get(own_id, 0))
+        for own_id, row in stock.own.items()
+    }
+    resolved, _ = resolve_sources(
+        item, [s.as_source() for s in inputs], Stock(stock.feed, own, stock.suppliers),
+        stored=stored, creating=False, require_price=False,
+    )
+    if sum(r["quantity"] for r in resolved) > item.quantity:
+        raise _refuse("item_source_total_over")
+    for source, values in zip(inputs, resolved):
+        if "unit_cost" in source.model_fields_set:
+            values["unit_cost"] = source.unit_cost
+    return resolved
+
+
 def resolve_sources(
     item: Item, inputs: list[ItemSourceInput], stock: Stock, *, stored: Sequence[dict] = (), creating: bool,
+    require_price: bool = True,
 ) -> tuple[list[dict], Item]:
     """送られた仕入元を確かめ、控える値と（作る時は）商品行の単位・まとめの数を返す。1つでも外れたら例外。"""
     if not inputs:
         return [], item
-    if not item.unit_price:
+    if require_price and not item.unit_price:
         raise _refuse("item_price_required")
     if creating:
         first = next((s.row_id for s in inputs if s.row_id is not None), None)

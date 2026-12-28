@@ -20,10 +20,12 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services import item_sources
 from app.services.audit import record_audit_log
 from app.services.customer_conversion import promote_lead_if_customer
 from app.services.inventory_reservation import release_reservation, reserve_available, reserve_qty
 from app.services.inventory_sources import SOURCE_KIND_OWN
+from app.services.invoice_totals import line_amount_jpy
 from app.services.payment_dates import PAID_AT_SQL
 
 AWAITING_PAYMENT = "awaiting_payment"
@@ -93,8 +95,8 @@ async def _order_allocations(db: AsyncSession, order_id: int, *, lock: bool = Fa
     """注文の割り当て全部（番号順）。"""
     rows = (await db.execute(
         text(
-            "SELECT id, order_item_id, source_kind, own_inventory_id, quantity, reserved_qty, shipped_qty, "
-            "confirmed_at FROM order_item_allocations "
+            "SELECT id, order_item_id, source_kind, own_inventory_id, quantity, unit_cost, reserved_qty, "
+            "shipped_qty, confirmed_at FROM order_item_allocations "
             "WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id = :oid) ORDER BY id"
             + (" FOR UPDATE" if lock else "")
         ),
@@ -172,6 +174,19 @@ async def _audit(
         old_data=None if before is None else {"status": before},
         new_data={"order_number": order["order_number"], "status": after, **counts},
     )
+
+
+def is_invoice_order(order: dict) -> bool:
+    """請求書から作った注文か（`reservation_timing` を書くのはこの部品だけ。invoice_id では見分けない）。"""
+    return order["reservation_timing"] is not None
+
+
+async def load_invoice_order_flag(db: AsyncSession, order_id: int) -> bool | None:
+    """注文が請求書から作った物か。注文が無ければ None。"""
+    row = (await db.execute(
+        text("SELECT reservation_timing FROM orders WHERE id = :id"), {"id": order_id},
+    )).mappings().first()
+    return None if row is None else is_invoice_order(dict(row))
 
 
 async def load_reservation_timing(db: AsyncSession, tenant_id: int) -> str:
@@ -462,3 +477,271 @@ async def void_invoice_row(db: AsyncSession, invoice_id: int, invoice_number: st
         ),
         {"id": invoice_id, "vnum": f"[VOID]{invoice_number}", "reason": reason},
     )
+
+
+# ---------------------------------------------------------------------------
+# 仕入れ中（D4〜D6・D9・D10・D12・D13・D33・D53・D54、4-3）
+# ---------------------------------------------------------------------------
+
+# 仕入れを直せる状態。発送待ちは確定済みなので、先に確定を取り消す
+_EDITABLE = (AWAITING_PAYMENT, SOURCING)
+# 取り置くタイミングの設定（none は取り置かない）
+_RESERVING_TIMINGS = ("on_issue", "on_payment", "on_purchase")
+
+_ITEM_COLUMNS = (
+    "id, product_id, product_name, condition, unit, bundle_size, quantity, unit_price"
+)
+_ALLOCATION_VIEW = (
+    "id, order_item_id, source_kind, supplier_id, own_inventory_id, source_name, quantity, unit_cost, subtotal, "
+    "unit, bundle_size, feed_row_id, feed_posted_at, reserved_qty, shipped_qty, confirmed_at, sort_order"
+)
+
+
+async def _available(db: AsyncSession, tenant_id: int, own_id: int) -> int:
+    row = (await db.execute(
+        text("SELECT physical_qty, reserved_qty FROM own_inventory WHERE id = :id AND tenant_id = :tid"),
+        {"id": own_id, "tid": tenant_id},
+    )).first()
+    return 0 if row is None else row[0] - row[1]
+
+
+async def _reserve_all(db: AsyncSession, tenant_id: int, own_id: int, qty: int, product_name: str) -> None:
+    """全部取れなければ断る。"""
+    available = await _available(db, tenant_id, own_id)
+    if qty > available:
+        raise _stock_short(product_name, qty, max(0, available))
+    await reserve_qty(db, own_id, qty, tenant_id)
+
+
+async def replace_allocations(
+    db: AsyncSession, tenant_id: int, order_id: int, order_item_id: int, inputs: list,
+    *, actor_user_id: int | None, audit: Audit = record_audit_log,
+) -> None:
+    """商品行の割り当てを全部入れ替え、取り置きを 4-3 の表のとおりに増減する。inputs は AllocationInput。"""
+    order = await _lock_order(db, order_id)
+    if not is_invoice_order(order):
+        raise OrderFlowError("order_status_not_allowed")
+    if order["status"] == AWAITING_SHIPPING:
+        raise OrderFlowError("order_allocation_confirmed")
+    if order["status"] not in _EDITABLE:
+        raise OrderFlowError("order_status_not_allowed")
+    item = (await db.execute(
+        text(f"SELECT {_ITEM_COLUMNS} FROM order_items WHERE id = :id AND order_id = :oid"),
+        {"id": order_item_id, "oid": order_id},
+    )).mappings().first()
+    if item is None:
+        raise OrderFlowError("not_found:order_item", 404)
+
+    select = f"SELECT {_ALLOCATION_VIEW} FROM order_item_allocations WHERE order_item_id = :iid ORDER BY sort_order, id"
+    before = (await db.execute(text(select), {"iid": order_item_id})).mappings().all()
+    own_ids = {int(a["own_inventory_id"]) for a in before if a["own_inventory_id"] is not None}
+    await _lock_own_rows(db, tenant_id, sorted(own_ids | item_sources.own_ids_of(inputs)))
+    stored = [dict(r) for r in (await db.execute(text(select + " FOR UPDATE"), {"iid": order_item_id})).mappings().all()]
+    if any(a["confirmed_at"] is not None for a in stored):
+        raise OrderFlowError("order_allocation_confirmed")
+
+    sources = [s.as_source() for s in inputs]
+    stock = await item_sources.Stock.load(db, tenant_id, inputs=sources, stored=stored)
+    resolved = item_sources.resolve_allocations(
+        item_sources.Item(
+            item["product_id"], item["condition"], item["unit"], item["bundle_size"],
+            item["quantity"], item["unit_price"],
+        ),
+        inputs, stock, stored=stored,
+    )
+
+    stored_by_id = {a["id"]: a for a in stored}
+    kept_ids = {r["id"] for r in resolved if "id" in r}
+    # 戻すのを先に行う（同じ要求の中で、空いた分を別の行が取れるように）
+    for a in stored:
+        if a["id"] not in kept_ids:
+            if a["reserved_qty"] > 0:
+                await release_reservation(db, int(a["own_inventory_id"]), a["reserved_qty"], tenant_id)
+            await db.execute(text("DELETE FROM order_item_allocations WHERE id = :id"), {"id": a["id"]})
+
+    grows: list[tuple[int, int, int, int]] = []  # (割り当て, 自社在庫, 今の取り置き, 増えた数)
+    for index, values in enumerate(resolved):
+        old = stored_by_id.get(values.get("id"))
+        if old is None:
+            allocation_id = (await db.execute(
+                text(
+                    f"INSERT INTO order_item_allocations (order_item_id, {_ALLOCATION_COPY}) VALUES "
+                    "(:order_item_id, :source_kind, :supplier_id, :own_inventory_id, :source_name, :quantity, "
+                    ":unit_cost, :feed_row_id, :feed_posted_at, :unit, :bundle_size, :sort_order) RETURNING id"
+                ),
+                {**values, "order_item_id": order_item_id, "sort_order": index},
+            )).scalar_one()
+            reserved, increase = 0, values["quantity"]
+        else:
+            allocation_id = old["id"]
+            # 戻す数は、減った数ではなく、取り置いている数 a から決める: max(0, a − 新しい数)
+            release = max(0, old["reserved_qty"] - values["quantity"])
+            if release:
+                await release_reservation(db, int(old["own_inventory_id"]), release, tenant_id)
+            reserved = old["reserved_qty"] - release
+            increase = max(0, values["quantity"] - old["quantity"])
+            await db.execute(
+                text(
+                    "UPDATE order_item_allocations SET quantity = :q, unit_cost = :cost, reserved_qty = :r, "
+                    "sort_order = :s, updated_at = NOW() WHERE id = :id"
+                ),
+                {"q": values["quantity"], "cost": values["unit_cost"], "r": reserved, "s": index, "id": allocation_id},
+            )
+        if values["source_kind"] == SOURCE_KIND_OWN and increase:
+            grows.append((allocation_id, int(values["own_inventory_id"]), reserved, increase))
+
+    for allocation_id, own_id, reserved, increase in grows:
+        got = 0
+        if order["reservation_timing"] == "on_issue":
+            await _reserve_all(db, tenant_id, own_id, increase, item["product_name"])
+            got = increase
+        elif order["reservation_timing"] == "on_payment" and order["paid_at"] is not None:
+            got = await reserve_available(db, own_id, increase, tenant_id)
+        if got:
+            await _set_reserved(db, allocation_id, reserved + got)
+
+    await _audit(
+        audit, db, tenant_id, actor_user_id, "allocations", order, before=order["status"], after=order["status"],
+        order_item_id=order_item_id, allocations=len(resolved),
+    )
+
+
+async def confirm_purchase(
+    db: AsyncSession, tenant_id: int, order_id: int, *, actor_user_id: int | None, audit: Audit = record_audit_log,
+) -> list[dict]:
+    """仕入れを確定して発送待ちにする（D6）。返すのは、取り置かない設定で残りが足りない商品の注意。"""
+    order = await _lock_order(db, order_id)
+    if not is_invoice_order(order) or order["status"] != SOURCING:
+        raise OrderFlowError("order_status_not_allowed")
+    allocations = await _lock_order_stock(db, tenant_id, order_id)
+    items = (await db.execute(
+        text("SELECT id, product_name, quantity FROM order_items WHERE order_id = :oid ORDER BY sort_order, id"),
+        {"oid": order_id},
+    )).mappings().all()
+    totals: dict[int, int] = {}
+    for a in allocations:
+        totals[a["order_item_id"]] = totals.get(a["order_item_id"], 0) + a["quantity"]
+    if not allocations or any(totals.get(i["id"], 0) != i["quantity"] for i in items):
+        raise OrderFlowError("order_allocation_qty_mismatch")
+    if any(a["unit_cost"] is None for a in allocations):
+        raise OrderFlowError("order_allocation_cost_missing")
+
+    names = {i["id"]: i["product_name"] for i in items}
+    short: dict[str, int] = {}
+    left: dict[int, int] = {}
+    for a in allocations:
+        if a["source_kind"] != SOURCE_KIND_OWN:
+            continue
+        own_id, need = int(a["own_inventory_id"]), a["quantity"] - a["reserved_qty"]
+        name = names[a["order_item_id"]]
+        if order["reservation_timing"] in _RESERVING_TIMINGS:
+            if need > 0:
+                await _reserve_all(db, tenant_id, own_id, need, name)
+                await _set_reserved(db, a["id"], a["quantity"])
+        else:
+            if own_id not in left:
+                left[own_id] = max(0, await _available(db, tenant_id, own_id))
+            used = min(need, left[own_id])
+            left[own_id] -= used
+            if need > used:
+                short[name] = short.get(name, 0) + need - used
+
+    clause, params = _in_clause("a", [a["id"] for a in allocations])
+    await db.execute(
+        text(
+            "UPDATE order_item_allocations SET confirmed_at = NOW(), confirmed_by = :user, updated_at = NOW() "
+            f"WHERE id IN ({clause})"
+        ),
+        {"user": actor_user_id, **params},
+    )
+    await _change_status(db, order_id, SOURCING, AWAITING_SHIPPING)
+    await _audit(
+        audit, db, tenant_id, actor_user_id, "purchase_confirm", order, before=SOURCING, after=AWAITING_SHIPPING,
+        allocations=len(allocations),
+    )
+    return [{"product_name": name, "short_qty": qty} for name, qty in short.items()]
+
+
+async def unconfirm_purchase(
+    db: AsyncSession, tenant_id: int, order_id: int, *, actor_user_id: int | None, audit: Audit = record_audit_log,
+) -> None:
+    """発送前の確定を取り消す。取り置きを戻すのは、仕入れ確定の時に取る設定の会社だけ。"""
+    order = await _lock_order(db, order_id)
+    if not is_invoice_order(order) or order["status"] != AWAITING_SHIPPING:
+        raise OrderFlowError("order_status_not_allowed")
+    allocations = await _lock_order_stock(db, tenant_id, order_id)
+    released = 0
+    if order["reservation_timing"] == "on_purchase":
+        released = await _release_all(db, tenant_id, allocations)
+    await db.execute(
+        text(
+            "UPDATE order_item_allocations SET confirmed_at = NULL, confirmed_by = NULL, updated_at = NOW() "
+            "WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id = :oid)"
+        ),
+        {"oid": order_id},
+    )
+    await _change_status(db, order_id, AWAITING_SHIPPING, SOURCING)
+    await _audit(
+        audit, db, tenant_id, actor_user_id, "purchase_unconfirm", order, before=AWAITING_SHIPPING, after=SOURCING,
+        released=released,
+    )
+
+
+async def load_allocation_view(db: AsyncSession, tenant_id: int, order_id: int) -> dict:
+    """商品行ごとの請求・仕入元・払い・見込み利益（保存しない。毎回計算する）。"""
+    order = (await db.execute(
+        text("SELECT id, status, invoice_id, currency, reservation_timing FROM orders WHERE id = :id"),
+        {"id": order_id},
+    )).mappings().first()
+    if order is None:
+        raise OrderFlowError("not_found:order", 404)
+    currency, rate = order["currency"] or "JPY", None
+    if order["invoice_id"] is not None:
+        invoice = (await db.execute(
+            text("SELECT currency, exchange_rate_jpy FROM invoices WHERE id = :id"), {"id": order["invoice_id"]},
+        )).mappings().first()
+        if invoice is not None:
+            currency, rate = invoice["currency"], invoice["exchange_rate_jpy"]
+
+    items = (await db.execute(
+        text(f"SELECT {_ITEM_COLUMNS} FROM order_items WHERE order_id = :oid ORDER BY sort_order, id"),
+        {"oid": order_id},
+    )).mappings().all()
+    rows = [dict(r) for r in (await db.execute(
+        text(
+            f"SELECT {_ALLOCATION_VIEW} FROM order_item_allocations "
+            "WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id = :oid) ORDER BY sort_order, id"
+        ),
+        {"oid": order_id},
+    )).mappings().all()]
+    # 不足を出すのは、取り置く設定で、まだ出していない注文だけ
+    short_applies = order["reservation_timing"] in _RESERVING_TIMINGS and order["status"] not in (COMPLETED, CANCELLED)
+    show_names = (await item_sources.load_supplier_name_settings(db, tenant_id))[1]
+
+    result = []
+    for item in items:
+        allocations = []
+        for a in (r for r in rows if r["order_item_id"] == item["id"]):
+            short = 0
+            if short_applies and a["source_kind"] == SOURCE_KIND_OWN and a["shipped_qty"] == 0:
+                available = max(0, await _available(db, tenant_id, int(a["own_inventory_id"])))
+                short = max(0, a["quantity"] - a["reserved_qty"] - available)
+            row = {**a, "short_qty": short}
+            if a["feed_row_id"] is not None:
+                row["feed_row_id"] = str(a["feed_row_id"])
+            if not show_names:
+                row.update(source_name=None, supplier_id=None, own_inventory_id=None, feed_row_id=None)
+            allocations.append(row)
+        billed = line_amount_jpy(item["quantity"], item["unit_price"], currency, rate)
+        subtotals = [a["subtotal"] for a in allocations]
+        cost = None if not subtotals or any(v is None for v in subtotals) else sum(subtotals)
+        result.append({
+            "order_item_id": item["id"],
+            **{k: item[k] for k in (
+                "product_id", "product_name", "condition", "unit", "bundle_size", "quantity", "unit_price",
+            )},
+            "currency": currency, "exchange_rate": rate, "billed_jpy": billed, "allocations": allocations,
+            "cost_jpy": cost, "profit_jpy": None if billed is None or cost is None else billed - cost,
+            "allocated_qty": sum(a["quantity"] for a in allocations),
+        })
+    return {"order_id": order_id, "status": order["status"], "items": result}

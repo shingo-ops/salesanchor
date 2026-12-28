@@ -24,7 +24,9 @@ from datetime import datetime
 from decimal import Decimal
 from enum import Enum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.services.item_sources import MAX_SOURCES_PER_ITEM, AllocationInput
 
 
 class OrderStatus(str, Enum):
@@ -171,6 +173,63 @@ class OrderPaidStatusUpdate(BaseModel):
     NOW() / NULL に切り替える。将来は発注書送付フローと連動予定（現状は手動フラグ）。
     """
     paid: bool = Field(default=True, description="true=支払済にする / false=未払いに戻す")
+
+
+class OrderAllocationResponse(BaseModel):
+    """仕入れ中の割り当て1つ。名前を隠す会社では名前と番号が null。"""
+    id: int
+    source_kind: str
+    supplier_id: int | None
+    own_inventory_id: int | None
+    source_name: str | None
+    quantity: int
+    unit_cost: int | None
+    subtotal: int | None
+    unit: str | None
+    bundle_size: int | None
+    feed_row_id: str | None
+    feed_posted_at: datetime | None
+    reserved_qty: int
+    shipped_qty: int
+    confirmed_at: datetime | None
+    short_qty: int
+
+
+class OrderAllocationItemResponse(BaseModel):
+    """商品行ごとの請求・仕入元・払い・見込み利益。"""
+    order_item_id: int
+    product_id: int | None
+    product_name: str
+    condition: str | None
+    unit: str | None
+    bundle_size: int | None
+    quantity: int
+    unit_price: Decimal
+    currency: str
+    exchange_rate: Decimal | None
+    billed_jpy: int | None
+    allocations: list[OrderAllocationResponse]
+    cost_jpy: int | None
+    profit_jpy: int | None
+    allocated_qty: int
+
+
+class OrderAllocationWarning(BaseModel):
+    product_name: str
+    short_qty: int
+
+
+class OrderAllocationsResponse(BaseModel):
+    order_id: int
+    status: str
+    items: list[OrderAllocationItemResponse]
+    warnings: list[OrderAllocationWarning] = Field(default_factory=list)
+
+
+class OrderAllocationsUpdate(BaseModel):
+    """商品行の割り当てを全部入れ替える。残す行は id で送る。"""
+    model_config = ConfigDict(extra="forbid")
+    allocations: list[AllocationInput] = Field(max_length=MAX_SOURCES_PER_ITEM)
 
 
 class OrderGroupCountsResponse(BaseModel):

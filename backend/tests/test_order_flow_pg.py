@@ -17,12 +17,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.auth.dependencies import reset_tenant_context, set_tenant_context
 from app.services import order_flow
 from app.services.tenant import create_tenant_schema
-from tests.test_item_candidates_pg import ADMIN_PERMS, TID, _company, _scalar, _sql, client, own
+from tests.test_item_candidates_pg import ADMIN_PERMS, OTHER, TID, _company, _scalar, _sql, client, feed, own
 from tests.test_item_candidates_pg import ids as ids  # noqa: F401  fixture
 from tests.test_item_candidates_pg import pg as pg  # noqa: F401  fixture
 from tests.test_item_candidates_pg import v102 as v102  # noqa: F401  fixture
 from tests.test_item_candidates_pg import world as world  # noqa: F401  fixture
 from tests.test_item_sources_pg import _item
+from tests.test_tcg_work_matching_integration import SCHEMA
 
 pytestmark = pytest.mark.skipif(os.getenv("GITHUB_ACTIONS") != "true", reason="Disposable CI PostgreSQL service required")
 
@@ -440,3 +441,444 @@ def test_g_pay_and_void_at_once_keep_invoice_and_order_together(env):
         held = allocations(env, order["id"])[0][3]
         assert held == (1 if invoice == "paid" else 0)
         assert_no_drift(env)
+
+
+# ---------------------------------------------------------------------------
+# 仕入れ中の道具
+# ---------------------------------------------------------------------------
+
+
+def view(env, order_id: int, **kw) -> dict:
+    return api(env, "GET", f"/orders/{order_id}/allocations", **kw)
+
+
+def put(env, order_id: int, order_item_id: int, sources: list, **kw):
+    return api(env, "PUT", f"/orders/{order_id}/items/{order_item_id}/allocations", {"allocations": sources}, **kw)
+
+
+def confirm(env, order_id: int, **kw):
+    return api(env, "POST", f"/orders/{order_id}/purchase/confirm", **kw)
+
+
+def unconfirm(env, order_id: int, **kw):
+    return api(env, "POST", f"/orders/{order_id}/purchase/unconfirm", **kw)
+
+
+def manual(quantity: int, cost: int | None = 800, name: str = "架空の相手") -> dict:
+    return {"manual": {"source_name": name, "unit_cost": cost}, "quantity": quantity}
+
+
+def item_and_allocations(env, order_id: int, index: int = 0) -> tuple[int, list[dict]]:
+    item = view(env, order_id)["items"][index]
+    return item["order_item_id"], item["allocations"]
+
+
+def snapshot(env, order_id: int) -> tuple:
+    """断られた後に何も変わっていないことを見るための控え。"""
+    return (
+        _sql(env, f"SELECT status, paid_at, shipped_at FROM {S}.orders WHERE id = %s", (order_id,)),
+        _sql(
+            env,
+            f"SELECT a.id, a.quantity, a.unit_cost, a.reserved_qty, a.shipped_qty, a.confirmed_at "
+            f"FROM {S}.order_item_allocations a JOIN {S}.order_items i ON i.id = a.order_item_id "
+            "WHERE i.order_id = %s ORDER BY a.id",
+            (order_id,),
+        ),
+        _sql(env, f"SELECT id, physical_qty, reserved_qty FROM {S}.own_inventory ORDER BY id"),
+    )
+
+
+# ---------------------------------------------------------------------------
+# (d) K5: 4-3 の表（確定前の数の増減・確定・確定の取り消し）
+# ---------------------------------------------------------------------------
+
+# 設定ごとの取り置きの数: (発行, 入金前に4へ増やす, 入金, 5へ増やす, 3へ減らす, 確定, 確定の取り消し)
+_CELLS = {
+    "on_issue": (2, 4, 4, 5, 3, 3, 3),
+    "on_payment": (0, 0, 4, 5, 3, 3, 3),
+    "on_purchase": (0, 0, 0, 0, 0, 3, 0),
+    "none": (0, 0, 0, 0, 0, 0, 0),
+}
+
+
+@pytest.mark.parametrize("timing", TIMINGS)
+def test_d_every_cell_of_change_confirm_and_unconfirm(env, timing):
+    set_timing(env, timing)
+    own_id = manual_own(env, env.ids.p1, physical=10, manual=1)
+    doc = issued(env, [_item(env, env.ids.p1, [{"row_id": f"own-{own_id}", "quantity": 2}], quantity=5, price=2000)])
+    order_id = order_of(env, doc["id"])["id"]
+    item_id, (first,) = item_and_allocations(env, order_id)
+
+    def expect(reserved: int, quantity: int) -> None:
+        assert stock(env, own_id) == (10, 1 + reserved)
+        assert allocations(env, order_id)[0] == ("A_own", own_id, quantity, reserved, 0)
+
+    def change(quantity: int, *extra: dict) -> None:
+        put(env, order_id, item_id, [{"id": first["id"], "quantity": quantity}, *extra])
+
+    cells = _CELLS[timing]
+    expect(cells[0], 2)
+    change(4)
+    expect(cells[1], 4)
+    pay(env, doc["id"])
+    expect(cells[2], 4)
+    change(5)
+    expect(cells[3], 5)
+    change(3)
+    expect(cells[4], 3)
+    change(3, manual(2))
+    expect(cells[4], 3)
+    confirm(env, order_id)
+    expect(cells[5], 3)
+    assert order_of(env, doc["id"])["status"] == "awaiting_shipping"
+    assert put(env, order_id, item_id, [manual(5)], status=409)["detail"] == "order_allocation_confirmed"
+    unconfirm(env, order_id)
+    expect(cells[6], 3)
+    assert order_of(env, doc["id"])["status"] == "sourcing"
+    assert all(a["confirmed_at"] is None for a in item_and_allocations(env, order_id)[1])
+    # 残した行の番号は変わらない。自社を外すと、取り置いている分が全部戻る
+    assert item_and_allocations(env, order_id)[1][0]["id"] == first["id"]
+    put(env, order_id, item_id, [manual(5)])
+    assert stock(env, own_id) == (10, 1)
+
+
+@pytest.mark.parametrize("timing", TIMINGS)
+def test_d_adding_own_stock_after_payment(env, timing):
+    set_timing(env, timing)
+    own_id = manual_own(env, env.ids.p1, physical=10, manual=1)
+    doc = issued(env, [_item(env, env.ids.p1, [manual(1)], quantity=4, price=2000)])
+    order_id = order_of(env, doc["id"])["id"]
+    item_id, (first,) = item_and_allocations(env, order_id)
+    keep = {"id": first["id"], "quantity": 1}
+    added = {"row_id": f"own-{own_id}", "quantity": 3}
+    pay(env, doc["id"])
+    put(env, order_id, item_id, [keep, added])
+    reserved = 3 if timing in ("on_issue", "on_payment") else 0
+    assert stock(env, own_id) == (10, 1 + reserved)
+    put(env, order_id, item_id, [keep])
+    assert stock(env, own_id) == (10, 1)
+
+
+def test_d_payment_setting_adds_before_payment_without_reserving(env):
+    set_timing(env, "on_payment")
+    own_id = manual_own(env, env.ids.p1, physical=10)
+    doc = issued(env, [_item(env, env.ids.p1, [], quantity=3, price=2000)])
+    order_id = order_of(env, doc["id"])["id"]
+    item_id, _ = item_and_allocations(env, order_id)
+    put(env, order_id, item_id, [{"row_id": f"own-{own_id}", "quantity": 3}])
+    assert stock(env, own_id) == (10, 0)
+    pay(env, doc["id"])
+    assert stock(env, own_id) == (10, 3)
+
+
+def test_d_confirm_is_refused_when_own_stock_cannot_cover(env):
+    set_timing(env, "on_purchase")
+    own_id = manual_own(env, env.ids.p1, physical=5)
+    doc = issued(env, [own_item(env, env.ids.p1, own_id, 3)])
+    pay(env, doc["id"])
+    order_id = order_of(env, doc["id"])["id"]
+    _sql(env, f"UPDATE {S}.own_inventory SET physical_qty = 2 WHERE id = %s", (own_id,))
+    before = snapshot(env, order_id)
+    assert confirm(env, order_id, status=409)["detail"]["code"] == "order_stock_short"
+    assert snapshot(env, order_id) == before
+    assert view(env, order_id)["items"][0]["allocations"][0]["short_qty"] == 1
+
+
+def test_d_no_reserving_setting_confirms_with_a_warning(env):
+    set_timing(env, "none")
+    own_id = manual_own(env, env.ids.p1, physical=5)
+    doc = issued(env, [own_item(env, env.ids.p1, own_id, 3)])
+    pay(env, doc["id"])
+    order_id = order_of(env, doc["id"])["id"]
+    _sql(env, f"UPDATE {S}.own_inventory SET physical_qty = 1 WHERE id = %s", (own_id,))
+    answer = confirm(env, order_id)
+    assert answer["warnings"] == [{"product_name": "架空の商品", "short_qty": 2}]
+    assert answer["status"] == "awaiting_shipping" and stock(env, own_id) == (1, 0)
+
+
+# ---------------------------------------------------------------------------
+# (e) 戻す数は、減った数ではなく、取り置いている数から決める
+# ---------------------------------------------------------------------------
+
+
+def test_e_release_is_decided_by_the_held_number(env):
+    set_timing(env, "on_payment")
+    own_id = manual_own(env, env.ids.p1, physical=5)
+    doc = issued(env, [own_item(env, env.ids.p1, own_id, 5)])
+    order_id = order_of(env, doc["id"])["id"]
+    # ほかの注文の取り置き3（手での分として数える）
+    _sql(env, f"UPDATE {S}.own_inventory SET reserved_qty = 3 WHERE id = %s", (own_id,))
+    env.manual[own_id] = 3
+    pay(env, doc["id"])
+    item_id, (first,) = item_and_allocations(env, order_id)
+    assert stock(env, own_id) == (5, 5) and first["reserved_qty"] == 2
+    for quantity, reserved in ((4, 5), (2, 5), (1, 4)):
+        put(env, order_id, item_id, [{"id": first["id"], "quantity": quantity}])
+        assert stock(env, own_id) == (5, reserved), quantity
+
+
+def test_e_paid_order_without_reservation_can_shrink_and_be_confirmed(env):
+    own_id = manual_own(env, env.ids.p1, physical=5, manual=2)
+    made = paid_invoice_without_order(env, [own_item(env, env.ids.p1, own_id, 3)])
+    item_id, (first,) = item_and_allocations(env, made.order_id)
+    put(env, made.order_id, item_id, [{"id": first["id"], "quantity": 2}])
+    assert stock(env, own_id) == (5, 2)
+    put(env, made.order_id, item_id, [{"id": first["id"], "quantity": 2}, manual(1)])
+    confirm(env, made.order_id)
+    assert stock(env, own_id) == (5, 4)
+    assert order_of(env, made.invoice_id)["status"] == "awaiting_shipping"
+
+
+# ---------------------------------------------------------------------------
+# (h) K8: 請求・払い・見込み利益
+# ---------------------------------------------------------------------------
+
+
+def test_h_profit_in_yen_black_red_zero_and_empty(env):
+    doc = issued(env, [_item(env, env.ids.p1, [manual(3, 1000)], quantity=3, price=2000)])
+    order_id = order_of(env, doc["id"])["id"]
+    item_id, (first,) = item_and_allocations(env, order_id)
+    for cost, total, profit in ((1000, 3000, 3000), (2500, 7500, -1500), (2000, 6000, 0), (0, 0, 6000),
+                                (None, None, None)):
+        item = put(env, order_id, item_id, [{"id": first["id"], "quantity": 3, "unit_cost": cost}])["items"][0]
+        assert (item["billed_jpy"], item["cost_jpy"], item["profit_jpy"]) == (6000, total, profit), cost
+        assert item["allocations"][0]["subtotal"] == total and item["allocated_qty"] == 3
+    # 割り当てが無い時は払いも利益も出さない
+    item = put(env, order_id, item_id, [])["items"][0]
+    assert (item["billed_jpy"], item["cost_jpy"], item["profit_jpy"], item["allocated_qty"]) == (6000, None, None, 0)
+
+
+def test_h_foreign_currency_uses_the_rate_of_the_issue_day(env):
+    rate = "INSERT INTO public.app_fx_rate_history (currency, rate_jpy, fetched_at) VALUES ('USD', %s, NOW())"
+    _sql(env, rate, (151.37,))
+    doc = issued(env, [_item(env, env.ids.p1, [manual(3, 2000)], quantity=3, price=19.99)], currency="USD")
+    order_id = order_of(env, doc["id"])["id"]
+    _sql(env, rate, (99,))  # 後の為替は使わない
+    item = view(env, order_id)["items"][0]
+    assert item["currency"] == "USD" and float(item["exchange_rate"]) == 151.37
+    assert (item["billed_jpy"], item["cost_jpy"], item["profit_jpy"]) == (9077, 6000, 3077)
+    _sql(env, f"UPDATE {S}.invoices SET exchange_rate_jpy = NULL WHERE id = %s", (doc["id"],))
+    item = view(env, order_id)["items"][0]
+    assert (item["billed_jpy"], item["cost_jpy"], item["profit_jpy"]) == (None, 6000, None)
+
+
+# ---------------------------------------------------------------------------
+# (i) K9: 確定できない時は、行が変わらない
+# ---------------------------------------------------------------------------
+
+
+def test_i_confirm_is_refused_and_nothing_changes(env):
+    own_id = manual_own(env, env.ids.p1, physical=5)
+    doc = issued(env, [_item(env, env.ids.p1, [{"row_id": f"own-{own_id}", "quantity": 2}], quantity=3, price=2000)])
+    order_id = order_of(env, doc["id"])["id"]
+    item_id, (first,) = item_and_allocations(env, order_id)
+    keep = {"id": first["id"], "quantity": 2}
+
+    def refused(code: str) -> None:
+        before = snapshot(env, order_id)
+        assert confirm(env, order_id, status=409)["detail"] == code
+        assert snapshot(env, order_id) == before
+
+    refused("order_status_not_allowed")  # 支払い待ち
+    pay(env, doc["id"])
+    refused("order_allocation_qty_mismatch")
+    put(env, order_id, item_id, [keep, manual(1, None)])
+    refused("order_allocation_cost_missing")
+    before = snapshot(env, order_id)
+    over = put(env, order_id, item_id, [keep, manual(2)], status=409)
+    assert over["detail"] == "item_source_total_over" and snapshot(env, order_id) == before
+    _sql(env, f"UPDATE {S}.orders SET status = 'trouble', trouble_reason = '架空' WHERE id = %s", (order_id,))
+    refused("order_status_not_allowed")
+    assert put(env, order_id, item_id, [keep], status=409)["detail"] == "order_status_not_allowed"
+    assert unconfirm(env, order_id, status=409)["detail"] == "order_status_not_allowed"
+
+
+def test_i_manual_order_is_not_handled_by_purchasing(env):
+    order_id = _scalar(
+        env,
+        f"INSERT INTO {S}.orders (tenant_id, company_id, contact_id, order_number, status) "
+        "VALUES (%s,%s,%s,'MANUAL-1','sourcing') RETURNING id",
+        (TID, env.company, env.contact),
+    )
+    assert view(env, order_id)["items"] == []
+    assert confirm(env, order_id, status=409)["detail"] == "order_status_not_allowed"
+
+
+# ---------------------------------------------------------------------------
+# (j) K10: 請求書の控えは、仕入れで変えても変わらない
+# ---------------------------------------------------------------------------
+
+
+def test_j_invoice_record_stays_when_the_supplier_is_changed(env):
+    first_row = feed(env, env.ids.p1, supplier="甲の架空提供者", price=1000, qty=5, note="a")
+    second_row = feed(env, env.ids.p1, supplier="乙の架空提供者", price=1100, qty=5, note="b")
+    doc = issued(env, [_item(env, env.ids.p1, [{"row_id": first_row.row_id, "quantity": 2}], quantity=2, price=2000)])
+    record = f"SELECT source_name, quantity, unit_cost, feed_row_id::text FROM {S}.invoice_item_sources ORDER BY id"
+    before = _sql(env, record)
+    order_id = order_of(env, doc["id"])["id"]
+    item_id, _ = item_and_allocations(env, order_id)
+    put(env, order_id, item_id, [{"row_id": second_row.row_id, "quantity": 2}])
+    pay(env, doc["id"])
+    confirm(env, order_id)
+    assert _sql(env, record) == before and before[0][:3] == ("甲の架空提供者", 2, 1000)
+    (chosen,) = item_and_allocations(env, order_id)[1]
+    assert (chosen["source_name"], chosen["unit_cost"], chosen["feed_row_id"]) == (
+        "乙の架空提供者", 1100, second_row.row_id)
+    assert chosen["confirmed_at"] is not None
+
+
+# ---------------------------------------------------------------------------
+# (k) D53・D54
+# ---------------------------------------------------------------------------
+
+
+def _refused_put(env, order_id: int, item_id: int, source: dict, code: str) -> None:
+    before = snapshot(env, order_id)
+    assert put(env, order_id, item_id, [source], status=409)["detail"] == code
+    assert snapshot(env, order_id) == before
+
+
+def test_k_pack_row_refuses_a_forty_pack_set_and_box_rows_combine(env):
+    packs = feed(env, env.ids.p1, supplier="甲の架空提供者", unit="Pack", qty=5)
+    bundled = feed(env, env.ids.p1, supplier="乙の架空提供者", unit="Pack", bundle=40, qty=5)
+    doc = issued(env, [_item(env, env.ids.p1, [{"row_id": packs.row_id, "quantity": 1}], quantity=3, price=2000)])
+    order_id = order_of(env, doc["id"])["id"]
+    item_id, _ = item_and_allocations(env, order_id)
+    _refused_put(env, order_id, item_id, {"row_id": bundled.row_id, "quantity": 1}, "item_source_unit_mismatch")
+
+    box = feed(env, env.ids.p1, supplier="丙の架空提供者", unit="Box", qty=5)
+    own_id = manual_own(env, env.ids.p1, physical=5, unit="Box")
+    doc = issued(env, [_item(env, env.ids.p1, [{"row_id": box.row_id, "quantity": 1}], quantity=3, price=2000)])
+    order_id = order_of(env, doc["id"])["id"]
+    item_id, (first,) = item_and_allocations(env, order_id)
+    put(env, order_id, item_id, [{"id": first["id"], "quantity": 1}, {"row_id": f"own-{own_id}", "quantity": 2}])
+    assert stock(env, own_id) == (5, 2)
+
+
+@pytest.mark.parametrize("starts_with_source", [True, False])
+def test_k_forty_pack_item_takes_only_forty_pack_sources(env, starts_with_source):
+    bundled = feed(env, env.ids.p1, supplier="甲の架空提供者", unit="Pack", bundle=40, qty=5)
+    loose = feed(env, env.ids.p1, supplier="乙の架空提供者", unit="Pack", qty=5, note="loose")
+    loose_own = manual_own(env, env.ids.p1, physical=5)
+    set_own = manual_own(env, env.ids.p1, physical=5, bundle=40)
+    sources = [{"row_id": bundled.row_id, "quantity": 2}] if starts_with_source else []
+    doc = issued(env, [_item(env, env.ids.p1, sources, quantity=2, price=50000, bundle_size=40)])
+    order_id = order_of(env, doc["id"])["id"]
+    item_id, _ = item_and_allocations(env, order_id)
+    put(env, order_id, item_id, [])
+    for row_id in (loose.row_id, f"own-{loose_own}"):
+        _refused_put(env, order_id, item_id, {"row_id": row_id, "quantity": 1}, "item_source_unit_mismatch")
+    put(env, order_id, item_id, [{"row_id": f"own-{set_own}", "quantity": 2}])
+    assert stock(env, set_own) == (5, 2) and stock(env, loose_own) == (5, 0)
+
+
+def test_k_an_unchanged_row_is_confirmed_after_the_post_is_gone(env):
+    row = feed(env, env.ids.p1, supplier="甲の架空提供者", qty=5)
+    doc = issued(env, [_item(env, env.ids.p1, [{"row_id": row.row_id, "quantity": 2}], quantity=3, price=2000)])
+    pay(env, doc["id"])
+    order_id = order_of(env, doc["id"])["id"]
+    item_id, (first,) = item_and_allocations(env, order_id)
+    _sql(env, f"UPDATE {SCHEMA}.analysis_results SET is_current = FALSE WHERE id = %s", (row.row_id,))
+    # 数を増やすのは確かめ直すので断る。減らす・払いを直すのは通る
+    _refused_put(env, order_id, item_id, {"id": first["id"], "quantity": 3}, "item_source_row_gone")
+    put(env, order_id, item_id, [{"id": first["id"], "quantity": 1, "unit_cost": 1200}, manual(2)])
+    assert confirm(env, order_id)["status"] == "awaiting_shipping"
+
+
+def test_k_hidden_names_are_not_returned(env):
+    own_id = manual_own(env, env.ids.p1, physical=5)
+    row = feed(env, env.ids.p1, supplier="秘密の架空提供者", qty=5, unit="Box")
+    doc = issued(env, [_item(env, env.ids.p1, [{"row_id": row.row_id, "quantity": 1},
+                                               {"row_id": f"own-{own_id}", "quantity": 1}], quantity=2, price=2000)])
+    order_id = order_of(env, doc["id"])["id"]
+    _sql(env, "UPDATE public.tenant_settings SET orders_show_supplier_names = FALSE WHERE tenant_id = %s", (TID,))
+    answer = view(env, order_id)
+    assert "秘密の架空提供者" not in str(answer)
+    for a in answer["items"][0]["allocations"]:
+        assert (a["source_name"], a["supplier_id"], a["own_inventory_id"], a["feed_row_id"]) == (None,) * 4
+
+
+# ---------------------------------------------------------------------------
+# (l) K14: 別の会社・別の商品・別の状態の番号は通らない。権限の無い人は403
+# ---------------------------------------------------------------------------
+
+
+def test_l_foreign_numbers_are_refused(env):
+    p1, p2 = env.ids.p1, env.ids.p2
+    other_company_own = own(env, p1, tenant_id=OTHER)
+    _sql(env, f"UPDATE tenant_{OTHER}.own_inventory SET id = 900001 WHERE id = %s", (other_company_own,))
+    other_product_own = manual_own(env, p2)
+    other_condition_own = manual_own(env, p1, condition="Case")
+    other_product_row = feed(env, p2, supplier="丙の架空提供者")
+    stopped = feed(env, p1, supplier="停止の架空提供者", note="s")
+    _sql(env, "UPDATE public.suppliers SET is_active = FALSE WHERE id = %s", (stopped.supplier_id,))
+    doc = issued(env, [_item(env, p1, [manual(1)], quantity=3, price=2000)])
+    order_id = order_of(env, doc["id"])["id"]
+    item_id, _ = item_and_allocations(env, order_id)
+    for code, source in (
+        ("item_source_row_gone", {"row_id": "own-900001", "quantity": 1}),
+        ("item_source_not_allowed", {"row_id": f"own-{other_product_own}", "quantity": 1}),
+        ("item_source_not_allowed", {"row_id": f"own-{other_condition_own}", "quantity": 1}),
+        ("item_source_not_allowed", {"row_id": other_product_row.row_id, "quantity": 1}),
+        ("item_source_not_allowed", {"row_id": stopped.row_id, "quantity": 1}),
+        ("item_source_not_allowed", {"manual": {"supplier_id": stopped.supplier_id}, "quantity": 1}),
+        ("item_source_not_allowed", {"manual": {"supplier_id": 999999}, "quantity": 1}),
+        ("item_source_not_allowed", {"id": 999999, "quantity": 1}),
+    ):
+        _refused_put(env, order_id, item_id, source, code)
+    # 別の会社から、この会社の注文の番号を送っても見えない
+    view(env, order_id, status=404, tenant_id=OTHER)
+    put(env, order_id, item_id, [], status=404, tenant_id=OTHER)
+    confirm(env, order_id, status=404, tenant_id=OTHER)
+    # 別の注文の商品行の番号は通らない
+    other = issued(env, [_item(env, p1, [manual(1)], quantity=1, price=2000)])
+    other_item, _ = item_and_allocations(env, order_of(env, other["id"])["id"])
+    put(env, order_id, other_item, [], status=404)
+    # 権限の無い人
+    weak = frozenset({"orders.view", "orders.update"})
+    put(env, order_id, item_id, [], status=403, perms=weak)
+    confirm(env, order_id, status=403, perms=weak)
+    unconfirm(env, order_id, status=403, perms=weak)
+    view(env, order_id, status=403, perms=frozenset({"orders.update"}))
+
+
+# ---------------------------------------------------------------------------
+# §2-5: 仕入れの詳細の受け口
+# ---------------------------------------------------------------------------
+
+
+def test_purchase_detail_takes_no_values_from_an_invoice_order(env):
+    doc = issued(env, [_item(env, env.ids.p1, [manual(2, 700, "甲の架空提供者"), manual(1, 900, "乙の架空提供者")],
+                             quantity=3, price=2000)])
+    order_id = order_of(env, doc["id"])["id"]
+    path = f"/orders/{order_id}/purchase"
+    status_path = f"{path}/status"
+    # 詳細の行が無くても404にせず、確定の道へ案内する
+    assert api(env, "PATCH", status_path, status=409)["detail"] == "order_use_purchase_confirm"
+    for field, value in (("supplier_name", "x"), ("purchase_amount", 1), ("purchase_total", 1),
+                         ("purchase_quantity", 1)):
+        assert api(env, "POST", path, {field: value}, status=409)["detail"] == "order_value_from_invoice"
+    api(env, "POST", path, {"transaction_no": "T-1", "purchase_shipping": 500}, status=201)
+    assert api(env, "PATCH", path, {"purchase_total": 1}, status=409)["detail"] == "order_value_from_invoice"
+    api(env, "PATCH", path, {"purchase_date": "2026-01-02"})
+    assert api(env, "PATCH", status_path, status=409)["detail"] == "order_use_purchase_confirm"
+
+    manual_order = _scalar(
+        env,
+        f"INSERT INTO {S}.orders (tenant_id, company_id, contact_id, order_number, status) "
+        "VALUES (%s,%s,%s,'MANUAL-2','sourcing') RETURNING id",
+        (TID, env.company, env.contact),
+    )
+    api(env, "POST", f"/orders/{manual_order}/purchase",
+        {"supplier_name": "手作りの架空提供者", "purchase_total": 100}, status=201)
+
+    history = api(env, "GET", "/purchase/by-supplier?sort_by=purchase_total&sort_order=asc")
+    rows = [(r["order_id"], r["supplier_name"], r["purchase_quantity"], r["purchase_total"] and float(r["purchase_total"]))
+            for r in history["items"]]
+    assert history["total"] == 3 and rows == [
+        (manual_order, "手作りの架空提供者", None, 100.0),
+        (order_id, "乙の架空提供者", 1, 900.0),
+        (order_id, "甲の架空提供者", 2, 1400.0),
+    ]
+    found = api(env, "GET", "/purchase/by-supplier?supplier_name=甲の")
+    assert [(r["order_id"], r["transaction_no"]) for r in found["items"]] == [(order_id, "T-1")]
