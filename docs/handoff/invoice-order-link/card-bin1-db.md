@@ -206,4 +206,22 @@ mode: handoff
 - 文字列を分けて書くなど、点検を避けるだけの直しはしない。ほかの試験は変えない。
 - 確かめ方: この試験ファイルの全部と、`.github/workflows/` にある test-schema-dup の点検と同じ命令を流す。
 
+## 8. 審査の後の直し 2（見張りの分類表への登録だけ）
+
+必須の試験 `backend/tests/test_shared_db_cleanup_lock_guard.py::test_every_shared_db_cleanup_is_classified` が落ちた。試験 (d) の「仕入元を消そうとして断られる」文が、分類表に無いため。文は、試験が自分で作った使い捨て DB の中だけで流れる。見張りの冒頭の「新しく足すときの決まり」2 の手順で登録する。
+
+直してよいファイルは次の3つだけ。
+
+1. `backend/tests/test_item_sources_migration_pg.py`: 試験 (d) の中の関数 `_run` の名前を `_run_d` に変える（定義と `asyncio.run` の2か所）。ほかの試験の `_run` は変えない。登録が (d) だけに効くようにするため。
+2. `backend/tests/test_shared_db_cleanup_lock_guard.py`: `_REVIEWED` に1件だけ足す。場所は `test_ai_credentials_pg.py::` の行のまとまりの後。見張りの決まり・正規表現・ほかの行は変えない。
+   - 名前: `test_item_sources_migration_pg.py::_run_d`
+   - 分類: `own_database`
+   - 理由: `_database() が CREATE DATABASE した使い捨て DB（:行番号）。文は外部キーに断られる前提の確認で、その DB への接続（:行番号）`。行番号は直した後の実物に合わせる。
+3. `backend/tests/test_tenant_loop_migration_guard.py`: この試験ファイルの `_REVIEWED` の理由の文だけ、`963`（空の部屋）と `964`（一部だけの部屋）にも流すことを書き足す。ほかの行は変えない。
+
+確かめること（件数を報告に書く）:
+
+- 上の3つの試験ファイルの全部が合格する。
+- 登録の行だけを一時的に外すと、分類の試験が落ちることを1回確かめ、戻す。
+
 END OF CARD
