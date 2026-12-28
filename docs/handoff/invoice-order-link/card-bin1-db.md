@@ -200,7 +200,7 @@ mode: handoff
 - 変更後の形:
   1. `tenant_963` は今と同じ空の部屋のまま。
   2. `tenant_964` は `bootstrap_tenant_schema(admin, 964)` で普通に作る（取引を開く前に呼ぶ）。
-  3. `_strip` で `tenant_964` と `tenant_962` の足した物を外す。そのあと `tenant_964` から `own_inventory` の表を外して「一部だけの部屋」にする。ほかの表に指されていて外せない時は、停止して原文を報告する。
+  3. `_strip` で `tenant_964` と `tenant_962` の足した物を外す。そのあと `ALTER TABLE tenant_964.own_inventory RENAME TO own_inventory_moved` で名前を変えて「一部だけの部屋」にする。表は消さない。移行は表の名前の有無で部屋を飛ばすので、名前を変えれば同じ条件を試せる（1回目の依頼は、表を消す形にしていてクラウドの見張りに止められた。消さない形に設計を改めた）。
   4. 移行の前後で、`tenant_963` と `tenant_964` の列の一覧（表の名前と列の名前）が同じことを確かめる。前の一覧について、`tenant_963` の行が0件、`tenant_964` に `quotes` がある、`quotes` と `invoices` に `internal_note` が無い、`quote_items` と `invoice_items` に `bundle_size` が無い、も確かめる。
   5. `tenant_962` に新しい表ができることを、今と同じように確かめる。
 - 文字列を分けて書くなど、点検を避けるだけの直しはしない。ほかの試験は変えない。
