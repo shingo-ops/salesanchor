@@ -6,8 +6,8 @@
 **対象ADR**: ADR-1097（本 PR で Proposed として起案。ADR-080:154 の保管期間の行と `monitoring/tokens.yml` の loki の値を置き換える）  
 **recon**: `docs/handoff/log-retention-archive/recon.md`  
 **外部事例**: `docs/handoff/log-retention-archive/research.md`（成功 6・失敗 18、数値つき 16）  
-**設計審査**: `docs/handoff/log-retention-archive/architect-review.md`（1 回目 REVISE・重大 5／中 8／軽 6 → 第 2 版で反映）、`docs/handoff/log-retention-archive/architect-review-2.md`（2 回目 REVISE・重大 5／中 2／軽 3 → 第 3 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-3.md`（3 回目 REVISE・重大 3／中 6／軽 2 → 第 4 版で全件反映。§10）  
-**日付**: 2026-12-28（第 4 版）  
+**設計審査**: `docs/handoff/log-retention-archive/architect-review.md`（1 回目 REVISE・重大 5／中 8／軽 6 → 第 2 版で反映）、`docs/handoff/log-retention-archive/architect-review-2.md`（2 回目 REVISE・重大 5／中 2／軽 3 → 第 3 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-3.md`（3 回目 REVISE・重大 3／中 6／軽 2 → 第 4 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-4.md`（4 回目 REVISE・重大 4／中 5／軽 3 → 第 5 版で全件反映。§10）  
+**日付**: 2026-12-28（第 5 版）  
 **担当**: Planner（Opus）。状態: 設計案（PO 承認前・実装未着手）
 
 ---
@@ -91,32 +91,43 @@ PO の願い（2026-12-28 の会話の要約）は次の 4 点。
 - 設定のファイルだけが変わったとき、`docker compose up -d --no-deps promtail` は作り直さない（1 つのファイルを取り付ける形のため、compose は変わったと見ない）。そのため便1b の伏せ字が効かないまま、確かめは通っていた。→ 入れ物の中の設定と、手元の設定の指紋（sha256）を比べ、違えば `--force-recreate` で作り直す（`.github/workflows/deploy.yml:661` の nginx と同じ）。
 - promtail の段が「Deploy to VPS」の中で失敗すると、後ろの段（DB の移行を含む）が飛ぶ。backend は先に切り替わっている。prod2 が止まっているだけで反映全体が壊れる。→ 別の段にし、移行・smoke・Finalize の後に置く。`continue-on-error: true` と、最後の「失敗なら止める」段を付ける（nginx の形。`.github/workflows/deploy.yml:600-603` と `.github/workflows/deploy.yml:1443-1444`）。
 
-第 4 版の形:
+第 5 版で直したこと（審査 4 回目。下の形に反映済み）:
+- 確かめの `docker run` に `PROMTAIL_LOKI_URL` が無く、正しい設定でも番号 1 で止まっていた（重大1）。→ 送らない偽の値 `-e PROMTAIL_LOKI_URL=http://127.0.0.1:1/x` を付ける。
+- `docker compose ps -q` は止まった入れ物を返さない（重大2）。→ `ps -aq` にする。
+- 失敗時の戻しが、控えの読み直しや伏せ字の外しを起こした（重大3・中4）。→ 戻すのは「起きない・再起動を繰り返す」ときだけにする。戻り先は確かめに通った設定の控え `.deploy_promtail_good.yml` だけにする。
+- 「Fail if promtail apply failed」が `if: failure()` の段（`/design/` の緊急遮断 `.github/workflows/deploy.yml:1685-1686` と失敗の知らせ `:1734-1735`）を動かした（重大4）。→ job の一番最後に置く。
+- 控えの行は字下げがある（中1）。→ `^[[:space:]]*/var/` で数える。
+- `-dry-run` の出力は先に client の設定の行が出る（中2）。→ 出力の数え方を直した。
+- 打ち切りで台本に信号が届くか未確認（中5）。→ 段の中で `timeout 8m` を付けて呼ぶ（`timeout` は TERM を送る。TERM で `trap` が動くことは審査 4 回目で確認）。
+
+第 5 版の形:
 
 1. `.github/workflows/deploy.yml:570` から `promtail` を外し、`node-exporter` だけにする。
 2. 戻しの段（`.github/workflows/deploy.yml:1366`）は、`docker compose config --services | grep -vx promtail` で出した係だけを起こす（promtail を外す）。
 3. 「Finalize (health check + cleanup)」（`.github/workflows/deploy.yml:1289`）の**後**、「Fail if nginx recreate failed」（`.github/workflows/deploy.yml:1443`）の**前**に、promtail 専用の段を足す。段の設定は次の通り。
-   - `id: promtail_apply`、「Deploy to VPS (code + env + docker compose)」の段（`.github/workflows/deploy.yml:284`。今は id が無い）に `id: deploy_vps` を足し、`if: ${{ always() && steps.deploy_vps.outcome == 'success' }}` とする（アプリの反映が済んだときだけ動く。移行・smoke の成否には連ねない）
+   - `id: promtail_apply`、「Deploy to VPS (code + env + docker compose)」の段（`.github/workflows/deploy.yml:284`。今は id が無い）に `id: deploy_vps` を足し、`if: ${{ always() && steps.deploy_vps.outcome == 'success' }}` とする（アプリの反映が済んだときだけ動く。移行・smoke の成否には連ねない。審査 4 回目で意図どおりと確認）
    - `continue-on-error: true`、`uses: appleboy/ssh-action@v1`、`command_timeout: 10m`（既定の値に頼らず書く。既定の値は未確認）
-   - 台本の本体は `monitoring/scripts/promtail_apply.sh`（新規）に置き、段からはそれを呼ぶだけにする（試験で同じものを流すため）。
-4. その直後に「Fail if promtail apply failed」の段を足す（`if: ${{ always() && steps.promtail_apply.outcome == 'failure' }}`、`::error::` を出して `exit 1`）。アプリの反映は済んでいるが、デプロイ全体は失敗の表示になり、GitHub の既定の知らせが届く。
+   - 台本の本体は `monitoring/scripts/promtail_apply.sh`（新規）に置き、段からは `timeout 8m bash monitoring/scripts/promtail_apply.sh` で呼ぶだけにする（試験で同じものを流すため。`command_timeout` より先に `timeout` が TERM を送り、`trap` が動く）。
+   - `continue-on-error: true` なので、この段が失敗しても後ろの `if: success()` の段（Verify・Stamp）は動き、`if: failure()` の段（`/design/` の緊急遮断・失敗の知らせ）は動かない。
+4. 「Fail if promtail apply failed」の段は、job の**一番最後**（「Deployment Failure Notification」`.github/workflows/deploy.yml:1734` の後）に足す（`if: ${{ always() && steps.promtail_apply.outcome == 'failure' }}`、`::error::` を出して `exit 1`）。後ろに段が無いので、`if: failure()` の段を動かさない。アプリの反映と確かめは済んでいるが、デプロイ全体は失敗の表示になり、GitHub の既定の知らせが届く。今ある「Fail if nginx recreate failed」も同じ害がある置き方だが、本件の範囲外として直さない（§7）。
 5. 台本 `monitoring/scripts/promtail_apply.sh` の中身（`set -euo pipefail`。行の中身は記録に出さず、数だけ出す）。
-   1. 名前を固定する: 置き場（docker の volume）は `salesanchor-promtail-positions`。compose では `external: true` として書く（compose が名前を変えたり勝手に作ったりしないため）。
+   1. 名前を固定する: 置き場（docker の volume）は `salesanchor-promtail-positions`。compose では `external: true` として書く（compose が名前を変えたり勝手に作ったりしないため）。入れ物の中の取り付け先は `/var/lib/promtail`、`monitoring/promtail/promtail.yml` の `positions.filename` は `/var/lib/promtail/positions.yaml` に固定する（第 5 版で場所を固定した。10. の戻しの判定にも使う）。
    2. 後片付けの約束: 段の始めに `trap on_exit EXIT` を置く。`on_exit` は、止めた promtail（`STOPPED=1` の印があるとき）を `docker start` で起こし、一時ファイルを消す。打ち切り（`command_timeout`）や途中の失敗でも、promtail が止まったまま残らない（`restart: unless-stopped` は自分で止めた入れ物を起こさないため）。
-   3. 新しい設定の確かめ（2 つ）。どちらも `docker run --rm`（`docker compose run` は使わない。外の置き場が無いと compose が止まるため）で、新しい版の promtail の像に、新しい設定を読むだけで付け（置き場は付けない）、本番と同じ指定（`-config.file=... -config.expand-env=true`）で動かす。
-      - (a) `-stdin -dry-run` に見本 1 行（偽の鍵を含む）を流す。終わりの番号が 0 で、出力が 1 行あること。便1b 以降は、出力の鍵の部分が `***` になっていること。これは最初の仕事の流れだけを確かめる。
+   3. 新しい設定の確かめ（2 つ）。どちらも `docker run --rm`（`docker compose run` は使わない。外の置き場が無いと compose が止まるため）で、新しい版の promtail の像に、新しい設定を読むだけで付け（置き場は付けない）、本番と同じ指定（`-config.file=... -config.expand-env=true`）で動かす。送り先は compose の定義にしか無いので、送らない偽の値 `-e PROMTAIL_LOKI_URL=http://127.0.0.1:1/x` を付ける（付けないと正しい設定でも `client needs target URL` で番号 1 になる。審査 4 回目 重大1 で確認）。
+      - (a) `-stdin -dry-run` に見本 1 行（偽の鍵を含む）を流す。終わりの番号が 0 で、`}` の直後にタブが続く出力の行（流した行の結果）が 1 行あること（標準出力には先に client の設定の 15 行が出るので、行の数そのものでは比べない。審査 4 回目 中2）。出力の中身は作業の記録に出さない。便1b 以降は、出力の鍵の部分が `***` になっていること。これは最初の仕事の流れだけを確かめる。
       - (b) `-stdin` を付けない `-dry-run` を `timeout 20` で動かす。4 つの仕事の流れ全部が組み立てられる。20 秒で打ち切られて終わった（番号 124）か、番号 0 なら合格。それ以外の番号（設定の誤りで直ぐ止まる）なら不合格。
       - だめならここで止める（今の promtail はそのまま動いている）。
-   4. 今の promtail を探す: `docker compose ps -q promtail`。
+   4. 今の promtail を探す: `docker compose ps -aq promtail`（止まっている入れ物も返す。`-q` だけでは返さない。審査 4 回目 重大2 で確認）。見つかれば、動いているか止まっているかに関係なく 5. へ進む（`docker cp` は止まった入れ物でも使える）。
       - 無いとき（入れ物が無い）: 置き場が無ければ `docker volume create` で空の置き場を作り、7. へ（控えが無いので写すものは無い。1 回分全部の読み直しになることを記録に出す）。
    5. 引っ越しが要るかを、**今の入れ物が置き場を取り付けているか**で決める: `docker inspect` の `Mounts` に `salesanchor-promtail-positions` があれば 7. へ（引っ越し済み）。置き場の中にファイルがあるかでは決めない（写しの途中で失敗すると、壊れた控えが置き場に残り、次から引っ越しが飛ばされるため）。
    6. 控えの引っ越し（今の入れ物が置き場を取り付けていないときだけ）:
-      - `docker stop` で止め、`STOPPED=1` にする（止めてから写すので、写した後に位置が進まない）。
-      - `docker cp <今の入れ物>:/tmp/positions.yaml <一時ファイル>` で写す。写した控えに、`/var/` で始まる行（読んでいるファイルの場所）が 1 行以上あることを確かめる。
+      - 動いていれば `docker stop` で止め、`STOPPED=1` にする（止めてから写すので、写した後に位置が進まない）。もともと止まっていたときは `STOPPED` を立てない（`trap` で、もともと止まっていた入れ物を勝手に起こさない）。
+      - `docker cp <今の入れ物>:/tmp/positions.yaml <一時ファイル>` で写す。写した控えに、`^[[:space:]]*/var/` に当たる行（読んでいるファイルの場所。実物の控えは `  /var/log/a.log: "292"` のように字下げがある。審査 4 回目 中1）が 1 行以上あることを確かめる。
       - 置き場が無ければ `docker volume create` で作る。promtail の像を一時的に使い、一時ファイルを置き場の `positions.yaml` に**上書きで**写す。写した後、置き場の中の行の数が写す前と同じことを確かめる。
       - どこかで失敗したら、`trap` が今の promtail を元のまま起こし、段を失敗で終える（作り直さない。控えは今の入れ物の中に残っている。次の反映では 5. でまた引っ越しになり、上書きで写し直す）。
    7. 作り直すかを決める: 次のどれかなら作り直す。
       - 今の入れ物が無い。
+      - 今の入れ物が動いていない（止まっている）。
       - 今の入れ物が置き場を取り付けていない（6. を通った）。
       - 入れ物の中の `/etc/promtail/config.yml` の sha256 と、手元の `monitoring/promtail/promtail.yml` の sha256 が違う。
       - 入れ物の像と、compose の定義の像が違う。
@@ -126,8 +137,12 @@ PO の願い（2026-12-28 の会話の要約）は次の 4 点。
       - `docker inspect` で状態が `running`、再起動の回数（RestartCount）が 0。
       - 作り直したときは、入れ物の起きた時刻（`State.StartedAt`）が `T0` より後。
       - 入れ物の中の設定の sha256 が、手元の `monitoring/promtail/promtail.yml` と同じ。
-      - prod1 から 13100 の口（Loki）に、`{job=~".+"}` の行の数（リポジトリにある promtail の定義は prod1 の 1 つだけ（`docker-compose.exporters.yml:85`）。その 4 つの job。`monitoring/promtail/promtail.yml:21`・`:30`・`:46`・`:61`）を、**新しい入れ物の起きた時刻から今まで**の範囲で聞き、0 より大きいこと（記録には数だけ出す。古い入れ物が送った行を数えないため）。
-   10. 9. がだめなとき（作り直した場合だけ）: 前の反映の印（`.deploy_prev_sha`、`/home/ubuntu/salesanchor` の直下）の `monitoring/promtail/promtail.yml` を `git show` で取り出して設定のファイルに戻し、`--force-recreate` で作り直す。そのあと段を失敗で終える（4. の段で知らせが届く）。戻した後の確かめも 9. と同じにし、結果を記録に出す。
+      - prod1 から 13100 の口（Loki）に、`{job=~".+"}` の行の数（リポジトリにある promtail の定義は prod1 の 1 つだけ（`docker-compose.exporters.yml:85`）。その 4 つの job。`monitoring/promtail/promtail.yml:21`・`:30`・`:46`・`:61`）を、**新しい入れ物の起きた時刻から今まで**の範囲で聞き、0 より大きいこと（記録には数だけ出す。古い入れ物が送った行を数えないため）。問い合わせは `if ! 数を聞く; then ...` の形で包み、`set -e` で台本が途中で終わらないようにする。問い合わせ自体の失敗（口に届かない・答えが読めない）は「Loki に届かない」と同じ扱いにする（審査 4 回目 重大3 (ウ)）。
+      - 上の 4 つが全部通ったら、今の `monitoring/promtail/promtail.yml` を `/home/ubuntu/salesanchor/.deploy_promtail_good.yml` に写す（確かめに通った最後の設定の控え。nginx の `.deploy_nginx_good.conf` と同じ考え方。審査 4 回目 中4）。
+   10. 9. がだめなときは、だめな理由で分ける（審査 4 回目 重大3）。
+      - (ア) 入れ物が起きない・再起動を繰り返す（状態が `running` でない、または RestartCount が 0 でない）で、作り直した場合: `.deploy_promtail_good.yml` があり、その `positions.filename` が `/var/lib/promtail/positions.yaml`（1. で固定した置き場の中）であるときだけ、それを設定のファイルに写して `--force-recreate` で作り直す。控えが無い、または控えの場所が `/tmp` の設定（便1a より前の版）へは戻さない（戻すと 1 回分全部の読み直しが起きるため）。戻した後の確かめも 9. と同じにし、結果を記録に出す。
+      - (イ) 入れ物は動いているが、Loki に行が届かない・問い合わせが失敗した・設定の sha256 が違う: 戻さない。失敗の表示だけにする（prod2 や逆トンネルが止まっているだけのときに、伏せ字の無い前の設定へ戻して平文を送らないため。promtail は送れない間、控えの位置を進めないので、届くようになれば続きから送る）。
+      - どちらの場合も、段を失敗で終える（4. の段で失敗の表示が出る）。`.deploy_prev_sha` は使わない（同じ反映をやり直した回は今回と同じ版を指し、前の回が失敗した版を指すこともあるため）。
 6. 段の試験: CI で、台本 `monitoring/scripts/promtail_apply.sh` を偽の docker（呼ばれた順番と引数を書き出すだけ）で流す（monitoring/scripts/tests/test_promtail_apply.py（新規））。次の場合を全部試す。
    - 1 回目（置き場を取り付けていない）: stop → cp → volume create → 写し → up --force-recreate の順。
    - 写しの失敗: `docker start` が呼ばれ、`up` が呼ばれない。
@@ -136,11 +151,17 @@ PO の願い（2026-12-28 の会話の要約）は次の 4 点。
    - 何も変わらない: `up` が呼ばれない。
    - 入れ物が無い: volume create の後に up が呼ばれる。
    - 確かめ (b) の番号: 124 と 0 は合格、1 は不合格。
-   - 起きた後の確かめがだめ: 前の設定に戻して作り直す。
+   - 止まっている入れ物（`ps -aq` だけが返す）: 引っ越しに進み、`docker stop` を呼ばず、作り直す（審査 4 回目 重大2）。
+   - 起きた後に再起動を繰り返す・`.deploy_promtail_good.yml` があり場所が置き場: 控えの設定に戻して作り直す。
+   - 起きた後に再起動を繰り返す・控えが無いか場所が `/tmp`: 戻さず失敗で終える。
+   - 入れ物は動いているが Loki に届かない・問い合わせが失敗: 戻さず失敗で終える（`up` は 1 回だけ）。
+   - 全部通った: `.deploy_promtail_good.yml` が書かれる。
+   - 確かめの `docker run` に `-e PROMTAIL_LOKI_URL=` が付いている。
+   この偽の docker の試験に加えて、同じ試験のファイルで、本物の promtail の像 `grafana/promtail:3.6.11` を使い、確かめ (a)(b) の命令を台本と同じ引数で流す（正しい設定で (a) は 0・(b) は 124、4 つ目の係を壊した設定で (b) は 1。審査 4 回目 重大1 は偽の docker では見つからなかったため）。
 7. 2 回目以降の反映では 6.（引っ越し）は動かない。設定か像が変わったときだけ 8.〜9. が動く。
 
 - この段は便1a で入れ、便1b（伏せ字）もこの段で反映する。
-- promtail の段が失敗しても、アプリの反映・DB の移行・smoke は今と同じに流れる。失敗の表示は 4. の段が出す。
+- promtail の段が失敗しても、アプリの反映・DB の移行・smoke・Verify は今と同じに流れ、`/design/` の緊急遮断は動かない。失敗の表示は job の最後の 4. の段が出す。
 - 便1a の戻しは **Revert ではなく、前へ直す**（第 3 版で変えた）。Revert すると控えの場所が `/tmp` に戻り、1 回分全部の読み直しが起きるため。直す PR を出し、同じ段で反映する。
 
 ---
@@ -276,7 +297,7 @@ R18: `signature`・`X-Hub-Signature-256` の 16 進の値（`sha256=` の後ろ�
 - 置く場所: `containers` の係は、今の最後の `output` 段（`monitoring/promtail/promtail.yml:86-87`）の**後ろ**に置く。`source` を付けない `replace` は、出力された行そのものに効く（審査 #1 で 3.6.11 の実物と `-config.expand-env=true` で確認）。`docker`・`nginx_error`・`ssh_auth` の係も、最後に同じ 18 本を置く。
 - 4 つの係の 18 本は同じ文字の並びにする。違いが出たら試験で落とす（K3）。
 - 式の正本は `monitoring/promtail/promtail.yml` の 1 か所だけ。書き出しの道具（§3）は、Python でそのファイルを読み、同じ 18 本で伏せ直す。**式を 2 か所に書かない**（データと配線の正本は 1 か所の決まり）。
-- Python で同じ式を使うときの決まり（審査 3 回目 重大3）: Go の `\b`・`\s` は英数字（ASCII）だけで判断するが、Python の `re` は日本語も語の文字として扱う。そのため `設定password=値` のように日本語のすぐ後ろの名前を Python だけが見落とす。全角の空白・NBSP も Python だけが空白として扱う。そこで Python では、式を読んだ後に次の 2 つを機械で行ってから使う。(1) `re.ASCII` を付けて組み立てる。(2) 式の中の `\s` を Go と同じ `[\t\n\f\r ]`（角かっこの中では `\t\n\f\r `）に置き換える（`re.ASCII` の `\s` は `\x0b` も含み、Go は含まないため）。18 本は `\S` を使わない（試験で確かめる）。この決まりは書き出しの道具（§3）・数える道具（§2-2）・試験の 3 か所で同じ関数を使う（monitoring/log-archive/rx.py（新規）の 1 か所）。
+- Python で同じ式を使うときの決まり（審査 3 回目 重大3）: Go の `\b`・`\s` は英数字（ASCII）だけで判断するが、Python の `re` は日本語も語の文字として扱う。そのため `設定password=値` のように日本語のすぐ後ろの名前を Python だけが見落とす。全角の空白・NBSP も Python だけが空白として扱う。そこで Python では、式を読んだ後に次の 2 つを機械で行ってから使う。(1) `re.ASCII` を付けて組み立てる。(2) 式の中の `\s` を Go と同じ `[\t\n\f\r ]`（角かっこの中では `\t\n\f\r `）に置き換える（`re.ASCII` の `\s` は `\x0b` も含み、Go は含まないため）。18 本は `\S` を使わない（試験で確かめる）。(3) 当てる前に、行の写しの長い s（U+017F）を `s`、ケルビン記号（U+212A）を `k` に置き換えて当て、当たった位置で元の行を伏せる（1 文字対 1 文字なので位置はずれない。Go の `(?i)` はこの 2 文字を s・k と同じに扱い、Python の `re.ASCII` は扱わないため。審査 4 回目 軽1）。この決まりは書き出しの道具（§3）・数える道具（§2-2）・試験の 3 か所で同じ関数を使う（monitoring/log-archive/rx.py（新規）の 1 か所）。
 - Go（Promtail）と Python で結果が同じことを、試験で確かめる（K18）。見本の全部の行を両方に流し、1 文字でも違えば落とす。18 本は「〜を除く」先読みを使わないので、両方で同じ意味になる（審査 2 回目の提案）。
 - 手元の試し（第 4 版、2026-12-28、Python の re に上の決まりを当てた 18 本）: 偽の鍵の見本 38 形は全部 `***` になった（第 3 版の 32 形に、`設定password=値`・`変更token=値`・`認証pwd=値`・値の後ろに全角の空白・NBSP・`\x0b` が続く形を足した）。普通の行 23 形は 1 文字も変わらなかった（下の 18 形に、`task-celery-worker-heartbeat-check`・`disk-usage-collector-…`・`risk-assessment-…`・`\x0b` を含む行・日本語だけの行を足した）。
 - 手元の試し（第 3 版、2026-12-28、Python の re で 18 本）: 偽の鍵の見本 32 形は全部 `***` になった。普通の行 18 形は 1 文字も変わらなかった。普通の行には、sudo の `PWD=/home/...`、sshd の `SHA256:...` と `Failed password for`、メールアドレス入りの URL、`csrf token: missing`、`Invalid token: expired`、`token_refresh: success`、`authorization: required`、`max_tokens=4096`、`missing bearer token`、`author:`、`passed=`、`compass:` を入れた。審査 3 回目で本物の Promtail 3.6.11 に流し、Go と Python の結果は 48 行中 0 行の違いだった（日本語の形を除く。第 4 版で直した）。
@@ -377,6 +398,8 @@ C9:
 - 名前の無い、値だけの鍵（引用符の中に鍵だけがある形）。→ R14 で頭の決まった鍵だけ伏せる。それ以外は C3 で数える。
 - 16 文字より短い単独の `Bearer 値`（審査 3 回目 中6）。`missing bearer token` のような普通の文と見分けるため、R12 は 16 文字以上だけを伏せる。→ C2 で数える（数字を含む 8 文字以上）。
 - `Bearer` と札の間が全角の空白・NBSP の形（審査 3 回目 重大3）。Promtail（Go）の `\s` は全角の空白を含まないので、R10・R12 が当たらない。→ C2 で数える（`\u3000`・`\xa0` を見る）。
+- `token:`・`Authorization:` の後ろが全角の空白・NBSP の形（審査 4 回目 軽3）。同じ理由で Go は伏せない。→ C2・C3 で数える。
+- 数える式が当たる普通の行（審査 4 回目 軽2）: 40 文字以上の名前（例: `risk-assessment-pipeline-abcdefghijklmnop`。C3）、`?sort_key=…`・`?keyword=…`（C5）、`ホスト:番号/…@…` の形の URL（C4）。数える式は漏れを見落とさないために広く当てるので、これらは「誤りの当たり」として許可一覧（§2-2）に形で載せる。K20 の普通の行の見本では、この 3 形を「当たってよい行」として別に数え、それ以外の普通の行で 0 件を求める。
 - 値の後ろに全角の空白・NBSP が続く形（例: `password=値　残り`）は、伏せ過ぎになる（全角の空白を値の続きとして `***` に含める）。漏れは起きない（審査 3 回目で Go と Python の同じ結果を確認する形。K18）。
 
 
@@ -483,7 +506,7 @@ limits_config:
 | 基準 | 検証方法 |
 |------|---------|
 | K0 便1a の前後で、Promtail が送る行の 1 時間あたりの数が、前の 2 倍以内。位置の控えが名前付きの置き場にあり、行の数が前の控えと同じ | Grafana 経由の `sum(count_over_time({job=~".+"}[1h]))` を、反映の前 3 時間と後 3 時間で比べる。控えの行の数は、deploy の作業の記録に出す件数で比べる |
-| K1 伏せる式 18 本が、偽の鍵の見本を全部 `***` にする。見本は、式ごとに 5 行以上と、審査 H4 で漏れた 11 の形・審査 2 回目 重大3 の形・審査 3 回目 重大3 の形（日本語のすぐ後ろの名前 `設定password=`・`変更token=`・`認証pwd=`、値の後ろの全角の空白・NBSP・`\x0b`）を各 1 行以上 | CI: monitoring/scripts/tests/test_promtail_redact.py（新規）。本物の Promtail の入れ物 `grafana/promtail:3.6.11` に、**係ごとに 1 係だけの設定を作って** `-stdin -dry-run -config.expand-env=true` で流し、出力を照合する（`-stdin` は最初の係しか使わない。審査 M8）。`-check-syntax` の合格だけでは○にしない（審査 2 回目 重大1） |
+| K1 伏せる式 18 本が、偽の鍵の見本を全部 `***` にする。見本は、式ごとに 5 行以上と、審査 H4 で漏れた 11 の形・審査 2 回目 重大3 の形・審査 3 回目 重大3 の形（日本語のすぐ後ろの名前 `設定password=`・`変更token=`・`認証pwd=`、値の後ろの全角の空白・NBSP・`\x0b`）を各 1 行以上 | CI: monitoring/scripts/tests/test_promtail_redact.py（新規）。本物の Promtail の入れ物 `grafana/promtail:3.6.11` に、**係ごとに 1 係だけの設定を作って** `-stdin -dry-run -config.expand-env=true` で流し、伏せた結果を照合する（`-stdin` は最初の係しか使わない。審査 M8）。照合は画面の出力ではなく、試験の中で立てた受け取り口（Loki の push を受ける小さな受け口）に送らせた行の本文で、時刻の順に比べる（画面の出力は `\x0b` がタブになり、行の頭と終わりの空白が消えるため。審査 4 回目 中3）。`-check-syntax` の合格だけでは○にしない（審査 2 回目 重大1） |
 | K2 普通の行の見本 200 行（今の本番の行の形を偽の値で作る。審査 2 回目 重大5 の 9 形、審査 3 回目 中2 の `task-…`・`disk-…`・`risk-…` の 3 形、日本語と全角の空白を含む行を含む）は 1 文字も変わらない。ただし §2-1 の「変わってよい行」は、その通りに変わる | 同上 |
 | K3 4 つの係の伏せ字の段が同じ並び | 同上（YAML を読んで比べる） |
 | K4 便1b の本番反映後 24 時間、新しく入った行で、数える式 C1〜C9 の当たりのうち許可一覧に無いものが 0 件 | monitoring/log-archive/count_suspects.py（新規）を Grafana 経由で 1 時間ずつ 24 回。出すのは件数と式の番号・名前・長さ・文字の種類だけ |
@@ -500,9 +523,9 @@ limits_config:
 | K15 compactor を入れた後 8 日、Loki のメモリが 214,748,364 バイト以下で、再起動 0 回（測る日数は 8 日、書き出しが止まったときに戻すのは 7 日止まったら、に設計書と ADR-1097 をそろえた。審査 2 回目 軽2） | Prometheus の `max_over_time(process_resident_memory_bytes{job="loki"}[8d])` と、`process_start_time_seconds{job="loki"}` の変化の回数（Prometheus の保管は 30 日なので、8 日分はそこに残る） |
 | K16 作業の定義に、中身を出す形が無い | CI: monitoring/scripts/tests/test_log_archive_workflow.py（新規）（§3-1 の禁止の形が 0 件） |
 | K17 別保管の置き場の区画が、空き容量の警報の対象に入っている | 便0で、今の空き容量の警報の式（`monitoring/prometheus/alert_rules.yml`）が置き場の区画を見ているかを読む。見ていなければ便2aで足す（審査 L6） |
-| K18 伏せる式 18 本を、Promtail（Go）と書き出しの道具（Python。§2-1 の `re.ASCII` と `\s` の置き換えの決まりを monitoring/log-archive/rx.py（新規）で当てたもの）に同じ見本で流すと、全部の行で出力が 1 文字も違わない。見本に日本語・全角の空白・NBSP・`\x0b` を含む行を入れる | CI: monitoring/scripts/tests/test_promtail_redact.py（新規）で、K1・K2 の見本を両方に流して比べる |
-| K19 便1a の段（§1-3 の 5.）: 確かめ (a)(b) で失敗する設定なら作り直さない。引っ越しに失敗・打ち切りなら今の promtail を起こし直す。**設定のファイルだけが変わったときも作り直す**。何も変わらなければ作り直さない。作り直した後 60 秒で、再起動 0 回・起きた時刻が新しい・入れ物の中の設定の sha256 が手元と同じ・新しい入れ物の起きた後の行が Loki に届く。promtail の段が失敗しても DB の移行・smoke・Finalize は動き、デプロイ全体は失敗の表示になる | CI: monitoring/scripts/tests/test_promtail_apply.py（新規）（偽の docker で、§1-3 の 6. の 8 つの場合の呼ばれた順番と引数を照合）。CI: `.github/workflows/deploy.yml` を YAML で読み、promtail の段が Finalize の後・`continue-on-error: true`・`command_timeout` あり、「Fail if promtail apply failed」の段がある、ことを確かめる試験（同じ試験のファイル）。本番: 便1a と便1b の反映の作業の記録に出る数（再起動の回数・sha256 の一致・起きた後の行の数） |
-| K20 数える式 C1〜C9 が、偽の鍵の見本（伏せる前。日本語のすぐ後ろの名前・全角の空白・NBSP・単独の短い `Bearer`・`/` を含む URL のパスワードを含む）に全部当たり、伏せた後・普通の行の見本（`task-…` などを含む）には 0 件（§2-3 の伏せない形を除く） | CI: monitoring/log-archive/test_count_suspects.py（新規） |
+| K18 伏せる式 18 本を、Promtail（Go）と書き出しの道具（Python。§2-1 の `re.ASCII` と `\s` の置き換えの決まりを monitoring/log-archive/rx.py（新規）で当てたもの）に同じ見本で流すと、全部の行で出力が 1 文字も違わない。見本に日本語・全角の空白・NBSP・`\x0b` を含む行を入れる | CI: monitoring/scripts/tests/test_promtail_redact.py（新規）で、K1・K2 の見本を両方に流して比べる（Promtail 側は K1 と同じ受け取り口で受けた本文。長い s・ケルビン記号を含む行も入れる。審査 4 回目 中3・軽1） |
+| K19 便1a の段（§1-3 の 5.）: 確かめ (a)(b) で失敗する設定なら作り直さない。引っ越しに失敗・打ち切りなら今の promtail を起こし直す。**設定のファイルだけが変わったときも作り直す**。何も変わらなければ作り直さない。作り直した後 60 秒で、再起動 0 回・起きた時刻が新しい・入れ物の中の設定の sha256 が手元と同じ・新しい入れ物の起きた後の行が Loki に届く。promtail の段が失敗しても DB の移行・smoke・Finalize・Verify は動き、`/design/` の緊急遮断と失敗の知らせの段は動かず、デプロイ全体は失敗の表示になる。起きない・再起動を繰り返すときだけ確かめに通った控えの設定へ戻し、Loki に届かないだけなら戻さない | CI: monitoring/scripts/tests/test_promtail_apply.py（新規）（偽の docker で、§1-3 の 6. の場合の呼ばれた順番と引数を照合。止まった入れ物・字下げのある控え・Loki に届かないときは戻さない・控えの場所が `/tmp` なら戻さない、を含む）。同じファイルで本物の像 `grafana/promtail:3.6.11` を使い、確かめ (a)(b) を台本と同じ引数で流す。CI: `.github/workflows/deploy.yml` を YAML で読み、promtail の段が Finalize の後・`continue-on-error: true`・`command_timeout` あり・`timeout 8m` で台本を呼ぶ、「Fail if promtail apply failed」の段が job の最後の段で、その後ろに段が無い、ことを確かめる試験（同じ試験のファイル）。本番: 便1a と便1b の反映の作業の記録に出る数（再起動の回数・sha256 の一致・起きた後の行の数） |
+| K20 数える式 C1〜C9 が、偽の鍵の見本（伏せる前。日本語のすぐ後ろの名前・全角の空白・NBSP・単独の短い `Bearer`・`/` を含む URL のパスワードを含む）に全部当たり、伏せた後・普通の行の見本（`task-…` などを含む）には 0 件（§2-3 の伏せない形と、§2-3 の「数える式が当たる普通の行」3 形を除く。3 形は当たることを別に確かめる） | CI: monitoring/log-archive/test_count_suspects.py（新規） |
 
 ---
 
@@ -698,4 +721,27 @@ limits_config:
   - 段の台本そのもの → 第 4 版では台本をファイル（`monitoring/scripts/promtail_apply.sh`）にし、K19 の試験で 8 つの場合を流す。4 回目の審査は設計の手順を読んで確かめる（台本は実装で作る）。
   - `appleboy/ssh-action` の `command_timeout` の既定の値 → 既定に頼らず `10m` を書く。
   - §4-1 の消す依頼の LogQL・prod2 の作業係・実際の削除・書き出しのメモリ・age → 1 回目と同じ扱い（便0・K5・K10・K8）。
-- 4 回目: クラウドの architect に再審査を依頼する（結果はこの下に足す）。
+- 4 回目（2026-12-28、クラウドの architect。本物の Promtail 3.6.11 を docker で動かした。`docs/handoff/log-retention-archive/architect-review-4.md`）: **REVISE**。重大 4・中 5・軽 3。3 回目の指摘 11 件のうち 9 件は○。伏せる式は 20,112 行で Go と Python の違いが長い s・ケルビン記号の行だけだった（日本語・全角の空白・NBSP・`\x0b`・`task-…` は全部一致）。第 5 版で次のように直した。
+
+| 指摘 | 直したところ |
+|---|---|
+| 重大1 確かめの `docker run` に送り先の値が無く、正しい設定でも番号 1 | §1-3 の 5. の 3.: `-e PROMTAIL_LOKI_URL=http://127.0.0.1:1/x` を付けた。K19 に本物の像で (a)(b) を流す試験を足した |
+| 重大2 `ps -q` は止まった入れ物を返さず、控えを捨てて読み直す | §1-3 の 5. の 4.: `ps -aq`。止まっていても 5.・6. へ進み、止まっていた入れ物は `docker stop` せず、`trap` で起こさない。K19 に止まった入れ物の場合を足した |
+| 重大3 戻しが読み直し・伏せ字の外しを起こす・問い合わせの失敗で途中で終わる | §1-3 の 5. の 9.・10.: 戻すのは起きない・再起動を繰り返すときだけ。戻り先は場所が置き場の控えだけ。Loki に届かない・問い合わせの失敗は戻さず失敗の表示。問い合わせは `if !` で包む。K19 に場合を足した |
+| 重大4 失敗の段が `if: failure()` の段（`/design/` の緊急遮断・知らせ）を動かし、Verify・Stamp を飛ばす | §1-3 の 4.: 「Fail if promtail apply failed」を job の一番最後に置く。K19 の YAML の試験で最後の段であることを確かめる |
+| 中1 控えの行は字下げがある | §1-3 の 5. の 6.: `^[[:space:]]*/var/`。試験も字下げのある形にした |
+| 中2 `-dry-run` は先に client の設定の行を出す | §1-3 の 5. の 3. (a): `}` の直後にタブが続く行が 1 行。出力は記録に出さない |
+| 中3 画面の出力での照合は `\x0b`・行の頭と終わりの空白が変わる | K1・K18: 試験の中の受け取り口で受けた本文を時刻の順に比べる |
+| 中4 `.deploy_prev_sha` はやり直しの回で当てにならない | 確かめに通った設定を `.deploy_promtail_good.yml` に控え、戻すときはそれだけを使う（nginx と同じ考え方） |
+| 中5 打ち切りで台本に信号が届くか未確認 | §1-3 の 3.: `timeout 8m bash monitoring/scripts/promtail_apply.sh` で呼ぶ |
+| 軽1 長い s・ケルビン記号で Go と Python が違う | §2-1 の決まり (3): 当てる前に s・k に置き換える（1 文字対 1 文字）。K18 の見本に足した |
+| 軽2 数える式が当たる普通の行 | §2-3 に 3 形を書き、許可一覧に形で載せる。K20 で別に数える |
+| 軽3 `token:`・`Authorization:` の後ろの全角の空白 | §2-3 に書き、C2・C3 で数える |
+
+- 4 回目で未確認のまま残った点と、その扱い:
+  - 本番の実際の行・prod1 の docker と compose の版・外の置き場と `COMPOSE_FILE` の順 → 便1a の段の 3.〜5. で実物を見て、合わなければ作り直さずに止まる。便1b の前に数える式で直近 7 日を数える。
+  - `appleboy/ssh-action` の打ち切りの動き → 段の中の `timeout 8m` で先に止める（信号の届き方に頼らない）。
+  - `/design/` の緊急遮断が本当に動くか → 失敗の段を最後に置き、動く条件そのものを作らない（YAML の試験で確かめる）。
+  - 正しくない UTF-8 の行 → 書き出しの道具は Loki の答え（JSON）を読むので、Python には文字として届く。Loki が読めない文字をどう返すかは未確認のため、5 回目の審査で本物の Promtail と Loki に流して確かめる。確かめるまで、この形は §2-3 の扱いを決めない。
+  - §4-1 の消す依頼の LogQL・prod2 の作業係・実際の削除・書き出しのメモリ・age → 1 回目と同じ扱い（便0・K5・K10・K8）。
+- 5 回目: クラウドの architect に再審査を依頼する（結果はこの下に足す）。
