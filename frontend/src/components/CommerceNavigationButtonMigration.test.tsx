@@ -34,8 +34,8 @@ beforeEach(async () => {
     if (url.startsWith('/products?')) return [];
     if (url === '/quotes') return [];
     if (url === '/companies?per_page=100') return [];
-    // invoice-create-portfolio 便R5: 請求書の作成画面は在庫の道を 1 回読む
-    if (url === '/invoices/draft-inventory') return { categories: [], items: [] };
+    // invoice-order-link 便1-UI: 請求書の作成画面は候補の条件を読む
+    if (url === '/inventory/shared-settings') return { hidden_columns: [], custom_conditions: [] };
     // invoice-create-portfolio 便R7: 見積の作成画面は為替の道を読む（既定の通貨 USD）
     if (url === '/fx-rates/USD') return { currency: 'USD', rate_jpy: 150, fetched_at: '2026-11-19T21:00:00+00:00', updated_at: '2026-11-19T21:00:00+00:00' };
     throw new Error(`Unexpected GET ${url}`);

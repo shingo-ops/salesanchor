@@ -1913,6 +1913,12 @@
         "tcg_series": "TCG シリーズ",
         "supplier_alias": "仕入元 alias"
       }
+    },
+    "itemSourceSettings": {
+      "title": "仕入元名の表示",
+      "help": "どちらも、在庫表の表示には効きません。",
+      "invoice": "請求書と見積の画面に仕入元名を表示する",
+      "orders": "受注管理に仕入元名を表示する"
     }
   },
   "quotes": {
@@ -1964,7 +1970,8 @@
     "fx": {
       "fetchRate": "為替レートを取得",
       "rateInfo": "取得レート"
-    }
+    },
+    "internalNote": "備考（社内用・見積書には載りません）"
   },
   "invoiceForm": {
     "sectionShipTo": "届け先・請求先",
@@ -2060,10 +2067,7 @@
     "productPlaceholder": "商品を探す",
     "productNoResults": "在庫のある商品が見つかりません",
     "productLoading": "読み込み中",
-    "statePlaceholder": "状態を選ぶ",
-    "stateMissing": "状態を選んでください",
-    "stateAria": "{{n}}行目の状態",
-    "stockLimit": "在庫は {{count}} まで",
+    "stateMissing": "在庫の候補を選んでください",
     "quantityAria": "{{n}}行目の数量",
     "weightMissing": "重さが未登録です。商品の画面で重さを入れてください",
     "weightKg": "{{value}} kg",
@@ -2136,7 +2140,8 @@
       "shipTo": "配送先（発行時スナップショット）",
       "billTo": "請求先（発行時スナップショット）",
       "downloadPdf": "PDF ダウンロード"
-    }
+    },
+    "internalNote": "備考（社内用・請求書には載りません）"
   },
   "orders": {
     "title": "受注管理",
@@ -4448,7 +4453,8 @@
       "unit": "単位",
       "bundleSize": "セットの数",
       "unitPrice": "単価",
-      "status": "販売の状態"
+      "status": "販売の状態",
+      "unitPriceCost": "単価（仕入れた値段）"
     },
     "status": {
       "active": "有効",
@@ -7095,5 +7101,44 @@
   "addressRule": {
     "ascii": "英字・数字・記号で入力してください",
     "maxLength": "{{max}}文字以内で入力してください"
+  },
+  "itemSources": {
+    "column": "仕入元",
+    "conditionAria": "在庫の条件",
+    "allStock": "すべての在庫",
+    "numbered": "仕入元{{n}}",
+    "noStockNumber": "投稿に数がありません",
+    "bundle": "{{amount}}（{{size}}個組）",
+    "candidate": "{{name}} ・ {{stock}} ・ 仕入れた値段 {{cost}}",
+    "option": "{{product}} ・ {{state}} ・ {{summary}}",
+    "withState": "{{state}} ・ {{summary}}",
+    "stored": "{{name}} ・ 仕入れた値段 {{cost}}",
+    "line": "{{name}} ・ {{quantity}} ・ {{cost}}",
+    "choose": "仕入元を選ぶ",
+    "firstAria": "{{n}}行目の仕入元",
+    "sourceAria": "{{n}}行目の仕入元{{m}}",
+    "quantityAria": "{{n}}行目の仕入元{{m}}の数",
+    "remove": "{{n}}行目の仕入元{{m}}を外す",
+    "add": "＋ 仕入元を追加",
+    "quantityMissing": "仕入元の数を入れてください",
+    "overStock": "仕入元{{n}}の数が在庫（{{stock}}）より多いです。",
+    "totalOver": "仕入元の合計が{{amount}}多いです。",
+    "short": "あと{{amount}}足りません。仕入元を追加するか、仕入れ中ページで決められます。",
+    "full": "{{amount}}そろいました。",
+    "unselected": "仕入元は未選択",
+    "none": "なし",
+    "reselect": "仕入元を選び直す",
+    "priceUnchanged": "選び直しても、お客様への単価は変わりません。",
+    "changedTitle": "仕入元の内容が選んだ時から変わっています",
+    "change": {
+      "gone": "この仕入元の投稿は今はありません",
+      "goneOwn": "この自社在庫は今は使えません",
+      "product": "商品が変わっています",
+      "price": "値段: 選んだ時 {{before}} → 今 {{after}}",
+      "quantity": "数: 選んだ時 {{before}} → 今 {{after}}",
+      "unit": "単位: 選んだ時 {{before}} → 今 {{after}}",
+      "bundle_size": "まとめの数: 選んだ時 {{before}} → 今 {{after}}",
+      "condition": "状態: 選んだ時 {{before}} → 今 {{after}}"
+    }
   }
 }

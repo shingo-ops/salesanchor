@@ -23,11 +23,13 @@ import { PageLayout } from "../../components/PageLayout";
 import CompanyContactSelector from "../../components/CompanyContactSelector";
 import { FedExRateModal } from "../../components/FedExRateModal";
 import { Button } from "../../components/Button";
+import { Stack } from "../../components/Stack";
+import { Textarea } from "../../components/Textarea";
 import { SelectControl } from "../../components/Select";
 import type { LineItem, QuoteHandoffState } from "./quoteDraft";
 import { LineItemsTable } from "./LineItemsTable";
-import { allRowsReady, filledRows, handoffRows, reconvertPrices, rowSubtotal, toInvoiceItem, totalWeight } from "./lineItems";
-import { useDraftInventory } from "./useDraftInventory";
+import { allRowsReady, filledRows, handoffRows, pricePending, reconvertPrices, rowSubtotal, toInvoiceItem, totalWeight } from "./lineItems";
+import { useItemCandidates } from "./useItemCandidates";
 import { TextFieldControl } from "../../components/TextField";
 
 export default function QuoteCreatePage() {
@@ -44,6 +46,7 @@ export default function QuoteCreatePage() {
   const [shippingFee, setShippingFee] = useState(draft?.shippingFee ?? "");
   const [taxAmount, setTaxAmount] = useState(draft?.taxAmount ?? "");
   const [notes, setNotes] = useState(draft?.notes ?? "");
+  const [internalNote, setInternalNote] = useState("");
   // 商品行は請求書と同じ形（在庫表の画面から持ってきた商品が先頭の行・12行まで空の行。design-v2 §3-8-1）
   const [rows, setRows] = useState<LineItem[]>(() => handoffRows(handoff));
   const [showErrors, setShowErrors] = useState(false);
@@ -51,8 +54,8 @@ export default function QuoteCreatePage() {
   const [saving, setSaving] = useState(false);
   const [showFedExModal, setShowFedExModal] = useState(false);
 
-  // 在庫は請求書と同じ道（GET /invoices/draft-inventory。K23）
-  const inventory = useDraftInventory();
+  // 商品の候補は請求書と同じ（在庫表と同じ条件。GET /inventory/item-candidates）
+  const candidates = useItemCandidates();
   // 為替は今ある道 GET /fx-rates/{通貨}（請求書の draft-context と同じ表の最新の1行）。円は読まない。読めない・404 は為替なし（単価 0。design-v2 §8）
   const fxQ = useApiQuery<{ currency: string; rate_jpy: number }>(`/fx-rates/${currency}`, { enabled: currency !== "JPY" });
   const rate = currency !== "JPY" && fxQ.data !== undefined && fxQ.data.rate_jpy > 0 ? fxQ.data.rate_jpy : null;
@@ -88,6 +91,7 @@ export default function QuoteCreatePage() {
         shipping_fee: shipping || null,
         tax_amount: tax || null,
         notes: notes || null,
+        internal_note: internalNote || null,
         items: filledRows(rows).map(toInvoiceItem),
       });
       navigate("/quotes");
@@ -123,18 +127,28 @@ export default function QuoteCreatePage() {
               <option value="EUR">EUR</option>
             </SelectControl>
           </div>
-          <div className="form-group"><label>{t("common.notes")}</label>
-            <TextFieldControl value={notes} onChange={(e) => setNotes(e.target.value)} />
-          </div>
+          <Stack direction="column" gap="3">
+            <div className="form-group"><label>{t("common.notes")}</label>
+              <TextFieldControl value={notes} onChange={(e) => setNotes(e.target.value)} />
+            </div>
+            <Textarea
+              label={t("quotes.internalNote")}
+              maxLength={2000}
+              value={internalNote}
+              onChange={(e) => setInternalNote(e.target.value)}
+              data-testid="quote-internal-note"
+              fullWidth
+            />
+          </Stack>
         </div>
 
         <h3 style={{ marginBottom: "var(--space-3)" }}>{t("quotes.items")}</h3>
-        {/* 商品行は請求書と同じ表（#・カテゴリ・商品・状態・数量・重さ・単価・小計・×。design-v2 §3-8-1・K16）。値段・在庫・重さは在庫の道の値だけ。 */}
+        {/* 商品行は請求書と同じ表（design-v2 §3-8-1・K16）。値段・在庫・重さは候補の値だけ。 */}
         <div style={{ marginBottom: "var(--space-6)" }}>
           <LineItemsTable
             rows={rows}
             onChange={setRows}
-            inventory={inventory}
+            candidates={candidates}
             currency={currency}
             rate={rate}
             showErrors={showErrors}
@@ -162,7 +176,7 @@ export default function QuoteCreatePage() {
 
         <div className="form-actions">
           <Button type="button" variant="secondary" size="md" onClick={() => navigate("/quotes")}>{t("common.cancel")}</Button>
-          <Button loading={saving} type="submit" variant="primary" size="md" disabled={saving}>{t("quotes.saveDraft")}</Button>
+          <Button loading={saving} type="submit" variant="primary" size="md" disabled={saving || filledRows(rows).some(pricePending)}>{t("quotes.saveDraft")}</Button>
         </div>
       </form>
       <FedExRateModal

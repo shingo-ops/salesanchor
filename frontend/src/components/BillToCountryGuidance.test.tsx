@@ -35,8 +35,9 @@ beforeEach(async () => {
   mock.get.mockImplementation(async (url: string) => {
     if (url === '/me/permissions') return { permissions: ['invoices.create'] };
     if (url === '/companies?per_page=100') return [company];
-    if (url === '/invoices/draft-inventory') return { categories: [], items: [] };
+    if (url === '/inventory/shared-settings') return { hidden_columns: [], custom_conditions: [] };
     if (url === '/contacts?company_id=4&per_page=100') return [contact];
+    if (url === '/products/tcg-types') return [];
     if (url === '/invoices/draft-context?company_id=4&contact_id=5') return draftCtx(issuer);
     throw new Error(`Unexpected GET ${url}`);
   });

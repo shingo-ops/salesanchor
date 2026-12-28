@@ -336,7 +336,7 @@ export default function OwnInventoryPage() {
     { key: "available_qty", header: t("ownInventory.availableQty"), align: "right", renderCell: (row) => availableQty(row) },
     {
       key: "unit_price",
-      header: t("ownInventory.col.unitPrice"),
+      header: t("ownInventory.col.unitPriceCost"),
       align: "right",
       renderCell: (row) => (row.unit_price != null ? Number(row.unit_price).toLocaleString() : "-"),
     },

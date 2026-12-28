@@ -1913,6 +1913,12 @@
         "tcg_series": "TCG series",
         "supplier_alias": "Supplier alias"
       }
+    },
+    "itemSourceSettings": {
+      "title": "Supplier names",
+      "help": "Neither setting changes the inventory table.",
+      "invoice": "Show supplier names on invoice and quote screens",
+      "orders": "Show supplier names in order management"
     }
   },
   "quotes": {
@@ -1964,7 +1970,8 @@
     "fx": {
       "fetchRate": "Fetch exchange rate",
       "rateInfo": "Fetched rate"
-    }
+    },
+    "internalNote": "Internal note (not shown on the quote)"
   },
   "invoiceForm": {
     "sectionShipTo": "Ship to / Bill to",
@@ -2060,10 +2067,7 @@
     "productPlaceholder": "Search products",
     "productNoResults": "No products in stock found",
     "productLoading": "Loading",
-    "statePlaceholder": "Choose state",
-    "stateMissing": "Please choose a state",
-    "stateAria": "State of row {{n}}",
-    "stockLimit": "Up to {{count}} in stock",
+    "stateMissing": "Please choose a stock candidate",
     "quantityAria": "Quantity of row {{n}}",
     "weightMissing": "Weight is not registered. Please add it on the product screen",
     "weightKg": "{{value}} kg",
@@ -2136,7 +2140,8 @@
       "shipTo": "Ship To (snapshot at issue)",
       "billTo": "Bill To (snapshot at issue)",
       "downloadPdf": "Download PDF"
-    }
+    },
+    "internalNote": "Internal note (not shown on the invoice)"
   },
   "orders": {
     "title": "Orders",
@@ -4448,7 +4453,8 @@
       "unit": "Unit",
       "bundleSize": "Set count",
       "unitPrice": "Unit Price",
-      "status": "Sales Status"
+      "status": "Sales Status",
+      "unitPriceCost": "Unit price (purchase cost)"
     },
     "status": {
       "active": "Active",
@@ -7095,5 +7101,44 @@
   "addressRule": {
     "ascii": "Please use English letters, numbers and symbols only.",
     "maxLength": "Please enter {{max}} characters or fewer."
+  },
+  "itemSources": {
+    "column": "Supplier",
+    "conditionAria": "Stock condition",
+    "allStock": "All stock",
+    "numbered": "Supplier {{n}}",
+    "noStockNumber": "No quantity in the post",
+    "bundle": "{{amount}} (set of {{size}})",
+    "candidate": "{{name}} · {{stock}} · purchase cost {{cost}}",
+    "option": "{{product}} · {{state}} · {{summary}}",
+    "withState": "{{state}} · {{summary}}",
+    "stored": "{{name}} · purchase cost {{cost}}",
+    "line": "{{name}} · {{quantity}} · {{cost}}",
+    "choose": "Choose a supplier",
+    "firstAria": "Supplier of row {{n}}",
+    "sourceAria": "Supplier {{m}} of row {{n}}",
+    "quantityAria": "Quantity from supplier {{m}} of row {{n}}",
+    "remove": "Remove supplier {{m}} from row {{n}}",
+    "add": "+ Add supplier",
+    "quantityMissing": "Please enter the quantity for each supplier",
+    "overStock": "Supplier {{n}} has more than its stock ({{stock}}).",
+    "totalOver": "The supplier total is {{amount}} too many.",
+    "short": "{{amount}} short. Add a supplier, or decide later on the purchasing page.",
+    "full": "All {{amount}} covered.",
+    "unselected": "No supplier selected",
+    "none": "none",
+    "reselect": "Choose suppliers again",
+    "priceUnchanged": "Choosing again does not change the price to the customer.",
+    "changedTitle": "This supplier has changed since you chose it",
+    "change": {
+      "gone": "This supplier post no longer exists",
+      "goneOwn": "This own stock is no longer available",
+      "product": "The product has changed",
+      "price": "Cost: {{before}} when chosen → {{after}} now",
+      "quantity": "Quantity: {{before}} when chosen → {{after}} now",
+      "unit": "Unit: {{before}} when chosen → {{after}} now",
+      "bundle_size": "Set count: {{before}} when chosen → {{after}} now",
+      "condition": "State: {{before}} when chosen → {{after}} now"
+    }
   }
 }

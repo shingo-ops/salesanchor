@@ -3,41 +3,56 @@ import { describe, expect, it } from "vitest";
 import {
   INIT_ROWS,
   allRowsReady,
-  applyProduct,
+  applyCandidate,
+  applyDefaultPrice,
   applyQuantity,
-  applyState,
   applyUnitPrice,
-  categoryOf,
   changeCategory,
-  clampQuantity,
   emptyRow,
   filledRows,
   handoffRows,
+  isCompatible,
+  newSourceQuantity,
   padRows,
+  pricePending,
   reconvertPrices,
   rowStatus,
-  statesFor,
+  sourceFromCandidate,
+  sourceNotice,
   toInvoiceItem,
+  toSourceInputs,
   totalWeight,
-  unitFromState,
   yenToCurrency,
 } from "./lineItems";
-import type { DraftInventoryItem } from "./useDraftInventory";
+import type { LineItem } from "./quoteDraft";
+import type { ItemCandidate } from "./useItemCandidates";
 
-const ITEM: DraftInventoryItem = {
-  product_id: 7,
-  name: "テスト商品",
-  name_en: "Test Product",
-  mark: "OP-01",
-  work_code: "OP",
-  box_weight_kg: 0.5,
-  case_weight_kg: 6,
-  cells: {
-    "Sealed box": { price: 15000, quantity: 3 },
-    Case: { price: 170000, quantity: 1 },
-    "No shrink box": { price: 9000, quantity: 0 },
-  },
-};
+function candidate(over: Partial<ItemCandidate> = {}): ItemCandidate {
+  return {
+    row_id: "r1",
+    source_kind: "B_feed",
+    supplier_id: 3,
+    own_inventory_id: null,
+    source_name: "仕入元A",
+    quantity: 3,
+    unit_price: 12000,
+    product_id: 7,
+    product_name: "テスト商品",
+    name_en: "Test Product",
+    mark: "OP-01",
+    work_code: "OP",
+    condition: "Sealed box",
+    unit: "box",
+    bundle_size: null,
+    box_weight_kg: 0.5,
+    case_weight_kg: 6,
+    ...over,
+  };
+}
+/** 候補を選び、単価の初めの値（円）が届いた行 */
+function chosen(c = candidate(), currency = "JPY", rate: number | null = null, yen: number | null = 15000): LineItem {
+  return applyDefaultPrice([applyCandidate(emptyRow(), c, 1)], 1, yen, currency, rate)[0];
+}
 
 describe("yenToCurrency", () => {
   it("円はそのまま", () => expect(yenToCurrency(15000, "JPY", null)).toBe(15000));
@@ -45,24 +60,6 @@ describe("yenToCurrency", () => {
   it("割り切れる値は誤差で下がらない", () => expect(yenToCurrency(15000, "USD", 150)).toBe(100));
   it("為替が無ければ 0", () => expect(yenToCurrency(15000, "USD", null)).toBe(0));
   it("値段が無ければ 0", () => expect(yenToCurrency(null, "USD", 150)).toBe(0));
-});
-
-describe("状態と重さ", () => {
-  it("unit の決め方", () => {
-    expect(unitFromState("Case")).toBe("case");
-    expect(unitFromState("Sealed box")).toBe("box");
-    expect(unitFromState("Booster pack")).toBe("pack");
-    expect(unitFromState("Other")).toBeNull();
-  });
-  it("在庫 0 の状態を除き、在庫表の列の順で並べる", () => {
-    expect(statesFor(ITEM)).toEqual(["Case", "Sealed box"]);
-    expect(statesFor(undefined)).toEqual([]);
-  });
-  it("上限を超えたら上限に戻す", () => {
-    expect(clampQuantity(5, 3)).toBe(3);
-    expect(clampQuantity(2, 3)).toBe(2);
-    expect(clampQuantity(9, null)).toBe(9);
-  });
 });
 
 describe("行の操作", () => {
@@ -78,12 +75,12 @@ describe("行の操作", () => {
     expect(rows[0].product_id).toBe(7);
     expect(rows[0].quantity).toBe(1);
     expect(rows[0].unit_price).toBe(0);
-    expect(categoryOf(rows[0], [ITEM])).toBe("OP");
+    expect(rowStatus(rows[0])).toBe("needsState");
     expect(rowStatus(rows[1])).toBe("empty");
   });
 
   it("カテゴリを選び直すと商品・状態・数量が空になる", () => {
-    const row = applyState(applyProduct({ ...emptyRow(), category_code: "OP" }, ITEM), ITEM, "Sealed box", "JPY", null);
+    const row = chosen();
     const next = changeCategory(row, "PK");
     expect(next.product_id).toBeNull();
     expect(next.condition).toBeNull();
@@ -92,29 +89,80 @@ describe("行の操作", () => {
     expect(changeCategory(row, "OP")).toBe(row);
   });
 
-  it("状態を選ぶと重さ・単価・上限が入り、数量は1", () => {
-    const row = applyState(applyProduct(emptyRow(), ITEM), ITEM, "Sealed box", "USD", 150);
-    expect(row.weight).toBe(0.5);
-    expect(row.unit).toBe("box");
+  it("候補を選ぶと状態・単位・重さ・仕入元が入り、数量は1、単価は空", () => {
+    const row = applyCandidate(emptyRow(), candidate(), 1);
+    expect(row).toMatchObject({ condition: "Sealed box", unit: "box", weight: 0.5, quantity: 1, unit_price: 0 });
+    expect(row.sources).toEqual([expect.objectContaining({ row_id: "r1", quantity: 1, stock: 3, unit_cost: 12000 })]);
+    expect(pricePending(row)).toBe(true);
+  });
+
+  it("単位が空の行は空のまま、Case はケースの重さ", () => {
+    expect(applyCandidate(emptyRow(), candidate({ unit: null }), 1).unit).toBeNull();
+    expect(applyCandidate(emptyRow(), candidate({ condition: "Case" }), 1).weight).toBe(6);
+  });
+
+  it("単価の初めの値は通貨を直して入る。古い番号の答えと手で打った単価は変えない", () => {
+    const row = chosen(candidate(), "USD", 150);
     expect(row.unit_price).toBe(100);
     expect(row.price_yen).toBe(15000);
-    expect(row.stock_limit).toBe(3);
-    expect(row.quantity).toBe(1);
     expect(rowStatus(row)).toBe("ready");
+    const newer = applyCandidate(row, candidate({ row_id: "r2" }), 2);
+    expect(applyDefaultPrice([newer], 1, 999, "JPY", null)[0]).toBe(newer);
+    const typed = applyUnitPrice(newer, "80");
+    expect(applyDefaultPrice([typed], 2, 999, "JPY", null)[0].unit_price).toBe(80);
   });
 
-  it("Case はケースの重さ", () => {
-    expect(applyState(applyProduct(emptyRow(), ITEM), ITEM, "Case", "JPY", null).weight).toBe(6);
+  it("単価の初めの値が無ければ空のまま", () => {
+    const row = chosen(candidate(), "JPY", null, null);
+    expect(row.unit_price).toBe(0);
+    expect(row.price_loading).toBe(false);
+    expect(rowStatus(row)).toBe("invalid");
+    expect(pricePending(applyUnitPrice(row, "100"))).toBe(false);
   });
 
-  it("数量は在庫数に戻る", () => {
-    const row = applyState(applyProduct(emptyRow(), ITEM), ITEM, "Sealed box", "JPY", null);
-    expect(applyQuantity(row, "9").quantity).toBe(3);
+  it("仕入元が1つの時は数量と同じに動き、在庫で止まる。商品の数は止めない", () => {
+    const row = chosen();
+    expect(applyQuantity(row, "2").sources?.[0].quantity).toBe(2);
+    expect(applyQuantity(row, "9").quantity).toBe(9);
+    expect(applyQuantity(row, "9").sources?.[0].quantity).toBe(3);
     expect(applyQuantity(row, "").quantity).toBe(0);
   });
 
+  it("2つ以上の仕入元は数量を変えても動かさない", () => {
+    const row = chosen();
+    const two = { ...row, sources: [...row.sources!, sourceFromCandidate(candidate({ row_id: "r2" }), 1)] };
+    expect(applyQuantity(two, "9").sources?.map((s) => s.quantity)).toEqual([1, 1]);
+  });
+
+  it("仕入元の知らせ4つと、作れる・作れない", () => {
+    const base = chosen(candidate({ quantity: 10 }));
+    const with_ = (quantity: number, ...sources: number[]): LineItem => ({
+      ...base,
+      quantity,
+      sources: sources.map((q, i) => ({ ...base.sources![0], row_id: `r${i}`, quantity: q, stock: 3 })),
+    });
+    expect(sourceNotice(with_(5, 4, 1))).toEqual({ kind: "overStock", n: 1, stock: 3 });
+    expect(rowStatus(with_(5, 4, 1))).toBe("sources");
+    expect(sourceNotice(with_(3, 3, 2))).toEqual({ kind: "totalOver", amount: 2 });
+    expect(rowStatus(with_(3, 3, 2))).toBe("sources");
+    expect(sourceNotice(with_(5, 3))).toEqual({ kind: "short", amount: 2 });
+    expect(rowStatus(with_(5, 3))).toBe("ready");
+    expect(sourceNotice(with_(5, 3, 2))).toEqual({ kind: "full", amount: 5 });
+    expect(rowStatus(with_(5, 3, 2))).toBe("ready");
+    expect(rowStatus(with_(3, 0, 3))).toBe("sources");
+    expect(newSourceQuantity(with_(5, 3))).toBe(2);
+  });
+
+  it("追加できる候補は商品・状態・まとめの数が同じで、単位が同じか空", () => {
+    const row = chosen();
+    expect(isCompatible(row, candidate({ unit: null }))).toBe(true);
+    for (const over of [{ product_id: 8 }, { condition: "Case" }, { bundle_size: 40 }, { unit: "pack" }]) {
+      expect(isCompatible(row, candidate(over))).toBe(false);
+    }
+  });
+
   it("通貨を選び直すと、手で直していない行だけ入れ直す", () => {
-    const auto = applyState(applyProduct(emptyRow(), ITEM), ITEM, "Sealed box", "USD", 150);
+    const auto = chosen(candidate(), "USD", 150);
     const edited = applyUnitPrice(auto, "80");
     const [a, e] = reconvertPrices([auto, edited], "USD", 100);
     expect(a.unit_price).toBe(150);
@@ -123,21 +171,20 @@ describe("行の操作", () => {
   });
 
   it("状態が無い行・重さが無い行は作れない", () => {
-    const noState = applyProduct(emptyRow(), ITEM);
+    const noState = handoffRows({ selectedProducts: [{ product_id: 7, product_name: "テスト商品", unit_price: null }] })[0];
     expect(rowStatus(noState)).toBe("needsState");
-    const noWeight = applyState(applyProduct(emptyRow(), { ...ITEM, box_weight_kg: null }), { ...ITEM, box_weight_kg: null }, "Sealed box", "JPY", null);
-    expect(rowStatus(noWeight)).toBe("weightMissing");
+    expect(rowStatus(chosen(candidate({ box_weight_kg: null })))).toBe("weightMissing");
     expect(allRowsReady([noState, emptyRow()])).toBe(false);
   });
 
   it("為替が無い通貨の行は単価 0 で作れない", () => {
-    const row = applyState(applyProduct(emptyRow(), ITEM), ITEM, "Sealed box", "EUR", null);
+    const row = chosen(candidate(), "EUR", null);
     expect(row.unit_price).toBe(0);
     expect(rowStatus(row)).toBe("invalid");
   });
 
-  it("総重量と送る形", () => {
-    const row = applyQuantity(applyState(applyProduct(emptyRow(), ITEM), ITEM, "Sealed box", "JPY", null), "2");
+  it("総重量と送る形（仕入元は行の番号と数だけ）", () => {
+    const row = applyQuantity(chosen(), "2");
     const rows = [row, emptyRow()];
     expect(filledRows(rows)).toHaveLength(1);
     expect(totalWeight(rows)).toBe(1);
@@ -151,6 +198,9 @@ describe("行の操作", () => {
       quantity: 2,
       unit_price: 15000,
       weight: 0.5,
+      bundle_size: null,
+      sources: [{ row_id: "r1", quantity: 2 }],
     });
+    expect(toSourceInputs([{ ...row.sources![0], row_id: null, source_id: 41 }])).toEqual([{ source_id: 41, quantity: 2 }]);
   });
 });

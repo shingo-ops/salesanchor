@@ -1,7 +1,7 @@
 /**
  * 請求書・見積の商品行の純粋な関数（invoice-create-portfolio design-v2 §3-3・§3-8）。
  *
- * - 値段・在庫数・重さはサーバーの在庫の道（useDraftInventory）の値だけを使う。ここに値を直書きしない。
+ * - 値段・在庫数・重さはサーバーの候補（useItemCandidates）の値だけを使う。ここに値を直書きしない。
  * - 単価の初期値は「在庫表の円の値段 ÷ 為替」を小数 2 けたで切り捨て（PO 2026-11-18「1」）。円の請求書は直さない。
  *   為替が無い通貨は 0 にして作成を止める（手で直せる）。通貨を選び直したら、手で直していない行だけ入れ直す。
  * - 文言は文言キーで返し、t() は部品が呼ぶ（React も i18n も読まない）。
@@ -9,14 +9,31 @@
 import { isCreatableItem } from "../../lib/invoiceDraftContext";
 import type { LineItem, QuoteHandoffState } from "./quoteDraft";
 import { blankItem } from "./quoteDraft";
-import type { DraftInventoryItem } from "./useDraftInventory";
+import type { ItemCandidate } from "./useItemCandidates";
 
 /** 初期の行数と最大の行数（見本どおり。§3-3） */
 export const INIT_ROWS = 12;
 export const MAX_ROWS = 20;
 
-/** 状態の並び順（在庫表の列と同じ）。これ以外の状態は後ろに名前順 */
-export const STATE_ORDER: readonly string[] = ["Case", "Sealed box", "No shrink box", "Damaged sealed box"];
+/** 1商品行に入れられる仕入元の数（サーバーの MAX_SOURCES_PER_ITEM と同じ） */
+export const MAX_SOURCES = 20;
+
+/** 商品行に選んだ仕入元の1つ */
+export interface LineSource {
+  /** 在庫表の行を選んだ時の番号。控えてある行をそのまま残す時は null */
+  row_id: string | null;
+  /** 控えてある行の番号（下書きの選び直し） */
+  source_id: number | null;
+  quantity: number;
+  kind: "A_own" | "B_feed" | "C_manual";
+  /** 表示用の控え。名前を出さない会社と自社の行は null */
+  name: string | null;
+  supplier_id: number | null;
+  own_inventory_id: number | null;
+  unit_cost: number | null;
+  /** 選べる数の上限。分からない・投稿に数が無い時は null */
+  stock: number | null;
+}
 
 /** 空の行（商品が選ばれていない行。数量 0 は「空」の印で、保存には送らない） */
 export function emptyRow(): LineItem {
@@ -25,6 +42,8 @@ export function emptyRow(): LineItem {
     quantity: 0,
     category_code: null,
     stock_limit: null,
+    bundle_size: null,
+    sources: [],
     price_yen: null,
     price_edited: false,
     zero_stock_warning: false,
@@ -38,7 +57,7 @@ export function padRows(rows: LineItem[]): LineItem[] {
   return out;
 }
 
-/** 在庫表の画面から持ってきた商品を先頭の行から入れる（§3-1）。カテゴリ・状態は在庫の答えから画面が引く */
+/** 在庫表の画面から持ってきた商品を先頭の行から入れる（§3-1）。状態・仕入元は候補を選んだ時に入る */
 export function handoffRows(handoff: QuoteHandoffState): LineItem[] {
   const picked = (handoff?.selectedProducts ?? []).map((p) => ({
     ...emptyRow(),
@@ -50,6 +69,12 @@ export function handoffRows(handoff: QuoteHandoffState): LineItem[] {
   return padRows(picked);
 }
 
+/** カテゴリを選び直す。変われば、その行の商品・状態・数量を空にする（§3-3） */
+export function changeCategory(row: LineItem, code: string): LineItem {
+  if ((row.category_code ?? "") === code) return row;
+  return { ...emptyRow(), category_code: code === "" ? null : code };
+}
+
 /** 円 → 請求書の通貨。円はそのまま。為替が無い・0 以下は 0。ほかは小数 2 けたで切り捨て */
 export function yenToCurrency(yen: number | null | undefined, currency: string, rate: number | null | undefined): number {
   if (yen === null || yen === undefined || !Number.isFinite(yen)) return 0;
@@ -58,102 +83,139 @@ export function yenToCurrency(yen: number | null | undefined, currency: string, 
   return Math.floor((yen * 100) / rate + 1e-9) / 100;
 }
 
-/** 状態の名前 → 保存する unit（§3-3）。"Case"→case・box を含む→box・pack を含む→pack・ほかは null */
-export function unitFromState(state: string): string | null {
-  if (state === "Case") return "case";
-  const s = state.toLowerCase();
-  if (s.includes("box")) return "box";
-  if (s.includes("pack")) return "pack";
-  return null;
-}
-
 /** 状態に合う 1 個の重さ。"Case" はケースの重さ、ほかは BOX の重さ。無ければ null */
-export function weightForState(item: DraftInventoryItem, state: string): number | null {
+export function weightForState(
+  item: { box_weight_kg: number | null; case_weight_kg: number | null },
+  state: string,
+): number | null {
   const w = state === "Case" ? item.case_weight_kg : item.box_weight_kg;
   return w === null || w === undefined ? null : w;
 }
 
-/** 在庫のある状態だけ（数が 0 の状態は除く。数が分からない null は残す）を、在庫表の列の順で */
-export function statesFor(item: DraftInventoryItem | undefined): string[] {
-  if (!item) return [];
-  const keys = Object.keys(item.cells).filter((k) => {
-    const q = item.cells[k]?.quantity;
-    return q === null || q === undefined || q > 0;
-  });
-  const known = STATE_ORDER.filter((s) => keys.includes(s));
-  const others = keys.filter((k) => !STATE_ORDER.includes(k)).sort();
-  return [...known, ...others];
+/** 仕入元の数は、その行の在庫で止める（在庫の数が分からなければ止めない） */
+function limitToStock(quantity: number, stock: number | null): number {
+  return stock !== null && quantity > stock ? stock : quantity;
 }
 
-/** 在庫の上限を超えたら上限に戻す */
-export function clampQuantity(quantity: number, limit: number | null | undefined): number {
-  return limit !== null && limit !== undefined && quantity > limit ? limit : quantity;
-}
-
-/** 行のカテゴリ。行に無ければ商品の作品の符号（在庫表から持ってきた行） */
-export function categoryOf(row: LineItem, items: DraftInventoryItem[]): string {
-  if (row.category_code) return row.category_code;
-  if (row.product_id === null) return "";
-  return items.find((i) => i.product_id === row.product_id)?.work_code ?? "";
-}
-
-/** カテゴリを選び直す。変われば、その行の商品・状態・数量を空にする（§3-3） */
-export function changeCategory(row: LineItem, code: string): LineItem {
-  if ((row.category_code ?? "") === code) return row;
-  return { ...emptyRow(), category_code: code === "" ? null : code };
-}
-
-/** 商品を選ぶ。状態・重さ・単価・在庫上限は空に戻す（状態を選んだときに入る） */
-export function applyProduct(row: LineItem, item: DraftInventoryItem): LineItem {
+/** 候補の行を仕入元にする。数は在庫で止め、1 より小さくしない */
+export function sourceFromCandidate(c: ItemCandidate, quantity: number): LineSource {
   return {
-    ...emptyRow(),
-    category_code: item.work_code ?? row.category_code ?? null,
-    product_id: item.product_id,
-    product_name: item.name,
-    name_en: item.name_en,
-    box_weight_kg: item.box_weight_kg,
-    case_weight_kg: item.case_weight_kg,
-    quantity: row.quantity,
+    row_id: c.row_id,
+    source_id: null,
+    quantity: Math.max(1, limitToStock(quantity, c.quantity)),
+    kind: c.source_kind,
+    name: c.source_name,
+    supplier_id: c.supplier_id,
+    own_inventory_id: c.own_inventory_id,
+    unit_cost: c.unit_price,
+    stock: c.quantity,
   };
 }
 
-/** 状態を選ぶ。重さ・単価・在庫上限が入り、数量が空なら 1、上限を超えれば上限（§3-3・K11・K12） */
-export function applyState(
-  row: LineItem,
-  item: DraftInventoryItem,
-  state: string,
-  currency: string,
-  rate: number | null,
-): LineItem {
-  if (state === "") {
-    return { ...row, condition: null, unit: null, weight: null, unit_price: 0, price_yen: null, price_edited: false, stock_limit: null };
-  }
-  const cell = item.cells[state];
-  const priceYen = cell?.price ?? null;
-  const limit = cell?.quantity ?? null;
+/**
+ * 商品の欄で候補を選ぶ（仕入元の1つ目）。状態・単位・まとめの数・重さは選んだ行の値をそのまま入れる。
+ * 単価は空にし、初めの値はこの後で別に頼む（ticket で答えを見分ける）。
+ */
+export function applyCandidate(row: LineItem, c: ItemCandidate, ticket: number): LineItem {
   const quantity = row.quantity >= 1 ? row.quantity : 1;
   return {
-    ...row,
-    // 在庫表の画面から持ってきた行は英語名を持たないため、在庫の道の値で入れる
-    name_en: item.name_en,
-    condition: state,
-    unit: unitFromState(state),
-    weight: weightForState(item, state),
-    box_weight_kg: item.box_weight_kg,
-    case_weight_kg: item.case_weight_kg,
-    price_yen: priceYen,
-    price_edited: false,
-    unit_price: yenToCurrency(priceYen, currency, rate),
-    stock_limit: limit,
-    quantity: clampQuantity(quantity, limit),
+    ...emptyRow(),
+    category_code: c.work_code ?? row.category_code ?? null,
+    product_id: c.product_id,
+    product_name: c.product_name ?? row.product_name,
+    name_en: c.name_en,
+    condition: c.condition,
+    unit: c.unit || null,
+    bundle_size: c.bundle_size,
+    weight: weightForState(c, c.condition),
+    box_weight_kg: c.box_weight_kg,
+    case_weight_kg: c.case_weight_kg,
+    quantity,
+    sources: [sourceFromCandidate(c, quantity)],
+    price_ticket: ticket,
+    price_loading: true,
   };
 }
 
-/** 数量を打つ。整数でない・0 未満は 0、上限を超えたら上限 */
+/** 単価の初めの値の答えを、頼んだ行にだけ入れる。手で打った単価は変えない。null は空のまま */
+export function applyDefaultPrice(
+  rows: LineItem[],
+  ticket: number,
+  yen: number | null,
+  currency: string,
+  rate: number | null,
+): LineItem[] {
+  return rows.map((r) => {
+    if (r.price_ticket !== ticket) return r;
+    if (r.price_edited || yen === null) return { ...r, price_loading: false };
+    return { ...r, price_loading: false, price_yen: yen, unit_price: yenToCurrency(yen, currency, rate) };
+  });
+}
+
+/** 数量を打つ。整数でない・0 未満は 0。仕入元が1つだけの時は仕入元の数も同じに動く（在庫で止まる） */
 export function applyQuantity(row: LineItem, text: string): LineItem {
   const n = Number(text);
   const q = text.trim() === "" || !Number.isFinite(n) || n < 0 ? 0 : Math.floor(n);
-  return { ...row, quantity: clampQuantity(q, row.stock_limit) };
+  const sources = row.sources ?? [];
+  if (sources.length !== 1) return { ...row, quantity: q };
+  return { ...row, quantity: q, sources: [{ ...sources[0], quantity: limitToStock(q, sources[0].stock) }] };
+}
+
+export function sourcesTotal(row: LineItem): number {
+  return (row.sources ?? []).reduce((sum, s) => sum + s.quantity, 0);
+}
+
+export type SourceNotice =
+  | { kind: "quantityMissing" }
+  | { kind: "overStock"; n: number; stock: number }
+  | { kind: "totalOver"; amount: number }
+  | { kind: "short"; amount: number }
+  | { kind: "full"; amount: number };
+
+/** 仕入元の知らせ（1商品に1つ。上から先に当たった物） */
+export function sourceNotice(row: LineItem): SourceNotice | null {
+  const sources = row.sources ?? [];
+  if (sources.length === 0) return null;
+  if (sources.some((s) => s.quantity < 1)) return { kind: "quantityMissing" };
+  const over = sources.findIndex((s) => s.stock !== null && s.quantity > s.stock);
+  if (over >= 0) return { kind: "overStock", n: over + 1, stock: sources[over].stock ?? 0 };
+  const total = sourcesTotal(row);
+  if (total > row.quantity) return { kind: "totalOver", amount: total - row.quantity };
+  if (total < row.quantity) return { kind: "short", amount: row.quantity - total };
+  return { kind: "full", amount: total };
+}
+
+/** 作成を止める知らせか（不足はそのまま作れる） */
+export function sourcesBlocked(row: LineItem): boolean {
+  const notice = sourceNotice(row);
+  return notice !== null && notice.kind !== "short" && notice.kind !== "full";
+}
+
+/** 同じ商品行に入れられる候補か（商品・状態・まとめの数が同じで、単位が同じか空） */
+export function isCompatible(row: LineItem, c: ItemCandidate): boolean {
+  return (
+    c.product_id === row.product_id &&
+    c.condition === row.condition &&
+    (c.bundle_size ?? null) === (row.bundle_size ?? null) &&
+    (!row.unit || !c.unit || c.unit === row.unit)
+  );
+}
+
+/** 「仕入元を追加」の数の初めの値: 足りない数（無ければ 1） */
+export function newSourceQuantity(row: LineItem): number {
+  return Math.max(1, row.quantity - sourcesTotal(row));
+}
+
+/** 仕入元が選ばれているのに単価がまだ無い行（手で打つまで作成できない） */
+export function pricePending(row: LineItem): boolean {
+  return (row.sources ?? []).length > 0 && !row.price_edited && !(row.unit_price > 0);
+}
+
+/** 保存に送る仕入元（名前・払い・投稿の時刻は送らない。サーバーが引く） */
+export function toSourceInputs(sources: LineSource[]) {
+  return sources.map((s) =>
+    s.row_id !== null ? { row_id: s.row_id, quantity: s.quantity } : { source_id: s.source_id, quantity: s.quantity },
+  );
 }
 
 /** 単価を打つ。手で直した印を付ける（通貨を選び直しても入れ直さない） */
@@ -171,14 +233,15 @@ export function reconvertPrices(rows: LineItem[], currency: string, rate: number
   );
 }
 
-export type RowStatus = "empty" | "needsState" | "weightMissing" | "invalid" | "ready";
+export type RowStatus = "empty" | "needsState" | "weightMissing" | "invalid" | "sources" | "ready";
 
 /** 行の状態。空の行は送らない。状態が無い・重さが無い・数や単価が正しくない行があれば作成を止める（§3-3・K20・K21） */
 export function rowStatus(row: LineItem): RowStatus {
   if (row.product_id === null && row.product_name.trim() === "") return "empty";
   if (!row.condition) return "needsState";
   if (row.weight === null || row.weight === undefined) return "weightMissing";
-  return isCreatableItem(row) ? "ready" : "invalid";
+  if (!isCreatableItem(row)) return "invalid";
+  return sourcesBlocked(row) ? "sources" : "ready";
 }
 
 /** 商品の入った行だけ */
@@ -214,5 +277,7 @@ export function toInvoiceItem(row: LineItem) {
     quantity: row.quantity,
     unit_price: row.unit_price,
     weight: row.weight,
+    bundle_size: row.bundle_size ?? null,
+    sources: toSourceInputs(row.sources ?? []),
   };
 }

@@ -2,6 +2,7 @@
  * 在庫表の設定の一覧（列の表示・カスタム条件）。settings-ui-redesign design §3-3・§4。
  * 状態と保存は InventoryPage が持ち、ここは引数を受けて描くだけ。
  */
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/Button";
 import { Card } from "../../components/Card";
@@ -9,8 +10,61 @@ import type { MultiSelectOption } from "../../components/MultiSelect";
 import { Toggle } from "../../components/Toggle";
 import { ACCOUNT_ICONS, INBOX_ACTION_ICONS, NAV_ICONS } from "../../constants/icons";
 import { ICON } from "../../constants/iconSizes";
+import { usePermissions } from "../../hooks/usePermissions";
+import { api } from "../../lib/api";
+import { useApiQuery } from "../../lib/query/apiQuery";
 import { InventoryConditionSummary, MAX_CUSTOM_CONDITIONS, type InventoryCustomCondition } from "./InventoryConditionForm";
 import "./InventorySettingsPanel.css";
+
+const ITEM_SOURCE_SETTINGS_PATH = "/inventory/item-source-settings";
+
+interface ItemSourceSettings {
+  invoice_show_supplier_names: boolean;
+  orders_show_supplier_names: boolean;
+}
+
+/** 仕入元名の表示の設定2つ（invoice-order-link D8）。在庫表の表示には効かない */
+function ItemSourceSettingsSection() {
+  const { t } = useTranslation();
+  const { hasPermission } = usePermissions();
+  const canManage = hasPermission("inventory.settings.manage");
+  const query = useApiQuery<ItemSourceSettings>(ITEM_SOURCE_SETTINGS_PATH, { enabled: canManage });
+  const [saved, setSaved] = useState<ItemSourceSettings | null>(null);
+  const [failed, setFailed] = useState(false);
+  const current = saved ?? query.data;
+  // 権限が無い・読めない時は出さない
+  if (!canManage || typeof current?.invoice_show_supplier_names !== "boolean") return null;
+
+  const save = async (next: ItemSourceSettings) => {
+    setFailed(false);
+    try {
+      setSaved(await api.put<ItemSourceSettings>(ITEM_SOURCE_SETTINGS_PATH, next));
+      void query.refetch();
+    } catch {
+      setFailed(true);
+    }
+  };
+  const rows = [
+    ["invoice_show_supplier_names", "inventory.itemSourceSettings.invoice"],
+    ["orders_show_supplier_names", "inventory.itemSourceSettings.orders"],
+  ] as const;
+
+  return (
+    <section className="inventory-settings__section" data-testid="item-source-settings">
+      <div className="inventory-settings__heading">
+        <span>{t("inventory.itemSourceSettings.title")}</span>
+      </div>
+      <div className="inventory-settings__help">{t("inventory.itemSourceSettings.help")}</div>
+      {rows.map(([key, labelKey]) => (
+        <div key={key} className="inventory-settings__row">
+          <span className="inventory-settings__row-name">{t(labelKey)}</span>
+          <Toggle checked={current[key]} onCheckedChange={(next) => void save({ ...current, [key]: next })} aria-label={t(labelKey)} />
+        </div>
+      ))}
+      {failed && <div role="alert" className="inventory-settings__error">{t("common.saveError")}</div>}
+    </section>
+  );
+}
 
 interface InventorySettingsPanelProps {
   columns: string[];
@@ -92,6 +146,8 @@ export function InventorySettingsPanel({
           {t(`${k}create`)}
         </Button>
       </section>
+
+      <ItemSourceSettingsSection />
     </div>
   );
 }
