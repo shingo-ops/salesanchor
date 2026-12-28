@@ -24,11 +24,11 @@
 | 集める | prod1 の Promtail 3.6.11 | `docker-compose.exporters.yml:85-108` |
 | 集める設定 | 4 つの係: docker、nginx_error、ssh_auth（`/var/log/auth.log`、job sshd）、containers（job containerlogs、`/var/lib/docker/containers/*/*log`） | `monitoring/promtail/promtail.yml`（87 行） |
 | containers の加工 | json（output・stream・attrs）→ json（tag）→ regex（container_name）→ labels → match（discord-gateway）→ output | 同上。**伏せ字の段は無い** |
-| 送る | SSH 逆トンネルで `http://host-gateway:13100/loki/api/v1/push` | 同上・ADR-080:170 |
+| 送る | SSH 逆トンネルで `http://host-gateway:13100/loki/api/v1/push` | 同上・docs/adr/ADR-080-monitoring-vps-separation.md:170 |
 | ためる | prod2 の Loki 3.7.2（1 台で全部を兼ねる形・ファイル保存 `/loki/chunks`・tsdb v13・索引 24h） | `docker-compose.monitoring.yml:226-249`、`monitoring/loki/loki-config.yaml:1-44` |
 | 見る | Grafana（`https://app.salesanchor.jp/grafana`）のデータ元経由 | 読み取り専用の鍵で実際に問い合わせて確かめた |
 
-- Loki の口は `docker-compose.monitoring.yml:238-239` で `"3100:3100"`（全部の宛先で開く書き方）。ただし Mac から `http://49.212.160.98:3100/ready` に 8 秒で応答なし（curl rc=28、2026-12-28）。外からは届かない（壁で止まっている）。中の設定は `auth_enabled: false`（`loki-config.yaml:2`）で、届けば誰でも読める作り。
+- Loki の口は `docker-compose.monitoring.yml:238-239` で `"3100:3100"`（全部の宛先で開く書き方）。ただし Mac から `http://49.212.160.98:3100/ready` に 8 秒で応答なし（curl rc=28、2026-12-28）。外からは届かない（壁で止まっている）。中の設定は `auth_enabled: false`（`monitoring/loki/loki-config.yaml:2`）で、届けば誰でも読める作り。
 - Loki のメモリ上限は 256MB・CPU 0.5（`docker-compose.monitoring.yml:243-247`）。
 
 ## 3. 今の保管期間の設定（本番で動いている値）
@@ -138,7 +138,7 @@ Loki の索引の統計（`/loki/api/v1/index/stats`、Grafana 経由、2026-12-
 
 - `scripts/archive_audit_logs.sh` は DB の監査表（audit_logs）を 90 日で CSV に移す道具。Loki とは関係ない。
 - prod1 の docker の記録ファイルは大きさで回る（`docker-compose.yml:38,61,194,225,330,371,422,477,504,539,578` に max-size 5m〜20m、計 11 か所）。元の平文は長くは残らない。全部のサービスに付いているかは未確認。
-- prod1 では逆トンネルの口が `0.0.0.0:13100` で開く（ADR-080:170）。外から届くかは未確認（本件の範囲外の危険として記す）。
+- prod1 では逆トンネルの口が `0.0.0.0:13100` で開く（docs/adr/ADR-080-monitoring-vps-separation.md:170）。外から届くかは未確認（本件の範囲外の危険として記す）。
 
 ## 9. 分かっていないこと
 

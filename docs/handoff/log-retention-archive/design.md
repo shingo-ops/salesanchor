@@ -8,7 +8,7 @@
 **外部事例**: `docs/handoff/log-retention-archive/research.md`（成功 6・失敗 18、数値つき 16）  
 **設計審査**: `docs/handoff/log-retention-archive/architect-review.md`（1 回目 REVISE・重大 5／中 8／軽 6 → 第 2 版で反映）、`docs/handoff/log-retention-archive/architect-review-2.md`（2 回目 REVISE・重大 5／中 2／軽 3 → 第 3 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-3.md`（3 回目 REVISE・重大 3／中 6／軽 2 → 第 4 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-4.md`（4 回目 REVISE・重大 4／中 5／軽 3 → 第 5 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-5.md`（5 回目 REVISE・重大 2／中 4／軽 1 → 第 6 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-6.md`（6 回目 REVISE・重大 1／中 3／軽 5 → 第 7 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-7.md`（7 回目 **APPROVE**・軽 4 → 第 7.1 版で反映。§10）  
 **日付**: 2026-12-28（第 7.1 版・設計審査 7 回目 APPROVE）  
-**担当**: Planner（Opus）。状態: 設計案（PO 承認前・実装未着手）
+**担当**: Planner（Opus）。状態: 設計審査済み（7 回目で通過）・PO の実装の了承済み（2026-12-28「1」）・便0と便0.5を実装中
 
 ---
 
@@ -116,7 +116,10 @@ PO の願い（2026-12-28 の会話の要約）は次の 4 点。
 - 便1a の CI が、便1b の前に作る試験を呼んで落ちる（中3）。→ test_count_suspects.py の行は、その試験を作る便で足す。
 - 軽1〜5: 状態は `.State.Status` で見る。行の数の問い合わせの形と空の答えの扱いを決める。`replace:` の数え方を決める。「上の 4 つ」を「上の項目」にする。作り直した回の 60 秒が無音なら聞き直す。
 
-第 7 版の形:
+第 8 版で直したこと（2026-12-28。Opus が prod1 の実物を読んで見つけた）:
+- 控えの場所の行の数え方が、長い鍵の形（`  ? /var/...`）を数えていなかった。→ 6. の数え方を `^[[:space:]]*(\?[[:space:]]+)?/var/` にした。下の形は第 7 版のまま、この 1 点だけを直した。
+
+第 7 版の形（第 8 版の直しを含む）:
 
 1. `.github/workflows/deploy.yml:570` から `promtail` を外し、`node-exporter` だけにする。
 2. 戻しの段（`.github/workflows/deploy.yml:1366`）は、`docker compose config --services | grep -vx promtail` で出した係だけを起こす（promtail を外す）。
@@ -141,7 +144,7 @@ PO の願い（2026-12-28 の会話の要約）は次の 4 点。
    5. 引っ越しが要るかを、**今の入れ物が置き場を取り付けているか**で決める: `docker inspect` の `Mounts` に `salesanchor-promtail-positions` があれば 7. へ（引っ越し済み）。置き場の中にファイルがあるかでは決めない（写しの途中で失敗すると、壊れた控えが置き場に残り、次から引っ越しが飛ばされるため）。
    6. 控えの引っ越し（今の入れ物が置き場を取り付けていないときだけ）:
       - 動いていれば `docker stop` で止め、`STOPPED=1` にする（止めてから写すので、写した後に位置が進まない）。もともと止まっていたときは `STOPPED` を立てない（`trap` で、もともと止まっていた入れ物を勝手に起こさない）。
-      - `docker cp <今の入れ物>:/tmp/positions.yaml <一時ファイル>` で写す。写した控えに、`^[[:space:]]*/var/` に当たる行（読んでいるファイルの場所。実物の控えは `  /var/log/a.log: "292"` のように字下げがある。審査 4 回目 中1）が 1 行以上あることを確かめる。
+      - `docker cp <今の入れ物>:/tmp/positions.yaml <一時ファイル>` で写す。写した控えに、`^[[:space:]]*(\?[[:space:]]+)?/var/`（grep -E）に当たる行（読んでいるファイルの場所。実物の控えは `  /var/log/a.log: "292"` のように字下げがある。審査 4 回目 中1。長い場所は YAML の長い鍵の形 `  ? /var/lib/docker/...` で書かれ、値は次の行に来る。第 8 版で直した。2026-12-28 に prod1 の実物で、この形が 18 件・字下げだけの形が 1 件と数えた）が 1 行以上あることを確かめる。
       - 置き場が無ければ `docker volume create` で作る。promtail の像を一時的に使い、一時ファイルを置き場の positions.yaml に**上書きで**写す。写した後、置き場の中の行の数が写す前と同じことを確かめる。
       - どこかで失敗したら、`trap` が今の promtail を元のまま起こし、段を失敗で終える（作り直さない。控えは今の入れ物の中に残っている。次の反映では 5. でまた引っ越しになり、上書きで写し直す）。
    7. 作り直すかを決める: 次のどれかなら作り直す。
@@ -574,7 +577,7 @@ limits_config:
 | K18 伏せる式 18 本を、Promtail（Go）と書き出しの道具（Python。§2-1 の `re.ASCII` と `\s` の置き換えの決まりを monitoring/log-archive/rx.py（新規）で当てたもの）に同じ見本で流すと、全部の行で出力が 1 文字も違わない。見本に日本語・全角の空白・NBSP・`\x0b` を含む行を入れる | CI: monitoring/scripts/tests/test_promtail_redact.py（新規）で、K1・K2 の見本を両方に流して比べる（Promtail 側は K1 と同じ受け取り口で受けた本文。長い s・ケルビン記号を含む行も入れる。審査 4 回目 中3・軽1） |
 | K19 便1a の段（§1-3 の 5.）: 確かめ (a)(b) で失敗する設定なら作り直さない。引っ越しに失敗・打ち切りなら今の promtail を起こし直す。**設定のファイルだけが変わったときも作り直す**。何も変わらなければ作り直さない。作り直した後 60 秒で、再起動 0 回・起きた時刻が新しい・入れ物の中の設定の sha256 が手元と同じ・新しい入れ物の起きた後の行が Loki に届く。作り直さない回は、60 秒で再起動の回数が増えず・直近 60 分の行が Loki に届く（起きた時刻が 60 日前でも聞く範囲は 60 分）。promtail の段が失敗しても DB の移行・smoke・Finalize・Verify は動き、`/design/` の緊急遮断と失敗の知らせの段は動かず、最後の段が `::warning::` と Discord の知らせを出し、実行全体は成功のまま。`up` の失敗では、引っ越し済みの回でも今ある入れ物を起こしにいく（起こせなくても後片付けを終え「止まったまま」を記録に出す）。compose の定義だけの変更（`config-hash` の札の違い）でも作り直す。状態は `.State.Status` で見る（再起動を繰り返す入れ物は動いていないと見る）。行の数の空の答えは 0 行とし、作り直した回は聞き直す。控えの伏せ字の段が係ごとに今より少なければ戻さない。起きない・再起動を繰り返すときだけ確かめに通った控えの設定へ戻し、Loki に届かないだけなら戻さない | CI: monitoring/scripts/tests/test_promtail_apply.py（新規）（偽の docker で、§1-3 の 6. の場合の呼ばれた順番と引数を照合。止まった入れ物・字下げのある控え・Loki に届かないときは戻さない・控えの場所が `/tmp` なら戻さない、を含む）。同じファイルで本物の像 `grafana/promtail:3.6.11` を使い、確かめ (a)(b) を台本と同じ引数で流す。CI: `.github/workflows/deploy.yml` を YAML で読み、promtail の段が Finalize の後・`continue-on-error: true`・`command_timeout` あり・`timeout 8m` で台本を呼ぶ、「Notify promtail apply failed」の段が job の最後の段で `exit 1` を含まない、ことを確かめる試験（同じ試験のファイル）。`.github/workflows/monitoring-check.yml` にこの試験の行と、変更の検出の式の \.github/workflows/deploy\.yml があることも同じ試験で確かめる（test_count_suspects.py の行は便1b の前に足すので、便1a の試験では求めない）。本番: 便1a と便1b の反映の作業の記録に出る数（再起動の回数・sha256 の一致・起きた後の行の数） |
 | K20 数える式 C1〜C9 が、偽の鍵の見本（伏せる前。日本語のすぐ後ろの名前・全角の空白・NBSP・単独の短い `Bearer`・`/` を含む URL のパスワードを含む）に全部当たり、伏せた後・普通の行の見本（`task-…` などを含む）には 0 件（§2-3 の伏せない形と、§2-3 の「数える式が当たる普通の行」3 形を除く。3 形は当たることを別に確かめる） | CI: monitoring/log-archive/test_count_suspects.py（新規） |
-| K22 別保管の消し方: 1095 日より古い形の合ったファイルだけを消し、1095 日以内・形の違うファイル・一覧は残す。対象が 4 個以上なら 1 個も消さずに止まって知らせる。消した日は一覧に時刻が残る | CI: monitoring/scripts/tests/test_log_archive_prune.py（新規）で、偽の置き場（日付を変えたファイル）に流す。本番では 2029-07-24 以降の最初の回に、消えた個数 1・一覧の時刻を読む |
+| K22 別保管の消し方: 1095 日より古い形の合ったファイルだけを消し、1095 日以内・形の違うファイル・一覧は残す。対象が 4 個以上なら 1 個も消さずに止まって知らせる。消した日は一覧に時刻が残る | CI: monitoring/scripts/tests/test_log_archive_prune.py（新規）で、偽の置き場（日付を変えたファイル）に流す。本番では 2029-07-25 以降の最初の回に、消えた個数 1・一覧の時刻を読む（2026-07-25 の 1095 日後が 2029-07-24 で、規則は「1095 日前より前」なので 1 日後の回に消える。審査の指摘で直した） |
 | K21 本番の Loki で、直近 7 日の 30 分ごとの区切りの行の数（`{job=~".+"}`）に 0 の区切りが無い（§1-3 の 5. の 9. の「どの 60 分にも行がある」の前提。30 分の区切りが全部 1 行以上なら、どの 60 分にも区切りが 1 つ丸ごと入る。0 の区切りがあれば便1a に進まず設計へ戻す） | 便1a の前に Grafana 経由で `sum(count_over_time({job=~".+"}[30m])) or vector(0)` を step 30 分で 1 日ずつ 7 回聞き（開始はその日の 00:30、終わりは翌日 00:00（UTC）。0 時〜翌 0 時で聞くと 49 点になるため。審査 7 回目 軽1。1 回 48 点。1 週を 1 回で聞くと時間切れになるため。recon §3）、**点が 336 個そろい、最小が 1 以上**で○（`or vector(0)` が無いと行が 0 の区切りに点が返らず、0 を見落とす。審査 6 回目に Loki 3.7.2 の実物で確認。点が 336 個に足りなければ×として調べる） |
 
 ---
