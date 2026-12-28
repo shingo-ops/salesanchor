@@ -5,6 +5,7 @@
  * 会社の鍵を登録・確かめ・削除する。Gemini は鍵が無い会社は全社共通の鍵で動く。OpenAI API に共通の鍵は無い。
  * 鍵の値はサーバーから返らない（末尾4字だけ）。権限の無い人には読むだけで出す。
  * ChatGPT は、アドレスと短いコードを出して本人がログインし、画面は状態を3秒おきに確かめる（閉じたら止める）。
+ * 一番上は AI の使い所の表（AiUsesSection）。
  */
 
 import { useEffect, useState } from "react";
@@ -20,6 +21,7 @@ import { ButtonLink } from "../../components/ButtonLink";
 import ConfirmModal from "../../components/ConfirmModal";
 import { TextFieldControl } from "../../components/TextField";
 import { LoadingBlock } from "../../components/loading";
+import AiUsesSection from "./AiUsesSection";
 
 type AiAccounts = components["schemas"]["AiAccountsOut"];
 type KeyStatus = components["schemas"]["AiKeyStatusOut"];
@@ -36,13 +38,6 @@ const POLL_MS = 3000;
 const LOGOUT_TIMEOUT_MS = 110_000;
 // ログインの画面を開いてよい相手（その下の名前を含む）
 const LOGIN_HOSTS = ["openai.com", "chatgpt.com"];
-
-/** 翻訳の担当の provider → 表示名の文言キー */
-const PROVIDER_LABEL_KEYS: Record<string, string> = {
-  gemini: "aiAccounts.providerGemini",
-  codex: "aiAccounts.providerCodex",
-  openai: "aiAccounts.providerOpenai",
-};
 
 /** サーバーの合図（detail.code）→ 文言キー */
 const ERROR_KEYS: Record<string, string> = {
@@ -492,16 +487,7 @@ export default function AiAccountsPage() {
 
       {data && data.gemini && (
         <>
-          <section className="card">
-            <p>
-              {t("aiAccounts.translationNow", {
-                provider: PROVIDER_LABEL_KEYS[data.translation.provider]
-                  ? t(PROVIDER_LABEL_KEYS[data.translation.provider])
-                  : data.translation.provider,
-                model: data.translation.model,
-              })}
-            </p>
-          </section>
+          <AiUsesSection data={data} />
 
           <KeyCard provider="gemini" status={data.gemini} canManage={data.can_manage} />
           {/* 古いサーバーの答えには openai の欄が無い（配備の途中） */}

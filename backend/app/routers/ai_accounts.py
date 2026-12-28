@@ -3,6 +3,9 @@
 会社の番号は必ずログイン中の会社から取る（画面から受け取らない）。鍵の値は返さない・ログに書かない・監査ログに書かない。
 鍵の欄は pydantic で受けない（FastAPI の既定の 422 は入力値を返すため、本文を自分で読んで決まった合図を返す）。
 ChatGPT のログインのアドレスと短いコードは、頼んだ管理者への応答だけに出す（ログ・監査ログ・DB に書かない）。
+
+AI の使い所の一覧（GET の uses）と、翻訳・秘書の AI の会社ごとの切り替え（PUT /integrations/ai/uses/{use_key}）は
+docs/handoff/ai-tenant-choice/design.md §4-2。担当表の読み書きは app.services.ai_assignment の1か所。
 """
 
 from __future__ import annotations
@@ -32,7 +35,21 @@ from app.database import get_db
 from app.middleware.rate_limit import _check_rate_limit
 from app.models import User
 from app.services import ai_credentials, codex_agent
-from app.services.ai_assignment import get_ai_assignment
+from app.services.ai_assignment import (
+    SECRETARY_JOB_KEY,
+    AiAssignment,
+    AiChoiceMismatch,
+    AiJobNotFound,
+    AiSwitchNotAllowed,
+    change_tenant_secretary,
+    change_tenant_translation,
+    get_ai_assignment,
+    get_company_assignment,
+    list_job_choices,
+    lock_tenant_ai,
+    tenant_has_feature,
+    translation_targets,
+)
 from app.services.audit import record_audit_log
 
 router = APIRouter()
@@ -83,6 +100,35 @@ class AiChatgptStatusOut(BaseModel):
     login_pending: bool
 
 
+UseKey = Literal["translation", "secretary", "secretary_voice", "line_extraction"]
+# 選べない理由の合図（選べる時は null）
+ChoiceReason = Literal["codex_not_allowed", "key_missing", "not_ready"]
+AccountKind = Literal["own", "own_unready", "shared", "none", "unknown"]
+
+
+class AiUseChoiceOut(BaseModel):
+    provider: str
+    model: str
+    reason: ChoiceReason | None
+
+
+class AiUseOut(BaseModel):
+    use_key: UseKey
+    provider: str
+    # 秘書の声は Google の読み上げに固定で、モデルは無い
+    model: str | None
+    # 会社の担当の行が無く、全社の設定で動いている
+    uses_default: bool
+    account: AccountKind
+    changeable: bool
+    choices: list[AiUseChoiceOut]
+
+
+class AiUseChangeIn(BaseModel):
+    provider: str
+    model: str
+
+
 class AiAccountsOut(BaseModel):
     translation: AiTranslationNowOut
     gemini: AiKeyStatusOut
@@ -90,6 +136,8 @@ class AiAccountsOut(BaseModel):
     can_manage: bool
     # 月額の ChatGPT を使ってよい会社の GET /integrations/ai だけ。ほかは null
     chatgpt: AiChatgptStatusOut | None = None
+    # AI の使い所の一覧。GET だけ値を入れる（鍵の口の答えでは null）
+    uses: list[AiUseOut] | None = None
 
 
 class AiChatgptLoginStartOut(BaseModel):
@@ -196,11 +244,191 @@ async def get_ai_accounts(
     db: AsyncSession = Depends(get_db),
 ) -> AiAccountsOut:
     response.headers.update(_NO_STORE)
-    user_id = user.id
-    out = await _status(db, tenant_id, user_id)
+    return await _page(db, tenant_id, user.id)
+
+
+# ---- AI の使い所の一覧と、会社ごとの選択（ai-tenant-choice の design.md §4-2） ----------
+
+_SECRETARY_FEATURE = "secretary_chat"
+_TRANSLATION_JOB_KEY = "translation_inbound"
+_EXTRACTION_JOB_KEY = "line_extraction"
+# 翻訳の選択肢を出す順
+_TRANSLATION_PROVIDERS = ("gemini", "codex", "openai")
+_CHANGEABLE_USES = frozenset({"translation", "secretary"})
+_USE_AUDIT_TABLE = "ai_job_tenant_assignments"
+
+
+async def _claude_ready(db: AsyncSession, tenant_id: int) -> bool:
+    """claude の容器が答えられるか。容器を待つ間は取引を開かない。"""
+    await db.commit()
+    health = await codex_agent.agent_health(codex_agent.agent_url("claude"))
+    await reset_tenant_context(db, tenant_id)
+    return health is not None and health.get("ready") is True
+
+
+def _use_account(provider: str, page: AiAccountsOut) -> AccountKind:
+    """今の担当を動かすアカウント。gemini と openai は鍵の状態、codex はログインの状態、ほかは全社共通。"""
+    if provider in ai_credentials.PROVIDERS:
+        key = page.gemini if provider == ai_credentials.PROVIDER_GEMINI else page.openai
+        return "own_unready" if key.source == "own" and key.hint is None else key.source
+    if provider == "codex" and page.chatgpt is not None:
+        return page.chatgpt.state
+    return "shared"
+
+
+def _codex_reason(page: AiAccountsOut) -> ChoiceReason | None:
+    """chatgpt の欄は月額の印がある会社にだけ入る。"""
+    if page.chatgpt is None:
+        return "codex_not_allowed"
+    return None if page.chatgpt.state in ("own", "shared") else "not_ready"
+
+
+def _changeable_use(
+    use_key: UseKey,
+    now: AiAssignment,
+    uses_default: bool,
+    page: AiAccountsOut,
+    choices: list[AiUseChoiceOut],
+) -> AiUseOut:
+    # 今の担当が選択肢に無い時は先頭に足す（選んでも何も変わらない）
+    if not any((c.provider, c.model) == (now.provider, now.model) for c in choices):
+        choices = [AiUseChoiceOut(provider=now.provider, model=now.model, reason=None), *choices]
+    return AiUseOut(
+        use_key=use_key,
+        provider=now.provider,
+        model=now.model,
+        uses_default=uses_default,
+        account=_use_account(now.provider, page),
+        changeable=True,
+        choices=choices,
+    )
+
+
+async def _translation_use(db: AsyncSession, tenant_id: int, page: AiAccountsOut) -> AiUseOut:
+    """翻訳の3つは必ずまとめて変わるので、受信の和訳の行で代表する。"""
+    choices: list[AiUseChoiceOut] = []
+    for provider in _TRANSLATION_PROVIDERS:
+        targets = await translation_targets(db, provider)
+        if targets is None:
+            continue
+        reason: ChoiceReason | None = None
+        if provider == "codex":
+            reason = _codex_reason(page)
+        elif provider == ai_credentials.PROVIDER_OPENAI and page.openai.source == "none":
+            reason = "key_missing"
+        choices.append(AiUseChoiceOut(provider=provider, model=targets[_TRANSLATION_JOB_KEY][1], reason=reason))
+    now = AiAssignment(page.translation.provider, page.translation.model)
+    uses_default = await get_company_assignment(db, _TRANSLATION_JOB_KEY, tenant_id) is None
+    return _changeable_use("translation", now, uses_default, page, choices)
+
+
+async def _secretary_use(db: AsyncSession, tenant_id: int, page: AiAccountsOut, claude_ready: bool) -> AiUseOut:
+    choices: list[AiUseChoiceOut] = []
+    for choice in await list_job_choices(db, SECRETARY_JOB_KEY):
+        reason: ChoiceReason | None = None
+        if choice.provider == "codex":
+            reason = _codex_reason(page)
+        elif choice.provider == "claude" and not claude_ready:
+            reason = "not_ready"
+        choices.append(AiUseChoiceOut(provider=choice.provider, model=choice.model, reason=reason))
+    now = await get_ai_assignment(db, SECRETARY_JOB_KEY, tenant_id)
+    uses_default = await get_company_assignment(db, SECRETARY_JOB_KEY, tenant_id) is None
+    return _changeable_use("secretary", now, uses_default, page, choices)
+
+
+async def _uses(db: AsyncSession, tenant_id: int, page: AiAccountsOut) -> list[AiUseOut]:
+    secretary = await tenant_has_feature(db, tenant_id, _SECRETARY_FEATURE)
+    claude_ready = await _claude_ready(db, tenant_id) if secretary else False
+    uses = [await _translation_use(db, tenant_id, page)]
+    if secretary:
+        uses.append(await _secretary_use(db, tenant_id, page, claude_ready))
+        # 秘書の声は担当表の外（Google の読み上げに固定）
+        uses.append(
+            AiUseOut(use_key="secretary_voice", provider="google", model=None, uses_default=False,
+                     account="shared", changeable=False, choices=[])
+        )
+    # 在庫の解析は全社で1回なので、全社の行を読むだけ
+    extraction = await get_ai_assignment(db, _EXTRACTION_JOB_KEY)
+    uses.append(
+        AiUseOut(use_key="line_extraction", provider=extraction.provider, model=extraction.model,
+                 uses_default=True, account="shared", changeable=False, choices=[])
+    )
+    return uses
+
+
+async def _page(db: AsyncSession, tenant_id: int, user_id: int) -> AiAccountsOut:
+    """画面の全部（GET と、切り替えの前の確かめが同じ物を使う）。"""
+    page = await _status(db, tenant_id, user_id)
     if await _codex_enabled(db, tenant_id):
-        out.chatgpt = await _chatgpt_state(db, tenant_id, user_id)
-    return out
+        page.chatgpt = await _chatgpt_state(db, tenant_id, user_id)
+    page.uses = await _uses(db, tenant_id, page)
+    return page
+
+
+@router.put("/integrations/ai/uses/{use_key}", status_code=204, response_class=Response)
+async def put_ai_use(
+    use_key: str,
+    body: AiUseChangeIn,
+    tenant_id: int = Depends(get_current_tenant),
+    user: User = Depends(require_tenant_admin),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """翻訳かチャット秘書の AI を、ログイン中の会社の分だけ切り替える。"""
+    if use_key not in _CHANGEABLE_USES:
+        raise _error(404, "not_found")
+    user_id = user.id
+    if use_key == "secretary" and not await tenant_has_feature(db, tenant_id, _SECRETARY_FEATURE):
+        raise _error(409, "secretary_not_enabled")
+    page = await _page(db, tenant_id, user_id)
+    use = next((u for u in page.uses or [] if u.use_key == use_key), None)
+    if use is None:
+        raise _error(409, "secretary_not_enabled")
+    wanted = (body.provider, body.model)
+    choice = next((c for c in use.choices if (c.provider, c.model) == wanted), None)
+    if choice is None:
+        raise _error(422, "choice_mismatch")
+    done = Response(status_code=204, headers=dict(_NO_STORE))
+    # 今と同じ物は、選べない状態でも断らない（何も書かないため）
+    if wanted == (use.provider, use.model):
+        return done
+    if choice.reason is not None:
+        raise _error(409, choice.reason)
+
+    job_key = _TRANSLATION_JOB_KEY if use_key == "translation" else SECRETARY_JOB_KEY
+    try:
+        # 錠を取ってから「前」を読む（2人が同時に変えても監査ログの前がずれない）
+        await lock_tenant_ai(db, tenant_id)
+        old = await get_ai_assignment(db, job_key, tenant_id)
+        if use_key == "translation":
+            changed = await change_tenant_translation(db, tenant_id, body.provider, user_id)
+        else:
+            changed = await change_tenant_secretary(db, tenant_id, body.provider, body.model, user_id)
+        if changed:
+            await record_audit_log(
+                db=db,
+                tenant_id=tenant_id,
+                user_id=user_id,
+                action="update",
+                table_name=_USE_AUDIT_TABLE,
+                record_id=None,
+                old_data={"use": use_key, "provider": old.provider, "model": old.model},
+                new_data={"use": use_key, "provider": body.provider, "model": body.model},
+            )
+        await db.commit()
+        await reset_tenant_context(db, tenant_id)
+    except AiJobNotFound:
+        await db.rollback()
+        raise _error(404, "not_found") from None
+    except AiChoiceMismatch:
+        await db.rollback()
+        raise _error(422, "choice_mismatch") from None
+    except AiSwitchNotAllowed as exc:
+        await db.rollback()
+        raise _error(409, exc.code) from None
+    except Exception:
+        await db.rollback()
+        raise
+    return done
 
 
 @router.put("/integrations/ai/keys/{provider}", response_model=AiAccountsOut, openapi_extra=_KEY_BODY_SCHEMA)
@@ -294,14 +522,7 @@ _CHATGPT_DEPENDENCIES = [Depends(require_tenant_admin), Depends(require_feature(
 
 
 async def _codex_enabled(db: AsyncSession, tenant_id: int) -> bool:
-    row = await db.execute(
-        text(
-            "SELECT 1 FROM public.tenant_features"
-            " WHERE tenant_id = :tenant_id AND feature_key = :feature_key AND enabled = true"
-        ),
-        {"tenant_id": tenant_id, "feature_key": _CODEX_FEATURE},
-    )
-    return row.first() is not None
+    return await tenant_has_feature(db, tenant_id, _CODEX_FEATURE)
 
 
 async def _container(
