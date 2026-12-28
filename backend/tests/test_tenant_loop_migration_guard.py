@@ -235,6 +235,11 @@ _REVIEWED: dict[str, tuple[str, str, frozenset[str]]] = {
         "試験ごとに使い捨ての DB を作り、その中の tenant_961 / 962 に流す",
         frozenset({"20261225_150000_add_own_inventory_source_kind.sql"}),
     ),
+    "test_item_sources_migration_pg.py": (
+        "own_database",
+        "試験ごとに使い捨ての DB を作り、その中の tenant_961 / 962、963（空の部屋）と 964（一部だけの部屋）にも流す",
+        frozenset({"20261229_100000_add_quote_invoice_item_sources.sql"}),
+    ),
     "test_inventory_sprint8_migrations.py": (
         "pg_url_only",
         "TEST_PG_URL があるときだけ動く（CI では skip）",

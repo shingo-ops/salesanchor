@@ -122,6 +122,10 @@ _REVIEWED: dict[str, tuple[str, str]] = {
         "own_database",
         "env fixture が CREATE DATABASE した使い捨て DB。行を外すのは env.run（その DB への接続）",
     ),
+    "test_item_sources_migration_pg.py::_run_d": (
+        "own_database",
+        "_database() が CREATE DATABASE した使い捨て DB（:43）。文は外部キーに断られる前提の確認で、その DB への接続（:44）",
+    ),
     "test_translation_tenant_assignment_pg.py::test_k5_no_assignment_row": (
         "own_database",
         "env fixture が CREATE DATABASE した使い捨て DB。削除は env.run（その DB への接続）",

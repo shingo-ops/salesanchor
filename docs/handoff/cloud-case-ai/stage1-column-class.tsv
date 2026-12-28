@@ -704,11 +704,16 @@ tenant_*	import_jobs	review_status	mask	値の決まりが無く自由に入る�
 tenant_*	import_jobs	status	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying
 tenant_*	import_jobs	unresolved_names	mask		jsonb
 tenant_*	import_jobs	uploaded_by	mask		text
+tenant_*	invoice_item_sources	source_kind	allow	値の決まり chk_invoice_item_sources_kind で値が限られる	character varying
+tenant_*	invoice_item_sources	source_name	mask	社外へ出さない値（D47）	character varying
+tenant_*	invoice_item_sources	unit	mask	社外へ出さない値（D47）	character varying
+tenant_*	invoice_item_sources	unit_cost	mask	社外へ出さない値（D47）	integer
 tenant_*	invoice_items	condition	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying
 tenant_*	invoice_items	hs_code	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying
 tenant_*	invoice_items	name_en	mask		character varying
 tenant_*	invoice_items	product_name	mask		character varying
 tenant_*	invoice_items	unit	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying
+tenant_*	invoices	internal_note	mask	社外へ出さない値（D47）	text
 tenant_*	invoices	bill_to_snapshot	mask		jsonb
 tenant_*	invoices	currency	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying
 tenant_*	invoices	duty_policy_snapshot	mask		jsonb
@@ -890,6 +895,7 @@ tenant_*	own_inventory	note_ja	mask		text
 tenant_*	own_inventory	source_kind	allow	値の決まり chk_own_inventory_source_kind で値が限られる	character varying
 tenant_*	own_inventory	status	allow	値の決まり own_inventory_status_check で値が限られる	character varying
 tenant_*	own_inventory	unit	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying
+tenant_*	own_inventory	unit_price	mask	社外へ出さない値（D47）	numeric
 tenant_*	paypal_disputes	currency	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	text
 tenant_*	paypal_disputes	dispute_id	mask		text
 tenant_*	paypal_disputes	pp_status	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	text
@@ -916,11 +922,16 @@ tenant_*	purchase_orders	contact_info_snapshot	mask		text
 tenant_*	purchase_orders	notes	mask		text
 tenant_*	purchase_orders	po_number	mask		character varying
 tenant_*	purchase_orders	status	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying
+tenant_*	quote_item_sources	source_kind	allow	値の決まり chk_quote_item_sources_kind で値が限られる	character varying
+tenant_*	quote_item_sources	source_name	mask	社外へ出さない値（D47）	character varying
+tenant_*	quote_item_sources	unit	mask	社外へ出さない値（D47）	character varying
+tenant_*	quote_item_sources	unit_cost	mask	社外へ出さない値（D47）	integer
 tenant_*	quote_items	condition	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying
 tenant_*	quote_items	hs_code	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying
 tenant_*	quote_items	name_en	mask		character varying
 tenant_*	quote_items	product_name	mask		character varying
 tenant_*	quote_items	unit	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying
+tenant_*	quotes	internal_note	mask	社外へ出さない値（D47）	text
 tenant_*	quotes	currency	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying
 tenant_*	quotes	delivery_info	mask		text
 tenant_*	quotes	notes	mask		text

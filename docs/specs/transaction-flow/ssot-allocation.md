@@ -22,18 +22,18 @@
 |---|---|---|---|---|
 | S1 | 出自（どの lead から始まったか） | `deal.lead_id`・`company.lead_id`・`conversation_logs.lead_id` を **NOT NULL 直持ち**。order は `order.deal_id` **NOT NULL** 経由で辿る（**order.lead_id は作らない**＝経路の二重化禁止） | deals.lead_id 全NULL（006: 0/18）、companies.lead_id 2/51（004） | 必須化＋既存の穴は backfill |
 | S2 | order と会社の関係 | `deal.company_id`（フォーム入力時にセット）。order の会社は **deal 経由の派生** | orders.company_id NOT NULL が独立に存在（`\d orders`）＝deal経由と**二重経路** | orders.company_id は「システムが deal から自動セット・手入力不可」に格下げ（保持は性能・RLS都合。値の正は deal 側） |
-| S3 | 売った物（商品明細） | **`order_item` 新設**（product_id・condition_id・数量・単価・都度SKU・elogi用為替） | 明細が quote_items / invoice_items にだけ存在し「受注の明細」が無い | quote_items / invoice_items は**書類スナップショット**と役割を明記（分析には使わない）。分析は order_item のみ |
+| S3 | 売った物（商品明細） | **`order_item` 新設**（product_id・condition_id・数量・単価・都度SKU・elogi用為替） | 明細が quote_items / invoice_items にだけ存在し「受注の明細」が無い | quote_items / invoice_items は**書類スナップショット**と役割を明記（分析には使わない）。分析は order_item のみ<br>2026-12-28 PO決定（ADR-1098）: `order_items` は請求書の発行で自動で作る。商品の分類は写さず product_id でたどる |
 | S4 | 請求書発行の事実 | `invoices.issued_at`＋payment_method・currency（書類の事実は書類に） | orders.currency も存在（二重） | orders.currency は派生（invoice から）へ |
-| S5 | 入金の事実 | `invoices.paid_at` | **orders.paid_at と invoices.paid_at の二重持ち**（両方の `\d` に実在） | orders.paid_at **廃止**（進行判定は invoice から導出） |
-| S6 | 仕入の事実（発注・確定・支払） | `purchase_orders`（伝票：ordered_at・received_at・**paid_at 新設**）＋`purchase_order_items`（明細に **order_item_id 参照を追加**＝どの受注のための仕入か） | purchase_order_items が order と**未接続**（tenant.py:960-968）。⑤仕入費支払いの列が**なし** | 接続＋列追加。order_purchase_details（migration 049）は役割重複を精査し統合 |
+| S5 | 入金の事実 | `invoices.paid_at` | **orders.paid_at と invoices.paid_at の二重持ち**（両方の `\d` に実在） | orders.paid_at **廃止**（進行判定は invoice から導出）。**ADR-1098 では`orders.paid_at` は残し、請求書の入金の時だけ書く。変える時は別の便** |
+| S6 | 仕入の事実（発注・確定・支払） | `purchase_orders`（伝票：ordered_at・received_at・**paid_at 新設**）＋`purchase_order_items`（明細に **order_item_id 参照を追加**＝どの受注のための仕入か） | purchase_order_items が order と**未接続**（tenant.py:960-968）。⑤仕入費支払いの列が**なし** | 接続＋列追加。order_purchase_details（migration 049）は役割重複を精査し統合<br>2026-12-28 PO決定（ADR-1098）: 実際の仕入元・払い・数の正本は `order_item_allocations`。`purchase_orders` は今回使わず、将来の発注書は割り当ての行を参照する |
 | S7 | 発送の事実 | `order_shipping_details`（1受注に複数発送も表せる） | **orders に shipped_at/delivered_at/tracking 等が直付き**＋order_shipping_details テーブルが併存（二重） | orders 直付きの発送列は派生へ（正は details 側） |
-| S8 | 進行段階 | **保存しない**。S4〜S7 の事実タイムスタンプから**導出**（K8） | orders.status が手動 varchar（default 'pending'） | orders.status 廃止（表示は導出値） |
+| S8 | 進行段階 | **保存しない**。S4〜S7 の事実タイムスタンプから**導出**（K8） | orders.status が手動 varchar（default 'pending'） | orders.status 廃止（表示は導出値）。**ADR-1098 では`orders.status` は残し、`order_flow.py` だけが変える。変える時は別の便** |
 | S9 | 成約 | **保存しない**。「入金済 ∧ 取引完了 ∧ 未解決トラブルなし」を**導出**（K9）。トラブルは **`trouble` 新設**（対象 order_item＋数量） | 成約列・トラブルテーブルとも**なし** | trouble 新設＋導出ロジック |
 | S10 | 集計・派生値（累計・回数・利益・予測） | **保存しない**（ビュー/クエリで導出） | `order_financials` に**書込ルーター実在**（order_financials.py:152・006に9行）。companies/leads に per_order_amount・monthly_forecast 等の**手入力集計列** | 書込経路を閉鎖→派生ビュー化。AI予測値は「予測」領域として事実と分離（別途） |
 | S11 | 分析軸（K3の6軸） | **マスタID参照**：channel_masters（既存）・countries_master（既存 migration 20260621）を FK 化。estimated_scale・店舗形態・取扱商材は**新マスタ** | 全軸が自由文字列 varchar（`\d leads`）。店舗形態・取扱商材は列自体なし | FK化＋新設。initiative は既存CHECK（inbound/outbound）でSSOT成立済み ✓ |
 | S12 | 見積（本受注前の書類） | **deal（deal 前なら lead）に紐づく**。order には含めない。発行シーン：新規商談のクロージング／既存顧客の見積依頼 | quotes.deal_id は既存（tenant.py:820）だが company_id/contact_id 直も持つ二重経路 | 正は deal 経由に1本化（PO定義 2026-07-02） |
-| S13 | 請求書（本受注確定の書類） | **order に属する**（invoice.order_id）。未入金・合意後破棄は `voided_at`/`void_reason`（既存列・本番実在）で**取消扱い**＝K9で非成約 | 現状は逆向き（orders.invoice_id が請求書を指す） | 向きを正常化（PO定義 2026-07-02） |
-| S14 | 在庫との接点（自社在庫／ドロップシッピング） | 在庫本体は**別仕様書**（`docs/specs/inventory/README.md`・pending登録）。取引側は **order_item に「出どころ参照」1本だけ予約** | own_inventory 等の在庫資産は実在するが、業務のあるべき姿（2種在庫）は未設計 | 接点予約のみ。在庫のあるべき姿は在庫仕様書で別途PO対話 |
+| S13 | 請求書（本受注確定の書類） | **order に属する**（invoice.order_id）。未入金・合意後破棄は `voided_at`/`void_reason`（既存列・本番実在）で**取消扱い**＝K9で非成約 | 現状は逆向き（orders.invoice_id が請求書を指す） | 向きを正常化（PO定義 2026-07-02）。**ADR-1098 では向きは `orders.invoice_id` のまま使う。変える時は別の便** |
+| S14 | 在庫との接点（自社在庫／ドロップシッピング） | 在庫本体は**別仕様書**（`docs/specs/inventory/README.md`・pending登録）。取引側は **order_item に「出どころ参照」1本だけ予約** | own_inventory 等の在庫資産は実在するが、業務のあるべき姿（2種在庫）は未設計 | 接点予約のみ。在庫のあるべき姿は在庫仕様書で別途PO対話<br>2026-12-28 PO決定（ADR-1098）: 出どころは1本でなく `order_item_allocations` の複数行。1商品を複数の仕入元へ分けられる |
 
 ## 1b. 文書構造の決定（PO承認 2026-07-02）
 
