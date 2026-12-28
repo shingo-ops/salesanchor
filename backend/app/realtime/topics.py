@@ -260,6 +260,7 @@ NO_SIGNAL_ROUTES: dict[tuple[str, str], str] = {
     ("DELETE", "/api/v1/integrations/ai/keys/{provider}"): _PENDING,
     ("PUT", "/api/v1/integrations/ai/keys/{provider}"): _PENDING,
     ("POST", "/api/v1/integrations/ai/keys/{provider}/test"): _PENDING,
+    ("PUT", "/api/v1/integrations/ai/uses/{use_key}"): _PENDING,
     ("DELETE", "/api/v1/integrations/carriers/{carrier}/credentials"): _PENDING,
     ("PUT", "/api/v1/integrations/carriers/{carrier}/credentials"): _PENDING,
     ("POST", "/api/v1/integrations/carriers/{carrier}/test-connection"): _PENDING,

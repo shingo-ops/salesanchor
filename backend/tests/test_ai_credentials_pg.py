@@ -45,6 +45,7 @@ _NEW_MIGRATIONS = (
     "20261225_100100_add_llm_usage_billed_to.sql",
     "20260627_120000_add_tenant_features_table.sql",
     "20261226_100000_add_openai_api_choices.sql",
+    "20261228_100000_allow_secretary_tenant_assignment.sql",
 )
 _AFTER_BOOTSTRAP = (
     "20260921_110000_pipeline_tables_public.sql",
@@ -677,7 +678,13 @@ async def test_api_register_read_test_delete(api, env, monkeypatch, caplog):
     with caplog.at_level(logging.DEBUG):
         got = await api.call("GET", _BASE)
         assert got.status_code == 200, got.text
-        assert got.json() == {
+        body = got.json()
+        uses = body.pop("uses")
+        assert [(u["use_key"], u["changeable"], u["account"]) for u in uses] == [
+            ("translation", True, "shared"),
+            ("line_extraction", False, "shared"),
+        ]
+        assert body == {
             "translation": {"provider": "gemini", "model": _MODEL},
             "gemini": {"source": "shared", "hint": None, "verified_at": None, "updated_at": None},
             "openai": {"source": "none", "hint": None, "verified_at": None, "updated_at": None},

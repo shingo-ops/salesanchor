@@ -1530,5 +1530,9 @@ run_sql migrations/20261225_100100_add_llm_usage_billed_to.sql
 # テナント1・4の印 codex_subscription を入れる（冪等・既にある行は上書きしない・担当の表は変えない）
 run_sql migrations/20261226_100000_add_openai_api_choices.sql
 
+# ADR-1096・ADR-1058 追記: 会社ごとの AI の担当にチャット秘書（secretary_intent）の行を入れられるようにする
+# （CHECK を広げるだけ・冪等・行は足さない。ai_job_tenant_assignments の後に流す）
+run_sql migrations/20261228_100000_allow_secretary_tenant_assignment.sql
+
 # 実行済みの記録の集計（段5 5-3）。新しい手順は、この集計の行より上（上の run_ の並びの末尾）に足す。
 mr_report_summary
