@@ -105,7 +105,7 @@ backend/app/routers/inventory_offers.py:283-347 の1文の中で行う（動的�
    - 配信の期間 max_age_hours が未設定なら、今と同じく在庫表は何も出さない（:387-392 の早い返却をそのまま。本番の値は 48 で設定済み・2026-12-28 reader 鍵で読んだ）。
 3. 絞り込み（rows_f・:307）は今のまま両方の行に掛ける。提供者の絞り込み（審査の指摘4・§9-F）:
    - 受け口に `supplier_include_own`（bool・既定 false）を足す。`supplier_ids` は今の整数だけの形のまま。
-   - 選ぶ側（:217-221）: `supplier_ids` に整数がある、または supplier_include_own が真なら `((d.source = 'own' AND :sel_own) OR d.supplier_id IN (…))`。整数が無いときは `IN` の部分を出さない。
+   - 選ぶ側（:217-221）: supplier_include_own が偽なら、今と同じ `d.supplier_id IN (…)`（条件の文字列も params も今のまま。`:sel_own` は足さない。test_inventory_distribution_rows.py:356-357 の一致の試験がそのまま通る）。supplier_include_own が真のときだけ、整数があれば `(d.source = 'own' OR d.supplier_id IN (…))`、整数が無ければ `d.source = 'own'`（審査 第5回の指摘26）。
    - 非表示の側（:223-227）: `(d.supplier_id IS NULL OR d.supplier_id NOT IN (…))`。自社在庫は非表示の対象にならない。
    - 保存の形: カスタム条件（inventory_settings.py:11-37）に `supplier_include_own: bool = False` を足す。`supplier_ids: list[int]` は変えない。「何か1つは条件を入れる」検査（:35）にも数える。
    - 画面: InventoryConditionForm.tsx:194-203 の MultiSelect の候補の先頭に「自社在庫」（値 own）を足す。onChange で own を取り除いて supplier_include_own に、残りを Number にして supplier_ids に入れる（:202 の `ids.map(Number)` に own を通さない）。在庫表の絞り込みの欄も同じ。
@@ -161,7 +161,7 @@ K8 のために期待値を作り直す試験（審査 第2回の指摘3。作�
 - test_inventory_distribution_rows_pg.py:349-355 の `__` で始まる列名の一覧: 便2で `__f_source` が増えるので、便2でこの一覧を直す（審査 第3回の指摘8）。便3で作業用の列は rows_pg に出さない（§5-6）ので、便3では直さない。
 - 同じ試験の比べ方（:364-382・審査 第3回の指摘8）: 新しい行には `source` と `bundle_size` が増え、前の3文の行には無い。比べる前に、新しい行の全部で `source == 'supplier'` と `bundle_size is None`（試験の配信行はまとめ売りでない）を確かめてから、その2つを辞書から除いて比べる。`__f_source` も同じく値を確かめてから除く。
   - この「確かめてから除く」は1つの手伝いの関数（例 `_strip_new_columns(rows)`）にし、前の3文と比べる試験の全部で使う。前の3文 `_old_three_statements` を呼ぶ試験は2本ある: `test_single_statement_equals_the_previous_three_statements`（:364-382）と `test_fresh_window_inside_equals_the_previous_outer_filter_for_total_and_page`（:414-441。:434 の `_no_sort_ord` の前に通す）。facet の比べ（:441 `new_facets <= old_facets`）も、facet の行に source が増える便2で、source を確かめて除いてから比べる（審査 第4回の指摘17）。
-- 同じ試験の部屋（fixture・:12-75 付近）: 在庫表の1文が会社の部屋の own_inventory を読むので、試験の部屋 `tenant_901`（test_tcg_work_matching_integration.py:35 の SCHEMA）に空の own_inventory（tenant.py:1210 付近の DDL と同じ列）を作る。在庫表の1文は own_inventory を部屋の名前なしで読むので、`_new_single_statement` は実行の前に同じ Session で `SET search_path TO tenant_901, public` と `SELECT set_config('app.tenant_id', '901', false)` を流す（本番の set_tenant_context と同じ形。審査 第4回の指摘21）。
+- 同じ試験の部屋（fixture・:12-75 付近）: 在庫表の1文が会社の部屋の own_inventory を読むので、試験の部屋 `tenant_901`（test_tcg_work_matching_integration.py:35 の SCHEMA）に空の own_inventory（tenant.py:1210 付近の DDL と同じ列）を作る。在庫表の1文は own_inventory を部屋の名前なしで読み、会社の番号を `current_setting('app.tenant_id', true)` で取る。在庫表の1文を直接流す試験はこの試験のファイルに多数ある（`_new_single_statement`:339・`_view_items`:474・`test_work_code_comes_from_work_id_not_tcg_type`:499・`_expiry_s`:536・`_search_items`:644・`test_bin3_search_and_supplier_filters`:695・`_badge_rows`:736 など）。そこで1つずつ直さず、このファイルの `ids` fixture（:37）の最初で、試験ごとに作って捨てる DB（test_tcg_work_matching_integration.py:400-430 の pg）に `ALTER DATABASE <その DB 名> SET search_path TO tenant_901, public` と `ALTER DATABASE <その DB 名> SET app.tenant_id TO '901'` を流し、`pg[1].dispose()` で作り置きの接続を捨てる（以後の接続は全部この設定で始まる。本番の set_tenant_context と同じ形。審査 第4回の指摘21・第5回の指摘25）。DB 名は `pg[2].database` から取る。これで上の試験は1つも書き換えずに通る。
 - 配信行の SHA（test_inventory_distribution_rows.py:276-286）は作り直さない（§9-H。変われば作り方の誤り）。
 | K9 印 | pytest: 1枚売りと束売りで印が別に付く |
 | GAS は変わらない | pytest: distribution_rows_parts の SQL 文字列が変更前と同じ（既存試験）・GAS 配信の受け口の試験が通る |
@@ -257,4 +257,9 @@ K8 のために期待値を作り直す試験（審査 第2回の指摘3。作�
   23.【直すとよい】応答の source の既定値 → 既存の仕入れ情報の `source` と名前がぶつかるので、応答の名前を `stock_source`・既定値 "supplier" に（§5-9）。
   24.【直すとよい】lock_row と CSV の既存行の読み出しに単位・セットの数が無い → card-bin1 §3-2。
 - 直し（2026-12-28・Opus）: 上を §5・§7・card-bin1 に入れた。PO に見える振る舞いで新しく決めたことは無い。
-- 第5回: 未実施。
+- 第5回（2026-12-28・クラウドの審査役・読むだけ・HEAD b68f8f048・cse_01HHUUpTezjRWUGzaPRia7GV）: REVISE。指摘17〜20・22〜24は直ったと判定。21は直し不足。今回は指摘の文が記録に残った:
+  25.【作れない】search_path の設定が `_new_single_statement` だけで、1文を直接流すほかの試験が落ちる → §7 で `ids` fixture が試験用の DB ごと設定する。
+  26.【直すとよい】提供者の選ぶ側の式が §5-3 と §7 で食い違う → §5-3 を「自社在庫を選ばないときは今の式のまま」に。
+  27.【直すとよい】CSV の辞書の鍵を4つにすると、状態の照合（own_inventory_svc.py:349・:355 の `(product_id, condition) not in existing`）が常に真になる → card-bin1 §3-2 でこの2か所は商品×状態の一覧を見ると書いた。
+- 直し（2026-12-28・Opus）: 上を §5-3・§7・card-bin1 に入れた。PO に見える振る舞いで新しく決めたことは無い。
+- 第6回: 未実施。
