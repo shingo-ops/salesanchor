@@ -41,6 +41,8 @@ from app.auth.dependencies import (
 )
 from app.database import get_db
 from app.models import User
+from app.realtime.publisher import publish_change
+from app.realtime.topics import SCOPE_TENANT, TOPIC_OWN_INVENTORY
 from app.services import carrier_credentials as carriers
 from app.services import google_drive_oauth as drive_svc
 from app.services import order_flow, paypal_payments
@@ -799,7 +801,7 @@ async def paypal_return(
         if not result.get("captured"):
             return _paypal_html("お支払いを確認できませんでした", "Payment could not be confirmed", status_code=409)
 
-        await order_flow.mark_invoice_paid(
+        paid = await order_flow.mark_invoice_paid(
             db, tenant_id, invoice_id, actor_user_id=None, via="paypal_return",
             paid_at=paypal_paid_at(result.get("payment_date")),
             payment_fee=result.get("fee"), payment_method="paypal",
@@ -812,6 +814,9 @@ async def paypal_return(
     finally:
         await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
 
+    if paid:
+        # 裏から届く入金は受け口の登録表に載らないので、合図を直接送る
+        await publish_change(TOPIC_OWN_INVENTORY, SCOPE_TENANT, tenant_id)
     return _paypal_html("お支払いありがとうございました", "Thank you, your payment was received")
 
 
@@ -939,8 +944,9 @@ async def _handle_invoice_paid(request: Request, db: AsyncSession, event: dict) 
             paypal_payments.get_invoice_status,
             creds["environment"], creds["client_id"], creds["client_secret"], pp_invoice_id,
         )
+        paid = False
         if result.get("paid"):
-            await order_flow.mark_invoice_paid(
+            paid = await order_flow.mark_invoice_paid(
                 db, tenant_id, invoice_id, actor_user_id=None, via="paypal_webhook",
                 paid_at=paypal_paid_at(result.get("payment_date")),
                 payment_fee=result.get("fee"), payment_method="paypal",
@@ -953,6 +959,8 @@ async def _handle_invoice_paid(request: Request, db: AsyncSession, event: dict) 
     finally:
         await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
 
+    if paid:
+        await publish_change(TOPIC_OWN_INVENTORY, SCOPE_TENANT, tenant_id)
     return Response(status_code=200)
 
 

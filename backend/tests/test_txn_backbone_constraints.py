@@ -58,7 +58,9 @@ class TestBackboneLifecycleNormalized:
         company_id = company_res.json()["id"]
 
         # (3) order 作成（company_id 直参照）
-        order_res = await client.post("/api/v1/orders", json={
+        from tests.helpers_txn import insert_order
+
+        order_res = await insert_order(client, json={
             "company_id": company_id,
             "order_number": f"ORD-BEN1A-{lead_id}",
         })

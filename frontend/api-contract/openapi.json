@@ -1538,6 +1538,76 @@
         "title": "AlertRuleUpdate",
         "type": "object"
       },
+      "AllocationInput": {
+        "additionalProperties": false,
+        "description": "仕入れ中の割り当て1つの指定（便2）。id / row_id / manual のうちちょうど1つと quantity。",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "今ある割り当てをそのまま残す（番号は変わらない）",
+            "title": "Id"
+          },
+          "manual": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ManualSourceInput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "在庫表に無い仕入元"
+          },
+          "quantity": {
+            "description": "この仕入元から取る数",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "row_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "在庫表の行の番号",
+            "title": "Row Id"
+          },
+          "unit_cost": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "払い（円）。送った時だけ書き換える。null は空にする",
+            "title": "Unit Cost"
+          }
+        },
+        "required": [
+          "quantity"
+        ],
+        "title": "AllocationInput",
+        "type": "object"
+      },
       "AnalysisResultItem": {
         "properties": {
           "condition_review": {
@@ -18850,13 +18920,74 @@
             "description": "受注管理で仕入元名を出すか",
             "title": "Orders Show Supplier Names",
             "type": "boolean"
+          },
+          "reservation_timing": {
+            "description": "自社在庫を取り置くタイミング",
+            "enum": [
+              "on_issue",
+              "on_payment",
+              "on_purchase",
+              "none"
+            ],
+            "title": "Reservation Timing",
+            "type": "string"
           }
         },
         "required": [
           "invoice_show_supplier_names",
-          "orders_show_supplier_names"
+          "orders_show_supplier_names",
+          "reservation_timing"
         ],
         "title": "ItemSourceSettings",
+        "type": "object"
+      },
+      "ItemSourceSettingsUpdate": {
+        "description": "送られた項目だけを変える。",
+        "properties": {
+          "invoice_show_supplier_names": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "見積と請求書の画面で仕入元名を出すか",
+            "title": "Invoice Show Supplier Names"
+          },
+          "orders_show_supplier_names": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "受注管理で仕入元名を出すか",
+            "title": "Orders Show Supplier Names"
+          },
+          "reservation_timing": {
+            "anyOf": [
+              {
+                "enum": [
+                  "on_issue",
+                  "on_payment",
+                  "on_purchase",
+                  "none"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "自社在庫を取り置くタイミング",
+            "title": "Reservation Timing"
+          }
+        },
+        "title": "ItemSourceSettingsUpdate",
         "type": "object"
       },
       "KarteIn": {
@@ -23390,6 +23521,380 @@
         "title": "OpsRound",
         "type": "object"
       },
+      "OrderAllocationItemResponse": {
+        "description": "商品行ごとの請求・仕入元・払い・見込み利益。",
+        "properties": {
+          "allocated_qty": {
+            "title": "Allocated Qty",
+            "type": "integer"
+          },
+          "allocations": {
+            "items": {
+              "$ref": "#/components/schemas/OrderAllocationResponse"
+            },
+            "title": "Allocations",
+            "type": "array"
+          },
+          "billed_jpy": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Billed Jpy"
+          },
+          "bundle_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bundle Size"
+          },
+          "condition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condition"
+          },
+          "cost_jpy": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Jpy"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "exchange_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exchange Rate"
+          },
+          "order_item_id": {
+            "title": "Order Item Id",
+            "type": "integer"
+          },
+          "product_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Id"
+          },
+          "product_name": {
+            "title": "Product Name",
+            "type": "string"
+          },
+          "profit_jpy": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit Jpy"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "unit_price": {
+            "title": "Unit Price",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_item_id",
+          "product_id",
+          "product_name",
+          "condition",
+          "unit",
+          "bundle_size",
+          "quantity",
+          "unit_price",
+          "currency",
+          "exchange_rate",
+          "billed_jpy",
+          "allocations",
+          "cost_jpy",
+          "profit_jpy",
+          "allocated_qty"
+        ],
+        "title": "OrderAllocationItemResponse",
+        "type": "object"
+      },
+      "OrderAllocationResponse": {
+        "description": "仕入れ中の割り当て1つ。名前を隠す会社では名前と番号が null。",
+        "properties": {
+          "bundle_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bundle Size"
+          },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "feed_posted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feed Posted At"
+          },
+          "feed_row_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feed Row Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "own_inventory_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Own Inventory Id"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "reserved_qty": {
+            "title": "Reserved Qty",
+            "type": "integer"
+          },
+          "shipped_qty": {
+            "title": "Shipped Qty",
+            "type": "integer"
+          },
+          "short_qty": {
+            "title": "Short Qty",
+            "type": "integer"
+          },
+          "source_kind": {
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "source_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Name"
+          },
+          "subtotal": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtotal"
+          },
+          "supplier_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Id"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "unit_cost": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Cost"
+          }
+        },
+        "required": [
+          "id",
+          "source_kind",
+          "supplier_id",
+          "own_inventory_id",
+          "source_name",
+          "quantity",
+          "unit_cost",
+          "subtotal",
+          "unit",
+          "bundle_size",
+          "feed_row_id",
+          "feed_posted_at",
+          "reserved_qty",
+          "shipped_qty",
+          "confirmed_at",
+          "short_qty"
+        ],
+        "title": "OrderAllocationResponse",
+        "type": "object"
+      },
+      "OrderAllocationWarning": {
+        "properties": {
+          "product_name": {
+            "title": "Product Name",
+            "type": "string"
+          },
+          "short_qty": {
+            "title": "Short Qty",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "product_name",
+          "short_qty"
+        ],
+        "title": "OrderAllocationWarning",
+        "type": "object"
+      },
+      "OrderAllocationsResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OrderAllocationItemResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/OrderAllocationWarning"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "order_id",
+          "status",
+          "items"
+        ],
+        "title": "OrderAllocationsResponse",
+        "type": "object"
+      },
+      "OrderAllocationsUpdate": {
+        "additionalProperties": false,
+        "description": "商品行の割り当てを全部入れ替える。残す行は id で送る。",
+        "properties": {
+          "allocations": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationInput"
+            },
+            "maxItems": 20,
+            "title": "Allocations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "allocations"
+        ],
+        "title": "OrderAllocationsUpdate",
+        "type": "object"
+      },
       "OrderCommissionAssignmentRequest": {
         "description": "`POST /orders/{id}/commissions/assign` リクエスト。\n\nrole と staff_id を 1 ペア指定して UPSERT する。\nstaff_id=None で「担当解除（行は残し staff_id を NULL に戻す）」も可能。",
         "properties": {
@@ -24404,6 +24909,17 @@
       },
       "OrderItemResponse": {
         "properties": {
+          "bundle_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bundle Size"
+          },
           "condition": {
             "anyOf": [
               {
@@ -24440,6 +24956,17 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "invoice_item_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Item Id"
           },
           "name_en": {
             "anyOf": [
@@ -24629,6 +25156,17 @@
             ],
             "title": "Invoice Id"
           },
+          "invoice_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Number"
+          },
           "notes": {
             "anyOf": [
               {
@@ -24655,6 +25193,17 @@
               }
             ],
             "title": "Paid At"
+          },
+          "reservation_timing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reservation Timing"
           },
           "shipped_at": {
             "anyOf": [
@@ -24748,6 +25297,17 @@
               }
             ],
             "title": "Tracking Number"
+          },
+          "trouble_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trouble Reason"
           },
           "updated_at": {
             "format": "date-time",
@@ -25420,6 +25980,17 @@
             ],
             "title": "Invoice Id"
           },
+          "invoice_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Number"
+          },
           "notes": {
             "anyOf": [
               {
@@ -25446,6 +26017,17 @@
               }
             ],
             "title": "Paid At"
+          },
+          "reservation_timing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reservation Timing"
           },
           "shipped_at": {
             "anyOf": [
@@ -25518,6 +26100,17 @@
             ],
             "title": "Tracking Number"
           },
+          "trouble_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trouble Reason"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -25544,6 +26137,26 @@
           "updated_at"
         ],
         "title": "OrderResponse",
+        "type": "object"
+      },
+      "OrderShipRequest": {
+        "additionalProperties": false,
+        "description": "発送を記録する。追跡番号は、送った時だけ発送情報へ書いてから進む。",
+        "properties": {
+          "tracking_number": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracking Number"
+          }
+        },
+        "title": "OrderShipRequest",
         "type": "object"
       },
       "OrderShippingDetailCreate": {
@@ -27007,32 +27620,25 @@
         "title": "OrderSummary",
         "type": "object"
       },
-      "OrderUpdate": {
+      "OrderTroubleRequest": {
+        "additionalProperties": false,
+        "description": "トラブルにする。理由は、前後の空白・タブ・改行・全角空白を落として1〜1000字。",
         "properties": {
-          "currency": {
-            "anyOf": [
-              {
-                "maxLength": 10,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Currency"
-          },
-          "invoice_id": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Invoice Id"
-          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "OrderTroubleRequest",
+        "type": "object"
+      },
+      "OrderUpdate": {
+        "additionalProperties": false,
+        "description": "備考と送り先の担当に要る項目だけ（D29）。状態・番号・金額などが送られたら422。",
+        "properties": {
           "notes": {
             "anyOf": [
               {
@@ -27044,19 +27650,6 @@
               }
             ],
             "title": "Notes"
-          },
-          "order_number": {
-            "anyOf": [
-              {
-                "maxLength": 100,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Order Number"
           },
           "shipping_carrier": {
             "anyOf": [
@@ -27081,46 +27674,6 @@
               }
             ],
             "title": "Shipping Country"
-          },
-          "shipping_fee": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Shipping Fee"
-          },
-          "status": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/OrderStatus"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "total_amount": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Total Amount"
           },
           "tracking_number": {
             "anyOf": [
@@ -27601,6 +28154,12 @@
             "title": "Id",
             "type": "integer"
           },
+          "manual_reserved_qty": {
+            "default": 0,
+            "description": "引当済みのうち、手での数",
+            "title": "Manual Reserved Qty",
+            "type": "integer"
+          },
           "note_en": {
             "anyOf": [
               {
@@ -27624,6 +28183,12 @@
             ],
             "description": "メモ（日本語）",
             "title": "Note Ja"
+          },
+          "order_reserved_qty": {
+            "default": 0,
+            "description": "引当済みのうち、注文が取り置いている数",
+            "title": "Order Reserved Qty",
+            "type": "integer"
           },
           "physical_qty": {
             "description": "在庫数",
@@ -57695,7 +58260,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ItemSourceSettings"
+                "$ref": "#/components/schemas/ItemSourceSettingsUpdate"
               }
             }
           },
@@ -58917,7 +59482,7 @@
     },
     "/api/v1/invoices/{invoice_id}/void": {
       "post": {
-        "description": "請求書を無効化する",
+        "description": "請求書を無効化する（注文があれば同じ取引でキャンセルにする）\n\nPayPal の請求番号が入っている請求書の PayPal 側の取り下げは B で足す。",
         "operationId": "void_invoice_api_v1_invoices__invoice_id__void_post",
         "parameters": [
           {
@@ -63096,7 +63661,7 @@
         ]
       },
       "post": {
-        "description": "注文を登録する",
+        "description": "閉じた受け口（D17）。注文は請求書の発行で自動でできる。",
         "operationId": "create_order_api_v1_orders_post",
         "requestBody": {
           "content": {
@@ -63249,7 +63814,7 @@
     },
     "/api/v1/orders/{order_id}": {
       "delete": {
-        "description": "注文を削除する",
+        "description": "閉じた受け口（D17）。注文は消さずにキャンセルする。",
         "operationId": "delete_order_api_v1_orders__order_id__delete",
         "parameters": [
           {
@@ -63385,6 +63950,102 @@
           }
         ],
         "summary": "Update Order",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/api/v1/orders/{order_id}/allocations": {
+      "get": {
+        "description": "仕入れ中の画面の読み取り（商品行ごとの仕入元・払い・見込み利益）。",
+        "operationId": "get_order_allocations_api_v1_orders__order_id__allocations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderAllocationsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Order Allocations",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/api/v1/orders/{order_id}/cancel": {
+      "post": {
+        "description": "注文をキャンセルにして取り置きを戻す（D14〜D16・D45）。\n\n支払い待ちの注文は請求書も取り消すため、invoices.void も要る（require_permission に2つ渡すと\nどちらか1つで通るので、状態を読んだ後に確かめる）。入金済みの請求書はそのまま残す（返金は別の記録）。",
+        "operationId": "cancel_order_api_v1_orders__order_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cancel Order",
         "tags": [
           "orders"
         ]
@@ -63851,6 +64512,7 @@
         ]
       },
       "post": {
+        "description": "閉じた受け口（D17）。注文の商品は請求書の発行で自動で入る。",
         "operationId": "create_order_items_api_v1_orders__order_id__items_post",
         "parameters": [
           {
@@ -63914,9 +64576,76 @@
         ]
       }
     },
+    "/api/v1/orders/{order_id}/items/{order_item_id}/allocations": {
+      "put": {
+        "description": "商品行の仕入元の割り当てを全部入れ替える（D5・D54）。",
+        "operationId": "replace_order_allocations_api_v1_orders__order_id__items__order_item_id__allocations_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_item_id",
+            "required": true,
+            "schema": {
+              "title": "Order Item Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderAllocationsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderAllocationsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Replace Order Allocations",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
     "/api/v1/orders/{order_id}/paid": {
       "patch": {
-        "description": "受注の支払済フラグ（paid_at）を切り替える（区切り4）。\n\npaid=true で paid_at=NOW()、paid=false で paid_at=NULL に戻す。\n受注ステータスフローの「支払済にする」ボタンから呼ばれる。\n将来は発注書送付フローと連動予定（現状は手動フラグ）。",
+        "description": "閉じた受け口（D28）。入金は請求書の側で記録する。",
         "operationId": "set_order_paid_api_v1_orders__order_id__paid_patch",
         "parameters": [
           {
@@ -64171,6 +64900,54 @@
         ]
       }
     },
+    "/api/v1/orders/{order_id}/purchase/confirm": {
+      "post": {
+        "description": "仕入れを確定して発送待ちにする（D6）。",
+        "operationId": "confirm_order_purchase_api_v1_orders__order_id__purchase_confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderAllocationsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Confirm Order Purchase",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
     "/api/v1/orders/{order_id}/purchase/status": {
       "patch": {
         "description": "確定ショートカット。\n\nbody 省略時は `purchase_status='confirmed'` に切り替える（最頻ユースケース）。\nbody で `status: \"\"` を渡された場合は確認中に戻す（取り消し用途）。",
@@ -64233,6 +65010,119 @@
         "summary": "Update Order Purchase Status",
         "tags": [
           "order_purchase_details"
+        ]
+      }
+    },
+    "/api/v1/orders/{order_id}/purchase/unconfirm": {
+      "post": {
+        "description": "発送前の仕入れの確定を取り消す。",
+        "operationId": "unconfirm_order_purchase_api_v1_orders__order_id__purchase_unconfirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderAllocationsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Unconfirm Order Purchase",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/api/v1/orders/{order_id}/ship": {
+      "post": {
+        "description": "発送を記録して完了にする（D18・D31）。",
+        "operationId": "ship_order_api_v1_orders__order_id__ship_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/OrderShipRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Ship Order",
+        "tags": [
+          "orders"
         ]
       }
     },
@@ -64478,6 +65368,112 @@
         "summary": "Get Order Shipping Elogi Csv",
         "tags": [
           "order_shipping_details"
+        ]
+      }
+    },
+    "/api/v1/orders/{order_id}/trouble": {
+      "post": {
+        "description": "トラブルにする（理由が要る。在庫は動かさない）。",
+        "operationId": "mark_order_trouble_api_v1_orders__order_id__trouble_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderTroubleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Mark Order Trouble",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/api/v1/orders/{order_id}/trouble/resolve": {
+      "post": {
+        "description": "トラブルから元の状態へ戻す。",
+        "operationId": "resolve_order_trouble_api_v1_orders__order_id__trouble_resolve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Resolve Order Trouble",
+        "tags": [
+          "orders"
         ]
       }
     },

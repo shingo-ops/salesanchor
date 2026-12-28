@@ -54,7 +54,6 @@ from app.schemas.order import (
 )
 from app.services import order_flow
 from app.services.audit import record_audit_log
-from app.services.customer_conversion import promote_lead_if_customer
 
 router = APIRouter()
 
@@ -121,15 +120,22 @@ _SELECT_COLS = """
     total_amount, currency, status,
     shipping_carrier, shipping_fee, tracking_number,
     shipped_at, delivered_at, shipping_country,
-    paid_at, notes, created_at, updated_at
+    paid_at, notes, reservation_timing, trouble_reason, created_at, updated_at
 """
 
-# company_id / contact_id / invoice_id は作成後の変更を禁止（FK整合性保護）
-_UPDATABLE_COLUMNS = {
-    "order_number", "total_amount", "currency", "status",
-    "shipping_carrier", "shipping_fee", "tracking_number",
-    "shipping_country", "notes",
-}
+# 状態・入金日・商品・金額・番号は変えられない（D29）。値は請求書と order_flow が決める
+_UPDATABLE_COLUMNS = {"shipping_carrier", "tracking_number", "shipping_country", "notes"}
+
+
+async def _order_response(db: AsyncSession, tenant_id: int, row) -> OrderResponse:
+    """注文1件の返事。請求書の番号を足す。"""
+    number = None
+    if row["invoice_id"] is not None:
+        invoices_t = tenant_table_ref(db, tenant_id, "invoices")
+        number = (await db.execute(
+            text(f"SELECT invoice_number FROM {invoices_t} WHERE id = :id"), {"id": row["invoice_id"]},
+        )).scalar_one_or_none()
+    return OrderResponse(**row, invoice_number=number)
 
 
 def _build_orders_filters(
@@ -174,7 +180,7 @@ async def _get_order_items(db: AsyncSession, tenant_id: int, order_id: int) -> l
             SELECT
                 id, order_id, product_id, product_name, name_en, condition, unit, sku,
                 quantity, unit_price, subtotal, weight, hs_code, usd_unit_value,
-                exchange_rate_usd, sort_order
+                exchange_rate_usd, sort_order, bundle_size, invoice_item_id
             FROM {order_items_t}
             WHERE order_id = :order_id
             ORDER BY sort_order, id
@@ -252,6 +258,7 @@ async def list_orders(
     # 区切り4: 一覧「発送先」列用に発送情報（city / country_code）を LEFT JOIN。
     # 受注 1 件 = 発送情報 1 件（order_id UNIQUE）のため JOIN で行数は増えない。
     shipping_t = tenant_table_ref(db, tenant_id, "order_shipping_details")
+    invoices_t = tenant_table_ref(db, tenant_id, "invoices")
     result = await db.execute(
         text(f"""
             SELECT
@@ -260,6 +267,7 @@ async def list_orders(
                 o.shipping_carrier, o.shipping_fee, o.tracking_number,
                 o.shipped_at, o.delivered_at, o.shipping_country,
                 o.paid_at, o.notes, o.created_at, o.updated_at,
+                o.reservation_timing, o.trouble_reason, inv.invoice_number,
                 c.name AS company_name,
                 ct.display_name AS contact_display_name,
                 sd.city AS shipping_city,
@@ -268,6 +276,7 @@ async def list_orders(
             LEFT JOIN {companies_t} c ON c.id = o.company_id
             LEFT JOIN {contacts_t} ct ON ct.id = o.contact_id
             LEFT JOIN {shipping_t} sd ON sd.order_id = o.id
+            LEFT JOIN {invoices_t} inv ON inv.id = o.invoice_id
             {where_clause}
             ORDER BY o.{sort_by} {sort_dir}, o.id DESC
             LIMIT :limit OFFSET :offset
@@ -360,7 +369,7 @@ async def get_order(
     row = result.mappings().first()
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:order")
-    return OrderResponse(**row)
+    return await _order_response(db, tenant_id, row)
 
 
 @router.get(
@@ -397,56 +406,8 @@ async def create_order_items(
     tenant_id: int = Depends(get_current_tenant),
     current_user: User = Depends(get_current_user),  # noqa: ARG001
 ):
-    orders_t = tenant_table_ref(db, tenant_id, "orders")
-    order_items_t = tenant_table_ref(db, tenant_id, "order_items")
-    if not items:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="items を1件以上指定してください")
-    exists = await db.execute(
-        text(f"SELECT id FROM {orders_t} WHERE id = :id"),
-        {"id": order_id},
-    )
-    if exists.first() is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:order")
-
-    for item in items:
-        await db.execute(
-            text(
-                f"""
-                INSERT INTO {order_items_t} (
-                    tenant_id, order_id, product_id, product_name, name_en, condition, unit,
-                    sku, quantity, unit_price, subtotal, weight, hs_code, usd_unit_value,
-                    exchange_rate_usd, sort_order
-                )
-                VALUES (
-                    :tenant_id, :order_id, :product_id, :product_name, :name_en, :condition, :unit,
-                    :sku, :quantity, :unit_price, :subtotal, :weight, :hs_code, :usd_unit_value,
-                    :exchange_rate_usd, :sort_order
-                )
-                """
-            ),
-            {
-                "tenant_id": tenant_id,
-                "order_id": order_id,
-                "product_id": item.product_id,
-                "product_name": item.product_name,
-                "name_en": item.name_en,
-                "condition": item.condition,
-                "unit": item.unit,
-                "sku": item.sku,
-                "quantity": item.quantity,
-                "unit_price": item.unit_price,
-                "subtotal": item.subtotal,
-                "weight": item.weight,
-                "hs_code": item.hs_code,
-                "usd_unit_value": item.usd_unit_value,
-                "exchange_rate_usd": item.exchange_rate_usd,
-                "sort_order": item.sort_order,
-            },
-        )
-
-    await db.commit()
-    await reset_tenant_context(db, tenant_id)
-    return [OrderItemResponse(**item) for item in await _get_order_items(db, tenant_id, order_id)]
+    """閉じた受け口（D17）。注文の商品は請求書の発行で自動で入る。"""
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="order_value_from_invoice")
 
 
 @router.post("/orders", response_model=OrderResponse, status_code=201,
@@ -457,71 +418,8 @@ async def create_order(
     tenant_id: int = Depends(get_current_tenant),
     current_user: User = Depends(get_current_user),
 ):
-    """注文を登録する"""
-    orders_t = tenant_table_ref(db, tenant_id, "orders")
-    companies_t = tenant_table_ref(db, tenant_id, "companies")
-    contacts_t = tenant_table_ref(db, tenant_id, "contacts")
-    company_row = (await db.execute(
-        text(f"SELECT id FROM {companies_t} WHERE id = :id"), {"id": data.company_id})).first()
-    if not company_row:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="指定された会社が存在しません")
-    if data.contact_id is not None:
-        contact_row = (await db.execute(
-            text(f"SELECT company_id FROM {contacts_t} WHERE id = :id"), {"id": data.contact_id})).first()
-        if not contact_row:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="指定された担当者が存在しません")
-        if contact_row[0] != data.company_id:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
-                detail="指定された担当者は会社に所属していません")
-
-    # 注文番号の重複チェック
-    dup = await db.execute(
-        text(f"SELECT id FROM {orders_t} WHERE order_number = :order_number"),
-        {"order_number": data.order_number},
-    )
-    if dup.first():
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="この注文番号は既に使用されています")
-
-    result = await db.execute(
-        text(f"""
-            INSERT INTO {orders_t} (
-                tenant_id, company_id, contact_id, invoice_id, order_number,
-                total_amount, currency, status,
-                shipping_carrier, shipping_fee, shipping_country, notes
-            )
-            VALUES (
-                :tenant_id, :company_id, :contact_id, :invoice_id, :order_number,
-                :total_amount, :currency, :status,
-                :shipping_carrier, :shipping_fee, :shipping_country, :notes
-            )
-            RETURNING {_SELECT_COLS}
-        """),
-        {
-            "tenant_id": tenant_id,
-            "company_id": data.company_id,
-            "contact_id": data.contact_id,
-            "invoice_id": data.invoice_id,
-            "order_number": data.order_number,
-            "total_amount": data.total_amount,
-            "currency": data.currency,
-            "status": data.status.value,
-            "shipping_carrier": data.shipping_carrier,
-            "shipping_fee": data.shipping_fee,
-            "shipping_country": data.shipping_country,
-            "notes": data.notes,
-        },
-    )
-    row = result.mappings().first()
-
-    await record_audit_log(
-        db=db, tenant_id=tenant_id, user_id=current_user.id,
-        action="create", table_name="orders", record_id=row["id"],
-        new_data=data.model_dump(exclude_none=True, mode="json"),
-    )
-    await db.commit()
-    await invalidate_dashboard_cache(tenant_id)
-
-    return OrderResponse(**row)
+    """閉じた受け口（D17）。注文は請求書の発行で自動でできる。"""
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="order_create_by_invoice")
 
 
 @router.patch("/orders/{order_id}", response_model=OrderResponse,
@@ -548,9 +446,6 @@ async def update_order(
     if not update_data:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="no_fields_to_update")
 
-    if "status" in update_data and update_data["status"] is not None:
-        update_data["status"] = update_data["status"].value
-
     set_clauses = ", ".join(f"{k} = :{k}" for k in update_data)
     update_data["id"] = order_id
 
@@ -567,12 +462,14 @@ async def update_order(
     await record_audit_log(
         db=db, tenant_id=tenant_id, user_id=current_user.id,
         action="update", table_name="orders", record_id=order_id,
-        old_data=dict(old_row), new_data=update_data,
+        # トラブルの理由の本文は記録に残さない
+        old_data={k: v for k, v in old_row.items() if k != "trouble_reason"}, new_data=update_data,
     )
+    response = await _order_response(db, tenant_id, row)
     await db.commit()
     await invalidate_dashboard_cache(tenant_id)
 
-    return OrderResponse(**row)
+    return response
 
 
 @router.patch("/orders/{order_id}/paid", response_model=OrderResponse,
@@ -584,51 +481,8 @@ async def set_order_paid(
     tenant_id: int = Depends(get_current_tenant),
     current_user: User = Depends(get_current_user),
 ):
-    """受注の支払済フラグ（paid_at）を切り替える（区切り4）。
-
-    paid=true で paid_at=NOW()、paid=false で paid_at=NULL に戻す。
-    受注ステータスフローの「支払済にする」ボタンから呼ばれる。
-    将来は発注書送付フローと連動予定（現状は手動フラグ）。
-    """
-    orders_t = tenant_table_ref(db, tenant_id, "orders")
-    old_result = await db.execute(
-        text(f"SELECT {_SELECT_COLS} FROM {orders_t} WHERE id = :id"),
-        {"id": order_id},
-    )
-    old_row = old_result.mappings().first()
-    if not old_row:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:order")
-
-    if data.paid:
-        set_clause = "paid_at = NOW()"
-    else:
-        set_clause = "paid_at = NULL"
-
-    result = await db.execute(
-        text(f"""
-            UPDATE {orders_t} SET {set_clause}, updated_at = NOW()
-            WHERE id = :id
-            RETURNING {_SELECT_COLS}
-        """),
-        {"id": order_id},
-    )
-    row = result.mappings().first()
-
-    await record_audit_log(
-        db=db, tenant_id=tenant_id, user_id=current_user.id,
-        action="update", table_name="orders", record_id=order_id,
-        old_data=dict(old_row), new_data={"paid": data.paid},
-    )
-    if data.paid:
-        await promote_lead_if_customer(
-            db, tenant_id, None, order_id=order_id,
-            actor_user_id=current_user.id, via="order_paid",
-        )
-    await db.commit()
-    await reset_tenant_context(db, tenant_id)  # ADR-072
-    await invalidate_dashboard_cache(tenant_id)
-
-    return OrderResponse(**row)
+    """閉じた受け口（D28）。入金は請求書の側で記録する。"""
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="order_pay_by_invoice")
 
 
 @router.delete("/orders/{order_id}", status_code=204,
@@ -639,25 +493,8 @@ async def delete_order(
     tenant_id: int = Depends(get_current_tenant),
     current_user: User = Depends(get_current_user),
 ):
-    """注文を削除する"""
-    orders_t = tenant_table_ref(db, tenant_id, "orders")
-    old_result = await db.execute(
-        text(f"SELECT {_SELECT_COLS} FROM {orders_t} WHERE id = :id"),
-        {"id": order_id},
-    )
-    old_row = old_result.mappings().first()
-    if not old_row:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:order")
-
-    await db.execute(text(f"DELETE FROM {orders_t} WHERE id = :id"), {"id": order_id})
-
-    await record_audit_log(
-        db=db, tenant_id=tenant_id, user_id=current_user.id,
-        action="delete", table_name="orders", record_id=order_id,
-        old_data=dict(old_row),
-    )
-    await db.commit()
-    await invalidate_dashboard_cache(tenant_id)
+    """閉じた受け口（D17）。注文は消さずにキャンセルする。"""
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="order_delete_use_cancel")
 
 
 async def _allocation_view(db: AsyncSession, tenant_id: int, order_id: int, warnings: list[dict] | None = None):
@@ -751,8 +588,9 @@ async def _commit_and_read_order(db: AsyncSession, tenant_id: int, order_id: int
         text(f"SELECT {_SELECT_COLS} FROM {tenant_table_ref(db, tenant_id, 'orders')} WHERE id = :id"),
         {"id": order_id},
     )).mappings().one()
+    response = await _order_response(db, tenant_id, row)
     await _commit_stock_change(db, tenant_id)
-    return OrderResponse(**row)
+    return response
 
 
 @router.post("/orders/{order_id}/ship", response_model=OrderResponse,
@@ -848,7 +686,8 @@ async def cancel_order(
         text(f"SELECT {_SELECT_COLS} FROM {tenant_table_ref(db, tenant_id, 'orders')} WHERE id = :id"),
         {"id": order_id},
     )).mappings().one()
+    response = await _order_response(db, tenant_id, row)
     await db.commit()
     await reset_tenant_context(db, tenant_id)  # ADR-072
     await invalidate_dashboard_cache(tenant_id)
-    return OrderResponse(**row)
+    return response

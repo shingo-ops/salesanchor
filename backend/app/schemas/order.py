@@ -64,16 +64,9 @@ class OrderCreate(BaseModel):
 
 
 class OrderUpdate(BaseModel):
-    # 注意: company_id / contact_id / invoice_id は
-    # 作成後の変更を禁止（FK 整合性保護ポリシー）。router の _UPDATABLE_COLUMNS にも含まない。
-    # schema にも出さないことで API コントラクトと router 挙動を一致させる。
-    invoice_id: int | None = Field(default=None, ge=1)
-    order_number: str | None = Field(default=None, min_length=1, max_length=100)
-    total_amount: Decimal | None = Field(default=None, ge=0, max_digits=15, decimal_places=2)
-    currency: str | None = Field(default=None, max_length=10)
-    status: OrderStatus | None = None
+    """備考と送り先の担当に要る項目だけ（D29）。状態・番号・金額などが送られたら422。"""
+    model_config = ConfigDict(extra="forbid")
     shipping_carrier: str | None = Field(default=None, max_length=50)
-    shipping_fee: Decimal | None = Field(default=None, ge=0, max_digits=15, decimal_places=2)
     tracking_number: str | None = Field(default=None, max_length=200)
     shipping_country: str | None = Field(default=None, max_length=100)
     notes: str | None = Field(default=None, max_length=5000)
@@ -113,6 +106,8 @@ class OrderItemResponse(BaseModel):
     usd_unit_value: Decimal | None = None
     exchange_rate_usd: Decimal | None = None
     sort_order: int
+    bundle_size: int | None = None
+    invoice_item_id: int | None = None
 
     model_config = {"from_attributes": True}
 
@@ -144,6 +139,10 @@ class OrderResponse(BaseModel):
     # migration 20260604_050000 で追加。後発テナント未適用に備え None 許容。
     paid_at: datetime | None = None
     notes: str | None
+    # 請求書から作った注文は reservation_timing が入る
+    invoice_number: str | None = None
+    reservation_timing: str | None = None
+    trouble_reason: str | None = None
     created_at: datetime
     updated_at: datetime
 

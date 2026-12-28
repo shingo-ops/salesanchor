@@ -13,7 +13,7 @@ operating_profit_with_tax_refund）と、月次集計の整合性も併せて検
 
 from decimal import Decimal
 
-from tests.helpers_txn import create_company, create_lead
+from tests.helpers_txn import create_company, create_lead, delete_order_row, insert_order
 
 
 async def _create_order(client, order_number="ORD-FIN-1"):
@@ -24,7 +24,7 @@ async def _create_order(client, order_number="ORD-FIN-1"):
         "display_name": f"Co-{order_number}の担当",
     })
     assert ct.status_code == 201, ct.text
-    res = await client.post("/api/v1/orders", json={
+    res = await insert_order(client, json={
         "company_id": company_id,
         "contact_id": ct.json()["id"],
         "order_number": order_number,
@@ -209,8 +209,7 @@ class TestDeleteFinancial:
         """受注本体を消すと売上情報も CASCADE で消える"""
         order_id = await _create_order(client, "ORD-FIN-CASC")
         await client.post(f"/api/v1/orders/{order_id}/financial", json={"revenue_amount": 1000})
-        del_order = await client.delete(f"/api/v1/orders/{order_id}")
-        assert del_order.status_code == 204
+        await delete_order_row(client, order_id)
         res = await client.get(f"/api/v1/orders/{order_id}/financial")
         assert res.status_code == 404
 

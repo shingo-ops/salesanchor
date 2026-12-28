@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, model_validator
+
+ReservationTiming = Literal["on_issue", "on_payment", "on_purchase", "none"]
 
 HIDEABLE_INVENTORY_COLUMNS = frozenset({"mark", "condition", "quantity", "unitPrice", "supplier", "note", "ship"})
 INVENTORY_SORT_FIELDS = frozenset({"name", "category", "mark", "condition", "unit", "offer_type", "quantity", "unit_price", "supplier", "offered_at", "release_date"})
@@ -41,6 +43,15 @@ class ItemSourceSettings(BaseModel):
 
     invoice_show_supplier_names: bool = Field(..., description="見積と請求書の画面で仕入元名を出すか")
     orders_show_supplier_names: bool = Field(..., description="受注管理で仕入元名を出すか")
+    reservation_timing: ReservationTiming = Field(..., description="自社在庫を取り置くタイミング")
+
+
+class ItemSourceSettingsUpdate(BaseModel):
+    """送られた項目だけを変える。"""
+
+    invoice_show_supplier_names: bool | None = Field(default=None, description="見積と請求書の画面で仕入元名を出すか")
+    orders_show_supplier_names: bool | None = Field(default=None, description="受注管理で仕入元名を出すか")
+    reservation_timing: ReservationTiming | None = Field(default=None, description="自社在庫を取り置くタイミング")
 
 
 class InventorySharedSettings(BaseModel):

@@ -1026,6 +1026,100 @@ def test_m_trouble_reason_is_trimmed_and_checked(env):
 
 
 # ---------------------------------------------------------------------------
+# (n) 閉じた受け口と、返す項目
+# ---------------------------------------------------------------------------
+
+_CLOSING_PERMS = PERMS | {"orders.create", "orders.delete"}
+
+
+def test_n_closed_entrances_and_new_response_values(env):
+    doc = issued(env, [_item(env, env.ids.p1, [manual(1)], quantity=1, price=2000)])
+    order_id = order_of(env, doc["id"])["id"]
+    before = snapshot(env, order_id)
+    item = {"product_name": "架空", "quantity": 1, "unit_price": 1, "subtotal": 1}
+    for method, path, body, code in (
+        ("POST", "/orders", {"company_id": env.company, "order_number": "X-1"}, "order_create_by_invoice"),
+        ("DELETE", f"/orders/{order_id}", None, "order_delete_use_cancel"),
+        ("POST", f"/orders/{order_id}/items", [item], "order_value_from_invoice"),
+        ("PATCH", f"/orders/{order_id}/paid", {"paid": True}, "order_pay_by_invoice"),
+    ):
+        assert api(env, method, path, body, status=409, perms=_CLOSING_PERMS)["detail"] == code
+        api(env, method, path, body, status=403, perms=frozenset({"orders.view"}))
+    for field, value in (("invoice_id", 1), ("order_number", "X-2"), ("total_amount", 1), ("currency", "USD"),
+                         ("status", "completed"), ("shipping_fee", 1), ("paid_at", "2026-01-01")):
+        api(env, "PATCH", f"/orders/{order_id}", {field: value}, status=422)
+    assert snapshot(env, order_id) == before
+    assert _scalar(env, f"SELECT COUNT(*) FROM {S}.orders") == 1
+
+    number = _scalar(env, f"SELECT invoice_number FROM {S}.invoices WHERE id = %s", (doc["id"],))
+    one = api(env, "PATCH", f"/orders/{order_id}", {"notes": "架空の備考"})
+    listed = api(env, "GET", "/orders")[0]
+    for row in (one, api(env, "GET", f"/orders/{order_id}"), listed):
+        assert (row["invoice_id"], row["invoice_number"], row["reservation_timing"], row["trouble_reason"],
+                row["shipped_at"]) == (doc["id"], number, "on_issue", None, None)
+    (line,) = api(env, "GET", f"/orders/{order_id}/items")
+    assert line["bundle_size"] is None and line["invoice_item_id"] == doc["items"][0]["id"]
+
+
+# ---------------------------------------------------------------------------
+# (o) D57・D46: 自社在庫のページ
+# ---------------------------------------------------------------------------
+
+_STOCK_PERMS = PERMS | {"products.view", "products.update", "products.delete"}
+
+
+def test_o_rows_used_by_an_open_order_are_protected(env):
+    set_timing(env, "none")
+    own_id = manual_own(env, env.ids.p1, physical=5, unit="Box")
+    made = issued(env, [own_item(env, env.ids.p1, own_id, 2)])
+    path = f"/own-inventory/{own_id}"
+
+    def change(body: dict, status: int = 200) -> dict:
+        return api(env, "PATCH", path, body, status=status, perms=_STOCK_PERMS)
+
+    for body in ({"unit": None}, {"bundle_size": 40}, {"condition": "Case"}):
+        assert change(body, 409)["detail"] == "own_inventory_used_by_order", body
+    assert stock(env, own_id) == (5, 0)
+    change({"unit_price": 1234, "note_ja": "架空", "unit": "Box", "expected_physical_qty": 5, "physical_qty": 6})
+    api(env, "DELETE", path, status=409, perms=_STOCK_PERMS)
+    # キャンセルした注文の行は、単位を変えられる。消すのは記録があるので断る
+    api(env, "POST", f"/orders/{order_of(env, made['id'])['id']}/cancel")
+    change({"unit": None})
+    assert api(env, "DELETE", path, status=409, perms=_STOCK_PERMS)["detail"] == "own_inventory_in_use"
+
+
+def test_o_manual_release_and_ship_stop_at_the_manual_part(env):
+    own_id = manual_own(env, env.ids.p1, physical=10, manual=2)
+    issued(env, [own_item(env, env.ids.p1, own_id, 3)])
+    path = f"/own-inventory/{own_id}"
+    one = api(env, "GET", path, perms=_STOCK_PERMS)
+    listed = api(env, "GET", "/own-inventory", perms=_STOCK_PERMS)[0]
+    for row in (one, listed):
+        assert (row["reserved_qty"], row["order_reserved_qty"], row["manual_reserved_qty"]) == (5, 3, 2)
+    for action in ("release", "ship"):
+        answer = api(env, "POST", f"{path}/{action}", {"qty": 3}, status=409, perms=_STOCK_PERMS)
+        assert answer["detail"] == "own_inventory_reserved_by_order"
+        assert stock(env, own_id) == (10, 5)
+    api(env, "POST", f"{path}/release", {"qty": 1}, status=204, perms=_STOCK_PERMS)
+    api(env, "POST", f"{path}/ship", {"qty": 1}, status=204, perms=_STOCK_PERMS)
+    assert stock(env, own_id) == (9, 3)
+    env.manual[own_id] = 0
+
+
+def test_settings_keep_the_values_that_are_not_sent(env):
+    path = "/inventory/item-source-settings"
+    perms = PERMS | {"products.view", "inventory.settings.manage"}
+    assert api(env, "GET", path, perms=perms)["reservation_timing"] == "on_issue"
+    assert api(env, "PUT", path, {"reservation_timing": "on_purchase"}, perms=perms) == {
+        "invoice_show_supplier_names": True, "orders_show_supplier_names": True, "reservation_timing": "on_purchase"}
+    assert api(env, "PUT", path, {"orders_show_supplier_names": False}, perms=perms)["reservation_timing"] == "on_purchase"
+    api(env, "PUT", path, {"reservation_timing": "later"}, status=422, perms=perms)
+    # 変えた設定は、次に作る注文から効く
+    doc = issued(env, [_item(env, env.ids.p1, [manual(1)], quantity=1, price=2000)])
+    assert order_of(env, doc["id"])["reservation_timing"] == "on_purchase"
+
+
+# ---------------------------------------------------------------------------
 # §2-5: 仕入れの詳細の受け口
 # ---------------------------------------------------------------------------
 

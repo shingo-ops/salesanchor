@@ -559,6 +559,8 @@ _DOWNSTREAM_TABLES_TO_CHECK = (
     "quote_items",
     "invoice_items",
     "purchase_order_items",
+    "order_items",
+    "own_inventory",
 )
 
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from sqlalchemy import text
 
-from tests.helpers_txn import create_company, create_lead
+from tests.helpers_txn import create_company, create_lead, insert_order, insert_order_items
 
 
 async def _create_product(client, name_ja: str) -> int:
@@ -20,7 +20,7 @@ async def _create_supplier(client, name: str) -> int:
 async def _create_txn_chain(client, order_number="ORD-TEST-1", **order_kw):
     lead_id = await create_lead(client)
     company_id = await create_company(client, lead_id)
-    res = await client.post("/api/v1/orders", json={"company_id": company_id, "order_number": order_number, **order_kw})
+    res = await insert_order(client, json={"company_id": company_id, "order_number": order_number, **order_kw})
     assert res.status_code == 201, res.text
     return {"lead_id": lead_id, "company_id": company_id, "order_id": res.json()["id"]}
 
@@ -30,29 +30,24 @@ class TestOrderItemsBen2:
         txn = await _create_txn_chain(client, order_number="ORD-BEN2-001")
         product_id = await _create_product(client, "便2商品A")
 
-        res = await client.post(
-            f"/api/v1/orders/{txn['order_id']}/items",
-            json=[
-                {
-                    "product_id": product_id,
-                    "product_name": "便2商品A",
-                    "quantity": 1,
-                    "unit_price": "1000.00",
-                    "subtotal": "1000.00",
-                    "sort_order": 0,
-                },
-                {
-                    "product_id": product_id,
-                    "product_name": "便2商品B",
-                    "quantity": 2,
-                    "unit_price": "500.00",
-                    "subtotal": "1000.00",
-                    "sort_order": 1,
-                },
-            ],
-        )
-        assert res.status_code == 201, res.text
-        body = res.json()
+        body = await insert_order_items(client, txn["order_id"], [
+            {
+                "product_id": product_id,
+                "product_name": "便2商品A",
+                "quantity": 1,
+                "unit_price": "1000.00",
+                "subtotal": "1000.00",
+                "sort_order": 0,
+            },
+            {
+                "product_id": product_id,
+                "product_name": "便2商品B",
+                "quantity": 2,
+                "unit_price": "500.00",
+                "subtotal": "1000.00",
+                "sort_order": 1,
+            },
+        ])
         assert len(body) == 2
         assert all(item["order_id"] == txn["order_id"] for item in body)
 
@@ -68,21 +63,17 @@ class TestOrderItemsBen2:
         product_id = await _create_product(client, "便2分割商品")
         supplier_id = await _create_supplier(client, "便2仕入先")
 
-        order_item_res = await client.post(
-            f"/api/v1/orders/{txn['order_id']}/items",
-            json=[
-                {
-                    "product_id": product_id,
-                    "product_name": "便2分割商品",
-                    "quantity": 100,
-                    "unit_price": "100.00",
-                    "subtotal": "10000.00",
-                    "sort_order": 0,
-                }
-            ],
-        )
-        assert order_item_res.status_code == 201, order_item_res.text
-        order_item_id = order_item_res.json()[0]["id"]
+        order_items = await insert_order_items(client, txn["order_id"], [
+            {
+                "product_id": product_id,
+                "product_name": "便2分割商品",
+                "quantity": 100,
+                "unit_price": "100.00",
+                "subtotal": "10000.00",
+                "sort_order": 0,
+            }
+        ])
+        order_item_id = order_items[0]["id"]
 
         po_res = await client.post(
             "/api/v1/purchase-orders",

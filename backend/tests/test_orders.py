@@ -5,6 +5,8 @@ D3: orders.company_id 直参照。
 
 import pytest
 
+from tests.helpers_txn import insert_order
+
 
 async def _create_company_contact(client, company_name="注文テスト顧客"):
     """lead → company → contact の順に作成し (company_id, contact_id) を返す。"""
@@ -22,40 +24,27 @@ async def _create_company_contact(client, company_name="注文テスト顧客"):
 class TestOrdersCRUD:
     """注文の作成・取得・更新・削除"""
 
-    async def test_create_order_duplicate_number(self, client):
-        """注文番号の重複は409"""
+    async def test_create_order_is_closed(self, client):
+        """手での新規登録は409（注文は請求書の発行で自動でできる）。行は増えない"""
         company_id, contact_id = await _create_company_contact(client)
-        await client.post("/api/v1/orders", json={
-            "company_id": company_id,
-            "contact_id": contact_id,
-            "order_number": "ORD-DUP",
-        })
         res = await client.post("/api/v1/orders", json={
             "company_id": company_id,
             "contact_id": contact_id,
-            "order_number": "ORD-DUP",
+            "order_number": "ORD-CLOSED",
         })
         assert res.status_code == 409
-
-    async def test_create_order_invalid_contact(self, client):
-        """存在しない担当者IDは400"""
-        company_id, _ = await _create_company_contact(client)
-        res = await client.post("/api/v1/orders", json={
-            "company_id": company_id,
-            "contact_id": 99999,
-            "order_number": "ORD-INVALID",
-        })
-        assert res.status_code == 400
+        assert res.json()["detail"] == "order_create_by_invoice"
+        assert (await client.get("/api/v1/orders")).json() == []
 
     async def test_list_orders(self, client):
         """注文一覧を取得できる"""
         company_id, contact_id = await _create_company_contact(client)
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-LIST-1",
         })
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-LIST-2",
@@ -68,13 +57,13 @@ class TestOrdersCRUD:
     async def test_list_orders_filter_by_status(self, client):
         """ステータスでフィルタリングできる"""
         company_id, contact_id = await _create_company_contact(client)
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-PEND",
             "status": "awaiting_payment",
         })
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-SHIP",
@@ -88,7 +77,7 @@ class TestOrdersCRUD:
     async def test_get_order(self, client):
         """注文詳細を取得できる"""
         company_id, contact_id = await _create_company_contact(client)
-        create_res = await client.post("/api/v1/orders", json={
+        create_res = await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-DETAIL",
@@ -99,10 +88,10 @@ class TestOrdersCRUD:
         assert res.status_code == 200
         assert res.json()["order_number"] == "ORD-DETAIL"
 
-    async def test_update_order_status(self, client):
-        """注文ステータスを更新できる"""
+    async def test_update_order_status_is_refused(self, client):
+        """注文の変更の受け口は状態を受け取らない（422）。状態は変わらない"""
         company_id, contact_id = await _create_company_contact(client)
-        create_res = await client.post("/api/v1/orders", json={
+        create_res = await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-UPD",
@@ -112,34 +101,41 @@ class TestOrdersCRUD:
         res = await client.patch(f"/api/v1/orders/{order_id}", json={
             "status": "awaiting_shipping",
         })
-        assert res.status_code == 200
-        assert res.json()["status"] == "awaiting_shipping"
+        assert res.status_code == 422
+        assert (await client.get(f"/api/v1/orders/{order_id}")).json()["status"] == "awaiting_payment"
 
-    async def test_update_order_with_amount_and_status(self, client):
-        """Decimal(total_amount)とEnum(status)を同時更新できる（asyncpg encoder対策の回帰テスト）"""
+    async def test_update_order_notes_and_shipping_fields(self, client):
+        """備考と送り先の担当に要る項目は更新でき、金額と状態は422"""
         company_id, contact_id = await _create_company_contact(client)
-        create_res = await client.post("/api/v1/orders", json={
+        create_res = await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-UPD-FULL",
         })
         order_id = create_res.json()["id"]
 
-        res = await client.patch(f"/api/v1/orders/{order_id}", json={
+        refused = await client.patch(f"/api/v1/orders/{order_id}", json={
             "status": "sourcing",
             "total_amount": 50000,
             "notes": "備考更新",
         })
+        assert refused.status_code == 422
+        res = await client.patch(f"/api/v1/orders/{order_id}", json={
+            "notes": "備考更新",
+            "shipping_carrier": "yamato",
+            "tracking_number": "T-1",
+            "shipping_country": "JP",
+        })
         assert res.status_code == 200
         body = res.json()
-        assert body["status"] == "sourcing"
-        assert float(body["total_amount"]) == 50000.0
-        assert body["notes"] == "備考更新"
+        assert (body["status"], body["total_amount"]) == ("awaiting_payment", None)
+        assert (body["notes"], body["shipping_carrier"], body["tracking_number"], body["shipping_country"]) == (
+            "備考更新", "yamato", "T-1", "JP")
 
-    async def test_delete_order(self, client):
-        """注文を削除できる"""
+    async def test_delete_order_is_closed(self, client):
+        """注文は消せない（409）。残る"""
         company_id, contact_id = await _create_company_contact(client)
-        create_res = await client.post("/api/v1/orders", json={
+        create_res = await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-DEL",
@@ -147,10 +143,11 @@ class TestOrdersCRUD:
         order_id = create_res.json()["id"]
 
         res = await client.delete(f"/api/v1/orders/{order_id}")
-        assert res.status_code == 204
+        assert res.status_code == 409
+        assert res.json()["detail"] == "order_delete_use_cancel"
 
         res = await client.get(f"/api/v1/orders/{order_id}")
-        assert res.status_code == 404
+        assert res.status_code == 200
 
 
 class TestOrdersValidation:
@@ -190,12 +187,12 @@ class TestOrdersListSearchSort:
     async def test_list_orders_search_by_order_number(self, client):
         """search で order_number 部分一致できる"""
         company_id, contact_id = await _create_company_contact(client)
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-ALPHA-001",
         })
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-BRAVO-002",
@@ -212,12 +209,12 @@ class TestOrdersListSearchSort:
         """search で company.name 部分一致できる"""
         co_a, ct_a = await _create_company_contact(client, "アルファ商事")
         co_b, ct_b = await _create_company_contact(client, "ベータ工業")
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": co_a,
             "contact_id": ct_a,
             "order_number": "ORD-CO-SEARCH-A",
         })
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": co_b,
             "contact_id": ct_b,
             "order_number": "ORD-CO-SEARCH-B",
@@ -234,12 +231,12 @@ class TestOrdersListSearchSort:
         """search で contact.display_name 部分一致できる"""
         co_a, ct_a = await _create_company_contact(client, "DisplayCoA")
         co_b, ct_b = await _create_company_contact(client, "DisplayCoB")
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": co_a,
             "contact_id": ct_a,
             "order_number": "ORD-CT-A",
         })
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": co_b,
             "contact_id": ct_b,
             "order_number": "ORD-CT-B",
@@ -256,7 +253,7 @@ class TestOrdersListSearchSort:
     async def test_list_orders_search_blank_returns_all(self, client):
         """search が空白のみは無視され全件返る"""
         company_id, contact_id = await _create_company_contact(client)
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-BLANK-1",
@@ -269,7 +266,7 @@ class TestOrdersListSearchSort:
     async def test_list_orders_search_special_chars_escaped(self, client):
         """LIKE メタ文字 (%, _) はエスケープされ、リテラル一致になる"""
         company_id, contact_id = await _create_company_contact(client, "EscapeCo")
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-NORMAL-1",
@@ -284,17 +281,17 @@ class TestOrdersListSearchSort:
     async def test_list_orders_sort_by_total_amount_desc(self, client):
         """total_amount で降順ソートできる"""
         company_id, contact_id = await _create_company_contact(client)
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-SORT-LOW", "total_amount": 1000,
         })
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-SORT-HIGH", "total_amount": 999999,
         })
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-SORT-MID", "total_amount": 50000,
@@ -315,12 +312,12 @@ class TestOrdersListSearchSort:
     async def test_list_orders_sort_by_total_amount_asc(self, client):
         """total_amount で昇順ソートできる"""
         company_id, contact_id = await _create_company_contact(client)
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-ASC-A", "total_amount": 5000,
         })
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-ASC-B", "total_amount": 100,
@@ -336,12 +333,12 @@ class TestOrdersListSearchSort:
     async def test_list_orders_sort_by_status(self, client):
         """status でソートできる（文字列辞書順）"""
         company_id, contact_id = await _create_company_contact(client)
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-ST-PEND", "status": "awaiting_payment",
         })
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-ST-DEL", "status": "completed",
@@ -376,7 +373,7 @@ class TestOrdersListSearchSort:
     async def test_list_orders_response_includes_company_contact_names(self, client):
         """レスポンスに company_name / contact_display_name が含まれる"""
         company_id, contact_id = await _create_company_contact(client, "JoinTestCo")
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-JOIN-1",
@@ -397,17 +394,17 @@ class TestOrdersGroupCounts:
     async def test_get_orders_group_counts_basic(self, client):
         """OrderStatus 全値 + total が返る、件数 0 のステータスも 0 で含まれる"""
         company_id, contact_id = await _create_company_contact(client)
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-GC-1", "status": "awaiting_payment",
         })
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-GC-2", "status": "awaiting_payment",
         })
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-GC-3", "status": "awaiting_shipping",
@@ -431,17 +428,17 @@ class TestOrdersGroupCounts:
         """?search= 指定時は集計が連動する"""
         co_a, ct_a = await _create_company_contact(client, "GroupSearchA")
         co_b, ct_b = await _create_company_contact(client, "GroupSearchB")
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": co_a,
             "contact_id": ct_a,
             "order_number": "ORD-GS-A1", "status": "awaiting_payment",
         })
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": co_a,
             "contact_id": ct_a,
             "order_number": "ORD-GS-A2", "status": "awaiting_payment",
         })
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": co_b,
             "contact_id": ct_b,
             "order_number": "ORD-GS-B1", "status": "awaiting_shipping",
@@ -461,12 +458,12 @@ class TestOrdersGroupCounts:
     async def test_get_orders_group_counts_with_status_filter(self, client):
         """?status= を一緒に指定すると、そのステータスだけ件数が乗る"""
         company_id, contact_id = await _create_company_contact(client)
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-GCF-1", "status": "awaiting_payment",
         })
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-GCF-2", "status": "awaiting_shipping",
@@ -562,7 +559,7 @@ class TestOrderStatusSixValues:
     async def test_update_order_rejects_confirmed_status(self, client):
         """PATCH /orders/{id} で status='confirmed' も 422"""
         company_id, contact_id = await _create_company_contact(client)
-        cre = await client.post("/api/v1/orders", json={
+        cre = await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-J1-PATCH-REJ",
@@ -659,7 +656,7 @@ class TestOrdersPaidFlow:
     async def test_new_order_has_null_paid_at(self, client):
         """新規受注は paid_at=None（未払い）。"""
         company_id, contact_id = await _create_company_contact(client)
-        res = await client.post("/api/v1/orders", json={
+        res = await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-PAID-NULL",
@@ -667,49 +664,28 @@ class TestOrdersPaidFlow:
         assert res.status_code == 201
         assert res.json()["paid_at"] is None
 
-    async def test_set_order_paid_true_then_false(self, client):
-        """PATCH /orders/{id}/paid で支払済 → 未払いに戻せる。"""
+    async def test_set_order_paid_is_closed(self, client):
+        """注文の支払済の受け口は409（入金は請求書の側で記録する）。paid_at は変わらない。"""
         company_id, contact_id = await _create_company_contact(client)
-        cre = await client.post("/api/v1/orders", json={
+        cre = await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-PAID-TOGGLE",
         })
         order_id = cre.json()["id"]
 
-        # 支払済にする
-        res = await client.patch(f"/api/v1/orders/{order_id}/paid", json={"paid": True})
-        assert res.status_code == 200
-        assert res.json()["paid_at"] is not None
-
-        # 未払いに戻す
-        res = await client.patch(f"/api/v1/orders/{order_id}/paid", json={"paid": False})
-        assert res.status_code == 200
-        assert res.json()["paid_at"] is None
-
-    async def test_set_paid_defaults_to_true(self, client):
-        """ボディ省略時は paid=True（支払済にする）が既定。"""
-        company_id, contact_id = await _create_company_contact(client)
-        cre = await client.post("/api/v1/orders", json={
-            "company_id": company_id,
-            "contact_id": contact_id,
-            "order_number": "ORD-PAID-DEFAULT",
-        })
-        order_id = cre.json()["id"]
-        res = await client.patch(f"/api/v1/orders/{order_id}/paid", json={})
-        assert res.status_code == 200
-        assert res.json()["paid_at"] is not None
-
-    async def test_set_paid_404_for_missing_order(self, client):
-        res = await client.patch("/api/v1/orders/999999/paid", json={"paid": True})
-        assert res.status_code == 404
+        for body in ({"paid": True}, {"paid": False}, {}):
+            res = await client.patch(f"/api/v1/orders/{order_id}/paid", json=body)
+            assert res.status_code == 409
+            assert res.json()["detail"] == "order_pay_by_invoice"
+        assert (await client.get(f"/api/v1/orders/{order_id}")).json()["paid_at"] is None
 
     async def test_set_paid_requires_orders_update_permission(self, client):
         """orders.update 権限なしユーザーは 403。"""
         from unittest.mock import patch
 
         company_id, contact_id = await _create_company_contact(client)
-        cre = await client.post("/api/v1/orders", json={
+        cre = await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-PAID-PERM",
@@ -727,7 +703,7 @@ class TestOrdersPaidFlow:
         """GET /orders のレスポンスに shipping_city / shipping_country_code /
         currency / paid_at が含まれる（発送情報未登録なら shipping_* は None）。"""
         company_id, contact_id = await _create_company_contact(client)
-        await client.post("/api/v1/orders", json={
+        await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-LIST-FIELDS",
@@ -757,7 +733,7 @@ class TestSalesOrdersEndpoint:
     async def test_sales_orders_aggregates_financial(self, client):
         """受注 + 売上情報があれば revenue / cost / gross / rate が集計される。"""
         company_id, contact_id = await _create_company_contact(client)
-        cre = await client.post("/api/v1/orders", json={
+        cre = await insert_order(client, json={
             "company_id": company_id,
             "contact_id": contact_id,
             "order_number": "ORD-SALES-AGG",
