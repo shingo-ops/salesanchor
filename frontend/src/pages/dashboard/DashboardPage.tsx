@@ -645,7 +645,7 @@ export default function DashboardPage() {
                 data={revenueChart.entries}
                 margin={{ top: 8, right: 16, left: 0, bottom: 0 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border-muted)" vertical={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                 <XAxis
                   dataKey="label"
                   tickFormatter={xTickFormatter}
