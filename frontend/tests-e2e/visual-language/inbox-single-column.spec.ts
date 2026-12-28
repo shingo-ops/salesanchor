@@ -1422,6 +1422,7 @@ test.describe("visual-language: 受信箱 第7便（テンプレートを「…�
     // 追従するため、同じページ内で viewport をデスクトップ幅に変えるだけで
     // PC 側のヘッダーが描かれる（reload 不要）。
     await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(page.locator(".karte-toggle-btn svg")).toBeAttached(); // 描き替えを待つ（1280px では非表示なので toBeVisible は使えない）
     const oldIcon = await readIcon(".karte-toggle-btn");
     expect(oldIcon, "PC側のクリップボードアイコン（PAGE_ICONS.kartePanel）が取れない").toBeTruthy();
 
