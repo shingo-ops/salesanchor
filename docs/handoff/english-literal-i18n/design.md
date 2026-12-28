@@ -113,3 +113,16 @@ DB・バックエンド・migration・運用スクリプト・CI 設定ファイ
 - 判定: APPROVE（§4 は PO が 2026-10-29 に決定済み）
 - 根拠: 対象はすべて recon の file:line に基づく。守りは既存の差分方式を使い、新しい依存を足さない。対象外に理由がある。受入条件は ○× で判定できる。
 - 未解決: 便3 の共通関数の置き場はカード作成時に実物で決める。R§8 の【未確認】は対象外の範囲で、設計の合否に影響しない。
+
+## 11. 便7 追補 — 最後の2か所（2026-12-28）
+
+- 状態: PO 承認 2026-12-28「1」（この2か所を直す作業を Codex 用に用意する）。カード [card-7.md](card-7.md)。担当は Codex（Codex CLI の試し `docs/handoff/codex-cli-parity/design.md` K8 を兼ねる）
+- 対象（origin/main 18628fd97 で確認）:
+  - `frontend/src/lib/auth/selfAuth.ts:22` の `super(detail ?? \`HTTP ${status}\`)`。便6 card-6.md 判断4 で残した1か所
+  - `frontend/src/pages/integrations/PaypalIntegrationPage.tsx:214` の `` `（HTTP ${result.status_code}）` ``。便1〜6 の対象一覧（R§3・R§6）に入っていなかった1か所
+- 判断1（便6 判断4 を見直す）: 便6 の時点では selfAuth.ts が i18n を関数の中の動的 import で読んでいた。18628fd97 では selfAuth.ts に `import(` も `i18n` も無い（`git show origin/main:frontend/src/lib/auth/selfAuth.ts | grep -n -E 'import\(|i18n'` が0行）。`frontend/src/main.tsx:3` が `import './i18n'` を App より先に読み、`frontend/src/lib/api.ts:26` は既に `i18n` を静的 import し、同じ api.ts が `:29` で selfAuth を import している。`frontend/src/i18n.ts` の import は i18next・react-i18next・辞書2つだけで、selfAuth を読まない。よって selfAuth.ts に静的 import を足しても、読み込まれる部品は増えず、循環もしない。残る心配（循環の警告・試験の失敗）はカード §5 で止まる分岐にした
+- 判断2: `detail` がある時の message（`invalid_credentials` などの識別子）は変えない。画面は `authErrorMessage.ts` が detail を辞書の言葉に直して出す。識別子そのものは英語の直書きの文ではなく、K1 の対象（文字の直書き）に入らない
+- 判断3: PayPal の行は「（HTTP 番号）」の部分だけをキー `paypalIntegration.httpStatus` にする。同じ段落の `：{result.message}` の全角コロンは日本語の記号で、英語の直書きの検査（`englishUiLiteral`）の対象外。直すなら別に決める
+- 受入条件: カード §7 の表（2か所の grep 0行・状態番号が文に残る・識別子の message は変わらない・辞書がそろう・触る範囲の外を変えていない）
+- 戻し方: PR の merge commit を revert する。画面だけで終わる
+- 自己審査（同一AI）: APPROVE。根拠は上の行番号とコマンドの実物照合。未解決なし
