@@ -18,6 +18,7 @@
 | 本番の解析 | v6（変更しない。PO：「今本番で動かしているものは触らない」） |
 | 試作版で採用確定の指示書 | `public.extraction_prompt_config` の key `raw_copy_v101_f_c`（本文の sha256 d2a6447faf0842dad134337a302ed9c9bb7b8ac9c8731bc25860a56b9d037d21。2026-10-08 合格。条件つき：§4）。前の版 `backend/app/prompts/raw_copy_v101_e.txt`（PR #3999）は残す。試作版の既定（`--prompt-name`・`--prompt-key` なし）は f_c（この PR、PO 2026-10-08「f-cを採用」）。**既定は f_dm**（下の行。2026-10-11 から切り替えまでは f_ct）。f_c の行は DB に残す |
 | 試作版の仕入元ルール | `public.suppliers` の新しい2欄（`extraction_layout_rules`・`extraction_hard_cases`、PR #4013）だけを読む。元からある `extraction_*` の7欄は読まない |
+| 設定ごとの働き（今の本番） | 正本は `backend/app/services/supplier_rule_usage.py`。画面の「設定済み／未設定」と欄の説明はここから作る。解析の版や、読む欄を変えるときは一緒に直す（2026-12-29。[supplier-rule-usage](../../handoff/supplier-rule-usage/)） |
 | 新しい2欄の中身 | 17社ぶんを本番 DB に書き込み済み（2026-10-07 13:28、照合で17社すべて一致。元の欄は変化なし）。残りの96社のルール案は手元に保留 |
 | 切り替えの順番 | 試作版のシステムの解析側を整備 → 本番を切り替える（PO 2026-10-07） |
 | 運用の方針 | 本番運用で正答率を定期的に確かめ、悪化したらルールを見直す（PO 2026-10-07） |

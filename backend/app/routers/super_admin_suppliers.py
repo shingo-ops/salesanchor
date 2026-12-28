@@ -51,6 +51,13 @@ from app.schemas.central_masters import (
     SupplierKnowledgeLinkResponse,
     SupplierSourceMessagesResponse,
 )
+from app.services.supplier_rule_usage import (
+    FIELD_USAGE,
+    ORDER_PATTERN_FIELD,
+    PROMPT_FIELDS,
+    RULE_USAGE,
+    has_effective_rules,
+)
 
 router = APIRouter()
 
@@ -632,25 +639,9 @@ async def delete_routing(routing_id: int, db: AsyncSession = Depends(get_db)):
 #   PATCH /super-admin/suppliers/{id}/extraction-rules — ルール更新
 # ============================================================================
 
-_EXTRACTION_RULE_COLS = (
-    "extraction_price_format, extraction_qty_format, extraction_order_pattern, "
-    "extraction_default_unit, extraction_notes, extraction_state_format, "
-    "extraction_example_text, extraction_ship_format, "
-    "extraction_layout_rules, extraction_hard_cases"
-)
+_EXTRACTION_RULE_COLS = ", ".join(FIELD_USAGE)
 
-_EXTRACTION_RULE_UPDATABLE = {
-    "extraction_price_format",
-    "extraction_qty_format",
-    "extraction_order_pattern",
-    "extraction_default_unit",
-    "extraction_notes",
-    "extraction_state_format",
-    "extraction_example_text",
-    "extraction_ship_format",
-    "extraction_layout_rules",
-    "extraction_hard_cases",
-}
+_EXTRACTION_RULE_UPDATABLE = frozenset(FIELD_USAGE)
 
 
 @router.get(
@@ -662,22 +653,23 @@ _EXTRACTION_RULE_UPDATABLE = {
 async def list_supplier_extraction_overview(
     db: AsyncSession = Depends(get_db),
 ) -> list[SupplierExtractionOverviewItem]:
-    """全仕入元（tenant_id IS NULL）の抽出ルール設定有無・解析結果数・unit_ng 件数を返す。"""
+    """全仕入元（tenant_id IS NULL）の、今の解析で働く設定があるか・解析結果数・unit_ng 件数を返す。"""
+    prompt_flags = "".join(f"(NULLIF(s.{f}, '') IS NOT NULL) AS {f}, " for f in PROMPT_FIELDS)
     result = await db.execute(
         text(
-            """
+            f"""
             SELECT
                 s.id AS supplier_id,
                 s.supplier_code,
                 s.name,
-                (
-                    s.extraction_price_format IS NOT NULL
-                    OR s.extraction_qty_format IS NOT NULL
-                    OR s.extraction_order_pattern IS NOT NULL
-                    OR s.extraction_default_unit IS NOT NULL
-                    OR s.extraction_notes IS NOT NULL
-                    OR s.extraction_state_format IS NOT NULL
-                ) AS has_extraction_rules,
+                {prompt_flags}
+                s.{ORDER_PATTERN_FIELD},
+                COALESCE((
+                    SELECT array_agg(DISTINCT kr.category::text)
+                    FROM public.supplier_knowledge_links skl
+                    JOIN public.knowledge_rules kr ON kr.id = skl.knowledge_rule_id
+                    WHERE skl.supplier_id = s.id AND skl.is_active = TRUE AND kr.is_active = TRUE
+                ), ARRAY[]::text[]) AS active_link_categories,
                 COALESCE(c.total_items, 0) AS total_items,
                 COALESCE(c.unit_ng_count, 0) AS unit_ng_count
             FROM public.suppliers s
@@ -703,7 +695,7 @@ async def list_supplier_extraction_overview(
             supplier_id=row["supplier_id"],
             supplier_code=row["supplier_code"],
             name=row["name"],
-            has_extraction_rules=bool(row["has_extraction_rules"]),
+            has_extraction_rules=has_effective_rules(row, row["active_link_categories"]),
             total_items=int(row["total_items"]),
             unit_ng_count=int(row["unit_ng_count"] or 0),
         )
@@ -764,6 +756,7 @@ async def get_supplier_extraction_rules(
         extraction_layout_rules=row["extraction_layout_rules"],
         extraction_hard_cases=row["extraction_hard_cases"],
         latest_raw_text=raw_row["raw_text"] if raw_row else None,
+        rule_usage=RULE_USAGE,
     )
 
 
@@ -819,6 +812,7 @@ async def update_supplier_extraction_rules(
         extraction_layout_rules=row["extraction_layout_rules"],
         extraction_hard_cases=row["extraction_hard_cases"],
         latest_raw_text=None,  # PATCH 応答では原文は含まない
+        rule_usage=RULE_USAGE,
     )
 
 
