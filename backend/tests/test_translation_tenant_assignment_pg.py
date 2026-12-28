@@ -63,6 +63,7 @@ _AFTER_BOOTSTRAP = (
     "20261225_100100_add_llm_usage_billed_to.sql",
     "20260627_120000_add_tenant_features_table.sql",
     "20261226_100000_add_openai_api_choices.sql",
+    "20261228_100000_allow_secretary_tenant_assignment.sql",
 )
 _GEMINI_MODEL = "gemini-3.5-flash-lite"
 _CODEX_MODEL = "gpt-5.6-terra"

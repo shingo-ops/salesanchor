@@ -1530,6 +1530,10 @@ run_sql migrations/20261225_100100_add_llm_usage_billed_to.sql
 # テナント1・4の印 codex_subscription を入れる（冪等・既にある行は上書きしない・担当の表は変えない）
 run_sql migrations/20261226_100000_add_openai_api_choices.sql
 
+# ADR-1096・ADR-1058 追記: 会社ごとの AI の担当にチャット秘書（secretary_intent）の行を入れられるようにする
+# （CHECK を広げるだけ・冪等・行は足さない。ai_job_tenant_assignments の後に流す）
+run_sql migrations/20261228_100000_allow_secretary_tenant_assignment.sql
+
 # 自社在庫の出どころの列と、在庫の3つの表の説明（値の変更なし・冪等）
 run_sql migrations/20261225_150000_add_own_inventory_source_kind.sql
 # 出どころの列のロールバック用（手動実行のみ・本番デプロイでは実行しない）: migrations/20261225_150001_add_own_inventory_source_kind_down.sql

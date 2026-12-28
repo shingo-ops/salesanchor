@@ -329,3 +329,28 @@ describe("AiJobsSection", () => {
     }
   });
 });
+
+describe("AiJobsSection: company secretary column", () => {
+  beforeEach(async () => {
+    vi.resetAllMocks();
+    await i18n.changeLanguage("en");
+  });
+
+  it("shows each company's secretary AI, the company-wide setting, and none without the entrance", async () => {
+    mockGets(undefined, [
+      tenant(1, "gemini", { secretary: { provider: "claude", model: "sonnet", uses_global: false } }),
+      tenant(4, "gemini", { secretary: { provider: "codex", model: "gpt-5.6-terra", uses_global: true } }),
+      tenant(5, "gemini", { secretary: null }),
+    ]);
+    view();
+    await screen.findByText("Company 1");
+    const cell = (name: string) => within(tenantRow(name)).getAllByRole("cell")[3].textContent;
+    expect(cell("Company 1")).toBe(L("choiceLabel", { provider: "Claude", model: "sonnet" }));
+    const models = L("choiceLabel", { provider: "ChatGPT", model: "gpt-5.6-terra" });
+    expect(cell("Company 4")).toBe(L("usesGlobal", { models }));
+    expect(cell("Company 5")).toBe(L("none"));
+    for (const lng of ["ja", "en"]) {
+      expect(i18n.exists("analysisRules.dashboard.aiJobs.colSecretary", { lng })).toBe(true);
+    }
+  });
+});

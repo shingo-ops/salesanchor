@@ -268,7 +268,7 @@ async def post_assistant_message(
     # ① 担当を読む（commit の前。後に読むと AI を待つ間 DB の取引が開いたままになる。design.md §5-3）
     # 読めない時は容器を呼ばず、台帳にも書かない（sdk と model が分からないため）。
     try:
-        assignment = await get_ai_assignment(db, "secretary_intent")
+        assignment = await get_ai_assignment(db, "secretary_intent", tenant_id)
     except Exception:  # noqa: BLE001
         _log(user_id, tenant_id, started, "not_ready", None)
         raise _fail(503, "not_ready") from None
