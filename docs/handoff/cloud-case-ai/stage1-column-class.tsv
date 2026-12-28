@@ -896,6 +896,7 @@ tenant_*	orders	shipping_carrier	mask	値の決まりが無く自由に入る列
 tenant_*	orders	shipping_country	mask		character varying
 tenant_*	orders	status	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying
 tenant_*	orders	tracking_number	mask		character varying
+tenant_*	orders	trouble_reason	mask	社外へ出さない値（D47）	text
 tenant_*	outbound_translation_drafts	draft_text	mask		text
 tenant_*	outbound_translation_drafts	final_text	mask		text
 tenant_*	outbound_translation_drafts	flagged_terms	mask		jsonb

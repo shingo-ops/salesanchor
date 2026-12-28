@@ -476,6 +476,9 @@ CREATE TABLE IF NOT EXISTS {schema}.orders (
     -- invoice-order-link 便2-DB（migrations/20261229_110000_add_order_item_allocations.sql と同じ）
     reservation_timing VARCHAR(20) CONSTRAINT chk_orders_reservation_timing
         CHECK (reservation_timing IS NULL OR reservation_timing IN ('on_issue','on_payment','on_purchase','none')),
+    -- invoice-order-link 便2-DB2（migrations/20261229_120000_add_orders_trouble_reason.sql と同じ）
+    trouble_reason TEXT CONSTRAINT chk_orders_trouble_reason
+        CHECK (trouble_reason IS NULL OR (btrim(trouble_reason) <> '' AND char_length(trouble_reason) <= 1000)),
     CONSTRAINT uq_orders_order_number UNIQUE (order_number)
 );
 CREATE INDEX IF NOT EXISTS idx_orders_company_id ON {schema}.orders (company_id);
@@ -1414,6 +1417,7 @@ COMMENT ON COLUMN {schema}.order_item_allocations.reserved_qty IS 'この行が�
 COMMENT ON COLUMN {schema}.order_item_allocations.shipped_qty IS '発送で自社在庫から引いた数。自社在庫の行だけに入る';
 COMMENT ON COLUMN {schema}.order_item_returns.disposition IS 'as_is=そのまま戻す、changed_condition=状態を変えて戻す、discard=戻さない';
 COMMENT ON COLUMN {schema}.orders.reservation_timing IS '請求書を発行した時の、取り置きのタイミングの設定の控え';
+COMMENT ON COLUMN {schema}.orders.trouble_reason IS '注文をトラブルにした理由。解決しても消さない';
 COMMENT ON COLUMN {schema}.order_items.bundle_size IS 'まとめの数。空はまとめ無し。数量はまとめ1つを1と数える。ADR-1027';
 COMMENT ON COLUMN {schema}.order_items.invoice_item_id IS '元の請求書の商品行。数と単価も一緒に結び、ずれを DB が断る';
 
