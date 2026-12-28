@@ -656,7 +656,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
                 const addMode = knowledgeAddMode[category];
 
                 return (
-                  <div key={category} style={{ marginBottom: "var(--space-4)", paddingBottom: "var(--space-3)", borderBottom: "1px solid var(--color-border)" }}>
+                  <div key={category} style={{ marginBottom: "var(--space-4)", paddingBottom: "var(--space-3)", borderBottom: "1px solid var(--border)" }}>
                     <div style={{ fontSize: "var(--font-xs)", fontWeight: 600, color: "var(--color-text-muted)", marginBottom: "var(--space-1)" }}>
                       {t(`supplierExtractionRules.${labelKey}`)}
                     </div>
