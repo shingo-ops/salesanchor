@@ -161,7 +161,7 @@ design §1-3 の 5. の 1.〜10.（第 7 版の形）を、そのとおりに 1 
   - 「Notify promtail apply failed」が job の最後の段で、`run` に `exit 1` を含まない。
   - `node-exporter promtail` の文字列がどこにも無い。戻しの段に `grep -vx promtail` がある。
   - `monitoring-check.yml` に `test_promtail_apply.py` の行と `\.github/workflows/deploy\.yml` がある。
-- 本物の像 `grafana/promtail:3.6.11` の試験（design §1-3 の 6. の最後の段落: 正しい設定で (a) は 0・(b) は 124、4 つ目の係を壊した設定で (b) は 1）。加えて同じ本物の試験の組に: (c) `docker run --rm -i -v <試験用の一時の置き場>:/var/lib/promtail --entrypoint sh grafana/promtail:3.6.11 -c 'cat > /var/lib/promtail/positions.yaml'` で写せて、同じ形の `wc -l` で行の数が合う（像に `sh` があることの確かめ。試験の後に置き場を `docker volume rm` で消す）。(d) design §1-3 の 6. の「本物の compose で 1 回比べる」: リポジトリの compose で `docker compose config --hash promtail` が `promtail <64字>` の形で 1 行返る。`docker` が使えないときは、環境変数 `CI` が `true` なら**失敗**、そうでなければ `skipTest`（理由を出す）。design §1-3 の 5. の 2. の「`docker compose start promtail` で直るか」は実装役の試験に入れない。Opus が便1a の本番反映の観測（K19）で確かめる。
+- 本物の像 `grafana/promtail:3.6.11` の試験（design §1-3 の 6. の最後の段落: 正しい設定で (a) は 0・(b) は 124、4 つ目の係を壊した設定で (b) は 1）。加えて同じ本物の試験の組に: (c) `docker run --rm -i -v <試験用の一時の置き場>:/var/lib/promtail --entrypoint sh grafana/promtail:3.6.11 -c 'cat > /var/lib/promtail/positions.yaml'` で写せて、同じ形の `wc -l` で行の数が合う（像に `sh` があることの確かめ。試験の後に置き場を `docker volume rm` で消す）。(d) design §1-3 の 6. の「本物の compose で 1 回比べる」: リポジトリの根で `docker compose -f docker-compose.yml -f docker-compose.exporters.yml config --hash promtail`（promtail の定義は exporters の方にだけある。`.env` が無くて変数の警告が出ても、指紋の行が返れば合格） が `promtail <64字>` の形で 1 行返る。`docker` が使えないときは、環境変数 `CI` が `true` なら**失敗**、そうでなければ `skipTest`（理由を出す）。design §1-3 の 5. の 2. の「`docker compose start promtail` で直るか」は実装役の試験に入れない（design §1-3 の 5. の 2. は「実装の試験で確かめる」と書くが、ここは design と違う Opus の決定。2 つの入れ物が並ぶ場面を試験で作るには本物の compose の途中打ち切りが要り、偽物の docker では確かめにならないため）。Opus が便1a の本番反映の後、prod1 で `docker compose start promtail` を 1 回流して確かめ、結果を design §11 に書く。
 - 試験の時間は全部で 5 分以内（待ちは環境変数で 0〜1 秒にする）。
 
 ## 確かめること（出力を全部、完了報告の本文に貼る。1 つの出力が 300 行を超えたら先頭 150 行と末尾 150 行）
@@ -170,7 +170,7 @@ design §1-3 の 5. の 1.〜10.（第 7 版の形）を、そのとおりに 1 
 2. `git diff origin/main -- docker-compose.exporters.yml monitoring/promtail/promtail.yml .github/workflows/deploy.yml .github/workflows/monitoring-check.yml` の全文。
 3. `python3 monitoring/scripts/tests/test_promtail_apply.py -v` の全文（クラウドに docker が無ければ本物の像の試験は skip と出る。それ以外は全部 ok）。
 4. `bash -n monitoring/scripts/promtail_apply.sh && echo SYNTAX_OK`。`shellcheck` があれば `shellcheck monitoring/scripts/promtail_apply.sh` の全文（無ければ「shellcheck なし」）。
-5. `{ cat monitoring/scripts/promtail_apply.sh; git diff origin/main -- .github/workflows/deploy.yml | grep '^+'; } | grep -c "set -x\|upload-artifact"` が 0（台本の全文と、deploy.yml の足した行だけを見る。deploy.yml には元から `set -x` を含む注釈が 1 行ある。再審査 R1）。
+5. `{ cat monitoring/scripts/promtail_apply.sh; git diff origin/main -- .github/workflows/deploy.yml | grep '^+'; } | grep -c "set -x\|upload-artifact"` の出力が 0（0 件のとき grep の終了コードは 1 になるが、合否は出力の値で決める。台本の全文と、deploy.yml の足した行だけを見る。deploy.yml には元から `set -x` を含む注釈が 1 行ある。再審査 R1）。
 6. `python3 -c "import yaml; yaml.safe_load(open('.github/workflows/deploy.yml')); yaml.safe_load(open('.github/workflows/monitoring-check.yml')); yaml.safe_load(open('docker-compose.exporters.yml')); print('YAML_OK')"`。
 7. `git diff origin/main -- monitoring/promtail/promtail.yml | grep -c replace` が 0（伏せ字を入れていない）。
 
