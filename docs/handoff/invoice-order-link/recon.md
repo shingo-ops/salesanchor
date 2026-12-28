@@ -3,7 +3,7 @@
 **仕事名**: invoice-order-link
 **日付**: 2026-12-28
 **対象ADR**: ADR-021、ADR-093、ADR-095、ADR-099、ADR-101、ADR-102、ADR-103、ADR-104、ADR-105、ADR-148、ADR-155、ADR-072、ADR-1037、ADR-027、ADR-067、ADR-144
-**基準**: origin/main 1b5afbf38
+**基準**: origin/main 1b5afbf38。審査の指摘に関わる行は 19f94e3c2 で確かめ直した
 **担当**: Opus（設計担当。同一AIによる調査）
 
 ## 目次
@@ -31,7 +31,7 @@
 | `backend/app/routers/invoices.py:530` | 承認済みの見積から請求書の下書きを作る。商品行を写す。仕入元の情報は無い |
 | `backend/app/routers/invoices.py:744` | 下書きの請求書の変更。商品行は変えられない |
 | `backend/app/services/tenant.py:847` | `quote_items`。仕入元の欄が無い |
-| `backend/app/routers/orders.py:481` | 注文を作る唯一の場所（手での登録） |
+| `backend/app/routers/orders.py:481` | 手での登録。注文を作る場所はここと、保管からの復元（`backend/app/routers/archives.py:143`）の2つ |
 | `backend/app/routers/orders.py:409` | 注文の商品行を作る唯一の場所 |
 | `backend/app/routers/orders.py:521` | 注文の変更。状態をどれへでも変えられる。在庫に触れない |
 | `backend/app/routers/orders.py:628` | 注文の削除。在庫に触れない |
@@ -45,6 +45,20 @@
 | `backend/app/routers/own_inventory.py:391` | 取り置きが残る在庫は消せない。ほかは行ごと消える |
 | `backend/app/routers/order_financials.py:62` | 仕入れの金額を手入力で受ける |
 | `backend/app/routers/analytics.py:1628` | 粗利は、手入力の仕入れの金額がある注文だけを数える |
+| `backend/app/routers/archives.py:33` | 保管の対象に orders・quotes・invoices が入る。復元は番号を捨てて入れ直す |
+| `backend/app/routers/orders.py:571` | 「支払済」の受け口。注文の入金日だけを書き、状態は進めない |
+| `backend/app/routers/orders.py:382` | 注文に商品行を足す受け口 |
+| `backend/app/routers/orders.py:313` | 状態ごとの件数。`orders.status` で数える |
+| `frontend/src/pages/orders/useOrdersState.ts:59` | 画面の段階。送り状・追跡番号・入金日から画面で計算する。件数の札と食い違う |
+| `backend/app/schemas/order_shipping_detail.py:59` | `shipped_at` は変更の受け口から書ける |
+| `backend/app/routers/integrations.py:942` | 取り消し済みの請求書への入金の通知は、何もせず200を返す |
+| `backend/app/services/paypal_payments.py:565` | PayPal の請求を送る。取り下げる部品は無い |
+| `backend/app/services/inventory_reservation.py` | 発送の部品は、手持ちと引当済みを同じ数だけ減らす |
+| `backend/app/routers/companies.py:833` | 会社の統合。注文→見積→請求書の順に更新する |
+| `backend/app/services/tenant.py:1492` | 新しい会社の `orders.invoice_id` には外部キーが無い |
+| `backend/app/services/tenant.py:143` | 初めの役割「仕入れ」。受注を見る権限が無い |
+| `.github/workflows/deploy.yml:535` | 新しいサーバーへの切り替え。移行（同 `:1186`）より先 |
+| `backend/app/routers/analytics.py:553` | 売上は `orders.total_amount` の合計。通貨と状態を見ない。日付は注文の作成日 |
 | `backend/app/services/invoice_renderer.py:446` | `invoices.notes` はお客様の用紙に印字される。社内用には使えない |
 
 ## 既存の仕様との関係
@@ -56,6 +70,8 @@
 - 同じADRは、人の確認なしの自動確定を禁じる。
 - `docs/adr/ADR-104-sa-payment-confirmation-status-pnl.md` は、原価を仕入れの実額から自動で出し、手入力にしないと定める。
 - `docs/adr/ADR-105-sa-trouble-refund.md` は、返品の在庫処理を3つから必ず選ぶと定める。
+
+- ライブラリの仕様: PayPal の請求の取り下げは `POST /v2/invoicing/invoices/{invoice_id}/cancel`、成功は204（Context7 `/paypal/paypal-rest-api-specifications`、2026-12-28 に確認）。
 
 ## 本番の実物
 
@@ -73,5 +89,5 @@
 | 番号 | 不明点 | 扱い |
 |---|---|---|
 | U1（確認済み） | 在庫表の絞り込みのうち、画面側だけで行うものが残っているか | 行を捨てる処理は画面側に無い。ただし、一覧の条件と各欄の重ね合わせは画面側で計算してから受け口へ渡し、重なりが空なら問い合わせずに0件にする（`frontend/src/pages/inventory/inventoryEffectiveFilters.ts:36`、`frontend/src/pages/inventory/InventoryPage.tsx:213-262`）。候補も同じ関数と同じ引数の作り方を使う |
-| U2（確認済み） | 在庫表の行で、商品が決まっていないものが候補に混ざるか | 仕組みの上では混ざりうる（`backend/app/services/tcg_distribution_svc.py:365` は LEFT JOIN で、商品の有無を条件にしない）。本番で商品が空・単位と単価あり・除外でない行は31行。投稿日は2026-09-10〜09-20（2026-12-28 に読み取り）。扱いは design の D25 |
+| U2（確認済み） | 在庫表の行で、商品が決まっていないものが候補に混ざるか | 仕組みの上では混ざりうる（`backend/app/services/tcg_distribution_svc.py:365` は LEFT JOIN で、商品の有無を条件にしない）。本番で商品が空・単位と単価あり・除外でない行は31行。投稿日は2026-09-10〜09-20（2026-12-28 に読み取り）。在庫表の受け口は番号が空だと失敗する（PR 5988 の枝の `backend/app/routers/inventory_offers.py:174`）。扱いは design の D43 |
 | U3 | 自社在庫を在庫表に出す変更（PR 5988）が本番に入る日 | 便1は、その合流の後に始める |
