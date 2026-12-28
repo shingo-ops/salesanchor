@@ -30,6 +30,7 @@ import {
   OwnInventoryFormFields,
   type OwnInventoryFormErrors,
   type OwnInventoryFormState,
+  type OwnInventoryUnitOption,
 } from "./OwnInventoryFormFields";
 
 type OwnInventoryRow = components["schemas"]["OwnInventoryResponse"];
@@ -48,6 +49,8 @@ const emptyForm: OwnInventoryFormState = {
   physical_qty: "0",
   unit_price: "",
   condition: "",
+  unit: "",
+  bundle_size: "",
   status: "active",
   note_ja: "",
   note_en: "",
@@ -61,6 +64,8 @@ const toForm = (row: OwnInventoryRow): OwnInventoryFormState => ({
   physical_qty: String(row.physical_qty),
   unit_price: trimPrice(row.unit_price),
   condition: row.condition ?? "",
+  unit: row.unit ?? "",
+  bundle_size: row.bundle_size == null ? "" : String(row.bundle_size),
   status: row.status,
   note_ja: row.note_ja ?? "",
   note_en: row.note_en ?? "",
@@ -71,6 +76,8 @@ const toPayload = (form: OwnInventoryFormState) => ({
   physical_qty: Number(form.physical_qty.trim()),
   unit_price: form.unit_price.trim() === "" ? null : form.unit_price.trim(),
   condition: form.condition,
+  unit: form.unit === "" ? null : form.unit,
+  bundle_size: form.bundle_size.trim() === "" ? null : Number(form.bundle_size.trim()),
   status: form.status,
   note_ja: form.note_ja === "" ? null : form.note_ja,
   note_en: form.note_en === "" ? null : form.note_en,
@@ -94,6 +101,9 @@ export default function OwnInventoryPage() {
   if (search) params.set("search", search);
   const itemsQ = useApiQuery<OwnInventoryRow[]>(`/own-inventory?${params.toString()}`, { keepPrevious: true });
   const items = itemsQ.data ?? [];
+  const unitsQ = useApiQuery<OwnInventoryUnitOption[]>("/own-inventory/unit-options");
+  const unitLabel = (unit: string | null): string =>
+    unit ? (unitsQ.data?.find((u) => u.value === unit)?.label ?? unit) : "-";
   const load = () => { void invalidate(OWN_INVENTORY_HEAD); };
 
   const [error, setError] = useState("");
@@ -140,6 +150,10 @@ export default function OwnInventoryPage() {
       errors.unit_price = t("ownInventory.invalidPrice");
     }
     if (check("condition") && !form.condition) errors.condition = t("ownInventory.conditionRequired");
+    const bundle = form.bundle_size.trim();
+    if (check("bundle_size") && bundle !== "" && (!/^\d+$/.test(bundle) || Number(bundle) < 2 || Number(bundle) > INT_MAX)) {
+      errors.bundle_size = t("ownInventory.invalidBundleSize");
+    }
     return errors;
   }
 
@@ -310,6 +324,13 @@ export default function OwnInventoryPage() {
       ),
     },
     { key: "condition", header: t("ownInventory.col.condition"), renderCell: (row) => row.condition ?? "-" },
+    { key: "unit", header: t("ownInventory.col.unit"), renderCell: (row) => unitLabel(row.unit) },
+    {
+      key: "bundle_size",
+      header: t("ownInventory.col.bundleSize"),
+      align: "right",
+      renderCell: (row) => row.bundle_size ?? "-",
+    },
     { key: "physical_qty", header: t("ownInventory.physicalQty"), align: "right", renderCell: (row) => row.physical_qty },
     { key: "reserved_qty", header: t("ownInventory.reservedQty"), align: "right", renderCell: (row) => row.reserved_qty },
     { key: "available_qty", header: t("ownInventory.availableQty"), align: "right", renderCell: (row) => availableQty(row) },
@@ -459,6 +480,7 @@ export default function OwnInventoryPage() {
               form={editForm}
               errors={editErrors}
               savedCondition={selected.condition ?? undefined}
+              savedUnit={selected.unit ?? undefined}
               disabled={!canUpdate}
               onChange={(field, value) => setEditForm((prev) => ({ ...prev, [field]: value }))}
             />

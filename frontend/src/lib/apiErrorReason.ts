@@ -52,6 +52,10 @@ export const API_ERROR_REASON_KEYS: Readonly<Record<string, string>> = {
   own_inventory_csv_not_utf8: "apiError.ownInventoryCsvNotUtf8",
   own_inventory_csv_changed: "apiError.ownInventoryCsvChanged",
   own_inventory_csv_has_errors: "apiError.ownInventoryCsvHasErrors",
+  own_inventory_unit_unknown: "apiError.ownInventoryUnitUnknown",
+  unit_unknown: "apiError.ownInventoryCsvUnitUnknown",
+  bundle_size_invalid: "apiError.ownInventoryCsvBundleSizeInvalid",
+  unit_column_required: "apiError.ownInventoryCsvUnitColumnRequired",
 };
 
 /** detail が表のコードなら文言キー、そうでなければ null */

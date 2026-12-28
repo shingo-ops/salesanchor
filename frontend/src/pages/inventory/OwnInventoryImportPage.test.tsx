@@ -71,6 +71,7 @@ describe("OwnInventoryImportPage", () => {
       errors: [
         { row: 7, code: "product_not_found", column: "product_code", value: "ZZZ" },
         { row: 9, code: "brand_new_code", column: "status", value: "x" },
+        { row: 11, code: "unit_column_required", column: "unit", value: "" },
       ],
     } as never);
     view();
@@ -80,6 +81,7 @@ describe("OwnInventoryImportPage", () => {
     expect(within(row).getByText("7")).toBeTruthy();
     expect(within(row).getByText("ZZZ")).toBeTruthy();
     expect(screen.getByText("This row needs checking (code: brand_new_code)")).toBeTruthy();
+    expect(screen.getByText(i18n.t("ownInventoryCsv.error.unit_column_required"))).toBeTruthy();
     fireEvent.click(commit);
     expect(post).toHaveBeenCalledTimes(1);
   });

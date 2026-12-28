@@ -1537,6 +1537,9 @@ run_sql migrations/20261228_100000_allow_secretary_tenant_assignment.sql
 # 自社在庫の出どころの列と、在庫の3つの表の説明（値の変更なし・冪等）
 run_sql migrations/20261225_150000_add_own_inventory_source_kind.sql
 # 出どころの列のロールバック用（手動実行のみ・本番デプロイでは実行しない）: migrations/20261225_150001_add_own_inventory_source_kind_down.sql
+# 自社在庫に単位とセットの数を足し、一意の索引を5つの列に張り替える（値の変更なし・冪等）
+run_sql migrations/20261228_150000_add_own_inventory_unit_bundle.sql
+# 上のロールバック用（手動実行のみ・本番デプロイでは実行しない）: migrations/20261228_150001_add_own_inventory_unit_bundle_down.sql
 
 # 実行済みの記録の集計（段5 5-3）。新しい手順は、この集計の行より上（上の run_ の並びの末尾）に足す。
 mr_report_summary
