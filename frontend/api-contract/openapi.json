@@ -37638,6 +37638,57 @@
         "title": "SettingUpdate",
         "type": "object"
       },
+      "SharedWordConflictResponse": {
+        "description": "全社共通の単位と同じ語になっている会社独自の単位（1行）。",
+        "properties": {
+          "canonical": {
+            "description": "会社独自の単位の名前",
+            "title": "Canonical",
+            "type": "string"
+          },
+          "code": {
+            "description": "会社独自の単位のコード",
+            "title": "Code",
+            "type": "string"
+          },
+          "shared_unit": {
+            "description": "同じ語の全社共通の単位の表示名",
+            "title": "Shared Unit",
+            "type": "string"
+          },
+          "tenant_id": {
+            "description": "会社の番号",
+            "title": "Tenant Id",
+            "type": "integer"
+          },
+          "tenant_name": {
+            "description": "会社名",
+            "title": "Tenant Name",
+            "type": "string"
+          },
+          "unit_id": {
+            "description": "会社独自の単位の番号",
+            "title": "Unit Id",
+            "type": "integer"
+          },
+          "word": {
+            "description": "重なっている語",
+            "title": "Word",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "tenant_name",
+          "unit_id",
+          "code",
+          "canonical",
+          "word",
+          "shared_unit"
+        ],
+        "title": "SharedWordConflictResponse",
+        "type": "object"
+      },
       "ShiftCreate": {
         "properties": {
           "end_time": {
@@ -78537,6 +78588,37 @@
           }
         ],
         "summary": "中央管理 単位マスタ CSVインポート プレビュー",
+        "tags": [
+          "super-admin-units"
+        ]
+      }
+    },
+    "/api/v1/super-admin/units/shared-word-conflicts": {
+      "get": {
+        "description": "有効な会社独自の単位のうち、全社共通の単位と同じ語のもの（読むだけ）。",
+        "operationId": "list_shared_word_conflicts_api_v1_super_admin_units_shared_word_conflicts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SharedWordConflictResponse"
+                  },
+                  "title": "Response List Shared Word Conflicts Api V1 Super Admin Units Shared Word Conflicts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Shared Word Conflicts",
         "tags": [
           "super-admin-units"
         ]

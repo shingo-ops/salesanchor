@@ -22,6 +22,7 @@ import { Button } from "../../components/Button";
 import { STATUS_ICONS } from "../../constants/icons";
 import { ICON } from "../../constants/iconSizes";
 import { Checkbox } from "../../components/Checkbox";
+import { sharedWordConflictMessage } from "./unitSharedWord";
 
 interface Unit {
   id: number;
@@ -75,6 +76,14 @@ export default function UnitsPage() {
 
   const [showCreate, setShowCreate] = useState(false);
   const [createForm, setCreateForm] = useState<UnitFormState>(emptyForm);
+  // 保存の失敗は Modal の中に出す（ページ本文の誤り表示は Modal の背面になる）
+  const [createError, setCreateError] = useState("");
+  const [editError, setEditError] = useState("");
+
+  const closeCreate = () => { setShowCreate(false); setCreateError(""); };
+  const closeEdit = () => { setShowEdit(false); setEditError(""); };
+  const saveErrorText = (e: unknown) =>
+    sharedWordConflictMessage(e, t) ?? (e instanceof Error ? e.message : t("common.saveError"));
 
   async function downloadExport() {
     if (exportLock.current) return;
@@ -111,6 +120,7 @@ export default function UnitsPage() {
   const handleCreateSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError("");
+    setCreateError("");
     const toNull = (v: string) => v || null;
     const payload = {
       code: createForm.code,
@@ -124,13 +134,14 @@ export default function UnitsPage() {
       setCreateForm(emptyForm);
       load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("common.saveError"));
+      setCreateError(saveErrorText(e));
     }
   };
 
   const handleEditSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError("");
+    setEditError("");
     if (!editId) return;
     const toNull = (v: string) => v || null;
     const payload = {
@@ -145,7 +156,7 @@ export default function UnitsPage() {
       setEditId(null);
       load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("common.saveError"));
+      setEditError(saveErrorText(e));
     }
   };
 
@@ -163,6 +174,7 @@ export default function UnitsPage() {
   const openEdit = (u: Unit) => {
     setEditId(u.id);
     setEditForm(toForm(u));
+    setEditError("");
     setShowEdit(true);
   };
 
@@ -211,7 +223,7 @@ export default function UnitsPage() {
             </HeaderButton>
             <HeaderButton
               variant="primary"
-              onClick={() => { setShowCreate(true); setCreateForm(emptyForm); }}
+              onClick={() => { setShowCreate(true); setCreateForm(emptyForm); setCreateError(""); }}
               data-testid="units-new"
             >
               {t("common.create")}
@@ -263,10 +275,11 @@ export default function UnitsPage() {
       {/* 新規作成 Modal */}
       <Modal
         open={showCreate}
-        onClose={() => setShowCreate(false)}
+        onClose={closeCreate}
         title={t(`${f}.createTitle`)}
         size="md"
       >
+        {createError && <div className="error-message">{createError}</div>}
         <form ref={createFormRef} onSubmit={handleCreateSubmit}>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3) var(--space-4)" }}>
             <div className="form-group">
@@ -299,7 +312,7 @@ export default function UnitsPage() {
             />
           </div>
           <div className="form-actions">
-            <HeaderButton variant="secondary" onClick={() => setShowCreate(false)}>
+            <HeaderButton variant="secondary" onClick={closeCreate}>
               {t("common.cancel")}
             </HeaderButton>
             <HeaderButton variant="primary" onClick={() => createFormRef.current?.requestSubmit()}>
@@ -312,10 +325,11 @@ export default function UnitsPage() {
       {/* 編集 Modal */}
       <Modal
         open={showEdit}
-        onClose={() => setShowEdit(false)}
+        onClose={closeEdit}
         title={t(`${f}.editTitle`)}
         size="md"
       >
+        {editError && <div className="error-message">{editError}</div>}
         <form ref={editFormRef} onSubmit={handleEditSubmit}>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3) var(--space-4)" }}>
             <div className="form-group">
@@ -348,7 +362,7 @@ export default function UnitsPage() {
             />
           </div>
           <div className="form-actions">
-            <HeaderButton variant="secondary" onClick={() => setShowEdit(false)}>
+            <HeaderButton variant="secondary" onClick={closeEdit}>
               {t("common.cancel")}
             </HeaderButton>
             <HeaderButton variant="primary" onClick={() => editFormRef.current?.requestSubmit()}>
