@@ -64,7 +64,7 @@ mode: handoff
 ### 3-2. サーバー
 
 - design §5-2 のとおり。409 の detail は dict `{"detail": "unit_shared_word_conflict", "word": ..., "shared_unit": ...}`（CSV 確定は `line` も）。
-- trigger の断りの見分け: `IntegrityError` の `orig` の制約名が `unit_shared_word`（asyncpg なら `exc.orig.__cause__` の `constraint_name`、または sqlstate `23514`）。見分けられないときは文字列 `unit_shared_word_conflict` を含むかで見る。どれを使ったかを報告に書く。
+- trigger の断りの見分け: `IntegrityError` の `orig` の制約名が `unit_shared_word`（asyncpg なら `exc.orig.__cause__` の `constraint_name`、または sqlstate `23514`）。見分けられないときは文字列 `unit_shared_word_conflict` を含むかで見る。どれを使ったかを報告に書く。409 の `word`・`shared_unit` は `exc.orig.__cause__` の `detail`・`hint` から作る（取れなければ rollback 後に照らし直す・design §5-2）。
 - code の重複（23505）は 409 `conflict_constraint`。
 - 運営の一覧の道は `/super-admin/units/{unit_id}` のような番号の道より前に置く。
 - 変更（PATCH）と CSV は「今の行と比べて、変わったときだけ照らす」（design §5-2）。送られた項目の有無で決めない。

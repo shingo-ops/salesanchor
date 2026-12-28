@@ -68,7 +68,8 @@ KGI: 会社の管理センターから、全社共通の単位と同じ語の単
 
 - 照らす部品 `_shared_word_conflict(db, words) -> dict | None` を足す。`SELECT word, shared_unit FROM public.unit_shared_word_match(:words)` を流し、1件あれば `{"detail": "unit_shared_word_conflict", "word": ..., "shared_unit": ...}` を返す。
 - 追加（POST）: INSERT の前に `[code, canonical]` を照らし、重なれば 409（detail は上の dict）。INSERT の IntegrityError は、trigger の check_violation（制約名 `unit_shared_word`）なら同じ 409、それ以外（code の重複）は 409 `conflict_constraint`。`log_hidden_error` を通す（super_admin_units.py:162 と同じ形）。
-- 変更（PATCH）: 画面は code・canonical・kubun・is_active を毎回4つとも送る（UnitsPage.tsx:136-141）。だから「送られたか」では決めない。先に同じ会社の今の行（code・canonical・is_active）を読み、変更後の値（送られた値、無ければ今の値）と比べる。照らすのは「変更後が有効」かつ「code か canonical が今と違う、または今が無効」のときだけ（trigger と同じ条件）。照らす語は変更後の `[code, canonical]`。IntegrityError は追加と同じ扱い。
+- 変更（PATCH）: 画面は code・canonical・kubun・is_active を毎回4つとも送る（UnitsPage.tsx:136-141）。だから「送られたか」では決めない。先に同じ会社の今の行（code・canonical・is_active）を読み、変更後の値（送られた値、無ければ今の値）と比べる。照らすのは「変更後が有効」かつ「code か canonical が今と違う、または今が無効」のときだけ（trigger と同じ条件）。照らす語は変更後の `[code, canonical]`。今の行が無い（他社の行・無い id）ときは、比べる前に今までどおり 404 `not_found:unit` を返す。IntegrityError は追加と同じ扱い。
+- trigger の断りから 409 の `word`・`shared_unit` を作る: trigger は DETAIL に語、HINT に共通単位の表示名を入れる（§5-1）。サーバーは `exc.orig.__cause__`（asyncpg の例外）の `detail`・`hint` から取る。取れないときは rollback の後に同じ値を照合の関数で照らし直して作る。CSV 確定で書いている最中に断られたときは、その行の `_line` を `line` に入れる。
 - CSV の共通の行を飛ばす: 書き出しは全社共通の行も含む（units.py:214-219）。下見と確定の両方で、code が全社共通の単位（`tenant_id IS NULL`）の code と文字どおり同じ行は、照らさず・書かずに飛ばす（`uq_units_code` と同じ比べ方）。飛ばした行数を下見は `skipped_shared`、確定は `skipped_shared` で返す。`inserts`・`updates`・`total` には数えない。
 - CSV 下見: 飛ばさない各行について、照らすかどうかを変更（PATCH）と同じ条件で決める。同じ会社に同じ code の行が無い（追加）なら、有効な行だけ照らす。ある（更新）なら、変更後が有効かつ「canonical が今と違う、または今が無効」のときだけ照らす。重なりを `conflicts: [{line, word, shared_unit}]` として返す。`errors` には入れない（英語の文の列と分ける）。
 - CSV 確定: 書く前に下見と同じ規則で照らし、1件でも重なれば 409 `{"detail": "unit_shared_word_conflict", "word", "shared_unit", "line"}` で何も書かない。書いている最中の trigger の断りも同じ 409（rollback 済み）。それ以外の失敗は今までどおり 500 `UNIT_IMPORT_COMMIT_ERROR`。
@@ -87,7 +88,7 @@ KGI: 会社の管理センターから、全社共通の単位と同じ語の単
 - 部品 `frontend/src/pages/units/unitSharedWord.ts`: `sharedWordConflictMessage(err: unknown, t): string | null`。`ApiError` で `responseDetail.detail === "unit_shared_word_conflict"` のときだけ文を返す（`line` があれば `conflictLine`）。
 - `UnitsPage.tsx`: ページ本文の誤り表示（:222）は追加・変更の Modal の背面になり見えない。だから断りの文は Modal の中（form の上）に出す。追加用と変更用にそれぞれ Modal 内の誤りの状態を持ち、この部品の文があればそれを、無ければ今までどおり `e.message` を Modal 内に出す。Modal を閉じる・開き直すと消す。表示は今の `error-message` の金型の class を使う。
 - `UnitImportPage.tsx`: 下見の `conflicts` を `errors` の下に1行ずつ `conflictLine` で出す。`conflicts` が1件以上なら確定を押せない（`errors` と同じ扱い）。`skipped_shared` が1以上なら `skippedShared` を出す。確定の失敗（:61-67）は、先にこの部品で文を作り、文があれば `setPreview(null)`・`setFile(null)` のうえでその文を `setError` する（今の 409 → `digestMismatch` の枝より前に置く）。文が無い 409 は今までどおり `digestMismatch`。誤りの文は下見の画面に描かれないので、ファイル選びの画面へ戻して出す。
-- `UnitMasterPanel.tsx`: 一覧の取得が1件以上のときだけ、表の上に `Callout`（warning・`adminTitle`・本文 `adminBody`）と `DataTable`（4列）を出す。0件なら何も出さない。生の table・色の直値は使わない。
+- `UnitMasterPanel.tsx`: 一覧の取得が1件以上のときだけ、表の上に `Callout`（warning・`adminTitle`・本文 `adminBody`）と `DataTable`（4列）を出す。0件なら何も出さない。生の table・色の直値は使わない。一覧は画面を開いたときと、同じ画面で単位・呼び方の追加・変更・削除が成功した後に取り直す（今の単位の一覧の取り直しと同じ所で呼ぶ）。
 - `frontend/api-contract/openapi.json`・`frontend/src/api/generated/schema.d.ts` は生成だけ。
 
 ## 6. 受け入れ基準と検証方法
@@ -158,3 +159,7 @@ KGI: 会社の管理センターから、全社共通の単位と同じ語の単
 | 5 書き出した CSV をそのまま取り込むと共通の行が全部重なる | 直すとよい | §4 の表・§5-2 共通の行を飛ばす・K6 |
 | 6 確定の 409 が別の誤りの扱いになり文が出ない | 直すとよい | §5-3 UnitImportPage・K10 |
 | 7 K12 は操作しなくても ○ になり得る | 直すとよい | K12（両方必須） |
+
+### 11-3. クラウドの審査 第2回（2026-12-29・Sonnet・読むだけ・HEAD c453c6758）: APPROVE
+
+指摘1〜7は直っていると確認。任意の直し3件をこの版で入れた: 8 trigger の断りから語と共通単位名を取る方法（§5-2）／9 PATCH で行が無いときの 404（§5-2）／10 運営の一覧を取り直す時（§5-3）。
