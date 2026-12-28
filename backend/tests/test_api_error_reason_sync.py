@@ -83,6 +83,10 @@ def test_table_rows_are_read():
         "own_inventory_csv_not_utf8",
         "own_inventory_csv_changed",
         "own_inventory_csv_has_errors",
+        "own_inventory_unit_unknown",
+        "unit_unknown",
+        "bundle_size_invalid",
+        "unit_column_required",
     ]
 
 
