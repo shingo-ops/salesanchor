@@ -25,6 +25,7 @@ mode: handoff
 6. `backend/tests/ops/test_ai_cloud_views.py`（行数の期待だけ）
 7. `backend/tests/test_tenant_loop_migration_guard.py`（`_REVIEWED` に新しい試験の1件だけ）
 8. `backend/tests/test_item_sources_migration_pg.py`（新規）
+9. `backend/tests/test_inventory_sources_pg.py`（52行目の文の数の期待を 4 から 5 へ直すだけ。`own_inventory.unit_price` の説明文が1つ増えるため。5 以外になったら直さずに止まって報告する）
 
 受け口・画面・型の書き出し・ほかの移行は1文字も触らない。
 
@@ -52,7 +53,7 @@ mode: handoff
 | `public.tenant_settings` | `invoice_show_supplier_names` | BOOLEAN NOT NULL DEFAULT TRUE | なし |
 | `public.tenant_settings` | `orders_show_supplier_names` | BOOLEAN NOT NULL DEFAULT TRUE | なし |
 
-`public.tenant_settings` の2列は `ADD COLUMN IF NOT EXISTS` を1つの文で流す（前例 `migrations/20261216_100000_add_inventory_shared_settings.sql`）。
+`public.tenant_settings` の2列は `ADD COLUMN IF NOT EXISTS` を1つの文で流す（前例 `migrations/20261216_100000_add_inventory_shared_settings.sql`）。この2列には `pg_attribute` などの存在確認の文を付けない（確認 8 に止められる。例外の一覧にも足さない）。
 
 新しい表 `quote_item_sources`。`invoice_item_sources` は、親の列を `invoice_item_id`、親の表を `invoice_items` に替え、名前の頭を `invoice_item_sources` に替えた同じ形:
 
