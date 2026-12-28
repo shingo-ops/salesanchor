@@ -397,7 +397,7 @@
   border-radius: var(--radius-md);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
-  color: var(--color-error-text);
+  color: var(--danger-text);
 }
 
 .analysis-dashboard-supplier-section {
@@ -420,16 +420,16 @@
 }
 
 .analysis-dashboard-rate-cell--danger {
-  color: var(--color-error-text);
+  color: var(--danger-text);
   font-weight: var(--font-weight-semibold);
 }
 
 .analysis-dashboard-rate-cell--warning {
-  color: var(--color-warning-text);
+  color: var(--warning-text);
 }
 
 .analysis-dashboard-rate-cell--success {
-  color: var(--color-success-text);
+  color: var(--success-text);
 }
 
 .analysis-dashboard-existing-section {
