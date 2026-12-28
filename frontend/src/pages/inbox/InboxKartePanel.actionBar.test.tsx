@@ -169,6 +169,7 @@ describe("Karte action bar registration link", () => {
     expect(screen.getByText(lookup("registration.copyLink"))).toBeTruthy();
     expect(toast.info).toHaveBeenCalledTimes(1);
     expect(toast.info).toHaveBeenCalledWith(lookup("registration.linkReady"));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("tells why the link is not in the reply box when the conversation cannot be sent to", async () => {
@@ -176,12 +177,37 @@ describe("Karte action bar registration link", () => {
     await clickRegister();
     expect(screen.getByText(URL)).toBeTruthy();
     expect(screen.getByText(lookup("registration.copyLink"))).toBeTruthy();
-    expect(toast.info).toHaveBeenCalledTimes(1);
-    expect(toast.info).toHaveBeenCalledWith(lookup("registration.linkNotInserted"), {
-      description: lookup("registration.linkReady"),
-      duration: 8000,
-    });
+    expect(toast.info).toHaveBeenCalledTimes(0);
+    const note = screen.getByRole("alert");
+    expect(note.textContent).toBe(lookup("registration.linkNotInserted"));
+    const item = screen.getByText(REGISTER);
+    expect(item.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(note.compareDocumentPosition(screen.getByText(URL)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("keeps the note with the link when the menu is closed and opened again", async () => {
+    renderBar("lead", false, vi.fn((): RegistrationLinkInsertResult => "cannot_send"));
+    await clickRegister();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(screen.getByTestId("karte-action-overflow"));
+    expect(screen.getByRole("alert").textContent).toBe(lookup("registration.linkNotInserted"));
+    expect(screen.getByText(URL)).toBeTruthy();
+  });
+
+  it("removes the note when the link goes into the reply box on the next try", async () => {
+    const onInsertLink = vi.fn((): RegistrationLinkInsertResult => "inserted")
+      .mockReturnValueOnce("cannot_send");
+    renderBar("lead", false, onInsertLink);
+    await clickRegister();
+    expect(screen.getByRole("alert")).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByText(REGISTER)); });
+    expect(onInsertLink).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByTestId("karte-action-overflow"));
+    expect(screen.getByRole("menu")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(URL)).toBeNull();
   });
 
   it.each([
