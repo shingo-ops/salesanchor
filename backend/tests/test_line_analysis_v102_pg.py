@@ -15,11 +15,14 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import Session
 
+import app.services.gemini_extraction_svc as gemini
+import app.services.gemini_raw_copy_v8 as v8
 import app.services.line_analysis_v102_svc as svc
 import app.tools.prompt_ab as pab
 from app.services import tcg_distribution_svc as distribution
 from app.services.llm_budget import UsageCounts
 from app.tasks import tcg_extraction as extraction
+from tests.test_tcg_work_id import HEADER as V6_HEADER
 from tests.test_tcg_work_matching_integration import MIGRATIONS, SCHEMA, seed_products
 from tests.test_tcg_work_matching_integration import pg as pg  # noqa: F401  fixture
 
@@ -278,3 +281,95 @@ def test_k3_items_with_review_reasons_are_not_in_the_distribution_output(pg, v10
             await engine.dispose()
 
     assert asyncio.run(fetch()) == []
+
+
+# ---------------------------------------------------------------------------
+# 担当表の AI の名前（docs/handoff/line-extraction-ai-ssot/design.md の K2・K3・K4）
+# ---------------------------------------------------------------------------
+
+# 担当表にだけある架空の名前。プログラムの中の写しを使っていれば、この名前にならない
+MODEL_A = "synthetic-line-model-a"
+MODEL_B = "synthetic-line-model-b"
+
+
+def add_choice(pg_fixture, model: str, provider: str = "gemini") -> int:
+    return one(pg_fixture, "INSERT INTO public.ai_job_choices (job_key, provider, model) VALUES ('line_extraction', %s, %s) "
+                           "RETURNING id", (provider, model))[0][0]
+
+
+def assign(pg_fixture, choice_id: int) -> None:
+    one(pg_fixture, "INSERT INTO public.ai_job_assignments (job_key, choice_id) VALUES ('line_extraction', %s) "
+                    "ON CONFLICT (job_key) DO UPDATE SET choice_id = EXCLUDED.choice_id RETURNING 1", (choice_id,))
+
+
+def remove_assignment(pg_fixture) -> None:
+    one(pg_fixture, "DELETE FROM public.ai_job_assignments WHERE job_key = 'line_extraction' RETURNING 1")
+
+
+@pytest.fixture(params=[extraction.ENGINE_V102, svc.ENGINE_V6])
+def line_job(request, pg, v102, monkeypatch):  # noqa: F811
+    """本番の入口（extract_and_analyze_source_message）を通す。差し替えるのは SDK の generate_content だけ。"""
+    engine_name = request.param
+    monkeypatch.setenv(svc.ENGINE_ENV, engine_name)
+    monkeypatch.setattr(svc, "call_gemini_raw_copy_v8", v8.call_gemini_raw_copy_v8)
+    monkeypatch.setattr(gemini, "_load_db_prompts", lambda: ("架空の指示書", "架空の指示書（作品）"))
+    state = SimpleNamespace(engine=engine_name, models=[], on_call=lambda: None)
+
+    def generate_content(*, model, contents, config):
+        state.models.append(model)
+        state.on_call()
+        answer = RESPONSE if engine_name == svc.ENGINE_V102 else V6_HEADER  # v6 は見出しだけ（件 0 で empty）
+        usage = SimpleNamespace(prompt_token_count=100, candidates_token_count=20, thoughts_token_count=30, total_token_count=150)
+        return SimpleNamespace(text=answer, candidates=[], usage_metadata=usage)
+
+    client = SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
+    monkeypatch.setattr(gemini, "_get_genai_client", lambda: client)
+    monkeypatch.setattr(extraction, "_get_sync_session", lambda: Session(pg[1]))
+    monkeypatch.setattr(extraction, "_publish_review_changed", lambda: None)
+    state.source_id, state.job_id = make_job(pg)
+    state.run = lambda: extraction.extract_and_analyze_source_message(state.source_id)
+    return state
+
+
+def recorded_models(pg_fixture, job_id: str) -> tuple[list[str], list[str]]:
+    """(試行の記録の名前, 使用記録の名前)。"""
+    attempts = one(pg_fixture, f"SELECT requested_model FROM {SCHEMA}.extraction_attempts WHERE extraction_job_id=%s", (job_id,))
+    ledger = one(pg_fixture, f"""SELECT u.model FROM public.llm_usage_events u
+        JOIN {SCHEMA}.extraction_attempts a ON a.id = u.extraction_attempt_id WHERE a.extraction_job_id=%s""", (job_id,))
+    return [r[0] for r in attempts], [r[0] for r in ledger]
+
+
+def test_attempt_call_and_usage_use_the_assigned_model(pg, line_job):  # K2
+    assign(pg, add_choice(pg, MODEL_A))
+    result = line_job.run()
+    assert result["status"] in ("done", "empty"), result
+    assert line_job.models == [MODEL_A]
+    assert recorded_models(pg, line_job.job_id) == ([MODEL_A], [MODEL_A])
+
+
+def test_assignment_changed_during_the_call_keeps_the_first_model(pg, line_job):  # K3
+    assign(pg, add_choice(pg, MODEL_A))
+    second = add_choice(pg, MODEL_B)
+    line_job.on_call = lambda: assign(pg, second)
+    result = line_job.run()
+    assert result["status"] in ("done", "empty"), result
+    assert line_job.models == [MODEL_A]
+    assert recorded_models(pg, line_job.job_id) == ([MODEL_A], [MODEL_A])
+
+
+@pytest.mark.parametrize("broken", ["row_missing", "provider_not_gemini"])
+def test_without_a_gemini_assignment_no_call_and_job_stays_pending_until_the_row_is_back(pg, line_job, broken):  # K4
+    if broken == "row_missing":
+        remove_assignment(pg)
+    else:
+        assign(pg, add_choice(pg, MODEL_B, provider="claude"))
+    job_state = f"SELECT status FROM {SCHEMA}.extraction_jobs WHERE id=%s"
+    line_job.run()
+    assert line_job.models == []
+    assert one(pg, job_state, (line_job.job_id,)) == [("pending",)]
+    assert recorded_models(pg, line_job.job_id) == ([], [])
+
+    assign(pg, add_choice(pg, MODEL_A))  # 行が戻れば、次の1回で終わる
+    line_job.run()
+    assert line_job.models == [MODEL_A]
+    assert one(pg, job_state, (line_job.job_id,))[0][0] in ("done", "empty")

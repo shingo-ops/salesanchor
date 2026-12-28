@@ -10,6 +10,15 @@ from app.services import tcg_analyzer_svc as analyzer
 from app.services.tcg_work_reference import reference_digest, validate_product_id, validate_work_id
 from app.tasks import tcg_extraction as extraction
 
+MODEL = "gemini-3.1-flash-lite"  # 担当表の line_extraction の値の代わり
+
+
+@pytest.fixture(autouse=True)
+def _line_model(monkeypatch):
+    """偽の session では担当表を読めないので、読み取りを差し替える。"""
+    monkeypatch.setattr("app.tasks.tcg_extraction.read_line_extraction_model", lambda _s: MODEL)
+
+
 ONE = 1
 GUNDAM = 2
 REF = {"works": [{"id": ONE, "display_name": "One Piece"}, {"id": GUNDAM, "display_name": "Gundam"}],
@@ -30,7 +39,7 @@ def no_live_gemini(monkeypatch):
 def test_work_id_separate_from_verbatim(monkeypatch):
     response = HEADER + "\n◆OP-01｜2｜1,000円｜BOX｜未開封｜翌日発送｜L0001｜｜｜" + str(ONE) + "｜1｜OP-01"
     monkeypatch.setattr(gemini, "call_gemini_extraction", lambda *a, **k: response)
-    result = gemini.extract_message("◆OP-01 2BOX 1,000円 未開封 翌日発送", work_reference=REF)
+    result = gemini.extract_message("◆OP-01 2BOX 1,000円 未開封 翌日発送", work_reference=REF, model=MODEL)
     assert result["status"] == "done"
     item = result["items"][0]
     assert item["raw_product_name"] == "◆OP-01"
@@ -49,7 +58,7 @@ def test_unknown_or_invalid_id_returns_none_resolved_work_id(monkeypatch, bad):
     response = HEADER + "\nOP-01｜1｜100｜BOX｜｜｜L0001｜｜｜" + str(ONE) + "｜｜"
     response += "\nEB01｜1｜100｜BOX｜｜｜L0001｜｜｜" + bad + "｜｜"
     monkeypatch.setattr(gemini, "call_gemini_extraction", lambda *a, **k: response)
-    result = gemini.extract_message("OP-01 EB01", work_reference=REF)
+    result = gemini.extract_message("OP-01 EB01", work_reference=REF, model=MODEL)
     assert result["status"] == "done"
     assert len(result["items"]) == 2
     valid_item = next(it for it in result["items"] if it["raw_product_name"] == "OP-01")
@@ -61,7 +70,7 @@ def test_unknown_or_invalid_id_returns_none_resolved_work_id(monkeypatch, bad):
 def test_unknown_is_not_guessed(monkeypatch):
     response = HEADER + "\nEB01｜1｜100｜BOX｜｜｜L0001｜｜｜｜｜"
     monkeypatch.setattr(gemini, "call_gemini_extraction", lambda *a, **k: response)
-    item = gemini.extract_message("EB01", work_reference=REF)["items"][0]
+    item = gemini.extract_message("EB01", work_reference=REF, model=MODEL)["items"][0]
     assert item["resolved_work_id"] is None
     codes = ["OP", "GD"]
     keywords = {"OP": ["EB01"], "GD": ["EB01"]}
@@ -170,7 +179,7 @@ def test_v6_source_span_retains_raw_fields(monkeypatch, span, start, end):
     raw = "◆OP-17\n\nカートン/¥220,000\n\n残り22"
     row = "◆OP-17｜22｜¥220,000｜カートン｜｜残り｜" + span + "｜｜｜" + str(ONE) + "｜1｜OP-17"
     monkeypatch.setattr(gemini, "call_gemini_extraction", lambda *a, **k: HEADER + "\n" + row)
-    result = gemini.extract_message(raw, work_reference=REF)
+    result = gemini.extract_message(raw, work_reference=REF, model=MODEL)
     assert result["status"] == "done"
     assert result["prompt_version"] == "raw-extraction-v6-rawcode-p1"
     item = result["items"][0]
@@ -199,7 +208,7 @@ def test_v5_source_span_retains_raw_fields(monkeypatch, span, start, end):
 def test_v6_invalid_span_is_never_repaired(monkeypatch, span):
     row = "X｜1｜100｜BOX｜｜｜" + span + "｜｜｜" + str(ONE) + "｜｜"
     monkeypatch.setattr(gemini, "call_gemini_extraction", lambda *a, **k: HEADER + "\n" + row)
-    result = gemini.extract_message("X\n\n100\n\n1BOX", work_reference=REF)
+    result = gemini.extract_message("X\n\n100\n\n1BOX", work_reference=REF, model=MODEL)
     assert result["status"] == "error" and result["items"] == []
 
 
@@ -207,7 +216,7 @@ def test_v6_span_diagnostic_has_shape_without_response_content(monkeypatch, capl
     secret = "PRIVATE_CUSTOMER_TEXT"
     row = "X｜1｜100｜BOX｜｜｜[" + secret + "]｜｜｜" + str(ONE) + "｜｜"
     monkeypatch.setattr(gemini, "call_gemini_extraction", lambda *a, **k: HEADER + "\n" + row)
-    result = gemini.extract_message("X", work_reference=REF)
+    result = gemini.extract_message("X", work_reference=REF, model=MODEL)
     assert result["status"] == "error"
     assert "brackets=True" in result["error_message"]
     assert "allowed_chars=False" in result["error_message"]

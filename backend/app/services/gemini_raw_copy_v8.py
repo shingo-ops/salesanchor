@@ -181,6 +181,7 @@ def _split_parts(response: object) -> tuple[str, list[str]]:
 
 def call_gemini_raw_copy_v8(
     raw_text: str, *,
+    model: str,
     prompt_text: str,
     supplier_context: dict | None,
     knowledge_links: list[dict] | None,
@@ -216,11 +217,11 @@ def call_gemini_raw_copy_v8(
     config_kwargs["thinking_config"] = genai_types.ThinkingConfig(**thinking_kwargs)
 
     client = _gem._get_genai_client()
-    logger.info("[gemini_v8] calling Gemini, model=%s text_len=%d", _gem._GEMINI_MODEL, len(raw_text))
+    logger.info("[gemini_v8] calling Gemini, model=%s text_len=%d", model, len(raw_text))
     try:
         response = gemini_route.generate_content_routed(
             client,
-            model=_gem._GEMINI_MODEL,
+            model=model,
             contents=full_prompt,
             config=genai_types.GenerateContentConfig(**config_kwargs),
         )
