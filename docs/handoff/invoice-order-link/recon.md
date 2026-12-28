@@ -71,7 +71,10 @@
 - `docs/adr/ADR-104-sa-payment-confirmation-status-pnl.md` は、原価を仕入れの実額から自動で出し、手入力にしないと定める。
 - `docs/adr/ADR-105-sa-trouble-refund.md` は、返品の在庫処理を3つから必ず選ぶと定める。
 
-- ライブラリの仕様: PayPal の請求の取り下げは `POST /v2/invoicing/invoices/{invoice_id}/cancel`、成功は204（Context7 `/paypal/paypal-rest-api-specifications`、2026-12-28 に確認）。取り下げ済みの請求をもう一度取り下げた時の応答は未確認。D42 は先に状態を読むので、この応答に頼らない。
+- ライブラリの仕様: PayPal の請求の取り下げは `POST /v2/invoicing/invoices/{invoice_id}/cancel`、成功は204（Context7 `/paypal/paypal-rest-api-specifications`、2026-12-28 に確認）。取り下げ済みの請求をもう一度取り下げると `INVOICE_CANCELED_ALREADY`、下書きと予約の請求を取り下げると `CANNOT_CANCEL_DRAFT_INVOICE`・`CANNOT_CANCEL_SCHEDULED_INVOICE` の断りがある。請求を消すのは `DELETE /v2/invoicing/invoices/{invoice_id}`、成功は204。送付は `POST /v2/invoicing/invoices/{invoice_id}/send`。
+- 送付済みの請求に `DELETE` を呼んだ時の応答は未確認。D42 は `DRAFT`・`SCHEDULED` と読めた時だけ呼び、断られたら状態を読み直す。
+- 今の送付の部品は、作成と送付を1回の呼び出しで続けて行い、番号は両方が終わった後にだけ保存する（`backend/app/services/paypal_payments.py:565`、`backend/app/routers/invoices.py:1037`）。送付だけ失敗すると番号は残らない。
+- 在庫表の行の番号は `public.analysis_results` の `id`（`backend/app/services/tcg_distribution_svc.py:344`）。まとめの数はこの番号で引ける。
 - PayPal の入金の通知は、自社の参照（会社の番号と請求書の番号）を持つ（`backend/app/routers/invoices.py:1045` 付近の `reference`）。PayPal の番号が合わなくても請求書を特定できる。
 
 ## 本番の実物
