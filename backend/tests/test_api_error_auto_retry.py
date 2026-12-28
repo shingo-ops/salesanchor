@@ -15,6 +15,9 @@ from app.services import line_analysis_v102_svc as svc
 from app.services.tcg_extraction_record_svc import RecordError
 from app.tasks import tcg_extraction_recovery as recovery
 
+MODEL = "gemini-3.1-flash-lite"  # 担当表の line_extraction の値の代わり
+
+
 EJ = "11111111-1111-1111-1111-111111111111"
 EJ2 = "22222222-2222-2222-2222-222222222222"
 
@@ -53,7 +56,7 @@ class _Env:
         for p in patches:
             p.start()
         try:
-            return svc._call_gemini(self.session, ctx, "prompt", EJ, self.recorder)
+            return svc._call_gemini(self.session, ctx, "prompt", EJ, self.recorder, model=MODEL)
         finally:
             for p in reversed(patches):
                 p.stop()

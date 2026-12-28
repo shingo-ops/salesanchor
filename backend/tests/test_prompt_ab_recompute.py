@@ -60,6 +60,7 @@ def fakes(monkeypatch, tmp_path):
         session=MagicMock(),
         tmp=tmp_path,
     )
+    monkeypatch.setattr(pab, "read_line_extraction_model", lambda _s: "gemini-3.1-flash-lite")
     monkeypatch.setattr(pab, "call_gemini_raw_copy_v8", m.gemini)
     monkeypatch.setattr(pab, "call_gemini_raw_copy", m.gemini_v7)
     monkeypatch.setattr(pab, "record_usage_event_sync", m.ledger)

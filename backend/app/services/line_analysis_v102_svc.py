@@ -28,9 +28,9 @@ from sqlalchemy.orm import Session
 
 from app.services import gemini_route
 from app.services import tcg_analyzer_svc as analyzer
+from app.services.ai_assignment import read_line_extraction_model
 from app.services.extraction_judgement_svc import build_cond_terms, order_from_pattern
 from app.services.gemini_extraction_svc import (
-    _GEMINI_MODEL,
     _HTTP_STATUS_RE,
     _classify_error,
     _safe_error_message,
@@ -450,11 +450,13 @@ def _item_rows(items: list) -> list[dict]:
     return rows
 
 
-def _record_usage(session: Session, result: dict, extraction_job_id: str, attempt_id: str | None) -> None:
+def _record_usage(
+    session: Session, result: dict, extraction_job_id: str, attempt_id: str | None, *, model: str,
+) -> None:
     """応答を受けたら1回、llm_usage_events に書く（ADR-1004）。保存の成否に関わらず呼ぶ。台帳の失敗で抽出を止めない。"""
     try:
         record_usage_event_sync(
-            session, purpose=_LEDGER_PURPOSE, model=_GEMINI_MODEL, sdk=_LEDGER_SDK, counts=result["usage_counts"],
+            session, purpose=_LEDGER_PURPOSE, model=model, sdk=_LEDGER_SDK, counts=result["usage_counts"],
             source_ref=f"{_SOURCE_REF_PREFIX}{extraction_job_id}", extraction_attempt_id=attempt_id,
         )
         session.commit()
@@ -475,13 +477,15 @@ def _is_transient_http(exc: Exception) -> bool:
     return bool(codes & _TRANSIENT_HTTP_CODES)
 
 
-def _call_gemini(session: Session, ctx, prompt_text: str, extraction_job_id: str, recorder) -> dict:
+def _call_gemini(
+    session: Session, ctx, prompt_text: str, extraction_job_id: str, recorder, *, model: str,
+) -> dict:
     """Gemini を呼ぶ。recorder があれば呼ぶ前に試行を記録し（job を running にする）、失敗は固定コードの RecordError にする。"""
     supplier_context = without_legacy_supplier_fields(ctx.supplier_context)
     new_rules = effective_new_system_rules(ctx.new_system_rules)
     if recorder is not None:
         recorder.before_send({
-            "model": _GEMINI_MODEL,
+            "model": model,
             "contents": build_prompt_v8(
                 ctx.raw_text, prompt_text=prompt_text, supplier_context=supplier_context,
                 knowledge_links=ctx.knowledge_links, new_system_rules=new_rules,
@@ -497,7 +501,7 @@ def _call_gemini(session: Session, ctx, prompt_text: str, extraction_job_id: str
     while True:
         try:
             result = call_gemini_raw_copy_v8(
-                ctx.raw_text, prompt_text=prompt_text, supplier_context=supplier_context,
+                ctx.raw_text, model=model, prompt_text=prompt_text, supplier_context=supplier_context,
                 knowledge_links=ctx.knowledge_links, thinking_level=V102_THINKING_LEVEL, include_thoughts=True,
                 use_schema=True, temperature=None, response_schema=V102_RESPONSE_SCHEMA, new_system_rules=new_rules,
             )
@@ -544,9 +548,10 @@ def run_v102_extraction(session: Session, extraction_job_id: str, *, recorder=No
         raise ValueError(f"extraction_job が見つかりません: {extraction_job_id}")
     prompt_text = load_prompt_from_db(session, V102_PROMPT_KEY)
     prompt_version = build_prompt_version(V102_PROMPT_KEY, prompt_text)
+    model = read_line_extraction_model(session)  # 1回だけ読む。試行の記録・呼び出し・使用記録で同じ値を使う
     if recorder is not None:
         recorder.prompt_version = prompt_version
-    result = _call_gemini(session, ctx, prompt_text, extraction_job_id, recorder)
+    result = _call_gemini(session, ctx, prompt_text, extraction_job_id, recorder, model=model)
 
     response_text = result["response_text"]
     pending: Exception | None = None
@@ -556,7 +561,7 @@ def run_v102_extraction(session: Session, extraction_job_id: str, *, recorder=No
             recorder.on_response(response_text, thought_summaries=result.get("thought_summaries"))
         except Exception as exc:  # noqa: BLE001
             pending = exc
-    _record_usage(session, result, extraction_job_id, recorder.id if recorder is not None else None)
+    _record_usage(session, result, extraction_job_id, recorder.id if recorder is not None else None, model=model)
     if pending is not None:
         raise pending
 

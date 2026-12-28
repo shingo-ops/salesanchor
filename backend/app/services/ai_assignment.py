@@ -1,6 +1,7 @@
 """ADR-1058: AI の担当表を読む所（ここ1か所だけ。design.md §4-3）。
 
-行が無ければ AiAssignmentMissing を上げる（既定値に逃げない）。sync 版は段1b-2 で同じ SQL から足す。
+行が無ければ AiAssignmentMissing を上げる（既定値に逃げない）。
+同期の接続を使う在庫の解析は get_ai_assignment_sync・read_line_extraction_model で読む（SQL は同じ）。
 app.database は読まない（読むとエンジンを作るため。セッションは呼び手から受け取る）。
 段2: 画面の一覧・切り替え・変えた記録もここに置く（担当表の SQL はこのファイルだけ）。確定（commit）は呼び手がする。
 """
@@ -12,6 +13,7 @@ from typing import NamedTuple
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 _SELECT_ASSIGNMENT_SQL = """
     SELECT c.provider, c.model
@@ -38,6 +40,10 @@ class AiAssignmentMissing(LookupError):
     """担当表に job_key の行が無い。"""
 
 
+class AiProviderNotSupported(Exception):
+    """担当の provider を、その仕事のコードが呼べない。"""
+
+
 async def get_ai_assignment(db: AsyncSession, job_key: str, tenant_id: int | None = None) -> AiAssignment:
     """job_key の今の担当（provider・model）を返す。
 
@@ -55,12 +61,32 @@ async def get_ai_assignment(db: AsyncSession, job_key: str, tenant_id: int | Non
     return AiAssignment(provider=row[0], model=row[1])
 
 
+def get_ai_assignment_sync(session: Session, job_key: str) -> AiAssignment:
+    """get_ai_assignment の同期版（全社の行だけ）。行が無ければ AiAssignmentMissing。"""
+    row = session.execute(text(_SELECT_ASSIGNMENT_SQL), {"job_key": job_key}).first()
+    if row is None:
+        raise AiAssignmentMissing(job_key)
+    return AiAssignment(provider=row[0], model=row[1])
+
+
+def read_line_extraction_model(session: Session) -> str:
+    """在庫の解析で使う AI の名前。1つの仕事の初めに1回読み、下へ引数で渡す。
+
+    解析は Gemini しか呼べないので、provider が gemini でなければ AiProviderNotSupported。
+    """
+    assignment = get_ai_assignment_sync(session, "line_extraction")
+    if assignment.provider != "gemini":
+        raise AiProviderNotSupported(f"line_extraction: provider={assignment.provider}")
+    return assignment.model
+
+
 # ---------------------------------------------------------------------------
 # 段2: 画面（design.md §6・§6-1）
 # ---------------------------------------------------------------------------
 
-# 今コードが担当表を読む仕事（design.md §7 の段2）。1b-2 で5つ全部が読むようになったら、
-# この定数と画面の switchable の欄と PUT の 409 not_wired を消す。
+# 画面から全社の担当を切り替えられる仕事。在庫の解析と翻訳も担当表を読むが、ここには入れない（PUT は 409 not_wired）。
+# 解析は選択肢が1つ。翻訳は、止めを外すと会社の行が無い会社を全社の設定で月額の ChatGPT に変えられる
+# （docs/handoff/line-extraction-ai-ssot/design.md §5 の1）。
 SWITCHABLE_JOB_KEYS: frozenset[str] = frozenset({"secretary_intent"})
 
 _LIST_ASSIGNMENTS_SQL = """
@@ -561,6 +587,9 @@ __all__ = [
     "tenant_uses_provider",
     "AiAssignment",
     "AiAssignmentMissing",
+    "AiProviderNotSupported",
+    "get_ai_assignment_sync",
+    "read_line_extraction_model",
     "AiChoice",
     "AiChoiceMismatch",
     "AiJobHistoryRow",
