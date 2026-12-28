@@ -237,7 +237,7 @@ def test_c_quantity_cost_bundle_and_name_limits():
 
 # (d)
 def test_d_item_delete_cascades_and_referenced_rows_are_protected():
-    async def _run():
+    async def _run_d():
         async with _database() as (admin, _app):
             schema = f"tenant_{_OLD}"
             async with admin.begin() as conn:
@@ -260,7 +260,7 @@ def test_d_item_delete_cascades_and_referenced_rows_are_protected():
                     await conn.execute(text(f"DELETE FROM {schema}.{items} WHERE id = :i"), {"i": ids[table]})
                     assert (await conn.execute(text(f"SELECT count(*) FROM {schema}.{table}"))).scalar_one() == 0
 
-    asyncio.run(_run())
+    asyncio.run(_run_d())
 
 
 # (e)
