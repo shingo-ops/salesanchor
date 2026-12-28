@@ -118,9 +118,9 @@ Loki の索引の統計（`/loki/api/v1/index/stats`、Grafana 経由、2026-12-
 | 対象 | 届き方 | 根拠 |
 |---|---|---|
 | prod1 の Promtail の設定 | リポジトリのファイルを 1 本だけ差し込む形 `./monitoring/promtail/promtail.yml:/etc/promtail/config.yml:ro` | `docker-compose.exporters.yml:85-89` |
-| prod1 の Promtail の入れ替え | 本番反映のたびに `docker compose up -d --no-build --no-deps node-exporter promtail`（入れ物の設定が変わらなければ作り直さない） | `.github/workflows/deploy.yml:569-570`、COMPOSE_FILE は `deploy.yml:466` |
-| Promtail の読んだ位置の控え | 入れ物の中の `/tmp/positions.yaml`（作り直すと消える） | `monitoring/promtail/promtail.yml:8-9` |
-| prod2 の Loki の設定 | `deploy.yml` では届かない。`/opt/salesanchor-monitoring` に人が置く | `deploy.yml` に prod2 の監視設定の配置なし（grep 0 件） |
+| prod1 の Promtail の入れ替え | 本番反映のたびに `docker compose up -d --no-build --no-deps node-exporter promtail`（入れ物の設定が変わらなければ作り直さない） | `.github/workflows/deploy.yml:569-570`、COMPOSE_FILE は `.github/workflows/deploy.yml:466` |
+| Promtail の読んだ位置の控え | 入れ物の中の /tmp/positions.yaml（作り直すと消える） | `monitoring/promtail/promtail.yml:8-9` |
+| prod2 の Loki の設定 | `.github/workflows/deploy.yml` では届かない。`/opt/salesanchor-monitoring` に人が置く | `.github/workflows/deploy.yml` に prod2 の監視設定の配置なし（grep 0 件） |
 | prod2 の置き忘れの見張り | 毎日 00:23Z、prod2 で動く GitHub の作業係（`self-hosted, salesanchor-vps`）が 6 本を比べる。Loki の設定も入る | `.github/workflows/monitoring-config-drift.yml:6-8,21,35`、`monitoring/scripts/check_config_drift.sh:16-23` |
 | prod2 で動く GitHub の作業係 | `/opt/salesanchor-monitoring` を読み、`127.0.0.1:9091` に送れる＝**prod2 の中で動いている** | `monitoring/scripts/check_config_drift.sh:10,13` |
 | SSH で 1 回だけ動かす前例 | `appleboy/ssh-action@v1` で 49.212.160.98 へ | `.github/workflows/setup-pgw.yml:15-18` |
