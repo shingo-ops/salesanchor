@@ -17,6 +17,7 @@ mode: handoff
 |---|---|
 | `backend/app/routers/ai_accounts.py` | 設計の追補「直し方」1。冒頭の説明に解析の語があれば合わせる |
 | `backend/tests/test_ai_uses_pg.py` | 行の数の試験2つを3行と1行に変え、答えの全部に `line_extraction` が無いことを足す。`line_extraction` への PUT が断られる試験は残す |
+| `backend/tests/test_ai_credentials_pg.py` | 行の並びの期待から解析の1行を消すだけ（2026-12-28 に Opus が追加。§8） |
 | `frontend/src/pages/integrations/AiUsesSection.tsx` | 「直し方」2 |
 | `frontend/src/pages/integrations/AiAccountsPage.tsx` | 「直し方」3 |
 | `frontend/src/pages/integrations/AiAccountsPage.test.tsx` | 3行の試験に直す。古いサーバーが解析の行を返しても、その行を出さず落ちない試験を足す |
@@ -76,5 +77,15 @@ mode: handoff
 3. ブラウザの試験は、1回目と同じ一時の設定（入っているブラウザの場所を指す物）で流してよい。一時の設定は commit しない。使い終わったら `mv` で作業場所の外へ移す。
 4. 再帰と強制を合わせた消し方の命令は使わない。試験の出力は git の対象外なので、残したままでよい。
 5. 本線は取り込み済み。クラウドで取り込み直さない。
+
+## 8. 続き（2026-12-28 の GitHub の自動確認で1件落ちたため）
+
+`test_ai_credentials_pg.py` の `test_api_register_read_test_delete` が、消した解析の行をまだ期待していた。設計役の範囲の入れ忘れ。GitHub の結果は 10966 件合格・1件不合格。
+同じ見落としが無いかを、解析の用途名で試験の全部を探して確かめた。この画面の答えを見る試験は、ほかに残っていない。
+
+1. `backend/tests/test_ai_credentials_pg.py` の 685 行目 `("line_extraction", False, "shared"),` の1行を消す。ほかの行と、試験の数・確かめる中身は変えない。
+2. 使い捨ての PostgreSQL 16 で `backend/tests/test_ai_credentials_pg.py` と `backend/tests/test_ai_uses_pg.py` を1ファイルずつ流す。1ファイルだけだと全体の網羅率の行が不合格になるので、`--no-cov` を付ける。
+3. 画面のファイルは変えない。画面の試験の流し直しは要らない（GitHub で合格済み）。
+4. 本線は取り込み済み。クラウドで取り込み直さない。
 
 END OF CARD
