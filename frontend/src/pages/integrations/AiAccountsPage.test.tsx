@@ -9,13 +9,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AiAccountsPage from "./AiAccountsPage";
 import { api, ApiError } from "../../lib/api";
 import { queryClient } from "../../lib/query/apiQuery";
+import en from "../../locales/en.json";
+import ja from "../../locales/ja.json";
 
 vi.mock("../../contexts/AuthContext", () => ({
   useAuth: () => ({ user: { uid: "uid-A" }, loading: false }),
 }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string, params?: Record<string, string>) => (params?.hint ? `${key}:${params.hint}` : key),
+    t: (key: string, params?: Record<string, string>) => {
+      if (params?.hint) return `${key}:${params.hint}`;
+      if (key === "aiAccounts.useAi") return `${params?.provider}/${params?.model}`;
+      if (key === "aiAccounts.changeConfirm") return `${key}:${params?.from}>${params?.to}`;
+      if (key === "aiAccounts.choiceDisabled") return `${params?.ai}:${params?.reason}`;
+      return key;
+    },
   }),
   initReactI18next: { type: "3rdParty", init: () => {} },
 }));
@@ -152,5 +160,149 @@ describe("AiAccountsPage", () => {
     vi.spyOn(api, "get").mockRejectedValue(new ApiError("raw", 500, "raw"));
     show();
     expect(await screen.findByText("aiAccounts.loadError")).toBeTruthy();
+  });
+});
+
+describe("AiAccountsPage: AI の使い所の表", () => {
+  const choice = (provider: string, model: string, reason: string | null = null) => ({ provider, model, reason });
+  const use = (use_key: string, provider: string, model: string | null, over: Record<string, unknown> = {}) => ({
+    use_key,
+    provider,
+    model,
+    uses_default: false,
+    account: "shared",
+    changeable: use_key === "translation" || use_key === "secretary",
+    choices: [],
+    ...over,
+  });
+  const USES = [
+    use("translation", "gemini", "model-g", {
+      uses_default: true,
+      choices: [
+        choice("gemini", "model-g"),
+        choice("codex", "model-c", "codex_not_allowed"),
+        choice("openai", "model-o", "key_missing"),
+      ],
+    }),
+    use("secretary", "codex", "model-c", {
+      account: "own",
+      choices: [choice("codex", "model-c"), choice("claude", "model-s"), choice("claude", "model-t", "not_ready")],
+    }),
+    use("secretary_voice", "google", null),
+    use("line_extraction", "gemini", "model-e", { uses_default: true }),
+  ];
+  const WITH_USES = { ...SHARED, uses: USES };
+
+  const row = async (name: string) =>
+    (await screen.findByText(name)).closest("tr") as HTMLElement;
+  const openSecretary = async () => {
+    fireEvent.click(within(await row("aiAccounts.useSecretary")).getByRole("button", { name: "aiAccounts.change" }));
+    return screen.getByRole("dialog");
+  };
+  const pick = (dialog: HTMLElement, value: string) =>
+    fireEvent.change(within(dialog).getByLabelText("aiAccounts.selectAi"), { target: { value } });
+  const saveButton = (dialog: HTMLElement) =>
+    within(dialog).getByRole("button", { name: "aiAccounts.change" }) as HTMLButtonElement;
+
+  it("管理者: 4行を出し、変えられる2行だけに「変更」、変えられない行は理由の文", async () => {
+    vi.spyOn(api, "get").mockResolvedValue(WITH_USES);
+    show();
+    const translation = await row("aiAccounts.useTranslation");
+    expect(within(translation).getByText("aiAccounts.providerGemini/model-g")).toBeTruthy();
+    expect(within(translation).getByText("aiAccounts.usesDefault")).toBeTruthy();
+    expect(within(translation).getByText("aiAccounts.accountShared")).toBeTruthy();
+    expect(within(translation).getByRole("button", { name: "aiAccounts.change" })).toBeTruthy();
+
+    const secretary = await row("aiAccounts.useSecretary");
+    expect(within(secretary).getByText("aiAccounts.accountOwn")).toBeTruthy();
+    expect(within(secretary).queryByText("aiAccounts.usesDefault")).toBeNull();
+
+    const voice = await row("aiAccounts.useVoice");
+    expect(within(voice).getByText("aiAccounts.providerGoogle")).toBeTruthy();
+    expect(within(voice).getByText("aiAccounts.useVoiceFixed")).toBeTruthy();
+    expect(within(voice).queryByRole("button")).toBeNull();
+
+    const extraction = await row("aiAccounts.useExtraction");
+    expect(within(extraction).getByText("aiAccounts.useExtractionFixed")).toBeTruthy();
+    expect(within(extraction).queryByRole("button")).toBeNull();
+    expect(within(extraction).queryByText("aiAccounts.usesDefault")).toBeNull();
+    expect(screen.queryByText("aiAccounts.translationNow")).toBeNull();
+  });
+
+  it("権限なし: 「変更」を出さない", async () => {
+    vi.spyOn(api, "get").mockResolvedValue({ ...WITH_USES, can_manage: false });
+    show();
+    const translation = await row("aiAccounts.useTranslation");
+    expect(within(translation).getByText("aiAccounts.changeAdminOnly")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "aiAccounts.change" })).toBeNull();
+  });
+
+  it("選べない AI は理由つきで選べない。同じ物のままは保存できない", async () => {
+    vi.spyOn(api, "get").mockResolvedValue(WITH_USES);
+    show();
+    const dialog = await openSecretary();
+    const options = within(dialog).getAllByRole("option") as HTMLOptionElement[];
+    expect(options.map((o) => [o.value, o.disabled])).toEqual([
+      ["codex|model-c", false],
+      ["claude|model-s", false],
+      ["claude|model-t", true],
+    ]);
+    expect(options[2].textContent).toBe("aiAccounts.providerClaude/model-t:aiAccounts.reasonNotReady");
+    expect(saveButton(dialog).disabled).toBe(true);
+  });
+
+  it("保存: 変える前に確かめの文を出し、保存中は押せず、成功したら読み直す", async () => {
+    const get = vi.spyOn(api, "get").mockResolvedValue(WITH_USES);
+    let finish: () => void = () => {};
+    const put = vi.spyOn(api, "put").mockImplementation(
+      () => new Promise((resolve) => (finish = () => resolve(undefined as never))),
+    );
+    show();
+    const dialog = await openSecretary();
+    pick(dialog, "claude|model-s");
+    expect(
+      within(dialog).getByText(
+        "aiAccounts.changeConfirm:aiAccounts.providerCodex/model-c>aiAccounts.providerClaude/model-s",
+      ),
+    ).toBeTruthy();
+    expect(put).not.toHaveBeenCalled();
+    const before = get.mock.calls.length;
+    fireEvent.click(saveButton(dialog));
+    expect(put).toHaveBeenCalledWith("/integrations/ai/uses/secretary", { provider: "claude", model: "model-s" });
+    await waitFor(() => expect(saveButton(dialog).disabled).toBe(true));
+    expect((within(dialog).getByRole("button", { name: "common.cancel" }) as HTMLButtonElement).disabled).toBe(true);
+    finish();
+    expect(await screen.findByText("aiAccounts.useSaved")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(get.mock.calls.length).toBeGreaterThan(before);
+  });
+
+  it.each([
+    [409, "codex_not_allowed", "aiAccounts.useErrorCodexNotAllowed"],
+    [409, "key_missing", "aiAccounts.useErrorKeyMissing"],
+    [409, "not_ready", "aiAccounts.useErrorNotReady"],
+    [422, "choice_mismatch", "aiAccounts.useErrorChoiceMismatch"],
+    [409, "secretary_not_enabled", "aiAccounts.useErrorSecretaryNotEnabled"],
+    [500, "other", "aiAccounts.useErrorSave"],
+  ])("失敗 %s %s: 窓を開いたまま次にすることを出し、生の文は出さない", async (status, code, key) => {
+    vi.spyOn(api, "get").mockResolvedValue(WITH_USES);
+    vi.spyOn(api, "put").mockRejectedValue(new ApiError("raw server text", status, { code }));
+    show();
+    const dialog = await openSecretary();
+    pick(dialog, "claude|model-s");
+    fireEvent.click(saveButton(dialog));
+    expect(await within(dialog).findByText(key)).toBeTruthy();
+    expect(screen.queryByText("raw server text")).toBeNull();
+  });
+
+  it("古いサーバーの答え（uses が無い）: 今の1行を出し、表は出さない", async () => {
+    vi.spyOn(api, "get").mockResolvedValue(SHARED);
+    show();
+    expect(await screen.findByText("aiAccounts.translationNow")).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("ja と en の aiAccounts のキーが同じ", () => {
+    expect(Object.keys(en.aiAccounts).sort()).toEqual(Object.keys(ja.aiAccounts).sort());
   });
 });
