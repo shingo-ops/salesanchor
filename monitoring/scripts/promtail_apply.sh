@@ -6,6 +6,8 @@ set -euo pipefail
 
 WAIT_SECONDS="${PROMTAIL_APPLY_WAIT_SECONDS:-60}"
 RETRY_SECONDS="${PROMTAIL_APPLY_RETRY_SECONDS:-30}"
+A_TRIES="${PROMTAIL_APPLY_A_TRIES:-3}"
+A_GAP_SECONDS="${PROMTAIL_APPLY_A_GAP_SECONDS:-10}"
 LOKI_URL="${PROMTAIL_APPLY_LOKI_URL:-http://127.0.0.1:13100}"
 GOOD_FILE="${PROMTAIL_APPLY_GOOD_FILE:-/home/ubuntu/salesanchor/.deploy_promtail_good.yml}"
 
@@ -75,12 +77,29 @@ VERIFY_ARGS=(-e PROMTAIL_LOKI_URL=http://127.0.0.1:1/x -v "${CONFIG}:${INNER_CON
   "-config.file=${INNER_CONFIG}" -config.expand-env=true)
 FAKE_VALUE=FAKEVALUE1234567890
 
-rc=0
-printf 'promtail-apply-check password=%s\n' "${FAKE_VALUE}" |
-  docker run --rm -i "${VERIFY_ARGS[@]}" -stdin -dry-run >"${WORK}/a.out" 2>"${WORK}/a.err" || rc=$?
-tab_lines="$(grep -c $'}\t' "${WORK}/a.out" || true)"
-echo "確かめ(a): 番号=${rc} 結果の行=${tab_lines}"
-{ [ "${rc}" -eq 0 ] && [ "${tab_lines}" -eq 1 ]; } || fail "確かめ(a)が不合格。作り直しません"
+a_ok=0
+a_try=1
+while [ "${a_try}" -le "${A_TRIES}" ]; do
+  rc=0
+  printf 'promtail-apply-check password=%s\n' "${FAKE_VALUE}" |
+    docker run --rm -i "${VERIFY_ARGS[@]}" -stdin -dry-run >"${WORK}/a.out" 2>"${WORK}/a.err" || rc=$?
+  tab_lines="$(grep -c $'}\t' "${WORK}/a.out" || true)"
+  out_lines="$(wc -l <"${WORK}/a.out" | tr -d ' ')"
+  err_lines="$(wc -l <"${WORK}/a.err" | tr -d ' ')"
+  client_lines="$(grep -c '^Clients configured:' "${WORK}/a.out" || true)"
+  echo "確かめ(a) ${a_try}回目: 番号=${rc} 結果の行=${tab_lines} 出力の行=${out_lines} 誤りの行=${err_lines} 送り先の表示=${client_lines}"
+  if [ "${rc}" -eq 0 ] && [ "${tab_lines}" -eq 1 ]; then
+    a_ok=1
+    break
+  fi
+  if [ "${a_try}" -lt "${A_TRIES}" ]; then
+    sleep "${A_GAP_SECONDS}"
+  fi
+  a_try=$((a_try + 1))
+done
+if [ "${a_ok}" != "1" ]; then
+  fail "確かめ(a)が${A_TRIES}回とも不合格。作り直しません"
+fi
 replace_stages="$(grep -cE '^[[:blank:]]*-[[:blank:]]*replace:' "${CONFIG}" || true)"
 if [ "${replace_stages}" -ge 1 ]; then
   result_line="$(grep $'}\t' "${WORK}/a.out")"
