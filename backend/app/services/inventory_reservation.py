@@ -9,6 +9,7 @@ ADR-SA-04: 2段階引当
 
 変更履歴:
   2026-06-04: 初版作成（SA-Foundation PR#6）
+  2026-12-29: 取れた分だけ引当てる reserve_available を追加。発送を D31 の決まりにする（便2-API）
 """
 from __future__ import annotations
 
@@ -63,6 +64,30 @@ async def reserve_qty(
     )
 
 
+async def reserve_available(
+    db: AsyncSession,
+    own_inventory_id: int,
+    qty: int,
+    tenant_id: int,
+) -> int:
+    """取れる分だけ引当て、取れた数を返す（足りなくても断らない。入金の道で使う）。"""
+    if qty <= 0:
+        return 0
+    row = (await db.execute(
+        text(
+            "SELECT physical_qty, reserved_qty FROM own_inventory"
+            " WHERE id = :id AND tenant_id = :tid FOR UPDATE"
+        ),
+        {"id": own_inventory_id, "tid": tenant_id},
+    )).fetchone()
+    if not row:
+        return 0
+    got = min(qty, max(0, row.physical_qty - row.reserved_qty))
+    if got:
+        await reserve_qty(db, own_inventory_id, got, tenant_id)
+    return got
+
+
 async def release_reservation(
     db: AsyncSession,
     own_inventory_id: int,
@@ -100,29 +125,46 @@ async def ship_qty(
     own_inventory_id: int,
     qty: int,
     tenant_id: int,
+    *,
+    reserved: int | None = None,
 ) -> None:
-    """発送確定: physical_qty と reserved_qty を同時に qty だけ減らす。
+    """発送確定（D31）: 手持ちを出した分 qty だけ、引当済みをこの出荷の取り置き分 reserved だけ減らす。
 
     Args:
         db: データベースセッション
         own_inventory_id: own_inventory テーブルの ID
         qty: 発送数量（正の整数）
         tenant_id: テナント ID（RLS 検証用）
+        reserved: この出荷が取り置いている数。省くと qty（手での発送）
 
     Raises:
-        ValueError: qty が不正な場合
+        ValueError: qty が不正な場合、または発送の後の手持ちが残る引当済みを下回る場合
+            （ほかの注文と手での取り置きの分が足りなくなる）
     """
     if qty <= 0:
         raise ValueError(f"qty は 1 以上を指定してください: {qty}")
+    release = qty if reserved is None else reserved
+
+    row = (await db.execute(
+        text(
+            "SELECT physical_qty, reserved_qty FROM own_inventory"
+            " WHERE id = :id AND tenant_id = :tid FOR UPDATE"
+        ),
+        {"id": own_inventory_id, "tid": tenant_id},
+    )).fetchone()
+    if not row:
+        return
+    if row.physical_qty - qty < max(0, row.reserved_qty - release):
+        raise ValueError("ship_stock_short")
 
     await db.execute(
         text(
             "UPDATE own_inventory"
             " SET physical_qty = physical_qty - :qty,"
-            "     reserved_qty = CASE WHEN reserved_qty - :qty < 0 THEN 0"
-            "                        ELSE reserved_qty - :qty END,"
+            "     reserved_qty = CASE WHEN reserved_qty - :rel < 0 THEN 0"
+            "                        ELSE reserved_qty - :rel END,"
             "     updated_at = NOW()"
             " WHERE id = :id AND tenant_id = :tid"
         ),
-        {"qty": qty, "id": own_inventory_id, "tid": tenant_id},
+        {"qty": qty, "rel": release, "id": own_inventory_id, "tid": tenant_id},
     )

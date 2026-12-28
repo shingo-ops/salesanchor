@@ -708,6 +708,8 @@ async def setup_test_db(test_engine):
                 shipping_country VARCHAR(100),
                 paid_at TIMESTAMP,
                 notes TEXT,
+                reservation_timing VARCHAR(20),
+                trouble_reason TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
@@ -1220,8 +1222,35 @@ async def setup_test_db(test_engine):
                 usd_unit_value NUMERIC(15, 2),
                 exchange_rate_usd NUMERIC(12, 4),
                 sort_order INTEGER DEFAULT 0,
+                bundle_size INTEGER,
+                invoice_item_id INTEGER UNIQUE,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """))
+        # invoice-order-link 便2: 注文の割り当て（own_inventory はこの試験用 DB に無いので、その外部キーは省く）
+        await conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS order_item_allocations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                order_item_id INTEGER NOT NULL REFERENCES order_items(id) ON DELETE RESTRICT,
+                source_kind VARCHAR(10) NOT NULL CHECK (source_kind IN ('A_own','B_feed','C_manual')),
+                supplier_id INTEGER REFERENCES suppliers(id) ON DELETE RESTRICT,
+                own_inventory_id INTEGER,
+                source_name VARCHAR(255) NOT NULL,
+                quantity INTEGER NOT NULL CHECK (quantity >= 1),
+                unit_cost INTEGER,
+                feed_row_id TEXT,
+                feed_posted_at TIMESTAMP,
+                unit VARCHAR(50),
+                bundle_size INTEGER,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                subtotal INTEGER GENERATED ALWAYS AS (unit_cost * quantity) STORED,
+                reserved_qty INTEGER NOT NULL DEFAULT 0,
+                shipped_qty INTEGER NOT NULL DEFAULT 0,
+                confirmed_at TIMESTAMP,
+                confirmed_by INTEGER,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
         """))
         await conn.execute(text("""
@@ -1353,7 +1382,8 @@ async def setup_test_db(test_engine):
             CREATE TABLE IF NOT EXISTS tenant_settings (
                 tenant_id INTEGER PRIMARY KEY,
                 invoice_show_supplier_names BOOLEAN NOT NULL DEFAULT TRUE,
-                orders_show_supplier_names BOOLEAN NOT NULL DEFAULT TRUE
+                orders_show_supplier_names BOOLEAN NOT NULL DEFAULT TRUE,
+                reservation_timing VARCHAR(20) NOT NULL DEFAULT 'on_issue'
             )
         """))
         # === Phase 3 テーブル ===

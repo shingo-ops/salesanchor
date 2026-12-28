@@ -52,15 +52,14 @@ from app.schemas.invoice import (
     VoidRequest,
 )
 from app.schemas.shipping import ShippingCalcResponse
-from app.services import invoice_payment_methods, invoice_totals, item_sources, paypal_payments
+from app.services import invoice_payment_methods, invoice_totals, item_sources, order_flow, paypal_payments
 from app.services.audit import record_audit_log
-from app.services.customer_conversion import promote_lead_if_customer
 from app.services.fx_currencies import list_invoice_currencies
 from app.services.inventory_aggregated_service import get_draft_inventory
 from app.services.invoice_payment_methods import PaymentMethodInvalid
 from app.services.invoice_renderer import render_invoice_pdf, render_quote_pdf
 from app.services.issuer import decide_issuer_region, get_issuer, get_issuer_country_code
-from app.services.payment_dates import PAID_AT_SQL, paid_at_from_date, paypal_paid_at
+from app.services.payment_dates import paid_at_from_date, paypal_paid_at
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -926,6 +925,11 @@ async def issue_invoice(
     row = result.mappings().first()
     if not row:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invoice_not_draft")
+    # D1: 発行と同じ取引で注文を作る。断る時は発行ごと取り消される
+    try:
+        await order_flow.create_order_from_invoice(db, tenant_id, invoice_id, actor_user_id=current_user.id, audit=record_audit_log)
+    except order_flow.OrderFlowError as exc:
+        raise exc.as_http() from exc
 
     await record_audit_log(db=db, tenant_id=tenant_id, user_id=current_user.id,
                            action="issue", table_name="invoices", record_id=invoice_id,
@@ -995,28 +999,22 @@ async def pay_invoice(
     # 未来日は不可（時差で「今日」が UTC の明日になる地域を許容するため UTC の明日までは通す）
     if paid_date is not None and paid_date > (datetime.now(timezone.utc) + timedelta(days=1)).date():
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="入金日に未来の日付は指定できません")
-    paid_at_value = paid_at_from_date(paid_date)
-    result = await db.execute(
-        text(f"UPDATE invoices SET status = 'paid', paid_at = {PAID_AT_SQL}, updated_at = NOW() WHERE id = :id AND status IN ('issued', 'overdue') RETURNING {_INVOICE_COLUMNS}"),
-        {"id": invoice_id, "paid_at": paid_at_value},
-    )
-    row = result.mappings().first()
-    if not row:
+    try:
+        paid = await order_flow.mark_invoice_paid(
+            db, tenant_id, invoice_id, actor_user_id=current_user.id, via="invoice_pay", audit=record_audit_log,
+            paid_at=paid_at_from_date(paid_date),
+        )
+    except order_flow.OrderFlowError as exc:
+        raise exc.as_http() from exc
+    if not paid:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="issued/overdue状態の請求書のみ入金登録できます")
+    row = (await db.execute(
+        text(f"SELECT {_INVOICE_COLUMNS} FROM invoices WHERE id = :id"), {"id": invoice_id}
+    )).mappings().one()
 
-    # ADR-104: 紐づく受注を 支払い待ち→仕入れ中 へ自動遷移（awaiting_payment のみ）
-    await db.execute(
-        text(f"UPDATE orders SET status='sourcing', paid_at={PAID_AT_SQL}, updated_at=NOW() "
-             "WHERE invoice_id=:iid AND status='awaiting_payment'"),
-        {"iid": invoice_id, "paid_at": paid_at_value},
-    )
     await record_audit_log(db=db, tenant_id=tenant_id, user_id=current_user.id,
                            action="pay", table_name="invoices", record_id=invoice_id,
                            new_data={"status": "paid"})
-    await promote_lead_if_customer(
-        db, tenant_id, None, company_id=row["company_id"],
-        actor_user_id=current_user.id, via="invoice_pay",
-    )
     await db.commit()
     await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
     await invalidate_dashboard_cache(tenant_id)
@@ -1035,8 +1033,14 @@ async def void_invoice(
     tenant_id: int = Depends(get_current_tenant),
     current_user: User = Depends(get_current_user),
 ):
-    """請求書を無効化する"""
-    old = await db.execute(text(f"SELECT {_INVOICE_COLUMNS} FROM invoices WHERE id = :id"), {"id": invoice_id})
+    """請求書を無効化する（注文があれば同じ取引でキャンセルにする）
+
+    PayPal の請求番号が入っている請求書の PayPal 側の取り下げは B で足す。
+    """
+    # D41: 先に請求書の行の鍵を取ってから状態を見る（入金と同時に通らないように）
+    old = await db.execute(
+        text(f"SELECT {_INVOICE_COLUMNS} FROM invoices WHERE id = :id FOR UPDATE"), {"id": invoice_id}
+    )
     old_row = old.mappings().first()
     if not old_row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:invoice")
@@ -1045,18 +1049,14 @@ async def void_invoice(
     if old_row["status"] == "paid":
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="入金済みの請求書は無効化できません")
 
-    voided_number = f"[VOID]{old_row['invoice_number']}"
-    result = await db.execute(
-        text(f"""
-            UPDATE invoices
-            SET status = 'voided', invoice_number = :vnum, voided_at = NOW(),
-                void_reason = :reason, updated_at = NOW()
-            WHERE id = :id
-            RETURNING {_INVOICE_COLUMNS}
-        """),
-        {"id": invoice_id, "vnum": voided_number, "reason": data.reason},
-    )
-    row = result.mappings().first()
+    await order_flow.void_invoice_row(db, invoice_id, old_row["invoice_number"], data.reason)
+    try:
+        await order_flow.cancel_order_of_voided_invoice(db, tenant_id, invoice_id, actor_user_id=current_user.id, audit=record_audit_log)
+    except order_flow.OrderFlowError as exc:
+        raise exc.as_http() from exc
+    row = (await db.execute(
+        text(f"SELECT {_INVOICE_COLUMNS} FROM invoices WHERE id = :id"), {"id": invoice_id}
+    )).mappings().one()
 
     await record_audit_log(db=db, tenant_id=tenant_id, user_id=current_user.id,
                            action="void", table_name="invoices", record_id=invoice_id,
@@ -1243,33 +1243,23 @@ async def confirm_paypal_payment(
         )
 
     # status ガードを UPDATE にも入れる（既に paid/voided への二重適用を atomic に防ぐ TOCTOU 防御）
-    paid_at_value = paypal_paid_at(result.get("payment_date"))
-    upd = await db.execute(
-        text(f"""
-            UPDATE invoices
-            SET status = 'paid', paid_at = {PAID_AT_SQL}, payment_fee = :fee,
-                payment_method = 'paypal', updated_at = NOW()
-            WHERE id = :id AND status IN ('issued', 'overdue')
-            RETURNING {_INVOICE_COLUMNS}
-        """),
-        {"id": invoice_id, "fee": result.get("fee"), "paid_at": paid_at_value},
-    )
-    row = upd.mappings().first()
-    if not row:
+    try:
+        paid = await order_flow.mark_invoice_paid(
+            db, tenant_id, invoice_id, actor_user_id=current_user.id, via="invoice_paypal_check",
+            audit=record_audit_log,
+            paid_at=paypal_paid_at(result.get("payment_date")),
+            payment_fee=result.get("fee"), payment_method="paypal",
+        )
+    except order_flow.OrderFlowError as exc:
+        raise exc.as_http() from exc
+    if not paid:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="発行済み（issued/overdue）の請求書のみ入金確認できます")
-    # ADR-104: 入金確認で紐づく受注を「支払い待ち→仕入れ中」へ自動遷移（awaiting_payment のみ）
-    await db.execute(
-        text(f"UPDATE orders SET status = 'sourcing', paid_at = {PAID_AT_SQL}, updated_at = NOW() "
-             "WHERE invoice_id = :iid AND status = 'awaiting_payment'"),
-        {"iid": invoice_id, "paid_at": paid_at_value},
-    )
+    row = (await db.execute(
+        text(f"SELECT {_INVOICE_COLUMNS} FROM invoices WHERE id = :id"), {"id": invoice_id}
+    )).mappings().one()
     await record_audit_log(db=db, tenant_id=tenant_id, user_id=current_user.id,
                            action="paypal_confirm", table_name="invoices", record_id=invoice_id,
                            new_data={"status": "paid", "payment_fee": result.get("fee")})
-    await promote_lead_if_customer(
-        db, tenant_id, None, company_id=row["company_id"],
-        actor_user_id=current_user.id, via="invoice_paypal_check",
-    )
     await db.commit()
     await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
     await invalidate_dashboard_cache(tenant_id)

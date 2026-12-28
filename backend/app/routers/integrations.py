@@ -43,10 +43,9 @@ from app.database import get_db
 from app.models import User
 from app.services import carrier_credentials as carriers
 from app.services import google_drive_oauth as drive_svc
-from app.services import paypal_payments
+from app.services import order_flow, paypal_payments
 from app.services.audit import record_audit_log
-from app.services.customer_conversion import promote_lead_if_customer
-from app.services.payment_dates import PAID_AT_SQL, paypal_paid_at
+from app.services.payment_dates import paypal_paid_at
 from app.services.test_pdf import render_test_pdf
 
 logger = logging.getLogger(__name__)
@@ -701,6 +700,11 @@ async def paypal_test_invoice(
              "VALUES (:iid, 'PayPal Test Invoice', 1, 100, 100, 0)"),
         {"iid": invoice_id},
     )
+    # D19: 動作試験の請求書も同じ部品で注文を作る（送付に失敗したら下の rollback で一緒に取り消す）
+    try:
+        await order_flow.create_order_from_invoice(db, tenant_id, invoice_id, actor_user_id=user.id, audit=record_audit_log)
+    except order_flow.OrderFlowError as exc:
+        raise exc.as_http() from exc
 
     # 4. PayPal 請求書を送付（本番 issue_paypal_link と同じ Invoicing フローを使用）
     result = await run_in_threadpool(
@@ -795,22 +799,10 @@ async def paypal_return(
         if not result.get("captured"):
             return _paypal_html("お支払いを確認できませんでした", "Payment could not be confirmed", status_code=409)
 
-        paid_at_value = paypal_paid_at(result.get("payment_date"))
-        await db.execute(
-            text(f"UPDATE invoices SET status='paid', paid_at={PAID_AT_SQL}, payment_fee=:fee, "
-                 "payment_method='paypal', updated_at=NOW() "
-                 "WHERE id=:id AND status IN ('issued','overdue')"),
-            {"id": invoice_id, "fee": result.get("fee"), "paid_at": paid_at_value},
-        )
-        # ADR-104: 紐づく受注を 支払い待ち→仕入れ中 へ自動遷移（awaiting_payment のみ）
-        await db.execute(
-            text(f"UPDATE orders SET status='sourcing', paid_at={PAID_AT_SQL}, updated_at=NOW() "
-                 "WHERE invoice_id=:iid AND status='awaiting_payment'"),
-            {"iid": invoice_id, "paid_at": paid_at_value},
-        )
-        await promote_lead_if_customer(
-            db, tenant_id, None, invoice_id=invoice_id,
-            actor_user_id=None, via="paypal_return",
+        await order_flow.mark_invoice_paid(
+            db, tenant_id, invoice_id, actor_user_id=None, via="paypal_return",
+            paid_at=paypal_paid_at(result.get("payment_date")),
+            payment_fee=result.get("fee"), payment_method="paypal",
         )
         await db.commit()
     except Exception as e:  # noqa: BLE001
@@ -948,22 +940,10 @@ async def _handle_invoice_paid(request: Request, db: AsyncSession, event: dict) 
             creds["environment"], creds["client_id"], creds["client_secret"], pp_invoice_id,
         )
         if result.get("paid"):
-            paid_at_value = paypal_paid_at(result.get("payment_date"))
-            await db.execute(
-                text(f"UPDATE invoices SET status='paid', paid_at={PAID_AT_SQL}, payment_fee=:fee, "
-                     "payment_method='paypal', updated_at=NOW() "
-                     "WHERE id=:id AND status IN ('issued','overdue')"),
-                {"id": invoice_id, "fee": result.get("fee"), "paid_at": paid_at_value},
-            )
-            # ADR-104: 紐づく受注を 支払い待ち→仕入れ中 へ自動遷移
-            await db.execute(
-                text(f"UPDATE orders SET status='sourcing', paid_at={PAID_AT_SQL}, updated_at=NOW() "
-                     "WHERE invoice_id=:iid AND status='awaiting_payment'"),
-                {"iid": invoice_id, "paid_at": paid_at_value},
-            )
-            await promote_lead_if_customer(
-                db, tenant_id, None, invoice_id=invoice_id,
-                actor_user_id=None, via="paypal_webhook",
+            await order_flow.mark_invoice_paid(
+                db, tenant_id, invoice_id, actor_user_id=None, via="paypal_webhook",
+                paid_at=paypal_paid_at(result.get("payment_date")),
+                payment_fee=result.get("fee"), payment_method="paypal",
             )
             await db.commit()
     except Exception as e:  # noqa: BLE001

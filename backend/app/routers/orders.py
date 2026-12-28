@@ -26,6 +26,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth import dependencies as auth_dependencies
 from app.auth.dependencies import (
     get_current_tenant,
     get_current_user,
@@ -47,6 +48,7 @@ from app.schemas.order import (
     OrderStatus,
     OrderUpdate,
 )
+from app.services import order_flow
 from app.services.audit import record_audit_log
 from app.services.customer_conversion import promote_lead_if_customer
 
@@ -652,3 +654,45 @@ async def delete_order(
     )
     await db.commit()
     await invalidate_dashboard_cache(tenant_id)
+
+
+@router.post("/orders/{order_id}/cancel", response_model=OrderResponse,
+             dependencies=[Depends(require_permission("orders.update"))])
+async def cancel_order(
+    order_id: int,
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+    current_user: User = Depends(get_current_user),
+):
+    """注文をキャンセルにして取り置きを戻す（D14〜D16・D45）。
+
+    支払い待ちの注文は請求書も取り消すため、invoices.void も要る（require_permission に2つ渡すと
+    どちらか1つで通るので、状態を読んだ後に確かめる）。入金済みの請求書はそのまま残す（返金は別の記録）。
+    """
+    try:
+        invoice, order = await order_flow.lock_for_cancel(db, order_id)
+        void_target = None
+        if order["status"] == order_flow.AWAITING_PAYMENT and invoice is not None and invoice["status"] != "voided":
+            permissions = await auth_dependencies.load_user_permissions(db, tenant_id, current_user.id)
+            if "invoices.void" not in permissions:
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="権限がありません: invoices.void")
+            void_target = invoice
+        await order_flow.cancel_order(
+            db, tenant_id, order_id, actor_user_id=current_user.id, audit=record_audit_log
+        )
+        if void_target is not None:
+            await order_flow.void_invoice_row(db, void_target["id"], void_target["invoice_number"], "注文のキャンセル")
+            await record_audit_log(
+                db=db, tenant_id=tenant_id, user_id=current_user.id, action="void",
+                table_name="invoices", record_id=void_target["id"], new_data={"status": "voided"},
+            )
+    except order_flow.OrderFlowError as exc:
+        raise exc.as_http() from exc
+    row = (await db.execute(
+        text(f"SELECT {_SELECT_COLS} FROM {tenant_table_ref(db, tenant_id, 'orders')} WHERE id = :id"),
+        {"id": order_id},
+    )).mappings().one()
+    await db.commit()
+    await reset_tenant_context(db, tenant_id)  # ADR-072
+    await invalidate_dashboard_cache(tenant_id)
+    return OrderResponse(**row)
