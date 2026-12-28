@@ -38,3 +38,26 @@
 ## 4. 未確認
 
 - 見積書・請求書を返信欄からどの形で送るか（PDF か、リンクか）。PO に聞く。本件の範囲外。
+
+## 5. 便3の調べ（2026-12-26・origin/main c20467db3）
+
+- PO の言葉: 「返信欄にリンクは入らず、カルテ上に表示された。」（画面写真つき。期限切れで送れない会話）。理由も画面に出す直しに「1」。
+
+| # | 事実 | 場所 |
+|---|---|---|
+| F13 | 送れるかは `can_send_at_all` と Discord の部屋の有無で決まる。会話を読み込む前も「送れない」と同じ値になる | `frontend/src/pages/inbox/useInboxState.ts:825-830` |
+| F14 | 返信欄に入れる関数は `true`・`false` だけを返す。入れなかった理由は呼んだ側に伝わらない | `frontend/src/pages/inbox/useInboxState.ts:852-859` |
+| F15 | 入れなかった時の知らせは、理由に関係なく1種類 | `frontend/src/pages/inbox/InboxKartePanel.tsx:392-400` |
+| F16 | 知らせの部品は、題の下に説明の行を足せる（見た目も用意済み）。出ている時間は決めなければ4秒 | `frontend/src/components/loading/Toast.tsx:6,20-22,43`、`frontend/src/loading-animations.css:312` |
+
+## 6. 便4の調べ（2026-12-28・origin/main 441ec6acd）
+
+- PO の言葉（画面写真つき）: 8秒の知らせは「登録リンクを発行の下に注意書きとして表示させてくれ」。「登録リンクのURLが左詰めになってワークギリギリから書かれているのでカードの左右に余白を作ってほしい」。
+
+| # | 事実 | 場所 |
+|---|---|---|
+| F17 | リンクの枠の余白は `var(--spacing-2)`、文字は `var(--font-size-xs)` と書かれている。どちらも `frontend/src` のどこにも定義が無く、効いていない（余白 0） | `frontend/src/pages/inbox/InboxKartePanel.tsx:474`、定義の一覧 `frontend/src/tokens.css:14,75-77` |
+| F18 | メニューの各行の文字は左右 `var(--space-3)`（12px）内側から始まる。「コピー」も同じ決まりが当たる | `frontend/src/pages/inbox/InboxPage.css:1444-1457` |
+| F19 | 消えずに残る注意の枠は共通部品 `Callout` にある。色・余白・文字は全部トークン | `frontend/src/components/Callout.tsx`、`frontend/src/components/Callout.css` |
+| F20 | 会話を切り替えると、この帯は作り直される。前の人の注意書きは残らない | `frontend/src/pages/inbox/InboxKartePanel.tsx:260` |
+| F21 | 定義の無い変数を使う所は、このほかにも 126 か所ある（`fallback` の無い `var()` を数えた。コメントの中や、動きの中で定義する物を含む可能性があり未精査） | 2026-12-28 に grep で数えた |

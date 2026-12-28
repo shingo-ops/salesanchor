@@ -12,8 +12,8 @@
 }
 
 .supplier-rules-header-title {
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-semibold);
+  font-size: var(--font-lg);
+  font-weight: var(--font-weight-semi);
   color: var(--text-primary);
   margin: 0;
 }
@@ -29,11 +29,11 @@
 .supplier-rules-source {
   overflow-y: auto;
   padding: var(--space-4);
-  background: var(--surface-secondary);
+  background: var(--bg-subtle);
   border-radius: var(--radius-md);
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--border);
   font-family: var(--font-mono);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-sm);
   white-space: pre-wrap;
   word-break: break-all;
   color: var(--text-primary);
@@ -42,13 +42,13 @@
 .supplier-rules-source-empty {
   color: var(--text-secondary);
   font-family: inherit;
-  font-size: var(--font-size-sm);
+  font-size: var(--font-sm);
 }
 
 .supplier-rules-source-pre {
   margin: 0;
   font-family: var(--font-mono);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-sm);
   white-space: pre-wrap;
   word-break: break-all;
   color: var(--text-primary);
@@ -71,6 +71,6 @@
 }
 
 .supplier-rules-saved-msg {
-  color: var(--color-success-600);
-  font-size: var(--font-size-sm);
+  color: var(--success-text);
+  font-size: var(--font-sm);
 }

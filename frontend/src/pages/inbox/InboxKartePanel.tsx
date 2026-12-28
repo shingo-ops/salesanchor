@@ -9,6 +9,7 @@ import type { LeadDetail, KarteTabKey, SalesFormSelectionState, ConvertAssigneeO
 import { KARTE_SECTIONS, getKarteLayout, resolveKarteTab, type KarteFieldKey, type KarteSectionKey } from "./karteLayout";
 import { SalesFormMultiSelect } from "./SalesFormMultiSelect";
 import { Button } from "../../components/Button";
+import { Callout } from "../../components/Callout";
 import { SelectControl } from "../../components/Select";
 import { TextareaControl } from "../../components/Textarea";
 import { TextFieldControl } from "../../components/TextField";
@@ -17,7 +18,7 @@ import { LoadingBlock } from "../../components/loading";
 import MergeLeadModal from "../../components/MergeLeadModal";
 import { usePermissions } from "../../hooks/usePermissions";
 import { toast } from "../../components/loading/Toast";
-import type { RegistrationLinkType } from "./registrationLinkMessage";
+import type { RegistrationLinkInsertResult, RegistrationLinkType } from "./registrationLinkMessage";
 
 interface CardForm {
   nickname?: string | null;
@@ -81,7 +82,7 @@ interface Props {
   handleConfirmConvert: (assignedToUserId: number) => void;
   // ADR-1049: リード統合の後始末（useInboxState が持つ）
   handleLeadMerged: (loserId: number, masterId: number) => void;
-  insertRegistrationLink: (leadId: number, type: RegistrationLinkType, url: string) => boolean;
+  insertRegistrationLink: (leadId: number, type: RegistrationLinkType, url: string) => RegistrationLinkInsertResult;
 }
 
 // ---------------------------------------------------------------------------
@@ -357,11 +358,13 @@ export function ActionBar({
   onCreateInvoice: () => void;
   canMerge: boolean;
   onMerge: () => void;
-  onInsertLink: (leadId: number, type: RegistrationLinkType, url: string) => boolean;
+  onInsertLink: (leadId: number, type: RegistrationLinkType, url: string) => RegistrationLinkInsertResult;
 }) {
   const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
   const [regLink, setRegLink] = useState<string | null>(null);
+  // 送れない会話なのでリンクだけを出した。注意書きはリンクと一緒に残す（design.md §13）
+  const [linkBlocked, setLinkBlocked] = useState(false);
   const [regLinkLoading, setRegLinkLoading] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
 
@@ -386,17 +389,24 @@ export function ActionBar({
   const generateLink = async (type: RegistrationLinkType) => {
     setRegLinkLoading(true);
     setRegLink(null);
+    setLinkBlocked(false);
     try {
       const res = await api.post("/registration-tokens", { lead_id: leadId, type }) as { registration_url: string };
       if (!mountedRef.current) return;
-      if (onInsertLink(leadId, type, res.registration_url)) {
+      const result = onInsertLink(leadId, type, res.registration_url);
+      if (result === "inserted") {
         setMenuOpen(false);
         toast.success(t("registration.linkInserted"));
       } else {
         // 返信欄に入れられない時は、リンクとコピーを出す。待つ間にメニューが閉じていても見えるように開く
         setRegLink(res.registration_url);
         setMenuOpen(true);
-        toast.info(t("registration.linkReady"));
+        if (result === "cannot_send") {
+          // 理由が無いと故障に見える。消える知らせでなく、押した場所の下に残す（design.md §13）
+          setLinkBlocked(true);
+        } else {
+          toast.info(t("registration.linkReady"));
+        }
       }
     } catch {
       if (mountedRef.current) toast.error(t("registration.linkCreateFailed"));
@@ -465,8 +475,13 @@ export function ActionBar({
             </>
           )}
           {regLink && (
-            <div className="karte-overflow-link" style={{ padding: "var(--spacing-2)", wordBreak: "break-all", fontSize: "var(--font-size-xs)" }}>
-              <a href={regLink} target="_blank" rel="noopener noreferrer">{regLink}</a>
+            <div className="karte-overflow-link">
+              {linkBlocked && (
+                <div className="karte-overflow-link__note">
+                  <Callout variant="warning" title={t("registration.linkNotInserted")} />
+                </div>
+              )}
+              <a className="karte-overflow-link__url" href={regLink} target="_blank" rel="noopener noreferrer">{regLink}</a>
               <Button variant="secondary" size="sm"
                 type="button"
 

@@ -9,8 +9,12 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import i18n from "../i18n";
 import { Modal } from "./Modal";
+import { __resetBodyScrollLockForTest } from "../hooks/useBodyScrollLock";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  __resetBodyScrollLockForTest();
+});
 
 // ✕ の読み上げ名は辞書の common.close 由来（design.md 4-1）。日本語リテラルを書かずに辞書から取る。
 const closeLabel = i18n.t("common.close");
@@ -160,5 +164,72 @@ describe("Modal", () => {
     rerender(<Wrapper open={true} />);
     rerender(<Wrapper open={false} />);
     expect(document.activeElement).toBe(outer);
+  });
+
+  it("M14: locks document.body scroll while open and restores it on close", () => {
+    document.body.style.overflow = "";
+    const { rerender } = render(
+      <Modal open={false} onClose={() => undefined} title="T">
+        x
+      </Modal>,
+    );
+    expect(document.body.style.overflow).toBe("");
+
+    rerender(
+      <Modal open onClose={() => undefined} title="T">
+        x
+      </Modal>,
+    );
+    expect(document.body.style.overflow).toBe("hidden");
+
+    rerender(
+      <Modal open={false} onClose={() => undefined} title="T">
+        x
+      </Modal>,
+    );
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  it("M15: two open Modals share one lock — closing only one keeps the body locked", () => {
+    document.body.style.overflow = "";
+    const resultA = render(
+      <Modal open={false} onClose={() => undefined} title="T">
+        x
+      </Modal>,
+    );
+    resultA.rerender(
+      <Modal open onClose={() => undefined} title="T">
+        x
+      </Modal>,
+    );
+
+    const resultB = render(
+      <Modal open={false} onClose={() => undefined} title="T">
+        x
+      </Modal>,
+    );
+    resultB.rerender(
+      <Modal open onClose={() => undefined} title="T">
+        x
+      </Modal>,
+    );
+
+    expect(document.body.style.overflow).toBe("hidden");
+
+    // 片方だけ閉じてもロックは解けない（参照カウント）
+    resultA.rerender(
+      <Modal open={false} onClose={() => undefined} title="T">
+        x
+      </Modal>,
+    );
+    expect(document.body.style.overflow).toBe("hidden");
+
+    // 2つとも閉じて初めて戻る
+    resultB.rerender(
+      <Modal open={false} onClose={() => undefined} title="T">
+        x
+      </Modal>,
+    );
+    expect(document.body.style.overflow).toBe("");
   });
 });

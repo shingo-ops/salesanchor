@@ -12,12 +12,13 @@
  * 参照: docs/handoff/mobile-responsive/design.md §B-2
  */
 
-import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, act, waitFor, cleanup } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import type { ReactNode } from "react";
 import MobileShell from "./MobileShell";
 import { useHideMobileTabbar } from "../hooks/useMobileTabbarHidden";
+import { __resetBodyScrollLockForTest } from "../hooks/useBodyScrollLock";
 
 const outletState = vi.hoisted(() => ({ child: null as ReactNode }));
 
@@ -157,7 +158,12 @@ describe("MobileShell", () => {
   });
 
   afterEach(() => {
+    // 同じ hook の中で cleanup → reset の順に呼ぶ（Modal.test.tsx / Sheet.test.tsx と同じ形）。
+    // hook 同士の前後は vitest の既定（sequence.hooks: "parallel"）では保証されないため、
+    // RTL の自動 cleanup との順番に寄りかからない。
+    cleanup();
     outletState.child = null;
+    __resetBodyScrollLockForTest();
   });
 
   describe("tabbar hidden (card-a2 §13)", () => {
@@ -248,6 +254,17 @@ describe("MobileShell", () => {
       expect(backdrop).toBeTruthy();
       fireEvent.click(backdrop!);
       expect(container.querySelector(".mobile-more-sheet--open")).toBeNull();
+    });
+
+    it("locks document.body scroll while open and restores it on close (design.md §2-7)", () => {
+      const { container } = renderMobileShell();
+      expect(document.body.style.overflow).toBe("");
+
+      fireEvent.click(screen.getByRole("button", { name: "nav.menu" }));
+      expect(document.body.style.overflow).toBe("hidden");
+
+      fireEvent.click(container.querySelector(".mobile-more-backdrop")!);
+      expect(document.body.style.overflow).toBe("");
     });
   });
 

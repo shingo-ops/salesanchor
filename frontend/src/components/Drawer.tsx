@@ -15,6 +15,7 @@
  * - a11y: role="dialog" / aria-modal / aria-labelledby
  * - ReactDOM.createPortal で document.body にマウント
  * - z-index: --z-drawer (301) — Modal の overlay は --z-modal (400) で前面
+ * - 開いている間、背面（document.body）のスクロールを止める（useBodyScrollLock）
  */
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -23,6 +24,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "./Button";
 import { X, ArrowTopRight, ArrowLeft } from "../constants/icons-base";
 import { useFocusTrap, useInertWhenClosed, getFirstFocusable } from "../hooks/useFocusTrap";
+import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
 import "./Drawer.css";
 
 interface DrawerBaseProps {
@@ -114,6 +116,8 @@ export function Drawer({
   useFocusTrap(open, panelRef);
   /* 閉じている間だけ中身を無効化する（宿題 D5。docs/handoff/drawer-inert-when-closed/design.md 4-3） */
   useInertWhenClosed(open, panelRef, portalTarget);
+  /* 開いている間、背面のスクロールを止める（frontend/src/hooks/useBodyScrollLock.ts） */
+  useBodyScrollLock(open);
 
   if (!portalTarget) return null;
 

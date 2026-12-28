@@ -42,7 +42,6 @@ vi.mock("./useInboxState", () => ({
     platformFilter: "all",
     excludeConfirm: null,
     showKartePanel: false,
-    showProfileModal: false,
     avatarErrors: {},
   }),
 }));
@@ -51,7 +50,6 @@ vi.mock("./InboxConversationListMobile", () => ({ InboxConversationListMobile: (
 vi.mock("./InboxMessageThread", () => ({ InboxMessageThread: () => null }));
 vi.mock("./InboxKartePanel", () => ({ InboxKartePanel: () => null }));
 vi.mock("./InboxSettingsModal", () => ({ InboxSettingsModal: () => null }));
-vi.mock("./InboxProfileModal", () => ({ InboxProfileModal: () => null }));
 
 import InboxPage from "./InboxPage";
 

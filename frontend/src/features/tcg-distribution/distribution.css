@@ -43,7 +43,7 @@
 }
 
 .dist-preview-exclusion-item {
-  background: var(--bg-page);
+  background: var(--bg-primary);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: 2px var(--space-2);
@@ -124,7 +124,7 @@
 }
 
 .dist-badge--inactive {
-  background: var(--bg-page);
+  background: var(--bg-primary);
   color: var(--text-secondary);
   border: 1px solid var(--border);
 }

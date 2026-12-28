@@ -162,6 +162,72 @@ test.describe("Karte Visual Gate -- ADR-108/110", () => {
     expect(sendCount).toBe(0);
   });
 
+  test("[karte-link] Tells why the link is not in the reply box when the conversation cannot be sent to", async ({ page }) => {
+    const leadId = leadShinkiNoDeal.id as number;
+    const registrationUrl = "https://app.salesanchor.jp/register/e2e-token";
+    let sendCount = 0;
+    page.on("request", (req) => {
+      if (req.method() === "POST" && new URL(req.url()).pathname === `/api/v1/leads/${leadId}/messages`) {
+        sendCount += 1;
+      }
+    });
+
+    await renderKarte(page, leadShinkiNoDeal, leadStatsEmpty, {
+      [`GET /leads/${leadId}/messages`]: {
+        messages: [],
+        lead: {
+          id: leadId,
+          lead_code: leadShinkiNoDeal.lead_code,
+          customer_name: leadShinkiNoDeal.customer_name,
+          platform: "messenger",
+        },
+        messaging_window: {
+          last_inbound_at: null,
+          expires_at: null,
+          can_send_response: false,
+          requires_human_agent_tag: false,
+          can_send_at_all: false,
+        },
+      },
+      "POST /registration-tokens": { registration_url: registrationUrl },
+    });
+
+    await page.locator('[data-testid="karte-action-overflow"]').click();
+    await page.getByRole("menuitem").first().click();
+
+    await expect(page.locator(".sa-toast")).toHaveCount(0);
+    const menu = page.locator(".karte-overflow-menu");
+    const note = menu.getByRole("alert");
+    // eslint-disable-next-line local/no-japanese-literal -- asserting i18n output
+    await expect(note).toHaveText("この会話には今は送れないため、返信欄には入れていません。");
+
+    const linkBox = page.locator(".karte-overflow-link");
+    await expect(linkBox.getByRole("link", { name: registrationUrl })).toBeVisible();
+    await expect(linkBox.getByRole("button")).toBeVisible();
+    // The note sits between the menu item and the link, and the link text keeps 12px on both sides.
+    const box = await menu.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el.querySelector(".karte-overflow-link a") as Element);
+      const text = range.getBoundingClientRect();
+      const frame = el.getBoundingClientRect();
+      const item = (el.querySelector(".karte-overflow-item") as Element).getBoundingClientRect();
+      const alert = (el.querySelector("[role=alert]") as Element).getBoundingClientRect();
+      return {
+        left: text.left - frame.left,
+        right: frame.right - text.right,
+        itemToNote: alert.top - item.bottom,
+        noteToLink: text.top - alert.bottom,
+      };
+    });
+    expect(box.left).toBeGreaterThanOrEqual(12);
+    expect(box.right).toBeGreaterThanOrEqual(12);
+    expect(box.itemToNote).toBeGreaterThanOrEqual(0);
+    expect(box.noteToLink).toBeGreaterThanOrEqual(0);
+    await expect(page.locator(".inbox-textarea")).toHaveValue("");
+    await page.waitForLoadState("networkidle");
+    expect(sendCount).toBe(0);
+  });
+
   test.describe("Tab structure (all stages)", () => {
 
     test("[ADR-1089-1] Lead shows tabs deal / contact", async ({ page }) => {

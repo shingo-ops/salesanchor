@@ -1,0 +1,49 @@
+{
+  "src/components/ColorSwatchPicker.test.tsx": {
+    "--event-color-c1": 1
+  },
+  "src/components/DesktopShell.stories.tsx": {
+    "--sidebar-item-bg-active": 1,
+    "--sidebar-item-bg-hover": 1,
+    "--sidebar-item-color": 1,
+    "--sidebar-item-color-active": 1
+  },
+  "src/components/Drawer.stories.tsx": {
+    "--bg-canvas": 4
+  },
+  "src/components/EditorPage.stories.tsx": {
+    "--bg-canvas": 1
+  },
+  "src/components/MobileShell.stories.tsx": {
+    "--bg-accent": 1,
+    "--font-medium": 1,
+    "--sidebar-item-bg-active": 1,
+    "--sidebar-item-color": 1,
+    "--sidebar-item-color-active": 1
+  },
+  "src/components/NavDropdown.stories.tsx": {
+    "--bg-sidebar": 1
+  },
+  "src/components/NavItemList.stories.tsx": {
+    "--bg-sidebar": 1
+  },
+  "src/components/Sheet.stories.tsx": {
+    "--bg-canvas": 3
+  },
+  "src/features/tcg-distribution/distribution.css": {
+    "--z-dialog": 1
+  },
+  "src/pages/dashboard/DashboardPage.css": {
+    "--dashboard-stat-min-w": 1
+  },
+  "src/pages/inbox/InboxPage.css": {
+    "--color-warning-subtle": 1,
+    "--color-warning-text": 1
+  },
+  "src/pages/invoice-detail/InvoiceDetailPage.tsx": {
+    "--danger-border": 1
+  },
+  "src/pages/super-admin/ExtractionPromptConfigTab.tsx": {
+    "--text-success": 1
+  }
+}

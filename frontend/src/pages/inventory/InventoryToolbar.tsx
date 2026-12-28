@@ -14,7 +14,6 @@ import { Button } from "../../components/Button";
 import { SelectControl } from "../../components/Select";
 import { TextFieldControl } from "../../components/TextField";
 import { MultiSelect, type MultiSelectOption } from "../../components/MultiSelect";
-import { SingleSelectMenu } from "../../components/SingleSelectMenu";
 import { RadioControl } from "../../components/RadioControl";
 import { ChevronRight } from "../../constants/icons";
 import { ICON } from "../../constants/iconSizes";
@@ -104,6 +103,7 @@ interface Props {
   selectedSupplierIds: string[];
   onSupplierChange: (next: string[]) => void;
   customConditions?: { id: string; name: string }[];
+  activeCustomConditionId?: string;
   onCustomConditionChange?: (id: string) => void;
   conditionFacet: string[];
   showConditions: Set<string>;
@@ -168,13 +168,21 @@ export default function InventoryToolbar(p: Props) {
       options={buildSortOptions(t)}
     />
   );
+  const customConditionOptions = (p.customConditions ?? []).map((condition) => ({ value: condition.id, label: condition.name }));
   const customConditions = (
-    <SingleSelectMenu
-      testId="inventory-custom-condition"
-      label={t("inventory.customConditions.select")}
-      emptyLabel={t("inventory.customConditions.empty")}
-      options={(p.customConditions ?? []).map((condition) => ({ value: condition.id, label: condition.name }))}
-      onSelect={(id) => p.onCustomConditionChange?.(id)}
+    <SelectControl
+      size="sm"
+      className="field-h-md"
+      data-testid="inventory-custom-condition"
+      aria-label={t("inventory.customConditions.select")}
+      placeholder={t("inventory.customConditions.select")}
+      value={p.activeCustomConditionId ?? ""}
+      onChange={(e) => p.onCustomConditionChange?.(e.target.value)}
+      options={
+        customConditionOptions.length > 0
+          ? customConditionOptions
+          : [{ value: "__none", label: t("inventory.customConditions.empty"), disabled: true }]
+      }
     />
   );
 
@@ -282,6 +290,7 @@ export default function InventoryToolbar(p: Props) {
       bottomLeft={
         <>
           {sortMenu}
+          {customConditions}
           <MultiSelect
             testId="inventory-condition-filter"
             label={t("inventory.conditionFilter.label")}
@@ -302,7 +311,6 @@ export default function InventoryToolbar(p: Props) {
             allLabel={t("inventory.supplierFilter.all")}
             countLabel={(n) => t("inventory.supplierFilter.count", { count: n })}
           />
-          {customConditions}
         </>
       }
       bottomRight={

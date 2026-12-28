@@ -22,6 +22,7 @@ import { SelectControl } from "../../components/Select";
 import { TextareaControl } from "../../components/Textarea";
 import { usePermissions } from "../../hooks/usePermissions";
 import { useIsMobile } from "../../hooks/useIsMobile";
+import { useBodyScrollLock } from "../../hooks/useBodyScrollLock";
 import { DISCORD_CONFIG_PERMISSION, getDiscordSendErrorGuide } from "./discordSendError";
 import { toast } from "../../components/loading/Toast";
 import { InboxThreadHeaderMobile } from "./InboxThreadHeaderMobile";
@@ -224,6 +225,10 @@ export function InboxMessageThread({
     onOutboundConfirmOpenChange(outboundConfirmOpen);
     return () => onOutboundConfirmOpenChange(false);
   }, [outboundConfirmOpen, onOutboundConfirmOpenChange]);
+  // 送信下訳プレビュー・送信ガード確認・画像ライトボックスの3つは、全画面を覆う点が共通
+  // なので背面スクロール固定も1回でまとめて呼ぶ（frontend/src/hooks/useBodyScrollLock.ts。
+  // 参照カウントなので useInboxState 側のカルテパネルと同時に開いても片方だけでは解けない）
+  useBodyScrollLock(outboundConfirmOpen || lightboxUrl !== null);
 
   // Discord リアクション（ハートのみ）。タッチ端末は吹き出し長押しでハートを表示する
   const { revealedId, hide: hideRevealedHeart, bind: bindLongPress } = useLongPressReveal();

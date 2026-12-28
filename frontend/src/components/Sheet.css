@@ -21,10 +21,12 @@
   inset: 0;
   background: var(--overlay-bg);
   z-index: var(--z-backdrop);
-  /* 暗幕はタップで閉じるだけで、なぞる操作を受け付ける必要が無い。
-     指でなぞっても背面や自分自身がスクロールしないようにする */
-  touch-action: none;
-  overscroll-behavior: contain;
+  /* 1本指でなぞる操作だけを止める（暗幕はタップで閉じるだけで、パンを受け付ける必要が無い）。
+     `none` にすると2本指の拡大まで禁止してしまうため、拡大だけは残す `pinch-zoom` にする
+     （docs/handoff/modal-drawer-scroll-lock/design.md §2-3・§2-4）。
+     overscroll-behavior は書かない: この要素は overflow 指定を持たずスクロールコンテナ
+     ではないため効かない（§2-6）。 */
+  touch-action: pinch-zoom;
 }
 
 /* ----------------------------------------------------------------
@@ -64,7 +66,7 @@
   justify-content: space-between;
   gap: var(--space-3);
   padding: var(--space-4) var(--space-4) var(--space-3);
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
 
@@ -100,6 +102,6 @@
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
   padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
-  border-top: 1px solid var(--border-subtle);
+  border-top: 1px solid var(--border);
   flex-shrink: 0;
 }

@@ -47,7 +47,7 @@
   align-items: center;
   gap: var(--space-3);
   min-height: var(--field-h-md);
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border);
 }
 
 .inventory-settings__row-name {

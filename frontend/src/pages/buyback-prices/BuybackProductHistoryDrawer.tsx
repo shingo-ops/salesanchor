@@ -277,7 +277,7 @@ export function BuybackProductHistoryDrawer({
                       undefined,
                     ]}
                     contentStyle={{
-                      background: "var(--bg-card)",
+                      background: "var(--bg-surface)",
                       border: "1px solid var(--border)",
                       borderRadius: "var(--radius-sm)",
                       fontSize: "12px",

@@ -4,12 +4,16 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import { Drawer } from "./Drawer";
+import { __resetBodyScrollLockForTest } from "../hooks/useBodyScrollLock";
 
 // CSS はテスト環境で空に差し替わるため、ファイルを直接読む
 const drawerCss = readFileSync(resolve(process.cwd(), "src/components/Drawer.css"), "utf8");
 const tokensCss = readFileSync(resolve(process.cwd(), "src/tokens.css"), "utf8");
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  __resetBodyScrollLockForTest();
+});
 
 const panel = () => screen.getByTestId("supplier-drawer");
 
@@ -109,5 +113,74 @@ describe("Drawer onEscape (design.md 4-4)", () => {
     fireEvent.click(screen.getByTestId("drawer-close"));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onEscape).not.toHaveBeenCalled();
+  });
+});
+
+describe("Drawer body scroll lock (design.md §2-2)", () => {
+  it("locks document.body scroll while open and restores it on close", () => {
+    document.body.style.overflow = "";
+    const { rerender } = render(
+      <Drawer open={false} onClose={() => undefined} title="T">
+        x
+      </Drawer>,
+    );
+    expect(document.body.style.overflow).toBe("");
+
+    rerender(
+      <Drawer open onClose={() => undefined} title="T">
+        x
+      </Drawer>,
+    );
+    expect(document.body.style.overflow).toBe("hidden");
+
+    rerender(
+      <Drawer open={false} onClose={() => undefined} title="T">
+        x
+      </Drawer>,
+    );
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  it("two open Drawers share one lock — closing only one keeps the body locked", () => {
+    document.body.style.overflow = "";
+    const resultA = render(
+      <Drawer open={false} onClose={() => undefined} title="T">
+        x
+      </Drawer>,
+    );
+    resultA.rerender(
+      <Drawer open onClose={() => undefined} title="T">
+        x
+      </Drawer>,
+    );
+
+    const resultB = render(
+      <Drawer open={false} onClose={() => undefined} title="T">
+        x
+      </Drawer>,
+    );
+    resultB.rerender(
+      <Drawer open onClose={() => undefined} title="T">
+        x
+      </Drawer>,
+    );
+
+    expect(document.body.style.overflow).toBe("hidden");
+
+    // 片方だけ閉じてもロックは解けない（参照カウント）
+    resultA.rerender(
+      <Drawer open={false} onClose={() => undefined} title="T">
+        x
+      </Drawer>,
+    );
+    expect(document.body.style.overflow).toBe("hidden");
+
+    // 2つとも閉じて初めて戻る
+    resultB.rerender(
+      <Drawer open={false} onClose={() => undefined} title="T">
+        x
+      </Drawer>,
+    );
+    expect(document.body.style.overflow).toBe("");
   });
 });

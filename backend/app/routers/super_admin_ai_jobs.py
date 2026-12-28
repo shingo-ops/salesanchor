@@ -281,10 +281,11 @@ async def _load_tenant_access(db: AsyncSession) -> _TenantAccess:
 
 
 class _ChatgptAccounts(NamedTuple):
-    """容器の GET /accounts。登録がある会社と、印がほかの会社と重なる会社。"""
+    """容器の GET /accounts。登録がある会社と、印がほかの会社と重なる会社と、会社ごとの (ready, 更新日時)。"""
 
     registered: frozenset[int]
     duplicated: frozenset[int]
+    logins: dict[int, tuple[bool, datetime | None]]
 
 
 async def _chatgpt_accounts() -> _ChatgptAccounts | None:
@@ -297,12 +298,17 @@ async def _chatgpt_accounts() -> _ChatgptAccounts | None:
     if status_code != 200 or not isinstance(accounts, list):
         return None
     marks: dict[int, str] = {}
+    logins: dict[int, tuple[bool, datetime | None]] = {}
     for item in accounts:
         if isinstance(item, dict) and isinstance(item.get("tenant_id"), int):
             mark = item.get("account_mark")
             marks[item["tenant_id"]] = mark if isinstance(mark, str) else ""
+            ready = item.get("ready") is True
+            refreshed = _parse_refreshed(item.get("last_refresh")) if ready else None
+            logins[item["tenant_id"]] = (ready, refreshed)
     used = Counter(m for m in marks.values() if m)
-    return _ChatgptAccounts(frozenset(marks), frozenset(t for t, m in marks.items() if m and used[m] > 1))
+    duplicated = frozenset(t for t, m in marks.items() if m and used[m] > 1)
+    return _ChatgptAccounts(frozenset(marks), duplicated, logins)
 
 
 def _account(
@@ -342,7 +348,11 @@ async def _tenant_out(
     login_reason: str | None = None
     refreshed_at: datetime | None = None
     if provider == "codex":
-        ready, refreshed_at = await _container_state(provider, seen)
+        # 自社のログインを登録した会社は自社の値（/health は全社共通のログインの値なので使わない）
+        if chatgpt is not None and row.tenant_id in chatgpt.registered:
+            ready, refreshed_at = chatgpt.logins[row.tenant_id]
+        else:
+            ready, refreshed_at = await _container_state(provider, seen)
         login_ok, login_reason = _login_state(provider, stats["newest_error_code"], gemini_key_present, ready)
     models = list(dict.fromkeys((j.provider, j.model) for j in row.jobs))
     return AiTenantTranslationOut(

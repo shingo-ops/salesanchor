@@ -9,7 +9,6 @@
  *   InboxMessageThread          — 中央パネル（メッセージスレッド + 送信エリア）
  *   InboxKartePanel             — 右パネル（商談カルテ）
  *   InboxSettingsModal          — 受信箱設定モーダル
- *   InboxProfileModal           — プロフィールモーダル
  */
 
 import "./InboxPage.css";
@@ -33,7 +32,6 @@ import { InboxConversationListMobile } from "./InboxConversationListMobile";
 import { InboxMessageThread } from "./InboxMessageThread";
 import { InboxKartePanel } from "./InboxKartePanel";
 import { InboxSettingsModal } from "./InboxSettingsModal";
-import { InboxProfileModal } from "./InboxProfileModal";
 import { Button } from "../../components/Button";
 import { usePermissions } from "../../hooks/usePermissions";
 import { LeadCreateModal } from "../leads/LeadCreateModal";
@@ -45,8 +43,6 @@ export default function InboxPage() {
     inboxSettings, showSettings, setShowSettings, updateInboxSetting,
     selectedLeadId, leadDetail, cardForm, cardSaveStatus, cardSaveError,
     showKartePanel, openKartePanel, closeKartePanel,
-    showProfileModal, setShowProfileModal,
-    profileModalTab, setProfileModalTab, profileModalRef,
     handleCardFieldChange, handleCardFieldBlur,
     handleConvertLead, handleCreateInvoice,
     showConvertModal, convertAssigneeOptions, convertAssigneeLoading, convertAssigneeError,
@@ -384,25 +380,6 @@ export default function InboxPage() {
           inboxSettings={inboxSettings}
           updateInboxSetting={updateInboxSetting}
           onClose={() => setShowSettings(false)}
-        />
-      )}
-
-      {/* プロフィールモーダル */}
-      {showProfileModal && leadDetail && (
-        <InboxProfileModal
-          leadDetail={leadDetail}
-          cardForm={cardForm}
-          cardSaveStatus={cardSaveStatus}
-          cardSaveError={cardSaveError}
-          profileModalTab={profileModalTab}
-          setProfileModalTab={setProfileModalTab}
-          profileModalRef={profileModalRef}
-          selectedConversation={selectedConversation}
-          avatarErrors={avatarErrors}
-          handleAvatarError={handleAvatarError}
-          handleCardFieldChange={handleCardFieldChange}
-          handleCardFieldBlur={handleCardFieldBlur}
-          onClose={() => setShowProfileModal(false)}
         />
       )}
     </>
