@@ -682,7 +682,6 @@ async def test_api_register_read_test_delete(api, env, monkeypatch, caplog):
         uses = body.pop("uses")
         assert [(u["use_key"], u["changeable"], u["account"]) for u in uses] == [
             ("translation", True, "shared"),
-            ("line_extraction", False, "shared"),
         ]
         assert body == {
             "translation": {"provider": "gemini", "model": _MODEL},

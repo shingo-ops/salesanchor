@@ -75,7 +75,7 @@ async function show() {
   return view;
 }
 
-const card = () => screen.getByText("aiAccounts.chatgptTitle").closest("section") as HTMLElement;
+const card = () => screen.getByRole("region", { name: "aiAccounts.chatgptTitle" });
 const button = (name: string) => within(card()).queryByRole("button", { name });
 const press = async (name: string) => {
   fireEvent.click(within(card()).getByRole("button", { name }));
