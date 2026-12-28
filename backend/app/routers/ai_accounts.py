@@ -387,11 +387,12 @@ async def put_ai_use(
     choice = next((c for c in use.choices if (c.provider, c.model) == wanted), None)
     if choice is None:
         raise _error(422, "choice_mismatch")
-    if choice.reason is not None:
-        raise _error(409, choice.reason)
     done = Response(status_code=204, headers=dict(_NO_STORE))
+    # 今と同じ物は、選べない状態でも断らない（何も書かないため）
     if wanted == (use.provider, use.model):
         return done
+    if choice.reason is not None:
+        raise _error(409, choice.reason)
 
     job_key = _TRANSLATION_JOB_KEY if use_key == "translation" else SECRETARY_JOB_KEY
     try:

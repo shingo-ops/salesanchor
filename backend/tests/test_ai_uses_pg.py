@@ -210,7 +210,7 @@ async def test_codex_reasons(world):
     await _feature(env, 1, "codex_subscription", False)
     uses = await _uses(api)
     assert _reasons(uses["translation"])[("codex", "gpt-5.6-terra")] == "codex_not_allowed"
-    assert {r for (p, _), r in _reasons(uses["secretary"]).items() if p == "codex"} <= {"codex_not_allowed", None}
+    assert {r for (p, _), r in _reasons(uses["secretary"]).items() if p == "codex"} == {"codex_not_allowed"}
 
 
 async def test_gemini_is_hidden_when_a_global_job_is_not_gemini(world):
@@ -295,6 +295,7 @@ async def test_admin_switches_translation(world):
 async def test_admin_switches_only_own_secretary(world):
     """B1 と、会社4の担当が変わらないこと。本文に会社の番号を足しても使わない。"""
     api, env, _, _ = world
+    translation_before = {job: await _company(env, 1, job) for job in _JOBS}
     response = await _put(api, "secretary", "claude", "sonnet", tenant_id=4)
     assert response.status_code == 204, response.text
     s1 = await env.session(1)
@@ -312,7 +313,7 @@ async def test_admin_switches_only_own_secretary(world):
     uses = await _uses(api)
     assert (uses["secretary"]["uses_default"], uses["secretary"]["account"]) == (False, "shared")
     # 翻訳の行は書かない
-    assert await _company(env, 1, "translation_inbound") is None or uses["translation"]["uses_default"] is False
+    assert {job: await _company(env, 1, job) for job in _JOBS} == translation_before
 
 
 async def test_non_admin_is_forbidden(world):
@@ -366,6 +367,24 @@ async def test_same_as_now_writes_nothing(world):
     provider, model = await _global(env, "translation_inbound")
     assert (await _put(api, "translation", provider, model)).status_code == 204
     assert await _snapshot(env) == before
+
+
+@pytest.mark.parametrize("current", [("codex", "gpt-5.6-terra"), ("claude", "sonnet")])
+async def test_same_as_now_is_accepted_even_when_not_selectable(world, current):
+    api, env, _, claude = world
+    if current[0] == "codex":
+        await _feature(env, 1, "codex_subscription", False)
+    else:
+        await _set_company(env, 1, "secretary_intent", *current)
+        claude.ready = False
+    before = await _snapshot(env)
+    response = await _put(api, "secretary", *current)
+    assert response.status_code == 204, response.text
+    assert await _snapshot(env) == before
+    if current[0] == "codex":
+        response = await _put(api, "secretary", "codex", "gpt-6-luna")
+        assert (response.status_code, response.json()) == (409, {"detail": {"code": "codex_not_allowed"}})
+        assert await _snapshot(env) == before
 
 
 # ---- 担当の読み書き（B5・B6・関数の守り） -----------------------------------------
