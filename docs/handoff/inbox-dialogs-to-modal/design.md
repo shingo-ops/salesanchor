@@ -140,7 +140,9 @@ Modal は自前で `useBodyScrollLock(open)` を持つ（`frontend/src/component
   **直す場合は「何をどう直したか」を記録に残す**（テストを通すために意味を弱めない）
 - 足す守り手: 送信ガードが Modal 経由であること＝`role="dialog"` と `aria-modal="true"` を持ち、
   **Esc で閉じる**こと（今は閉じないので、寄せ替えの実証になる）
-- 足す守り手: 暗幕をクリックしても閉じないこと（`dismissOnOverlay={false}` の実証。送信事故の防止）
+- 足す守り手: 暗幕をクリックしても閉じないこと（`dismissOnOverlay={false}` の**仕様の固定**。送信事故の防止）。
+  これは「直ったことの実証」ではない＝寄せ替え前の手書きの暗幕にも閉じる仕掛けは無かったので、
+  旧コードでも緑になる。将来 `dismissOnOverlay` を既定（true）に戻したときに赤くするための守り手
 - 受信箱配下の単体テストを全部流す
 - `npx tsc --noEmit` 0件（事前に `npm run generate:api-types`）
 - `npm run check:all` 全項目 exit 0
@@ -192,8 +194,10 @@ Modal は自前で `useBodyScrollLock(open)` を持つ（`frontend/src/component
 
 ## 維持の仕組み
 
-守り手: `frontend/src/pages/inbox/InboxMessageThread.outboundConfirm.test.tsx`（開閉と背面固定）と、
-本便で足す2本（Esc で閉じる／暗幕では閉じない）。どれも `npm run test:unit` と pre-commit で毎回流れる。
+守り手: `frontend/src/pages/inbox/InboxMessageThread.outboundConfirm.test.tsx`（開閉の通知・送信ガードの
+背面固定・ライトボックスの背面固定・本便で足した Esc と暗幕の2本）と、新設の
+`frontend/src/pages/inbox/OutboundTranslationPreview.test.tsx`（下訳プレビュー側の箱まわり4本）。
+どれも `npm run test:unit` と pre-commit で毎回流れる。
 
 - 手書きの暗幕に戻ると、`role="dialog"` と Esc の守り手が赤になる。
 - Modal 側の振る舞い（フォーカスの閉じ込め・背面固定）は `frontend/src/components/Modal.test.tsx` が守る。
@@ -217,9 +221,9 @@ PO の作業は2つまで・声でできること。**見た目が変わるた�
 |---|---|
 | 受信箱で日本語のまま送信を押すと確認が出て、「翻訳して送信／そのまま送信／キャンセル」の3つが今までどおり選べる | PO がスマホで実機確認（声で合否）＋ `frontend/src/pages/inbox/InboxMessageThread.outboundConfirm.test.tsx` の既存テスト |
 | 「英訳プレビュー」が今までどおり開き、下訳を直して送れる | PO が実機確認（声で合否）＋ 既存テスト |
-| 確認やプレビューを開いている間、背面が動かない（前便の成果が保たれている） | 既存テスト3本（開くと hidden・閉じると復帰） |
-| 確認やプレビューが Esc で閉じる（新しく付く振る舞い） | 本便で足す単体テスト1本 |
-| 暗幕（外側の暗い部分）をタップしても閉じない（送信事故の防止） | 本便で足す単体テスト1本 |
+| 確認やプレビューを開いている間、背面が動かない（前便の成果が保たれている） | 単体テスト3本（送信ガードとライトボックスは `InboxMessageThread.outboundConfirm.test.tsx`、下訳プレビューは新設の `OutboundTranslationPreview.test.tsx`） |
+| 確認やプレビューが Esc で閉じる（新しく付く振る舞い） | 本便で足した単体テスト2本（送信ガード・下訳プレビューそれぞれ） |
+| 暗幕（外側の暗い部分）をタップしても閉じない（送信事故の防止） | 本便で足した単体テスト2本（同上。※仕様の固定であり「直ったことの実証」ではない。§5 参照） |
 | 文言が1つも変わっていない | 辞書のキーを追加・変更していないこと（`git diff` で locales に差分0） |
 | 既存の受信箱が壊れていない | 受信箱配下の単体テスト全部と CI の必須チェック |
 
