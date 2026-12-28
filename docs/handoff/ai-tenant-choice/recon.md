@@ -60,3 +60,17 @@
 
 - Claude の容器が本番で ready か。実装後の一覧の表示で分かる。
 - 会社ごとに秘書の担当を変えた時の答えの質。秘書の試験（ADR-1056）は全社の担当で行われた。
+
+## 8. 追補の調べ（2026-12-28。origin/main f991cf2cc）
+
+| 事実 | 根拠 |
+|---|---|
+| 表は金型 | `frontend/src/pages/integrations/AiUsesSection.tsx:192` の `DataTable` |
+| 枠は金型でない | 同じファイルの 95 行と 190 行、`frontend/src/pages/integrations/AiAccountsPage.tsx` の 175 行と 399 行の `className="card"` |
+| 余白を消している決まり | `frontend/src/components.css:211` と `frontend/src/components.css:220` の `padding: var(--space-2) 0` |
+| 見出しつきの枠の金型 | `frontend/src/components/SectionCard.tsx:24` |
+| 並びの金型 | `frontend/src/components/Stack.tsx:25` |
+| 解析の行を作る所 | `backend/app/routers/ai_accounts.py` の `_uses()` の最後 |
+| 運営の画面は別の口 | `frontend/src/pages/super-admin/components/AiJobsSection.tsx:421` の表が、運営の口の全部の行を出す |
+
+本物の CSS で表だけを再現し、ブラウザの計算値を読んだ: 今の枠は左右 0px、金型の枠と4番の直しでは左右 16px。

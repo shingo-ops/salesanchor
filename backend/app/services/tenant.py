@@ -1227,11 +1227,15 @@ CREATE TABLE IF NOT EXISTS {schema}.own_inventory (
     antique_ledger_id INTEGER,
     created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     updated_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-    CONSTRAINT chk_reserved_le_physical CHECK (reserved_qty <= physical_qty)
+    unit              VARCHAR(50),
+    bundle_size       INTEGER,
+    CONSTRAINT chk_reserved_le_physical CHECK (reserved_qty <= physical_qty),
+    CONSTRAINT chk_own_inventory_bundle_size CHECK (bundle_size IS NULL OR bundle_size >= 2)
 );
--- 同じ商品・同じ状態は 1 行（migrations/20261223_143700_add_own_inventory_unique.sql と同じ索引）
+-- 同じ商品・状態・単位・セットの数は 1 行（migrations/20261223_143700_add_own_inventory_unique.sql と
+-- migrations/20261228_150000_add_own_inventory_unit_bundle.sql を当てた後と同じ索引）
 CREATE UNIQUE INDEX IF NOT EXISTS uq_own_inventory_product_condition
-    ON {schema}.own_inventory (tenant_id, product_id, condition) NULLS NOT DISTINCT;
+    ON {schema}.own_inventory (tenant_id, product_id, condition, unit, bundle_size) NULLS NOT DISTINCT;
 -- 在庫の出どころの説明（migrations/20261225_150000_add_own_inventory_source_kind.sql と同じ文）
 COMMENT ON TABLE {schema}.own_inventory IS '自社在庫（A在庫）の正本。会社ごと。仕入元の在庫は LINE 解析の結果（public.analysis_results）にあり、ここには入れない。source_kind は常に A_own';
 COMMENT ON COLUMN {schema}.own_inventory.source_kind IS '在庫の出どころ。A_own=自社在庫。仕入元側は B_feed';

@@ -46,6 +46,11 @@ regexes = [
   "1\\.abcDEF_\\-0123456789abcdefghijklmnopqrstuvwxyz",
   # 見出しの設定の名前 public.tcg_distribution_settings の key（秘密でない。PR #5258 の履歴に残るため除外）
   "v102_condition_heading",
+  # 記録の保管の数える道具の試験 monitoring/log-archive/test_count_suspects.py とカードの偽の鍵（実値でない。PR #6022 の履歴に残るため除外）
+  "AbCd1234EfGh",
+  "9f8e7d6c5b4a",
+  "a1b2c3d4e5f6",
+  "AbC123xyz789",
 ]
 
 # =============================================================
