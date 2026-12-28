@@ -65,7 +65,7 @@ public.tenant_settings.inventory_custom_conditions の各要素（backend/app/sc
 
 backend/app/routers/inventory_offers.py:283-347 の1文の中で行う（動的ビュー・ADR-099 §4。保存しない）。配信行の定義 distribution_rows_parts（tcg_distribution_svc.py:303-381）の SQL 文字列は1文字も変えない（GAS に出す行と、固定 SHA の試験 test_inventory_distribution_rows.py:276-286 を守る。§9-H）。
 
-1. セットの数の取り方（審査の指摘3）: 配信行の最終 SELECT（tcg_distribution_svc.py:291-301）に bundle_size は無い。在庫表の側で `LEFT JOIN public.analysis_results arb ON arb.id = CAST(x.row_key AS uuid)` して `arb.bundle_size` を取る（主キーの索引を使うため、列の側を文字にしない。審査 第3回の指摘14）。この結合は配信行の側（rows_main・rows_plain）だけに書き、自社在庫の row_key（`own:` で始まる）には掛けない。row_key は `ar.id::text`（同:342）で、analysis_results.id は UUID。同じ投稿をまとめた行の row_key は先頭の行の id で、まとめの鍵 gkey（同:347-349）に bundle_size が入っているので、まとめた行の中でセットの数は同じ。
+1. セットの数の取り方（審査の指摘3）: 配信行の最終 SELECT（tcg_distribution_svc.py:291-301）に bundle_size は無い。在庫表の側で `LEFT JOIN {_distribution.TCG_SCHEMA}.analysis_results arb ON arb.id = CAST(x.row_key AS uuid)` して（表の置き場は配信行と同じ TCG_SCHEMA から取る。`public.` と直書きすると、TCG_SCHEMA を tenant_901 に差し替える本物 PostgreSQL の試験（test_tcg_work_matching_integration.py:422-423）で別の表を読む。原文の受け口 inventory_offers.py:506-508 と同じ書き方。審査 第4回の指摘18） `arb.bundle_size` を取る（主キーの索引を使うため、列の側を文字にしない。審査 第3回の指摘14）。この結合は配信行の側（rows_main・rows_plain）だけに書き、自社在庫の row_key（`own:` で始まる）には掛けない。row_key は `ar.id::text`（同:342）で、analysis_results.id は UUID。同じ投稿をまとめた行の row_key は先頭の行の id で、まとめの鍵 gkey（同:347-349）に bundle_size が入っているので、まとめた行の中でセットの数は同じ。
 2. 足す列と合流の位置（審査の指摘5）: 新しい段 rows_u（rows_main と rows_own の UNION ALL）を作り、rows_x（:300-303）は rows_u から作る（cond_block の窓関数より前に合流する）。同じ投稿をまとめる設定が真のときは、rows_plain にも同じ形で rows_own を足した rows_pu を作り、rows_xp（絞り込み候補の元）は rows_pu から作る。
    - 配信行の側に足す列: `'supplier'::text AS source`・`arb.bundle_size AS bundle_size`。
    - rows_own は rows_main と同じ列を同じ並び・同じ型で全部出し、最後に source・bundle_size を足す。型は rows_main の列に CAST でそろえる。列ごとの値:
@@ -81,7 +81,7 @@ backend/app/routers/inventory_offers.py:283-347 の1文の中で行う（動的�
 | status | `'In Stock'` |
 | release_date・series | `COALESCE(p.release_date::text, '')`・`COALESCE(ser.name_ja, '')`（配信行と同じ結合） |
 | provider | `''`（画面は source で「自社在庫」と出す） |
-| search_keywords | 配信行と同じ式。式は tcg_distribution_svc.py に関数として出し、配信行もその関数を使う（出来上がる配信行の文字列は変えない。固定 SHA の試験で確かめる） |
+| search_keywords | 配信行と同じ式。式は tcg_distribution_svc.py に関数（例 `search_keywords_sql()`）として出し、配信行もその関数を使う（出来上がる配信行の文字列は変えない。固定 SHA の試験で確かめる）。関数に出すと distribution_rows_parts の本文から `public.product_search_keywords` が消え、表の一覧の試験（test_read_probe_tables.py:17-24 の INVENTORY_FUNCTIONS）が「余り」で落ちるので、同じ便でこの関数と `own_unit_label_join_sql()` を INVENTORY_FUNCTIONS に足す（READ_PROBE_TABLES は変えない。審査 第4回の指摘19） |
 | ship_ja | `''` |
 | posted_ts | `oi.updated_at` |
 | row_key | `'own:'` と `oi.id::text` をつないだもの |
@@ -100,6 +100,7 @@ backend/app/routers/inventory_offers.py:283-347 の1文の中で行う（動的�
      - 会社は `current_setting('app.tenant_id', true)` で取る（在庫表の受け口に会社の番号の引数は無く、set_tenant_context が search_path と一緒に設定する・backend/app/auth/dependencies.py:307-322）。
      - この LATERAL の文字列は tcg_distribution_svc.py に関数（例 `own_unit_label_join_sql()`）として1か所に置く。card-bin1.md §3-2 の unit_options の label も、同じ並び（自分の会社 → 共用 → id）で name_ja を選ぶ。
      - bundle_title_sql()（同:262-280）は `ar.bundle_size`・`ar.unit_canonical`・`p`・`lu` の別名を前提にする。rows_own の副問い合わせは `oi.bundle_size AS bundle_size`・`oi.unit AS unit_canonical` を出して ar と名付け、上の lu と p（public.products）を結合してから bundle_title_sql() を使う。
+   - 表の読み方（審査 第4回の指摘21）: `FROM own_inventory oi` と部屋の名前を付けずに書く（set_tenant_context が search_path をその会社の部屋にする・dependencies.py:306。own_inventory_svc.py:35 と同じ書き方）。条件に `oi.tenant_id = CAST(current_setting('app.tenant_id', true) AS integer)` も入れる（own_inventory_svc.py の全ての読み出しと同じく会社の番号でも絞る）。部屋の名前を付けないので、表の一覧の試験（test_read_probe_tables.py:28 の正規表現）には拾われず、READ_PROBE_TABLES（会社の部屋の表は持たない）も変えない。
    - 出す自社在庫: status='active' かつ available_qty >= 1（§9-E）。自社在庫は時間の枠（max_age_hours・24時間以内）で絞らない（仕入元の投稿の古さの決まりで、自社の持ち物には当たらないため）。
    - 配信の期間 max_age_hours が未設定なら、今と同じく在庫表は何も出さない（:387-392 の早い返却をそのまま。本番の値は 48 で設定済み・2026-12-28 reader 鍵で読んだ）。
 3. 絞り込み（rows_f・:307）は今のまま両方の行に掛ける。提供者の絞り込み（審査の指摘4・§9-F）:
@@ -127,8 +128,10 @@ backend/app/routers/inventory_offers.py:283-347 の1文の中で行う（動的�
    - 組み立て関数 `_build_inventory_view_sql` に足す引数（collapse など）には既定値を付ける（本物 PostgreSQL の試験が関数を直接呼ぶため）。既定値のときは rows_c = rows_b。
 7. 次に時間の枠から外れるまでの秒数（:326-330）は、source='supplier' の行だけで計算する（自社在庫の古い更新日時で負の秒数を出さない。審査の指摘6）。
 8. 受け口に問い合わせ値を足す: collapse（none|cheapest|balanced）・collapse_price_diff・collapse_qty_diff・collapse_show_own・supplier_include_own。画面はカスタム条件を選んだときに渡し、ほかの絞り込みを足しても保つ（#6000 の「カスタム条件＋足した条件」）。
-9. 行の型（審査の指摘6）: InventoryRow の supplier_id を int | None に、unit_price を int | None にする（:172 の `row["price_num"] or 0` をやめ、値段の空は空のまま返す。今の配信行は price_normalized IS NOT NULL なので仕入元の行は変わらない）。source（"supplier"|"own"）と bundle_size を足す。画面は値段の空を「-」と出す。frontend の api 型は生成し直す。原文タブ（extraction_item_ids）は自社在庫では空で、開く導線を出さない。
-   - 具体（審査 第3回の指摘10）: 原文の受け口 inventory_offers.py:484 は ID を1件以上求めるので、自社在庫の行で開くと誤りになる。InventoryPage.tsx の行のクリック（:199 付近）とスマホの原文ボタン（:745 付近）は `source === 'own'` のとき動かさない（押せない見た目にし、解析パネルも開かない）。vitest で、自社在庫の行を押しても原文の受け口を呼ばないことを確かめる。
+9. 行の型（審査の指摘6）: InventoryRow の supplier_id を int | None に、unit_price を int | None にする（:172 の `row["price_num"] or 0` をやめ、値段の空は空のまま返す。今の配信行は price_normalized IS NOT NULL なので仕入元の行は変わらない）。stock_source（"supplier"|"own"・応答の名前を source にしない理由は2行下）と bundle_size を足す。画面は値段の空を「-」と出す。画面の行の型は手で直す（2行下）。原文タブ（extraction_item_ids）は自社在庫では空で、開く導線を出さない。
+   - 具体（審査 第3回の指摘10）: 原文の受け口 inventory_offers.py:484 は ID を1件以上求めるので、自社在庫の行で開くと誤りになる。InventoryPage.tsx のスマホの原文ボタン列（:199 の `buildInventoryRawTextColumn({ t, onOpen: setDrawerRow })`）と PC の行のクリック（:745 の `onRowClick`）は、行の `stock_source === 'own'` のとき動かさない（押せない見た目にし、解析パネルも開かない）。vitest で、自社在庫の行を押しても原文の受け口を呼ばないことを確かめる（行番号は審査 第4回の指摘22で直した）。
+   - 画面の行の型は手書き（frontend/src/features/inventory/inventoryColumns.tsx:24-45 の `InventoryRow`。生成の型ではない）。ここで `supplier_id: number | null`・`unit_price: number | null`・`stock_source: "supplier" | "own"`・`bundle_size: number | null` にする（審査 第4回の指摘22）。
+   - 応答の列名は `source` でなく `stock_source` にする。schemas/inventory_offers.py には仕入れ情報の `source: InventorySource = "manual"`（:64）があり、InventoryRow の説明（:132）も「source は含めない」と書いているため、同じ名前で別の意味を持たせない。既定値は `"supplier"`（今の仕入元の行の作り方と、InventoryRow を直接作る既存の試験を変えずに済む）。自社在庫の行は必ず `"own"` を明示して作る。SQL の中の作業用の列名は `source` のままでよい（審査 第4回の指摘23）。
 
 ## 6. 画面（デザイントークン・金型だけ・i18n）
 
@@ -157,7 +160,8 @@ K8 のために期待値を作り直す試験（審査 第2回の指摘3。作�
 - test_inventory_distribution_rows.py:352-362 `test_bin3_supplier_ids_filter_takes_integers_only`: 非表示の条件の文字列が `(d.supplier_id IS NULL OR d.supplier_id NOT IN (:hsid0))` に変わる（便2）。選ぶ側は自社在庫を選ばないとき今の `d.supplier_id IN (…)` のまま。
 - test_inventory_distribution_rows_pg.py:349-355 の `__` で始まる列名の一覧: 便2で `__f_source` が増えるので、便2でこの一覧を直す（審査 第3回の指摘8）。便3で作業用の列は rows_pg に出さない（§5-6）ので、便3では直さない。
 - 同じ試験の比べ方（:364-382・審査 第3回の指摘8）: 新しい行には `source` と `bundle_size` が増え、前の3文の行には無い。比べる前に、新しい行の全部で `source == 'supplier'` と `bundle_size is None`（試験の配信行はまとめ売りでない）を確かめてから、その2つを辞書から除いて比べる。`__f_source` も同じく値を確かめてから除く。
-- 同じ試験の部屋（fixture・:12-75 付近）: 在庫表の1文が会社の部屋の own_inventory を読むので、試験の部屋に空の own_inventory（tenant.py の DDL と同じ列）を作る手順を足す。
+  - この「確かめてから除く」は1つの手伝いの関数（例 `_strip_new_columns(rows)`）にし、前の3文と比べる試験の全部で使う。前の3文 `_old_three_statements` を呼ぶ試験は2本ある: `test_single_statement_equals_the_previous_three_statements`（:364-382）と `test_fresh_window_inside_equals_the_previous_outer_filter_for_total_and_page`（:414-441。:434 の `_no_sort_ord` の前に通す）。facet の比べ（:441 `new_facets <= old_facets`）も、facet の行に source が増える便2で、source を確かめて除いてから比べる（審査 第4回の指摘17）。
+- 同じ試験の部屋（fixture・:12-75 付近）: 在庫表の1文が会社の部屋の own_inventory を読むので、試験の部屋 `tenant_901`（test_tcg_work_matching_integration.py:35 の SCHEMA）に空の own_inventory（tenant.py:1210 付近の DDL と同じ列）を作る。在庫表の1文は own_inventory を部屋の名前なしで読むので、`_new_single_statement` は実行の前に同じ Session で `SET search_path TO tenant_901, public` と `SELECT set_config('app.tenant_id', '901', false)` を流す（本番の set_tenant_context と同じ形。審査 第4回の指摘21）。
 - 配信行の SHA（test_inventory_distribution_rows.py:276-286）は作り直さない（§9-H。変われば作り方の誤り）。
 | K9 印 | pytest: 1枚売りと束売りで印が別に付く |
 | GAS は変わらない | pytest: distribution_rows_parts の SQL 文字列が変更前と同じ（既存試験）・GAS 配信の受け口の試験が通る |
@@ -243,4 +247,14 @@ K8 のために期待値を作り直す試験（審査 第2回の指摘3。作�
   15.【直すとよい】古い CSV で二重登録 → card-bin1 §3-2。
   16.【直すとよい】便1の手順がクラウドの決まりとぶつかる → card-bin1 §5 手順1。返事は指摘16の途中（約440字）から後ろが記録で切れた。クラウドの決まり（scripts/agent-hooks/cloud/rules.md の「merge・pull は使わない」「git switch -C で push 済みの枝に合わせる」）と card の手順1の `git merge` が食い違う点として直した。第4回で、切れた部分を含めて見直す。
 - 直し（2026-12-28・Opus）: 上を §5・§7・§10・card-bin1 に入れた。PO に見える振る舞いで新しく決めたこと: 自社在庫の行は押しても何も開かない（原文が無いため。§5-9）。
-- 第4回: 未実施。
+- 第4回（2026-12-28・クラウドの審査役・読むだけ・HEAD 61db70669・cse_01HHUUpQzUR9f6xB2kwG9SLb）: REVISE。第3回の指摘8〜16は直ったと判定。今回は指摘ごとの説明が記録に残らず、最後の表（番号・重さ・場所）だけが読めた。そこで Opus が場所を1件ずつ実物で読み直して中身を確かめた（17〜20は実物で成り立つことを確認、21〜24は実物を読んで直し方を決めた）:
+  17.【作れない】前の3文と比べる試験がもう1本ある（test_inventory_distribution_rows_pg.py:414-441）→ §7 で1つの手伝いの関数を両方に使う・facet も同じ。
+  18.【作れない】`public.analysis_results` の直書きは試験の部屋の差し替えで別の表を読む → §5-1 を TCG_SCHEMA から取る書き方に。
+  19.【作れない】式を関数に出すと表の一覧の試験が落ちる → §5-2 で INVENTORY_FUNCTIONS に新しい関数を足す。
+  20.【作れない】カードの差分の点検が main の新しい commit を拾う（枝が main より3つ後ろ）→ card-bin1 の手順6を `origin/main...HEAD` に。
+  21.【直すとよい】own_inventory を部屋の名前なしで読むので、試験で search_path が要る → §5-2 に読み方・§7 に試験の設定。
+  22.【直すとよい】§5-9 の行番号が逆・画面の行の型は手書き → §5-9 を直し、型の変更を書いた。
+  23.【直すとよい】応答の source の既定値 → 既存の仕入れ情報の `source` と名前がぶつかるので、応答の名前を `stock_source`・既定値 "supplier" に（§5-9）。
+  24.【直すとよい】lock_row と CSV の既存行の読み出しに単位・セットの数が無い → card-bin1 §3-2。
+- 直し（2026-12-28・Opus）: 上を §5・§7・card-bin1 に入れた。PO に見える振る舞いで新しく決めたことは無い。
+- 第5回: 未実施。

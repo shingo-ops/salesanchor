@@ -84,6 +84,7 @@ mode: handoff
   - 取り込みの判定: 単位は空か `unit_options` の value にあるもの（無ければ誤りコード `unit_unknown`）。セットの数は空か2以上の整数（だめなら `bundle_size_invalid`）。既存行と同じ行かどうかの鍵を `(product_id, condition, unit, bundle_size)` にする（`_load_existing`・`seen`・`duplicate_row`・`inserts` の並べ順も同じ鍵）。既存行にある値なら、名簿から外れた単位でも受け付ける（状態と同じ扱い）。
   - 2列の無い古い CSV（審査 第3回の指摘15）: 見出しに `unit` も `bundle_size` も無い表では、単位・セットの数が入った既存行を別の行として二重に足さない。その表の1行は、同じ商品×状態の既存行が1件だけならその行（単位・セットの数はそのまま残す）を更新する。0件なら単位なし・1つ売りの行として足す。2件以上なら、どれを更新するか決められないので誤りコード `unit_column_required`（「この商品は単位違いの行が複数あります。unit と bundle_size の列を足した表で取り込み直してください」）にする。見出しに2列のどちらかがあれば、上の5つの鍵で突き合わせる。
   - 書き出しに2列を足す（`escape_cell` を通す。セットの数が空なら空文字）。
+  - 読み出しの SQL にも2列を足す（審査 第4回の指摘24）: `lock_row`（own_inventory_svc.py:100-110。変更・削除の受け口 routers/own_inventory.py:321・:385 が前の値として使う）と `_load_existing`（同:290-301）の SELECT に `unit, bundle_size` を足す。`_load_existing` の辞書の鍵は `(product_id, condition, unit, bundle_size)` の4つ（PO の言う「同じ物」の5つの鍵のうち、在庫あり/予約は自社在庫では常に在庫ありなので4つ）。2列の無い古い CSV の照合（下）のために、`(product_id, condition)` ごとの既存行の一覧も同じ読み出しから作る。`_same`（同:304-311）は単位・セットの数を比べない（鍵に入っているため）。
 - `schemas/own_inventory.py`: `OwnInventoryCreate` と `OwnInventoryUpdate` に `unit: str | None`（max_length 50）と `bundle_size: int | None`（ge 2・le INT_MAX）を足す。`OwnInventoryResponse` にも2つ足す。PATCH で明示の null は「空（単位なし・1つ売り）」として受ける。
 - `routers/own_inventory.py`:
   - 固定の道 `GET /own-inventory/unit-options` を `condition-options` のすぐ後に足す（番号の道より前）。権限は `condition-options` と同じ。
@@ -153,7 +154,7 @@ mode: handoff
 手順6 commit と点検
     git add で §2 のファイルだけを足し、`git commit -F` で commit する（1行目 `feat: add unit and set count to own inventory`、末尾 `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`）。
     cd 作業場所 && git log -1 --stat
-    cd 作業場所 && git diff origin/main --numstat
+    cd 作業場所 && git diff origin/main...HEAD --numstat
     期待する出力: §2 のファイルと設計の docs だけ。ほかがあれば名前を報告して停止。
 
 手順7 push
