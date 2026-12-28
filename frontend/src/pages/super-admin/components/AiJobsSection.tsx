@@ -61,6 +61,8 @@ interface AiTenantTranslation {
   last_ok_at: string | null;
   last_error_code: string | null;
   last_error_at: string | null;
+  /** 秘書の入口が無い会社は null。古い backend の答えには無い */
+  secretary?: (AiProviderModel & { uses_global: boolean }) | null;
 }
 
 interface AiJobsResponse {
@@ -336,6 +338,16 @@ export function AiJobsSection({ t }: AiJobsSectionProps) {
           )}
         </>
       ),
+    },
+    {
+      key: "secretary",
+      header: t("analysisRules.dashboard.aiJobs.colSecretary"),
+      ellipsis: true,
+      renderCell: (row) => {
+        if (!row.secretary) return t("analysisRules.dashboard.aiJobs.none");
+        const models = choiceLabel(row.secretary, t);
+        return row.secretary.uses_global ? t("analysisRules.dashboard.aiJobs.usesGlobal", { models }) : models;
+      },
     },
     {
       key: "login_ok",
