@@ -124,6 +124,9 @@ TENANT_TRANSLATION_JOB_KEYS: tuple[str, ...] = (
     "translation_outbound",
 )
 TENANT_TRANSLATION_PROVIDERS: frozenset[str] = frozenset({"codex", "gemini", "openai"})
+# チャット秘書の読み取り（会社ごとに選べる。ai-tenant-choice の design.md §4-1）
+SECRETARY_JOB_KEY = "secretary_intent"
+_SECRETARY_FEATURE_KEY = "secretary_chat"
 
 # 会社の鍵でだけ動く AI。全社の担当には選べない（共通の鍵が無い）
 _COMPANY_ONLY_PROVIDER = "openai"
@@ -137,7 +140,7 @@ _TENANT_AI_LOCK_SQL = "SELECT pg_advisory_xact_lock(CAST(:lock_class AS integer)
 _LIST_TENANT_ASSIGNMENTS_SQL = """
     SELECT t.id, t.tenant_name, a.job_key, c.provider, c.model
     FROM public.tenants t
-    LEFT JOIN public.ai_job_tenant_assignments a ON a.tenant_id = t.id
+    LEFT JOIN public.ai_job_tenant_assignments a ON a.tenant_id = t.id AND a.job_key = ANY(:job_keys)
     LEFT JOIN public.ai_job_choices c ON c.id = a.choice_id AND c.job_key = a.job_key
     WHERE t.is_active IS NOT FALSE
     ORDER BY t.id, a.job_key
@@ -167,21 +170,50 @@ _CODEX_TENANTS_SQL = """
 _LOCK_TENANT_ASSIGNMENTS_SQL = """
     SELECT job_key, choice_id
     FROM public.ai_job_tenant_assignments
-    WHERE tenant_id = :tenant_id
+    WHERE tenant_id = :tenant_id AND job_key = ANY(:job_keys)
     ORDER BY job_key
     FOR UPDATE
 """
 
+_TENANT_FEATURE_SQL = """
+    SELECT 1 FROM public.tenant_features
+     WHERE tenant_id = :tenant_id AND feature_key = :feature_key AND enabled
+"""
+
+# 秘書の入口がある会社の今の担当（会社の行が無ければ全社の行）
+_LIST_TENANT_SECRETARIES_SQL = """
+    SELECT f.tenant_id,
+           COALESCE(tc.provider, gc.provider) AS provider,
+           COALESCE(tc.model, gc.model) AS model,
+           a.choice_id IS NULL AS uses_global
+    FROM public.tenant_features f
+    LEFT JOIN public.ai_job_tenant_assignments a ON a.tenant_id = f.tenant_id AND a.job_key = :job_key
+    LEFT JOIN public.ai_job_choices tc ON tc.id = a.choice_id AND tc.job_key = a.job_key
+    LEFT JOIN public.ai_job_assignments g ON g.job_key = :job_key
+    LEFT JOIN public.ai_job_choices gc ON gc.id = g.choice_id AND gc.job_key = g.job_key
+    WHERE f.feature_key = :feature_key AND f.enabled
+"""
+
+_JOB_CHOICES_SQL = """
+    SELECT provider, model FROM public.ai_job_choices WHERE job_key = :job_key ORDER BY id
+"""
+
+_CHOICE_ID_SQL = """
+    SELECT id FROM public.ai_job_choices WHERE job_key = :job_key AND provider = :provider AND model = :model
+"""
+
+_GLOBAL_CHOICE_ID_SQL = "SELECT choice_id FROM public.ai_job_assignments WHERE job_key = :job_key"
+
 # Gemini に戻す時は全社の行と同じ選択肢（全社の行が Gemini でなければ戻せない）
 _GLOBAL_GEMINI_CHOICE_SQL = """
-    SELECT c.id
+    SELECT c.id, c.model
     FROM public.ai_job_assignments a
     JOIN public.ai_job_choices c ON c.id = a.choice_id AND c.job_key = a.job_key
     WHERE a.job_key = :job_key AND c.provider = 'gemini'
 """
 
 _PROVIDER_CHOICE_SQL = """
-    SELECT id
+    SELECT id, model
     FROM public.ai_job_choices
     WHERE job_key = :job_key AND provider = :provider
     ORDER BY id DESC
@@ -264,7 +296,7 @@ class AiChoiceMismatch(ValueError):
 
 
 class AiSwitchNotAllowed(Exception):
-    """会社の切り替えの条件を満たさない。code は key_missing か codex_not_allowed。画面の API は 409。"""
+    """会社の切り替えの条件を満たさない。code は key_missing・codex_not_allowed・secretary_not_enabled。画面の API は 409。"""
 
     def __init__(self, code: str) -> None:
         self.code = code
@@ -357,7 +389,8 @@ async def _global_translation(db: AsyncSession) -> dict[str, tuple[int, str, str
 async def list_tenant_translations(db: AsyncSession) -> list[TenantTranslationRow]:
     """動いている会社を全部、会社の番号の順に返す。行が無い会社は全社の担当を使用中として返す。"""
     grouped: dict[int, tuple[str, list[TenantJobAssignment]]] = {}
-    for row in (await db.execute(text(_LIST_TENANT_ASSIGNMENTS_SQL))).all():
+    translation_keys = {"job_keys": list(TENANT_TRANSLATION_JOB_KEYS)}
+    for row in (await db.execute(text(_LIST_TENANT_ASSIGNMENTS_SQL), translation_keys)).all():
         jobs = grouped.setdefault(row[0], (row[1], []))[1]
         if row[2] is not None:
             jobs.append(TenantJobAssignment(row[2], row[3], row[4]))
@@ -374,11 +407,93 @@ async def list_tenant_translations(db: AsyncSession) -> list[TenantTranslationRo
     return out
 
 
+async def translation_targets(db: AsyncSession, provider: str) -> dict[str, tuple[int, str]] | None:
+    """翻訳の3つで provider を選んだ時に入る選択肢（job_key → 番号・モデル）。1つでも無ければ None。
+
+    一覧の表示と切り替えの両方がこれを使う（表示と違うモデルを入れないため）。
+    gemini は全社の担当（gemini でない仕事があれば None）、ほかは最新の選択肢。
+    """
+    targets: dict[str, tuple[int, str]] = {}
+    for job_key in TENANT_TRANSLATION_JOB_KEYS:
+        if provider == "gemini":
+            found = (await db.execute(text(_GLOBAL_GEMINI_CHOICE_SQL), {"job_key": job_key})).first()
+        else:
+            params = {"job_key": job_key, "provider": provider}
+            found = (await db.execute(text(_PROVIDER_CHOICE_SQL), params)).first()
+        if found is None:
+            return None
+        targets[job_key] = (found[0], found[1])
+    return targets
+
+
+async def list_job_choices(db: AsyncSession, job_key: str) -> list[AiAssignment]:
+    """job_key の選択肢の全部（追加した順）。"""
+    rows = (await db.execute(text(_JOB_CHOICES_SQL), {"job_key": job_key})).all()
+    return [AiAssignment(provider=row[0], model=row[1]) for row in rows]
+
+
+async def get_company_assignment(db: AsyncSession, job_key: str, tenant_id: int) -> AiAssignment | None:
+    """会社の行だけを読む。無ければ None（全社の設定で動いている）。"""
+    params = {"tenant_id": tenant_id, "job_key": job_key}
+    row = (await db.execute(text(_SELECT_TENANT_ASSIGNMENT_SQL), params)).first()
+    return None if row is None else AiAssignment(provider=row[0], model=row[1])
+
+
+async def list_tenant_secretaries(db: AsyncSession) -> dict[int, tuple[str, str, bool]]:
+    """秘書の入口がある会社の今の担当（provider・model・全社の設定か）。運営の文脈で読む。"""
+    params = {"job_key": SECRETARY_JOB_KEY, "feature_key": _SECRETARY_FEATURE_KEY}
+    rows = (await db.execute(text(_LIST_TENANT_SECRETARIES_SQL), params)).all()
+    return {row[0]: (row[1], row[2], bool(row[3])) for row in rows if row[1] is not None}
+
+
+async def tenant_has_feature(db: AsyncSession, tenant_id: int, feature_key: str) -> bool:
+    """会社の印（tenant_features は FORCE RLS。運営かその会社の文脈で読む）。"""
+    params = {"tenant_id": int(tenant_id), "feature_key": feature_key}
+    return (await db.execute(text(_TENANT_FEATURE_SQL), params)).first() is not None
+
+
+async def change_tenant_secretary(
+    db: AsyncSession, tenant_id: int, provider: str, model: str, user_id: int | None
+) -> bool:
+    """1社のチャット秘書の担当を変え、履歴を1行書く（同じ取引。確定は呼び手）。変えた時 True。
+
+    会社の行が無く、選んだ物が全社の担当と同じ時と、会社の行と同じ時は何も書かず False。
+    """
+    await lock_tenant_ai(db, tenant_id)
+    if (await db.execute(text(_ACTIVE_TENANT_SQL), {"tenant_id": tenant_id})).first() is None:
+        raise AiJobNotFound(tenant_id)
+    if not await tenant_has_feature(db, tenant_id, _SECRETARY_FEATURE_KEY):
+        raise AiSwitchNotAllowed("secretary_not_enabled")
+    if provider == "codex" and not await tenant_has_feature(db, tenant_id, _CODEX_FEATURE_KEY):
+        raise AiSwitchNotAllowed("codex_not_allowed")
+    params = {"job_key": SECRETARY_JOB_KEY, "provider": provider, "model": model}
+    found = (await db.execute(text(_CHOICE_ID_SQL), params)).first()
+    if found is None:
+        raise AiChoiceMismatch(model)
+    choice_id = found[0]
+
+    locked = {"tenant_id": tenant_id, "job_keys": [SECRETARY_JOB_KEY]}
+    row = (await db.execute(text(_LOCK_TENANT_ASSIGNMENTS_SQL), locked)).first()
+    old_choice_id = None if row is None else row[1]
+    fallback = (await db.execute(text(_GLOBAL_CHOICE_ID_SQL), {"job_key": SECRETARY_JOB_KEY})).scalar()
+    if choice_id == (fallback if old_choice_id is None else old_choice_id):
+        return False
+    params = {"tenant_id": tenant_id, "job_key": SECRETARY_JOB_KEY, "user_id": user_id}
+    sql = _INSERT_TENANT_ASSIGNMENT_SQL if old_choice_id is None else _UPDATE_TENANT_ASSIGNMENT_SQL
+    await db.execute(text(sql), {**params, "choice_id": choice_id})
+    await db.execute(
+        text(_INSERT_TENANT_HISTORY_SQL),
+        # 記録の「前」は、会社の行が無ければ全社の担当
+        {**params, "old_choice_id": fallback if old_choice_id is None else old_choice_id, "new_choice_id": choice_id},
+    )
+    return True
+
+
 async def change_tenant_translation(db: AsyncSession, tenant_id: int, provider: str, user_id: int | None) -> bool:
     """1社の翻訳の3つをまとめて provider へ変え、変えた仕事の数だけ履歴を書く（同じ取引。確定は呼び手）。
 
     どれか1つでも失敗したら例外を出す（呼び手は確定しないので全部戻る）。1つでも変えた時 True。
-    呼び手は運営の文脈を張っておく（印と鍵の表は FORCE RLS）。
+    呼び手は運営の文脈か、その会社の文脈を張っておく（印と鍵の表は FORCE RLS）。
     会社の行が無い会社は3行を作る。ただし選んだ物が今の全社の担当と3つとも同じなら何も書かない。
     """
     from app.services import ai_credentials  # noqa: PLC0415  (ai_credentials がこのモジュールを読むため)
@@ -391,24 +506,18 @@ async def change_tenant_translation(db: AsyncSession, tenant_id: int, provider: 
     if provider == "codex" and tenant_id not in await codex_allowed_tenants(db):
         raise AiSwitchNotAllowed("codex_not_allowed")
     if provider == _COMPANY_ONLY_PROVIDER:
-        registered = await ai_credentials.credential_tenants(db)
-        if _COMPANY_ONLY_PROVIDER not in registered.get(tenant_id, frozenset()):
+        if not await ai_credentials.is_registered(db, tenant_id, _COMPANY_ONLY_PROVIDER):
             raise AiSwitchNotAllowed("key_missing")
 
-    rows = (await db.execute(text(_LOCK_TENANT_ASSIGNMENTS_SQL), {"tenant_id": tenant_id})).all()
+    locked = {"tenant_id": tenant_id, "job_keys": list(TENANT_TRANSLATION_JOB_KEYS)}
+    rows = (await db.execute(text(_LOCK_TENANT_ASSIGNMENTS_SQL), locked)).all()
     current = {row[0]: row[1] for row in rows}
     fallback = await _global_translation(db)
 
-    targets: dict[str, int] = {}
-    for job_key in TENANT_TRANSLATION_JOB_KEYS:
-        if provider == "gemini":
-            found = (await db.execute(text(_GLOBAL_GEMINI_CHOICE_SQL), {"job_key": job_key})).first()
-        else:
-            params = {"job_key": job_key, "provider": provider}
-            found = (await db.execute(text(_PROVIDER_CHOICE_SQL), params)).first()
-        if found is None:
-            raise AiChoiceMismatch(job_key)
-        targets[job_key] = found[0]
+    found = await translation_targets(db, provider)
+    if found is None:
+        raise AiChoiceMismatch(provider)
+    targets = {job_key: choice[0] for job_key, choice in found.items()}
 
     if not current and all(targets[k] == fallback.get(k, (None,))[0] for k in TENANT_TRANSLATION_JOB_KEYS):
         return False
@@ -432,7 +541,14 @@ async def change_tenant_translation(db: AsyncSession, tenant_id: int, provider: 
 
 
 __all__ = [
+    "SECRETARY_JOB_KEY",
     "SWITCHABLE_JOB_KEYS",
+    "change_tenant_secretary",
+    "get_company_assignment",
+    "list_job_choices",
+    "list_tenant_secretaries",
+    "tenant_has_feature",
+    "translation_targets",
     "TENANT_TRANSLATION_JOB_KEYS",
     "TENANT_TRANSLATION_PROVIDERS",
     "TenantJobAssignment",
