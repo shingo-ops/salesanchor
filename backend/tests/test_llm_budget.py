@@ -42,22 +42,22 @@ from app.services.llm_budget import (
 
 class TestCalculateCost:
     def test_zero_tokens_returns_zero(self) -> None:
-        assert calculate_cost(0, 0) == Decimal("0")
+        assert calculate_cost(0, 0, model="gemini-3.5-flash-lite") == Decimal("0")
 
     def test_input_only_default_model(self) -> None:
         # 1M input tokens * $0.30 = $0.30
-        cost = calculate_cost(1_000_000, 0)
+        cost = calculate_cost(1_000_000, 0, model="gemini-3.5-flash-lite")
         assert cost == Decimal("0.30")
 
     def test_output_only_default_model(self) -> None:
         # 1M output tokens * $2.50 = $2.50
-        cost = calculate_cost(0, 1_000_000)
+        cost = calculate_cost(0, 1_000_000, model="gemini-3.5-flash-lite")
         assert cost == Decimal("2.50")
 
     def test_typical_inventory_message(self) -> None:
         # 2000 input + 800 output (typical 1 メッセージ)
         # 2000 * 0.30e-6 = 0.00060 + 800 * 2.50e-6 = 0.00200 → 0.00260
-        cost = calculate_cost(2000, 800)
+        cost = calculate_cost(2000, 800, model="gemini-3.5-flash-lite")
         assert cost == Decimal("0.002600")  # Decimal precise
 
     def test_unknown_model_raises(self) -> None:
@@ -224,7 +224,7 @@ class TestRecordCost:
     async def test_records_cost_with_correct_amount(self) -> None:
         db = AsyncMock()
         db.execute = AsyncMock()
-        cost = await record_cost(db, tenant_id=6, input_tokens=2000, output_tokens=800)
+        cost = await record_cost(db, tenant_id=6, input_tokens=2000, output_tokens=800, model="gemini-3.5-flash-lite")
         # 2000 * 0.30e-6 + 800 * 2.50e-6 = 0.000600 + 0.002000 = 0.002600
         assert cost == Decimal("0.0026")  # NUMERIC(10,4) で 0.0026 に丸まる
         db.execute.assert_called_once()
@@ -233,7 +233,7 @@ class TestRecordCost:
     async def test_zero_tokens_zero_cost(self) -> None:
         db = AsyncMock()
         db.execute = AsyncMock()
-        cost = await record_cost(db, tenant_id=6, input_tokens=0, output_tokens=0)
+        cost = await record_cost(db, tenant_id=6, input_tokens=0, output_tokens=0, model="gemini-3.5-flash-lite")
         assert cost == Decimal("0.0000")
         db.execute.assert_called_once()
 
@@ -242,7 +242,7 @@ class TestRecordCost:
         """5M input + 5M output で 1.50 + 12.50 = 14.00 USD"""
         db = AsyncMock()
         db.execute = AsyncMock()
-        cost = await record_cost(db, tenant_id=6, input_tokens=5_000_000, output_tokens=5_000_000)
+        cost = await record_cost(db, tenant_id=6, input_tokens=5_000_000, output_tokens=5_000_000, model="gemini-3.5-flash-lite")
         assert cost == Decimal("14.0000")
 
 

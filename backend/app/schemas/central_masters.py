@@ -19,6 +19,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.services.supplier_rule_usage import RuleUsage
 from app.services.tcg_status_values import VALID_EFFECTS, VALID_MATCH_TYPES
 
 # ============================================================================
@@ -402,9 +403,10 @@ class SupplierExtractionRulesResponse(BaseModel):
     extraction_state_format: Optional[str] = None
     extraction_example_text: Optional[str] = None
     extraction_ship_format: Optional[str] = None
-    extraction_layout_rules: Optional[str] = None  # 新しい仕組み専用（本番 v7 は読まない）
-    extraction_hard_cases: Optional[str] = None  # 新しい仕組み専用（本番 v7 は読まない）
+    extraction_layout_rules: Optional[str] = None
+    extraction_hard_cases: Optional[str] = None
     latest_raw_text: Optional[str] = None  # source_messages.raw_text の最新1件
+    rule_usage: dict[str, RuleUsage] = Field(default_factory=dict)  # 設定ごとの働き。正本は app/services/supplier_rule_usage.py
 
     model_config = ConfigDict(from_attributes=True)
 

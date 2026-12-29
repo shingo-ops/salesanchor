@@ -18,6 +18,15 @@ from app.tasks.tcg_extraction import (
 )
 
 
+MODEL = "gemini-3.1-flash-lite"  # 担当表の line_extraction の値の代わり
+
+
+@pytest.fixture(autouse=True)
+def _line_model(monkeypatch):
+    """偽の session では担当表を読めないので、読み取りを差し替える。"""
+    monkeypatch.setattr("app.tasks.tcg_extraction.read_line_extraction_model", lambda _s: MODEL)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # _match_rule
 # ─────────────────────────────────────────────────────────────────────────────

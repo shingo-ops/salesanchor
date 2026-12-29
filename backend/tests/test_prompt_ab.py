@@ -48,6 +48,7 @@ def fakes(monkeypatch, tmp_path):
         out=tmp_path,
     )
     monkeypatch.setattr(pab, "set_idle_tx_limit", m.idle_limit)
+    monkeypatch.setattr(pab, "read_line_extraction_model", lambda _s: "gemini-3.1-flash-lite")
     monkeypatch.setattr(pab, "call_gemini_raw_copy_v8", m.v8)
     monkeypatch.setattr(pab, "call_gemini_raw_copy", m.v7)
     monkeypatch.setattr(pab, "parse_raw_copy_response", m.parse7)
@@ -192,10 +193,20 @@ def test_v7_config_calls_existing_functions_unchanged(monkeypatch, fakes):
     summary = _run(fakes, monkeypatch, config="v7", run_ids=("r1",))
     assert summary.succeeded == 1
     fakes.v7.assert_called_once_with(
-        "a\nb", supplier_context=_CTX.supplier_context, knowledge_links=_CTX.knowledge_links
+        "a\nb", model="gemini-3.1-flash-lite", supplier_context=_CTX.supplier_context,
+        knowledge_links=_CTX.knowledge_links,
     )
     fakes.parse7.assert_called_once_with("H|x", "a\nb")
     assert fakes.v8.call_count == 0
+
+
+def test_model_is_read_once_per_run_and_used_for_call_and_ledger(monkeypatch, fakes):
+    read = MagicMock(return_value="synthetic-line-model")
+    monkeypatch.setattr(pab, "read_line_extraction_model", read)
+    _run(fakes, monkeypatch, run_ids=("r1", "r2"), repeat=2)
+    read.assert_called_once()
+    assert [c.kwargs["model"] for c in fakes.v8.call_args_list] == ["synthetic-line-model"] * 4
+    assert [c.kwargs["model"] for c in fakes.record.call_args_list] == ["synthetic-line-model"] * 4
 
 
 def test_v8_config_passes_options_and_keep_chars_source(monkeypatch, fakes):
