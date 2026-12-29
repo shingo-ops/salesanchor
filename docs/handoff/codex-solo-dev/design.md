@@ -4,7 +4,7 @@
 
 - 現状の事実: [recon.md](recon.md)
 - 対象 ADR: ADR-1003（GO 委任）に追補を足す。ADR-1029（Claude の合流の見張り）は変えず、その見張りの「合流の命令を見つける部分」をそのまま使う（§4-7）。ADR-1015（危険でない変更の区分）、ADR-1033（同意票）は変えない。
-- 状態: 設計案作成済み（2026-12-29）。第2版（同日）でクラウドの審査1回目の途中の指摘4点（§12）を直した。第3版（同日）で審査2回目（REVISE、architect-review-2.md）の必須2件・任意11件を直した（§13）。第4版（同日）で審査3回目（REVISE、architect-review-3.md）の必須2件・任意9件を直した（§14）。第5版（同日）で審査4回目の途中の見立て（REVISE・必須4件）を手元で確かめて直した（§15）。第6版（同日）で審査5回目（REVISE、architect-review-5.md）の必須2件・任意5件を直した（§16）。第7版（同日）で審査6回目（REVISE、architect-review-6.md）の必須2件・任意6件を、合流の止め方の向きを逆にして直した（§17。PO「1」）。第8版（同日）で審査7回目（REVISE、architect-review-7.md）の必須2件・任意6件を、名前の数え方だけ直して直した（§18。向きは第7版のまま）。第9版（同日）で審査8回目（REVISE、architect-review-8.md）の必須2件・任意5件を、④の文の切り方だけ直して直した（§19。向きは第7版のまま）。第10版（同日）で審査9回目（REVISE、architect-review-9.md）の必須2件・任意5件を、審査役の「2件に共通の方針」（切らずに全体で見る⑥）を足して直した（§20。向きは第7版のまま）。第11版（同日）で審査10回目（REVISE、architect-review-10.md）の必須1件・任意6件を、⑥の heredoc の外し方を受け手ごとにし、⑥を掛ける文を逆向きに決めて直した（§21。向きは第7版のまま）。第12版（同日）で審査11回目（REVISE、architect-review-11.md）の必須1件・任意6件を、⑥を掛ける文で gh api の道の順も切らずに見る (オ) を足して直した（§22。向きは第7版のまま）。第13版（同日）で審査12回目（REVISE、architect-review-12.md）の必須1件・任意5件を、引用符の前に付く字を消した文字も見る「4つの文字」と、(オ) に語で見る規則を足して直した（§23。向きは第7版のまま）。第14版（同日）で審査13回目（REVISE、architect-review-13.md）の必須2件・任意5件を、前置きの字と引用符の間の `\` も消し、`\n`・`\t`・`\r` を空白にした文字も足した「8つの文字」と、(ウ) の外しを `,` で止める直しで直した（§24。向きは第7版のまま）。第15版（同日）で審査14回目（REVISE、architect-review-14.md）の必須2件・任意5件を、前置きの字と引用符の間の `\` を0個以上に広げ、(ウ) の外しで後ろの語 gh・pr などを残す直しで直した（§25。向きは第7版のまま）。第16版（同日）で審査15回目（APPROVE・必須0件・任意6件、architect-review-15.md）の任意6件を、向け先を空白に変える式を `&` の後ろが数字か `-` のときだけに狭め、A の後ろの判定の前にも空白に変える直しと、§8 の文の足しで直した（§26。向きは第7版のまま）。PO の決定は recon.md §1 の原文のとおり。
+- 状態: 設計案作成済み（2026-12-29）。第2版（同日）でクラウドの審査1回目の途中の指摘4点（§12）を直した。第3版（同日）で審査2回目（REVISE、architect-review-2.md）の必須2件・任意11件を直した（§13）。第4版（同日）で審査3回目（REVISE、architect-review-3.md）の必須2件・任意9件を直した（§14）。第5版（同日）で審査4回目の途中の見立て（REVISE・必須4件）を手元で確かめて直した（§15）。第6版（同日）で審査5回目（REVISE、architect-review-5.md）の必須2件・任意5件を直した（§16）。第7版（同日）で審査6回目（REVISE、architect-review-6.md）の必須2件・任意6件を、合流の止め方の向きを逆にして直した（§17。PO「1」）。第8版（同日）で審査7回目（REVISE、architect-review-7.md）の必須2件・任意6件を、名前の数え方だけ直して直した（§18。向きは第7版のまま）。第9版（同日）で審査8回目（REVISE、architect-review-8.md）の必須2件・任意5件を、④の文の切り方だけ直して直した（§19。向きは第7版のまま）。第10版（同日）で審査9回目（REVISE、architect-review-9.md）の必須2件・任意5件を、審査役の「2件に共通の方針」（切らずに全体で見る⑥）を足して直した（§20。向きは第7版のまま）。第11版（同日）で審査10回目（REVISE、architect-review-10.md）の必須1件・任意6件を、⑥の heredoc の外し方を受け手ごとにし、⑥を掛ける文を逆向きに決めて直した（§21。向きは第7版のまま）。第12版（同日）で審査11回目（REVISE、architect-review-11.md）の必須1件・任意6件を、⑥を掛ける文で gh api の道の順も切らずに見る (オ) を足して直した（§22。向きは第7版のまま）。第13版（同日）で審査12回目（REVISE、architect-review-12.md）の必須1件・任意5件を、引用符の前に付く字を消した文字も見る「4つの文字」と、(オ) に語で見る規則を足して直した（§23。向きは第7版のまま）。第14版（同日）で審査13回目（REVISE、architect-review-13.md）の必須2件・任意5件を、前置きの字と引用符の間の `\` も消し、`\n`・`\t`・`\r` を空白にした文字も足した「8つの文字」と、(ウ) の外しを `,` で止める直しで直した（§24。向きは第7版のまま）。第15版（同日）で審査14回目（REVISE、architect-review-14.md）の必須2件・任意5件を、前置きの字と引用符の間の `\` を0個以上に広げ、(ウ) の外しで後ろの語 gh・pr などを残す直しで直した（§25。向きは第7版のまま）。第16版（同日）で審査15回目（APPROVE・必須0件・任意6件、architect-review-15.md）の任意6件を、向け先を空白に変える式を `&` の後ろが数字か `-` のときだけに狭め、A の後ろの判定の前にも空白に変える直しと、§8 の文の足しで直した（§26。向きは第7版のまま）。第17版（2026-12-30）で、合流後に Terra が free 契約で断られるようになったため、設計担当と審査役のモデルを gpt-reserve に替えた（§27。PO「1」）。PO の決定は recon.md §1 の原文のとおり。
 
 ## 1. 目的（KGI）
 
@@ -12,10 +12,10 @@ PO が `cxsa <作業名> -- "<依頼>"` と打つだけで、Codex が ccopusgo 
 
 | 番号 | 判定できる形 |
 |---|---|
-| G1 | `cxsa --dry-run` が「役割=lead・モデル=gpt-5.6-terra・係=generator(gpt-reserve)/reviewer(gpt-5.6-terra)」と表示する（○×） |
+| G1 | `cxsa --dry-run` が「役割=lead・モデル=gpt-reserve・係=generator(gpt-reserve)/reviewer(gpt-reserve)」と表示する（○×。第17版で替えた。§27） |
 | G2 | Codex が審査役の APPROVE の記録なしに `gh pr merge` を流すと、見張りが止める（止めた回数／試した回数 = 1/1） |
 | G3 | 設計担当本人が `docs/`・`.claude-pipeline/` の外のファイルを apply_patch で変えようとすると止まる（○×） |
-| G4 | cxsa で使う3つのモデルの名前（gpt-5.6-terra・gpt-reserve）を書いた場所が `tools/codex-cli/models.env` の1か所だけ（K9 の grep。Plus 以上で使う既存の `astra:gpt-6-astra` は対象外） |
+| G4 | cxsa で使う3つのモデルの名前（第17版では3つとも gpt-reserve）を書いた場所が `tools/codex-cli/models.env` の1か所だけ（K9 の grep。Plus 以上で使う既存の `astra:gpt-6-astra` は対象外） |
 | G5 | 既定のモデル（Luna）で起動する道が0本（cxsa・cxastrago の全ての役割にモデルが明示される） |
 
 運用の数（KPI、合流後30日）: 審査の記録なしの合流 0回（role_gate の記録で数える）。
@@ -29,8 +29,8 @@ PO が `cxsa <作業名> -- "<依頼>"` と打つだけで、Codex が ccopusgo 
 
 | | 変更前 | 変更後 |
 |---|---|---|
-| cxsa の役割 | sol（作る係）1人。モデル無指定＝Luna | lead（設計担当）。モデル gpt-5.6-terra |
-| 係 | 呼べるが役割にモデルが無い | generator（gpt-reserve・書ける）、reviewer（gpt-5.6-terra・読むだけ）を `~/.codex/agents/` に固定 |
+| cxsa の役割 | sol（作る係）1人。モデル無指定＝Luna | lead（設計担当）。モデル gpt-reserve（第17版） |
+| 係 | 呼べるが役割にモデルが無い | generator（gpt-reserve・書ける）、reviewer（gpt-reserve・読むだけ。第17版）を `~/.codex/agents/` に固定 |
 | 合流 | 審査の有無を見ない | role_gate が審査役の APPROVE の記録と PR の今の HEAD が一致するときだけ通す |
 | 設計担当の書き込み | どこでも書ける | docs/ と .claude-pipeline/ だけ |
 | GO 名義 | Opus の名義しか無い | 「POの委任に基づくCodex設計担当発行」を足す |
@@ -41,10 +41,12 @@ PO が `cxsa <作業名> -- "<依頼>"` と打つだけで、Codex が ccopusgo 
 ### 4-1. `tools/codex-cli/models.env`（新規）
 
 ```
-LEAD_MODEL=gpt-5.6-terra
+LEAD_MODEL=gpt-reserve
 WORKER_MODEL=gpt-reserve
-REVIEWER_MODEL=gpt-5.6-terra
+REVIEWER_MODEL=gpt-reserve
 ```
+
+（第17版で LEAD_MODEL・REVIEWER_MODEL を gpt-5.6-terra から替えた。§27）
 
 - 書式は `KEY=値` の3行だけ。値は `^[a-z0-9.-]+$`。それ以外の行があれば install.sh は止まる。
 - Sol に変えるときは `LEAD_MODEL=gpt-6-sol` などにする（PO が Plus にしたあと）。
@@ -264,7 +266,7 @@ developer_instructions = """（設計・カードとの一致、CLAUDE.md の決
 | K6: `cxsa --dry-run`・`--status` が G1 の表示を出す | Mac の生出力 |
 | K7: 実機で reviewer を呼ぶと review-verdicts.jsonl に1行増える | Mac で使い捨ての作業場所から `codex exec` を1回流し、行数の前後を比べる。spawn_agent が free で動かなければ止めて PO へ |
 | K8: role_gate.py に、記録の無い合流の命令を合成の入力で渡すと deny が返る | Mac で role_gate.py に JSON を1つ渡した生出力 |
-| K9: モデル名が models.env の外に無い | `git grep -n -E 'gpt-5.6-terra|gpt-reserve' -- tools/codex-cli ':!tools/codex-cli/tests'` が models.env だけ |
+| K9: モデル名が models.env の外に無い | `git grep -n -E 'gpt-5.6-terra|gpt-reserve' -- tools/codex-cli ':!tools/codex-cli/tests'` が models.env だけ（第17版では models.env の3行が gpt-reserve で、terra は0件） |
 | K10: GO 名義の点検が新しい名義を通し、例外の PR では落とす | クラウドで `node scripts/tests/test-process-artifacts.js` を流し、失敗0件。新しい名義の試験を2件足す（ふつうの PR で通る・例外の PR では本人扱いにならず落ちる。既存の ADR-1003 の試験の並び。審査3回目の任意8） |
 | K11: 合流の抜け道（審査2回目の必須1の1〜5、`;`・`&`・`&&` でつなぐ・`-R`・空白2つ・`=true`・`gh api`・graphql・`api.github.com`・`gh alias`・記録のファイル名、審査3回目の必須1の5つの宛先の書き方、必須2の台本・入れ子の shell・eval・全パスの gh・引用符付きの gh・`#` を含む命令、確かめ（CI）が緑でない PR、審査4回目の §15 の形〔`(cd …); gh pr merge …`・`cd` のあとの合流・`&&` のあとの aeon-release.sh・大文字の Merge だけの graphql・curl の graphql〕、審査5回目の §16 の形〔必須1の6つと相乗り・必須2の4つ〕、審査6回目の §17 の形〔必須1の7つ・必須2の5つ・任意3・任意4〕、審査7回目の §18 の形〔必須1の8つ・必須2の5つ・任意1・2・6〕、審査8回目の §19 の形〔必須1の折り返し6つと書き方違い4つ・必須2の4つ・任意2・4の3つ〕、審査9回目の §20 の形〔必須1の7つと書き方違い2つ・必須2の6つと書き方違い6つ・任意5の4通りの表〕、審査10回目の §21 の形〔必須1の6つと書き方違い4つ（`git commit -q -m 'wip' && uv run python - <<'PY'` など、行の頭が commit で受け手が別の命令の heredoc）・任意1の12語・任意2〜4・5通りの表〕、審査11回目の §22 の形〔必須1の5つ（Python で折り返した gh api の合流）と書き方違い1つ・任意1〜4の6つ〕、審査12回目の §23 の形〔必須1の1〜9（`f'merge {n}'` で折る形・`/` や `pulls` の後ろで折る形）を3つの受け手で書いた27個・書いて動かす形・任意1〜4の7つ・比べた形〕。審査13回目の止まるはずの19個〔必須1の1〜6（5・6は受け手 `uv run python -`・`timeout 60 python3 -` の2つで書く）・`printf 'gh pr merge\n' | timeout 60 bash`、必須2の1・2（同じく2つの受け手）、任意1の3つ〔`cat > "${F}"`・`F=…⏎cat > "$F"`・`git show :m.py > /tmp/n.py`〕、任意2の `--subject 'feat(ui): x'`、任意5の変数 `pr`、受け入れる誤った止めの `gh pr checkout 5 && npm test; git merge origin/main -m 'sync, merge main'`〕と、包み方の表の2通りの10個。審査14回目の止まるはずの18個〔必須1の4つ（Python の文字の中の `\n` を越えて gh pr を外していた形）を受け手違い・`bash -lc`・`timeout`・`npx tsx`・if/else で書いた9個、必須2の2つ（`\` が2つ以上挟まる前置きの字）、任意1の3つ、任意2の全体の形、受け入れる誤った止め3つ〕。§4-7 の 2 の止まる280個。同じ文字を1つと数える。第16版の7個を含む）が全部止まり、誤って止めない形（§4-7 の 2 の通る121個。第16版の2個を含む。審査14回目の通るはずの9個〔`git merge origin/main -m 'sync, merge main'` 単独・`git add docs/x.md 2>&1` など〕を含む。審査13回目の通るはずの5個〔`printf 'a\npr view\n'; git merge origin/main`・`python3.12 -c "print(\"pr \" + f\"{5} is merged\")"`・`-F` で渡す `git merge`・`$F` に動かない本文を書く形・`git show --stat HEAD`〕と包み方の表の2通りの6個を含む。審査12回目の任意5の `env GIT_EDITOR=true git merge` を含む。前置きの付いた commit の heredoc・`git fetch origin release/merge-guard-fix` を含む。審査11回目の任意6の9つ〔`|| { git merge --abort; … }`・`timeout 60 git merge`・`bash -lc 'git merge …'`・`gh pr diff 5 2>&1 | grep -n merge`・`git -C /w commit -F - <<'EOF'` など〕を含む。任意1の4つと4通りの表の12個を含む。`gh pr checkout 5⏎git merge origin/main`・`bash -lc 'gh pr checkout 5; git merge origin/main'` を含む。`2>&1` の4つ・`git diff` などの4つを含む）は通る | test_role_gate.py の該当の試験。1つでも食い違えば× |
 | K12: 実機で、cxsa から起動した設計担当の見張りが信頼済みで動き、`CXSA_ROLE=lead` を受け取る | install.sh と信頼の手順（§4-8）のあと、使い捨ての作業場所を `cxsa` で開き、実在しない PR 番号（例 999999）の合流の命令を1回流させる。○は「命令が止まり、止めた理由の文が `role_gate:` で始まり、merge-gate.jsonl に `role` が `lead`・`decision` が deny の行が1行増える」（理由の文で、ほかの見張りの止めと見分ける。審査3回目の任意5）。同じ回で `tools/` の下への apply_patch を1回させ、止まることを見る（G3 の実機の確かめ）。どちらか×なら止めて設計を見直す |
@@ -544,3 +546,47 @@ developer_instructions = """（設計・カードとの一致、CLAUDE.md の決
 | 任意4: §8 の受け入れるリスクに例が足りない | `>&` で写して別の命令で動かす・`--output`・`CLI` 変数・for で語を作る・`\x20` などで空白を作る・`bash m*.sh`・`bash $_` を §8 に足した。§4-5 の5に「`gh pr` の次の語を変数・置き換え・for で作らない」と書いた |
 | 任意5: K11 で同じ形を2回数えている | 数は同じ文字を1つと数えることにし、止まる280個・通る121個とした（名前を付けた形では288個・128個。§4-7 の 2・§4-11・K11） |
 | 任意6: §8 で「見ない」とした `g() { gh pr "$@"; }; g merge 5` は今は⑥ (エ) で止まる | §8 に「今は⑥ (エ) で止まる」と足し、止まるはずの形として試験に入れた |
+
+## 27. 第17版: 設計担当と審査役のモデルを gpt-reserve に替える（2026-12-30）
+
+### 27-1. 起きたこと（観測事実）
+
+- 2026-12-28〜29 の調べでは、free 契約の `codex exec --model gpt-5.6-terra` は成功した（recon.md §4 の表）。
+- 合流後の 2026-12-30 04:12 JST、PO が `cxsa codex-hooks-trial` で起動すると、Codex は「The 'gpt-5.6-terra' model is not supported when using Codex with a ChatGPT account.」と出し、依頼を受けなかった（PO が貼った画面の文）。
+- 同じ日に Mac で `codex exec -m gpt-5.6-terra` を1回流すと、同じ文で exit 1 になった。`codex exec -m gpt-reserve` は返事「OK」で exit 0 になった（codex-cli 0.178.0）。
+- `~/.codex/models_cache.json`（fetched_at 2026-12-29T19:12:20Z）の一覧は gpt-reserve・gpt-6-luna・gpt-5.6-luna・codex-auto-review の4つで、gpt-5.6-terra は無い。
+- 見張り3件の信頼は済んでいた（`~/.codex/config.toml` の `hooks.state` に、role_gate の2件を含む trusted_hash がある）。
+- 【未確認】Terra が使えなくなった理由（契約側の変更か、提供の終わりか）。
+
+### 27-2. 決めたこと
+
+- PO の選択「1」（2026-12-30）: 3つの役を全部 gpt-reserve にする。
+- 変えるのは `tools/codex-cli/models.env` の2行だけ（LEAD_MODEL・REVIEWER_MODEL）。台本・見張り・試験は変えない（§4-1 の作りのとおり、名前は models.env にしか無い）。
+- 同じ名前が2つの役に入っても、`cxastrago.zsh` の判定は「役割:モデル」の組で見るので、`lead:gpt-reserve` と `sol:gpt-reserve` は別の組として通る（`tools/codex-cli/cxastrago.zsh:103`〜112）。
+- 試験は実物の models.env の値に頼らない（`tools/codex-cli/tests/test_install_check.py:65`・77 は自分で書いた写しを使う）。
+
+### 27-3. 代替案
+
+- 設計担当と審査役を gpt-6-luna にする: 作る係と別のモデルで審査できるが、一覧の説明が「簡単な作業向け」。PO が選ばなかった。
+- Plus にして Sol にする: 月の料金がかかり、契約まで止まる。PO が選ばなかった。
+
+### 27-4. リスクと対処
+
+- 審査役と作る係が同じモデルになり、同じ見落としをしやすい → 受け入れる。Claude 側の Opus の審査役（マージ前）は変えない。Plus にしたら models.env の REVIEWER_MODEL を先に替える。
+- gpt-reserve も今後断られることがある → cxsa の起動で断られたら、K6 の表示と `codex exec -m <名前>` の1問で確かめ、models.env を替える PR を出す。今回と同じ道。
+- 設計の読み違い: 第16版までで「free で動く」と確かめたのは12/28〜29 の1回だけで、続けて動くかは見ていなかった。§11 の維持の仕組みに「cxsa で断られたら models.env を見直す」を足す扱いとする。
+
+### 27-5. 受入条件（第17版の分）
+
+| 基準 | 検証方法 |
+|---|---|
+| M1: models.env が3行とも gpt-reserve で、ほかの行が無い | `git diff origin/main -- tools/codex-cli` が models.env の2行の置き換えだけ。合流後の Mac の install.sh が手順0b（models.env の読み込み）で止まらない |
+| M2: K9 の grep で terra が0件・gpt-reserve は models.env の3行だけ | `git grep -n -E 'gpt-5.6-terra\|gpt-reserve' -- tools/codex-cli ':!tools/codex-cli/tests'` |
+| M3: tools/codex-cli/tests が失敗0件 | クラウドで `python3 -m pytest -q tools/codex-cli/tests` |
+| M4: 合流後、Mac の install.sh → `--check` が差分0件 | Mac の生出力 |
+| M5: `cxsa --dry-run` が G1 の第17版の表示を出す | Mac の生出力 |
+| M6: cxsa で起動した設計担当が依頼を受け、K12 の命令で role_gate が止める | PO の操作と merge-gate.jsonl の行。K12 の○×のとおり |
+
+### 27-6. 戻し方
+
+- models.env を前の2行に戻す PR を作り、install.sh を流す。または `bash tools/codex-cli/install.sh --restore <退避フォルダ名>`。
