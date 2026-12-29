@@ -110,9 +110,10 @@ EXPORT_QUERIES = {
             SELECT o.id,
                    COALESCE(co.billing_display_name, ba.name, co.name) AS customer_name,
                    o.order_number, o.total_amount,
-                   o.currency, o.status, o.shipping_carrier, o.tracking_number,
+                   o.currency, o.status, sd.carrier, sd.tracking_number,
                    o.notes, o.created_at, o.updated_at
             FROM orders o
+            LEFT JOIN order_shipping_details sd ON sd.order_id = o.id
             LEFT JOIN companies co ON o.company_id = co.id
             LEFT JOIN company_addresses ba ON ba.company_id = co.id
                  AND ba.address_type = 'billing' AND ba.is_default = TRUE

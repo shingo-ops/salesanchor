@@ -125,12 +125,7 @@ export function useOrdersState() {
 
   const handleEdit = (o: OrderListItem) => {
     setEditTarget(o);
-    setForm({
-      notes: o.notes ?? "",
-      shipping_carrier: o.shipping_carrier ?? "",
-      tracking_number: o.tracking_number ?? "",
-      shipping_country: o.shipping_country ?? "",
-    });
+    setForm({ notes: o.notes ?? "" });
   };
 
   const closeEdit = () => setEditTarget(null);

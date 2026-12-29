@@ -2156,9 +2156,6 @@
     "allStatuses": "全ステータス",
     "noOrders": "注文はまだありません。請求書を発行すると、ここに自動で並びます。",
     "invoiceNumber": "請求書番号",
-    "shippingCarrier": "配送業者",
-    "trackingNumber": "追跡番号",
-    "shippingCountry": "発送先の国",
     "actions": {
       "decideSources": "仕入元を決める",
       "viewSources": "仕入元を見る",
@@ -2204,6 +2201,7 @@
       "profit_zero": "{{amount}}",
       "cannotCalculate": "請求書に円の為替が無いため計算できません。請求書の「為替 JPY」を確認してください。",
       "enterCost": "払いを入れると出ます",
+      "costInteger": "払いは0以上の整数（円）で入れてください",
       "profitNote": "見込み利益は「請求 − 小計」です。送料と手数料は引いていません。",
       "noSources": "仕入元はまだありません",
       "add": "＋ 仕入元を追加",

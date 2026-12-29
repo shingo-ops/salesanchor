@@ -2156,9 +2156,6 @@
     "allStatuses": "All statuses",
     "noOrders": "There are no orders yet. Issue an invoice and it will appear here automatically.",
     "invoiceNumber": "Invoice number",
-    "shippingCarrier": "Carrier",
-    "trackingNumber": "Tracking number",
-    "shippingCountry": "Destination country",
     "actions": {
       "decideSources": "Choose suppliers",
       "viewSources": "View suppliers",
@@ -2204,6 +2201,7 @@
       "profit_zero": "{{amount}}",
       "cannotCalculate": "Cannot be calculated because the invoice has no JPY exchange rate. Check \"Exchange Rate JPY\" on the invoice.",
       "enterCost": "Enter unit costs to see it",
+      "costInteger": "Enter the cost as a whole number of yen, 0 or more",
       "profitNote": "Estimated profit is invoiced amount minus subtotals. Shipping and fees are not deducted.",
       "noSources": "No supplier yet",
       "add": "+ Add supplier",

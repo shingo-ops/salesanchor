@@ -1,5 +1,5 @@
 /**
- * 受注管理 — 編集モーダル（メモ・配送業者・追跡番号・発送先の国だけ）。
+ * 受注管理 — 編集モーダル（メモだけ。配送業者・追跡番号・発送先は配送の窓で直す（D68））。
  * 商品・数・金額・状態は請求書と受注の流れで決まるので、ここでは直せない（D17・D29）。
  */
 
@@ -8,8 +8,7 @@ import { useTranslation } from "react-i18next";
 import { Modal } from "../../components/Modal";
 import { Button } from "../../components/Button";
 import { TextareaControl } from "../../components/Textarea";
-import { TextFieldControl } from "../../components/TextField";
-import type { EditForm, EditField } from "./orders.types";
+import type { EditForm } from "./orders.types";
 
 interface Props {
   open: boolean;
@@ -20,12 +19,6 @@ interface Props {
   handleSubmit: (e: FormEvent) => void;
 }
 
-const TEXT_INPUTS: { key: Exclude<EditField, "notes">; labelKey: string; maxLength: number }[] = [
-  { key: "shipping_carrier", labelKey: "orders.shippingCarrier", maxLength: 50 },
-  { key: "tracking_number", labelKey: "orders.trackingNumber", maxLength: 200 },
-  { key: "shipping_country", labelKey: "orders.shippingCountry", maxLength: 100 },
-];
-
 export function OrdersFormModal({ open, orderNumber, form, setForm, onClose, handleSubmit }: Props) {
   const { t } = useTranslation();
 
@@ -33,18 +26,6 @@ export function OrdersFormModal({ open, orderNumber, form, setForm, onClose, han
     <Modal open={open} onClose={onClose} title={t("orders.editOrder")} size="md">
       <form onSubmit={handleSubmit}>
         <p>{t("orders.orderNumber")}: <strong>{orderNumber}</strong></p>
-        {TEXT_INPUTS.map((input) => (
-          <div className="form-group" key={input.key}>
-            <label>{t(input.labelKey)}</label>
-            <TextFieldControl
-              maxLength={input.maxLength}
-              aria-label={t(input.labelKey)}
-              data-testid={`order-edit-${input.key}`}
-              value={form[input.key]}
-              onChange={(e) => setForm({ ...form, [input.key]: e.target.value })}
-            />
-          </div>
-        ))}
         <div className="form-group">
           <label>{t("common.notes")}</label>
           <TextareaControl

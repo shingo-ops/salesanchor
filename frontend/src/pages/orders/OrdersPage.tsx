@@ -104,7 +104,6 @@ export default function OrdersPage() {
                     orderId: o.id,
                     orderNumber: o.order_number,
                     status: o.status,
-                    trackingNumber: o.tracking_number,
                   }),
               }}
               STATUS_LABELS={STATUS_LABELS}

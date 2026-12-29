@@ -20,10 +20,6 @@ export interface OrderListItem {
   // 区切り4: 一覧「発送先」列用（order_shipping_details JOIN）。
   shipping_city: string | null;
   shipping_country_code: string | null;
-  // 編集の窓で直す項目
-  shipping_carrier: string | null;
-  tracking_number: string | null;
-  shipping_country: string | null;
   // 請求書から作った注文は reservation_timing が入る
   invoice_number: string | null;
   reservation_timing: string | null;
@@ -49,13 +45,10 @@ export const STATUSES = [
 ] as const;
 
 /** 編集の窓の項目（変えた項目だけを送る） */
-export const EDIT_FIELDS = ["notes", "shipping_carrier", "tracking_number", "shipping_country"] as const;
+export const EDIT_FIELDS = ["notes"] as const;
 export type EditField = (typeof EDIT_FIELDS)[number];
 export type EditForm = Record<EditField, string>;
 
 export const emptyForm: EditForm = {
   notes: "",
-  shipping_carrier: "",
-  tracking_number: "",
-  shipping_country: "",
 };
