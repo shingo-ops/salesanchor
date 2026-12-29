@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import dependencies as auth_dependencies
 from app.auth.dependencies import tenant_table_ref
+from app.services import order_flow
 from app.services.invoice_totals import floor_minor
 from app.services.time import JST
 
@@ -193,7 +194,7 @@ def build_order_sale(row: Any) -> OrderSale:
         created_at=row["created_at"],
         shipped_at=row["shipped_at"],
         invoice_id=row["invoice_id"],
-        from_invoice=row["reservation_timing"] is not None,
+        from_invoice=order_flow.is_invoice_order(row),
         paid_at=paid_at,
         invoice_amount_jpy=amount_jpy,
         billed_goods_jpy=billed,

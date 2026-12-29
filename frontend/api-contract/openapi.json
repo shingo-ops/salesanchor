@@ -25842,8 +25842,15 @@
             "type": "integer"
           },
           "total_with_shipping": {
-            "title": "Total With Shipping",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total With Shipping"
           },
           "transaction_no": {
             "anyOf": [

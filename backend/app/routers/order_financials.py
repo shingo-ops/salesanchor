@@ -132,7 +132,7 @@ async def _build_response(
 ) -> OrderFinancialResponse:
     """DB row から導出列を計算してレスポンスを組み立てる（commit より前に呼ぶ）。
 
-    請求書のある注文の売上・仕入れ・粗利は order_sales の値。入金前は3つとも空。
+    請求書のある注文の売上・仕入れ・粗利は order_sales の値。発送前は3つとも空。
     """
     enriched = dict(row)
     enriched.update(compute_derived(enriched))
@@ -147,10 +147,10 @@ async def _build_response(
     sale = rows[0] if rows else None
 
     if order["invoice_id"] is not None:
-        paid = sale is not None and sale.paid_at is not None
-        revenue = sale.revenue if paid else None
-        cost = sale.cost if paid else None
-        gross = sale.gross if paid else None
+        shipped = sale is not None and sale.shipped
+        revenue = sale.revenue if shipped else None
+        cost = sale.cost if shipped else None
+        gross = sale.gross if shipped else None
         enriched.update(
             revenue_amount=revenue,
             purchase_cost=cost,
@@ -162,7 +162,7 @@ async def _build_response(
             ),
         )
     enriched["sales_state"] = sale.sales_state if sale else None
-    enriched["amounts_from_invoice"] = order["reservation_timing"] is not None
+    enriched["amounts_from_invoice"] = order_flow.is_invoice_order(order)
 
     if not await can_view_cost(db, tenant_id, user_id):
         enriched.update({name: None for name in _HIDDEN_WITHOUT_VIEW_COST})

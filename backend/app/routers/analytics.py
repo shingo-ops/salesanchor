@@ -1545,8 +1545,6 @@ async def revenue_summary(
     actual = float(month_totals.revenue)
 
     # ── 新規 / リピート 分類 ──
-    # 新規顧客: 当月に初めて発注した company（当月以前に orders なし）
-    # order_scope_join は mine の場合のみ適用
     # 新規 / リピートの金額: 期間より前に売上（発送済み）がある会社をリピートとする
     prior_companies = {s.company_id for s in scoped_sales if s.shipped and as_datetime(s.shipped_at) < start_utc}
 

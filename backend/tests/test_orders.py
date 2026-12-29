@@ -3,9 +3,13 @@
 D3: orders.company_id 直参照。
 """
 
+from datetime import datetime, timezone
+
 import pytest
 
+from tests import conftest as shared
 from tests.helpers_txn import insert_order
+from tests.test_order_financials import _ship_with_invoice
 
 
 async def _create_company_contact(client, company_name="注文テスト顧客"):
@@ -730,8 +734,10 @@ class TestSalesOrdersEndpoint:
         assert "revenue_total" in data
         assert "gross_profit_total" in data
 
-    async def test_sales_orders_aggregates_financial(self, client):
+    async def test_sales_orders_aggregates_financial(self, client, monkeypatch):
         """受注 + 売上情報があれば revenue / cost / gross / rate が集計される。"""
+        # 払いと利益の受け口は orders.view_cost も要る（便2-API C）。この試験だけ模擬の権限に足す
+        monkeypatch.setattr(shared, "ALL_TEST_PERMISSIONS", shared.ALL_TEST_PERMISSIONS | {"orders.view_cost"})
         company_id, contact_id = await _create_company_contact(client)
         cre = await insert_order(client, json={
             "company_id": company_id,
@@ -745,6 +751,10 @@ class TestSalesOrdersEndpoint:
             "purchase_cost": 400,
         })
         assert fin.status_code == 201
+        # 集計の元（請求書・商品行・割り当て・発送を記録した日）をそろえる
+        await _ship_with_invoice(
+            client, order_id, amount=1000, cost=400, shipped_at=datetime.now(timezone.utc)
+        )
 
         res = await client.get("/api/v1/financials/orders")
         assert res.status_code == 200

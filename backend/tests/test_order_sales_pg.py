@@ -759,6 +759,12 @@ _NOT_HIDDEN = {
         ("POST", "/invoices/{invoice_id}/paypal-link"),
         ("POST", "/invoices/{invoice_id}/paypal-confirm"),
     )},
+    # 次の5つは、カード c2 の §3 で理由つきで一覧に入れると決めた受け口
+    ("GET", "/purchase-orders/{po_id}"): "発注書は今は使わない。使い始める便で orders.view_cost を付ける（設計 D67）",
+    ("POST", "/purchase-orders"): "発注書は今は使わない。使い始める便で orders.view_cost を付ける（設計 D67）",
+    ("GET", "/orders/{order_id}/items"): "subtotal は売る値段の小計で、払いではない",
+    ("POST", "/orders/{order_id}/items"): "subtotal は売る値段の小計で、払いではない",
+    ("GET", "/tcg/analysis-dashboard/llm-usage"): "cost_jpy は AI の利用料で、注文の払いではない",
 }
 
 

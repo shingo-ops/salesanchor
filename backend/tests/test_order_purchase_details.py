@@ -14,7 +14,16 @@ partial match 検索 / ホワイトリスト sort も併せて検証する。
 
 from __future__ import annotations
 
+import pytest
+
+from tests import conftest as shared
 from tests.helpers_txn import create_company, create_lead, delete_order_row, insert_order
+
+
+@pytest.fixture(autouse=True)
+def _with_view_cost(monkeypatch):
+    """払いを書く・消す・払いで並べる受け口は orders.view_cost も要る（便2-API c2）。模擬の権限に足す。"""
+    monkeypatch.setattr(shared, "ALL_TEST_PERMISSIONS", shared.ALL_TEST_PERMISSIONS | {"orders.view_cost"})
 
 
 async def _create_order(client, order_number="ORD-PUR-1"):

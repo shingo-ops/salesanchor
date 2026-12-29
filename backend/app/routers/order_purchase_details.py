@@ -52,7 +52,7 @@ from app.schemas.order_purchase_detail import (
 from app.services import order_flow
 from app.services.audit import record_audit_log
 from app.services.item_sources import load_supplier_name_settings
-from app.services.order_sales import can_view_cost
+from app.services.order_sales import VIEW_COST_PERMISSION, can_view_cost
 
 router = APIRouter()
 
@@ -143,11 +143,29 @@ async def _fetch_purchase_row(db: AsyncSession, order_id: int, tenant_id: int) -
     return dict(row) if row else None
 
 
-def _build_response(row: dict) -> OrderPurchaseDetailResponse:
-    """DB row から導出フィールドを計算してレスポンスを組み立てる。"""
+# 払いの項目。orders.view_cost が無い人は書けず、返事でも空になる
+_PAYMENT_FIELDS: tuple[str, ...] = ("purchase_amount", "purchase_total", "purchase_shipping")
+_HIDDEN_WITHOUT_VIEW_COST: tuple[str, ...] = _PAYMENT_FIELDS + ("total_with_shipping",)
+
+
+def _build_response(row: dict, visible: bool) -> OrderPurchaseDetailResponse:
+    """DB row から導出フィールドを計算してレスポンスを組み立てる。
+
+    visible は払いを見てよいか（can_view_cost を commit より前に呼んだ値）。
+    """
     enriched = dict(row)
     enriched.update(compute_derived(enriched))
+    if not visible:
+        enriched.update({name: None for name in _HIDDEN_WITHOUT_VIEW_COST})
     return OrderPurchaseDetailResponse(**enriched)
+
+
+def _view_cost_required() -> HTTPException:
+    """require_permission が返す形と同じ 403。"""
+    return HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=f"権限が不足しています: {VIEW_COST_PERMISSION}",
+    )
 
 
 @router.post(
@@ -165,6 +183,9 @@ async def create_order_purchase(
 ):
     """受注に仕入情報を新規登録する。既存があれば 409。"""
     await _ensure_order_exists(db, order_id, tenant_id)
+    visible = await can_view_cost(db, tenant_id, current_user.id)
+    if not visible and data.model_fields_set & set(_PAYMENT_FIELDS):
+        raise _view_cost_required()
     await _refuse_values_from_invoice(db, order_id, data.model_fields_set)
 
     existing = await _fetch_purchase_row(db, order_id, tenant_id)
@@ -210,7 +231,7 @@ async def create_order_purchase(
     )
     await db.commit()
 
-    return _build_response(dict(row))
+    return _build_response(dict(row), visible)
 
 
 @router.get(
@@ -231,7 +252,7 @@ async def get_order_purchase(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="not_found:order_purchase",
         )
-    return _build_response(row)
+    return _build_response(row, await can_view_cost(db, tenant_id, current_user.id))
 
 
 @router.patch(
@@ -254,6 +275,9 @@ async def update_order_purchase(
             detail="not_found:order_purchase",
         )
 
+    visible = await can_view_cost(db, tenant_id, current_user.id)
+    if not visible and data.model_fields_set & set(_PAYMENT_FIELDS):
+        raise _view_cost_required()
     await _refuse_values_from_invoice(db, order_id, data.model_fields_set)
     update_data = data.model_dump(exclude_unset=True, mode="python")
     # ホワイトリスト経由でのみ列を許可（FK / id / tenant_id / *_at は変更不可）
@@ -293,13 +317,16 @@ async def update_order_purchase(
     )
     await db.commit()
 
-    return _build_response(dict(new_row))
+    return _build_response(dict(new_row), visible)
 
 
 @router.delete(
     "/orders/{order_id}/purchase",
     status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(require_permission("orders.update"))],
+    dependencies=[
+        Depends(require_permission("orders.update")),
+        Depends(require_permission("orders.view_cost")),
+    ],
 )
 async def delete_order_purchase(
     order_id: int,
@@ -387,9 +414,10 @@ async def update_order_purchase_status(
         old_data={"purchase_status": old_row.get("purchase_status")},
         new_data={"purchase_status": new_status},
     )
+    visible = await can_view_cost(db, tenant_id, current_user.id)
     await db.commit()
 
-    return _build_response(dict(new_row))
+    return _build_response(dict(new_row), visible)
 
 
 def _supplier_history_source(db: AsyncSession, tenant_id: int) -> str:
@@ -478,6 +506,11 @@ async def list_purchase_by_supplier(
             detail="supplier_names_hidden",
         )
 
+    # 並び順から払いの大小が分かるので、払いを見られない人には払いでの並べ替えを断る
+    visible = await can_view_cost(db, tenant_id, current_user.id)
+    if not visible and sort_by == "purchase_total":
+        raise _view_cost_required()
+
     where_sql = ""
     params: dict = {}
     if sanitized:
@@ -517,8 +550,8 @@ async def list_purchase_by_supplier(
     rows = [dict(r) for r in res.mappings().all()]
     if not show_names:
         rows = [{**r, "supplier_name": None, "supplier_url": None} for r in rows]
-    if not await can_view_cost(db, tenant_id, current_user.id):
-        rows = [{**r, "purchase_amount": None, "purchase_total": None, "purchase_shipping": None} for r in rows]
+    if not visible:
+        rows = [{**r, **{name: None for name in _PAYMENT_FIELDS}} for r in rows]
 
     items = [PurchaseBySupplierItem(**r) for r in rows]
     return PurchaseBySupplierResponse(
