@@ -161,13 +161,36 @@ tests-e2e 配下の TypeScript 型検査（`tests-e2e/tsconfig.json`）も走ら
 新設した `inbox-attachment-delivery-api-count.spec.ts` にエラーは 0 件
 （既存ファイル側に無関係な pre-existing エラー多数あり、本便の変更由来ではない）。
 
-### 4-4 API 契約（B3）— 未解決。CI の diff 待ち
+### 4-4 API 契約（B3）— 実際に試した。未解決。CI の diff 待ち
 
 `grep -c "attachments/signed" frontend/api-contract/openapi.json` は現時点でも **0**。
-`backend/tools/export_openapi.py` は `app.main.app` を import するため python3.12 相当の
-full dependency が要り、この端末では再生成できない（§3 と同根）。CI の `API Contract Check`
-ジョブが赤になった際のログに `git diff --exit-code -- frontend/api-contract/` の**差分**が
-そのまま出るはずなので、それを取得して openapi.json に適用し、別 commit で push する。
+
+coordinator の指示どおり、CI と同じコマンドを実際に試した（推測で諦めていない）。
+
+```
+$ cd backend && ENVIRONMENT=test python -m tools.export_openapi ../frontend/api-contract/openapi.json
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/root/worktrees/salesanchor/release-inbox-rate-limit/backend/tools/export_openapi.py", line 6, in <module>
+    from app.main import app
+  File "/root/worktrees/salesanchor/release-inbox-rate-limit/backend/app/main.py", line 5, in <module>
+    from fastapi import Depends, FastAPI, Request
+ModuleNotFoundError: No module named 'fastapi'
+EXIT:1
+```
+
+`fastapi` が入っていない理由も実際に確かめた: `pip install -r requirements.txt` は
+`pydantic-core`（`pydantic==2.10.6` の依存）のソースビルドで失敗し（§3 の生ログ参照。
+`PyO3's maximum supported version (3.13)` に対しこの端末の `python3.14` が新しすぎる）、
+その時点で `pip` がインストール全体を中断するため `fastapi` 以降は何も入らない
+（`pip list | grep -i "fastapi\|pydantic\|sqlalchemy"` は空）。
+
+手で JSON を直接書き足すことはしていない（coordinator の指示どおり禁止事項として遵守。
+形がずれるとopenapi.json全体の整合が崩れ、別の赤を生む）。CI の `API Contract Check`
+（`.github/workflows/api-contract-check.yml:54-57`）が赤になった際のログに
+`git diff --exit-code -- frontend/api-contract/` の**差分**がそのまま出るはずなので、
+それを取得して openapi.json に適用し、別 commit で push する。
 
 ## §5 進め方（確定）
 
