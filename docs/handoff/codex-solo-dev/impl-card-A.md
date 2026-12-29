@@ -40,6 +40,7 @@
 
 ## 1. 作業場所
 
+0. 最初に `./scripts/dev/executor-preflight.sh 2>&1 | tail -15` を単独で流し、生出力を報告に貼る。クラウドでは [1/3] network と [2/3] gh auth の FAIL は起こるものとして先へ進む（`docs/handoff/status-ssot-contact-company/card-bin5.md:17`・`docs/handoff/auth-refresh-idle-7d/card.md:10` と同じ扱い）。[3/3] と [4/4] が OK でなければ `BLOCKED:`。この便は gh を使わず、git の fetch と push だけを使う。new-worktree.sh が作る `.claude-pipeline/active-work.d/` の未追跡の1件は commit しない（Stop の促しが出ても commit しない）。
 1. リポジトリの最上位で `git fetch origin`
 2. `bash scripts/new-worktree.sh release/codex-solo-dev-design`（`--claude` は付けない）
 3. 出た場所へ `cd`
