@@ -17,7 +17,7 @@ import pytest
 
 from app.services import paypal_invoice_flow as flow
 from app.services import paypal_payments
-from tests.test_item_candidates_pg import TID, _company, _sql
+from tests.test_item_candidates_pg import TID, _sql
 from tests.test_item_candidates_pg import ids as ids  # noqa: F401  fixture
 from tests.test_item_candidates_pg import pg as pg  # noqa: F401  fixture
 from tests.test_item_candidates_pg import v102 as v102  # noqa: F401  fixture
@@ -749,10 +749,6 @@ def test_l_the_test_invoice_makes_one_order_that_can_be_confirmed(env, paypal):
     async def _admin():
         return SimpleNamespace(id=999, tenant_id=TID)
 
-    # 受け口の「PayPalテスト」会社の作成は lead_id を入れないため、本物の表の形では通らない（この便の前から）。
-    # 会社がもうある形で試す
-    company, _ = _company(env, TID)
-    _sql(env, f"UPDATE {S}.companies SET company_code = 'PAYPAL-TEST' WHERE id = %s", (company,))
     app.dependency_overrides[require_tenant_admin] = _admin
     try:
         answer = api(env, "POST", "/integrations/paypal/test-invoice", {}, perms=frozenset({"erp.view"}))
@@ -767,6 +763,28 @@ def test_l_the_test_invoice_makes_one_order_that_can_be_confirmed(env, paypal):
     api(env, "POST", f"/invoices/{invoice_id}/pay")
     order_id = order_of(env, invoice_id)["id"]
     assert api(env, "POST", f"/orders/{order_id}/purchase/confirm")["status"] == "awaiting_shipping"
+
+
+def test_w_the_test_invoice_makes_the_company_and_the_lead_once(env, paypal):
+    from app.auth.dependencies import require_tenant_admin
+    from app.main import app
+
+    async def _admin():
+        return SimpleNamespace(id=999, tenant_id=TID)
+
+    companies = f"SELECT id, lead_id, name FROM {S}.companies WHERE company_code = 'PAYPAL-TEST'"
+    leads = f"SELECT id, customer_name, status FROM {S}.leads WHERE lead_code = 'PAYPAL-TEST'"
+    assert _sql(env, companies) == [] and _sql(env, leads) == []
+    app.dependency_overrides[require_tenant_admin] = _admin
+    try:
+        for _ in range(2):
+            api(env, "POST", "/integrations/paypal/test-invoice", {}, perms=frozenset({"erp.view"}))
+    finally:
+        app.dependency_overrides.pop(require_tenant_admin, None)
+    ((lead_id, customer_name, status),) = _sql(env, leads)
+    assert (customer_name, status) == ("PayPal決済テスト", "out_of_scope")
+    ((_, company_lead, name),) = _sql(env, companies)
+    assert (company_lead, name) == (lead_id, "PayPal決済テスト")
 
 
 # ---------------------------------------------------------------------------

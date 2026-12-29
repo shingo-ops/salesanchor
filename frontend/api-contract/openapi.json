@@ -64655,6 +64655,167 @@
         ]
       }
     },
+    "/api/v1/orders/{order_id}/items/{order_item_id}/candidates": {
+      "get": {
+        "description": "仕入れ中ページで仕入元を足す・選び直す時の候補（D60）。商品は商品行の物に固定する。\n\n投稿のまとめはしない。無効の仕入元の行は出さない（D49）。仕入元名は入力に要るので、表示の設定に関わらず返す。",
+        "operationId": "list_order_item_candidates_api_v1_orders__order_id__items__order_item_id__candidates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_item_id",
+            "required": true,
+            "schema": {
+              "title": "Order Item Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "表示する仕入元IDのCSV（選んだ仕入元だけ。own は自社在庫）",
+            "in": "query",
+            "name": "supplier_ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "表示する仕入元IDのCSV（選んだ仕入元だけ。own は自社在庫）",
+              "title": "Supplier Ids"
+            }
+          },
+          {
+            "description": "表示する状態(condition)のCSV",
+            "in": "query",
+            "name": "condition_in",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "表示する状態(condition)のCSV",
+              "title": "Condition In"
+            }
+          },
+          {
+            "description": "表示する形態(unit)のCSV",
+            "in": "query",
+            "name": "unit_in",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "表示する形態(unit)のCSV",
+              "title": "Unit In"
+            }
+          },
+          {
+            "description": "ソート列。全列対応（ADR-093 在庫表改修）",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "unit_price",
+              "description": "ソート列。全列対応（ADR-093 在庫表改修）",
+              "pattern": "^(name|category|mark|condition|unit|offer_type|quantity|unit_price|supplier|offered_at|release_date)$",
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "asc",
+              "pattern": "^(asc|desc)$",
+              "title": "Order",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemCandidateListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Order Item Candidates",
+        "tags": [
+          "super-admin"
+        ]
+      }
+    },
     "/api/v1/orders/{order_id}/paid": {
       "patch": {
         "description": "閉じた受け口（D28）。入金は請求書の側で記録する。",

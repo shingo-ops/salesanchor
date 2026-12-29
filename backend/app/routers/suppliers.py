@@ -164,7 +164,7 @@ async def list_suppliers(
 
 
 @router.get("/suppliers/catalog", response_model=list[SupplierResponse],
-            dependencies=[Depends(require_permission("purchase_orders.view"))])
+            dependencies=[Depends(require_permission("purchase_orders.view", "orders.confirm_purchase"))])
 async def list_supplier_catalog(
     search: str | None = Query(default=None, max_length=255),
     db: AsyncSession = Depends(get_db),

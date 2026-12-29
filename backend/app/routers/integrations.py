@@ -43,6 +43,7 @@ from app.database import get_db
 from app.models import User
 from app.realtime.publisher import publish_change
 from app.realtime.topics import SCOPE_TENANT, TOPIC_OWN_INVENTORY
+from app.schemas.lead import LeadStatus
 from app.services import carrier_credentials as carriers
 from app.services import google_drive_oauth as drive_svc
 from app.services import item_sources, order_flow, paypal_invoice_flow, paypal_payments, user_notices
@@ -651,10 +652,20 @@ async def paypal_test_invoice(
     if comp_row:
         company_id = comp_row[0]
     else:
+        # D62: 会社はリードが必須。動作試験用のリード（対象外）を1件だけ使う
+        lead_id = (await db.execute(
+            text("SELECT id FROM leads WHERE lead_code = 'PAYPAL-TEST'")
+        )).scalar()
+        if lead_id is None:
+            lead_id = (await db.execute(
+                text("INSERT INTO leads (tenant_id, lead_code, customer_name, status) "
+                     "VALUES (:tid, 'PAYPAL-TEST', 'PayPal決済テスト', :status) RETURNING id"),
+                {"tid": tenant_id, "status": LeadStatus.out_of_scope.value},
+            )).scalar_one()
         company_id = (await db.execute(
-            text("INSERT INTO companies (tenant_id, company_code, name) "
-                 "VALUES (:tid, 'PAYPAL-TEST', 'PayPal決済テスト') RETURNING id"),
-            {"tid": tenant_id},
+            text("INSERT INTO companies (tenant_id, company_code, lead_id, name) "
+                 "VALUES (:tid, 'PAYPAL-TEST', :lead_id, 'PayPal決済テスト') RETURNING id"),
+            {"tid": tenant_id, "lead_id": lead_id},
         )).scalar_one()
 
     # 2. テスト担当者 find-or-create（contact_code で一意）。Invoicing は email 必須なので placeholder を設定。

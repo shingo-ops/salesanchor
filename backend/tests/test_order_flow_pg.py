@@ -1263,3 +1263,114 @@ def test_b0_a_background_paypal_payment_signals_own_stock_once_after_commit(env,
         assert res.status_code == 200, res.text
     assert signals == [(integ.TOPIC_OWN_INVENTORY, integ.SCOPE_TENANT, TID, "paid")]
     assert order_of(env, doc["id"])["status"] == "sourcing"
+
+
+# ---------------------------------------------------------------------------
+# (r)〜(v) D60: 注文の商品行ごとの候補
+# ---------------------------------------------------------------------------
+
+_PURCHASER = frozenset({"orders.confirm_purchase"})
+
+
+def _order_line(env) -> tuple[int, int]:
+    """p1 の商品行を1つ持つ注文。(注文の番号, 商品行の番号)。"""
+    doc = issued(env, [_item(env, env.ids.p1, [manual(1)], quantity=3, price=2000)])
+    order_id = order_of(env, doc["id"])["id"]
+    item_id, _ = item_and_allocations(env, order_id)
+    return order_id, item_id
+
+
+def _line_candidates(env, order_id: int, item_id: int, **kw):
+    return api(env, "GET", f"/orders/{order_id}/items/{item_id}/candidates", **kw)
+
+
+def test_r_a_purchaser_reads_the_candidates_of_the_order_line(env):
+    order_id, item_id = _order_line(env)
+    mine = manual_own(env, env.ids.p1, physical=5, price=700)
+    manual_own(env, env.ids.p2, physical=5)
+    row = feed(env, env.ids.p1, supplier="甲の架空提供者", price=1000)
+    # まとめの数や単位が商品行と違う候補も返す
+    pack = feed(env, env.ids.p1, supplier="乙の架空提供者", price=1200, unit="Pack", bundle=40)
+    feed(env, env.ids.p2, supplier="丙の架空提供者")
+    body = _line_candidates(env, order_id, item_id, perms=_PURCHASER)
+    assert [r["row_id"] for r in body["items"]] == [f"own-{mine}", row.row_id, pack.row_id]
+    assert {r["product_id"] for r in body["items"]} == {env.ids.p1}
+    assert (body["total"], body["page"], body["per_page"], body["show_supplier_names"]) == (3, 1, 50, True)
+    api(env, "GET", "/inventory/item-candidates", status=403, perms=_PURCHASER)
+
+
+def test_s_candidates_of_the_order_line_need_the_purchase_permission(env):
+    order_id, item_id = _order_line(env)
+    _line_candidates(env, order_id, item_id, status=403, perms=frozenset({"orders.view"}))
+
+
+def test_t_supplier_names_are_returned_even_when_hidden(env):
+    order_id, item_id = _order_line(env)
+    mine = manual_own(env, env.ids.p1, physical=5)
+    row = feed(env, env.ids.p1, supplier="秘密の架空提供者")
+    stopped = feed(env, env.ids.p1, supplier="停止の架空提供者", note="s")
+    _sql(env, "UPDATE public.suppliers SET is_active = FALSE WHERE id = %s", (stopped.supplier_id,))
+    _sql(env, "UPDATE public.tenant_settings SET invoice_show_supplier_names = FALSE, "
+              "orders_show_supplier_names = FALSE WHERE tenant_id = %s", (TID,))
+    body = _line_candidates(env, order_id, item_id, perms=_PURCHASER)
+    rows = {r["row_id"]: r for r in body["items"]}
+    assert set(rows) == {f"own-{mine}", row.row_id}
+    assert (rows[row.row_id]["source_name"], rows[row.row_id]["supplier_id"]) == ("秘密の架空提供者", row.supplier_id)
+    assert rows[f"own-{mine}"]["own_inventory_id"] == mine
+    assert body["show_supplier_names"] is True
+    assert [(s["id"], s["name"]) for s in body["suppliers"]] == [(row.supplier_id, "秘密の架空提供者")]
+    # 請求書用の候補の受け口は、名前を返さないまま
+    other = api(env, "GET", "/inventory/item-candidates", perms=frozenset({"invoices.create"}))
+    assert other["show_supplier_names"] is False and other["suppliers"] == []
+    assert {(r["supplier_id"], r["own_inventory_id"], r["source_name"]) for r in other["items"]} == {(None,) * 3}
+
+
+def test_u_a_returned_row_can_be_saved_as_an_allocation(env):
+    order_id, item_id = _order_line(env)
+    manual_own(env, env.ids.p1, physical=5)
+    feed(env, env.ids.p1, supplier="甲の架空提供者", qty=5)
+    found = _line_candidates(env, order_id, item_id, perms=_PURCHASER)["items"]
+    assert len(found) == 2
+    put(env, order_id, item_id, [{"row_id": r["row_id"], "quantity": 1} for r in found])
+    _, saved = item_and_allocations(env, order_id)
+    assert len(saved) == 2
+
+
+def test_v_foreign_order_lines_are_not_found_and_a_line_without_a_product_is_empty(env, monkeypatch):
+    from app.routers import inventory_offers as io
+
+    order_id, item_id = _order_line(env)
+    _, other_item = _order_line(env)
+    for oid, iid, tenant_id in ((order_id, other_item, TID), (order_id, 999999, TID), (order_id, item_id, OTHER)):
+        answer = _line_candidates(env, oid, iid, status=404, tenant_id=tenant_id, perms=_PURCHASER)
+        assert answer["detail"] == "not_found:order_item", (oid, iid, tenant_id)
+    empty_item = _scalar(
+        env,
+        f"INSERT INTO {S}.order_items (tenant_id, order_id, product_name, quantity, unit_price, subtotal) "
+        "VALUES (%s,%s,'架空',1,1,1) RETURNING id",
+        (TID, order_id),
+    )
+    feed(env, env.ids.p1)
+
+    async def _must_not_read(*args, **kwargs):
+        raise AssertionError("商品番号が空の行で在庫表を読んだ")
+
+    monkeypatch.setattr(io, "read_inventory_view", _must_not_read)
+    body = _line_candidates(env, order_id, empty_item, perms=_PURCHASER)
+    assert (body["items"], body["total"], body["show_supplier_names"]) == ([], 0, True)
+
+
+def test_v2_the_supplier_catalog_opens_with_either_permission(env):
+    feed(env, env.ids.p1, supplier="甲の架空提供者")
+    # この使い捨て DB の public.suppliers は列が少ないので、一覧が読む列を本番の形に足す
+    _sql(env, "ALTER TABLE public.suppliers "
+              "ADD COLUMN IF NOT EXISTS supplier_code text, ADD COLUMN IF NOT EXISTS contact_name text, "
+              "ADD COLUMN IF NOT EXISTS email text, ADD COLUMN IF NOT EXISTS phone text, "
+              "ADD COLUMN IF NOT EXISTS address text, ADD COLUMN IF NOT EXISTS notes text, "
+              "ADD COLUMN IF NOT EXISTS is_active boolean NOT NULL DEFAULT TRUE, "
+              "ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT NOW(), "
+              "ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT NOW()")
+    for perm in ("purchase_orders.view", "orders.confirm_purchase"):
+        names = [r["name"] for r in api(env, "GET", "/suppliers/catalog", perms=frozenset({perm}))]
+        assert "甲の架空提供者" in names, perm
+    api(env, "GET", "/suppliers/catalog", status=403, perms=frozenset({"orders.view"}))
