@@ -42,6 +42,13 @@ def test_rejects_invalid_condition(overrides):
         condition(**overrides)
 
 
+def test_accepts_own_stock_as_the_only_filter_and_reads_an_omitted_flag_as_false():
+    assert condition(price_min=None, supplier_include_own=True).supplier_include_own is True
+    assert condition().supplier_include_own is False
+    with pytest.raises(ValidationError):
+        condition(price_min=None, supplier_include_own=False)
+
+
 def test_rejects_unknown_or_duplicate_hidden_columns():
     with pytest.raises(ValidationError):
         InventorySharedSettings(hidden_columns=["unknown"])

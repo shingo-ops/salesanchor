@@ -17,6 +17,7 @@ SCRIPT = ROOT / "scripts" / "run_all_migrations.sh"
 INVENTORY_FUNCTIONS = [
     ("backend/app/services/tcg_distribution_svc.py", "load_distribution_settings"),
     ("backend/app/services/tcg_distribution_svc.py", "distribution_rows_parts"),
+    ("backend/app/services/tcg_distribution_svc.py", "search_keywords_sql"),
     ("backend/app/services/tcg_condition_review_svc.py", "source_cte"),
     ("backend/app/services/tcg_condition_review_svc.py", "review_joins"),
     ("backend/app/services/tcg_result_order.py", "result_order_sql"),

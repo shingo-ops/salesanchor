@@ -28,6 +28,14 @@ describe('buildEffectiveFilters', () => {
     expect(eff.noMatch).toBe(false);
   });
 
+  it('puts own stock first only when the saved condition includes it', () => {
+    const included = buildEffectiveFilters(own(), saved({ supplier_include_own: true, supplier_ids: [2] }));
+    expect(included.supplierIds).toEqual(['own', '2']);
+    expect(buildEffectiveFilters(own(), saved({ supplier_ids: [2] })).supplierIds).toEqual(['2']);
+    const onlyOwn = buildEffectiveFilters(own({ supplierIds: ['own', '2'] }), saved({ supplier_include_own: true }));
+    expect([onlyOwn.supplierIds, onlyOwn.noMatch]).toEqual([['own'], false]);
+  });
+
   it('reports noMatch when the suppliers do not overlap', () => {
     expect(buildEffectiveFilters(own({ supplierIds: ['1'] }), saved({ supplier_ids: [2] })).noMatch).toBe(true);
   });

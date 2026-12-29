@@ -26,13 +26,15 @@ export interface InventoryCustomCondition {
   sort_dir: "asc" | "desc" | null;
   conditions: string[];
   supplier_ids: number[];
+  /** 提供者に自社在庫を含める。前に保存した条件には無いので、読むときは === true で読む */
+  supplier_include_own?: boolean;
 }
 
 export type ConditionDraft = Omit<InventoryCustomCondition, "id">;
 
 export const emptyConditionDraft = (): ConditionDraft => ({
   name: "", price_min: null, price_max: null, qty_min: null, qty_max: null,
-  sort_field: null, sort_dir: null, conditions: [], supplier_ids: [],
+  sort_field: null, sort_dir: null, conditions: [], supplier_ids: [], supplier_include_own: false,
 });
 
 /** 会社で保存できる条件の上限（サーバーの custom_conditions max_length と同じ） */
@@ -78,10 +80,12 @@ function summarize(condition: ConditionDraft, supplierOptions: MultiSelectOption
   if (condition.conditions.length > 0) {
     parts.push(t(`${k}summaryConditions`, { list: list(condition.conditions) }));
   }
-  if (condition.supplier_ids.length > 0) {
-    const names = condition.supplier_ids.map(
-      (id) => supplierOptions.find((o) => o.value === String(id))?.label ?? String(id),
-    );
+  const includeOwn = condition.supplier_include_own === true;
+  if (includeOwn || condition.supplier_ids.length > 0) {
+    const names = [
+      ...(includeOwn ? [t("inventory.ownInventory")] : []),
+      ...condition.supplier_ids.map((id) => supplierOptions.find((o) => o.value === String(id))?.label ?? String(id)),
+    ];
     parts.push(t(`${k}summarySuppliers`, { list: list(names) }));
   }
   const sortValue = sortValueOf(condition);
@@ -197,9 +201,13 @@ export function InventoryConditionForm({ draft, setDraft, conditionFacet, suppli
             layout="picker"
             testId="inventory-condition-suppliers"
             label={`${t("inventory.col.supplier")}${t(`${k}multiHint`)}`}
-            options={supplierOptions}
-            selected={draft.supplier_ids.map(String)}
-            onChange={(ids) => setDraft((d) => ({ ...d, supplier_ids: ids.map(Number) }))}
+            options={[{ value: "own", label: t("inventory.ownInventory") }, ...supplierOptions]}
+            selected={[...(draft.supplier_include_own === true ? ["own"] : []), ...draft.supplier_ids.map(String)]}
+            onChange={(ids) => setDraft((d) => ({
+              ...d,
+              supplier_include_own: ids.includes("own"),
+              supplier_ids: ids.filter((id) => id !== "own").map(Number),
+            }))}
           />
         </Card>
       </section>
@@ -234,7 +242,8 @@ function blockedReason(draft: ConditionDraft, others: InventoryCustomCondition[]
   if (!name) return "hintName";
   const hasFilter = draft.price_min !== null || draft.price_max !== null
     || draft.qty_min !== null || draft.qty_max !== null
-    || draft.sort_field !== null || draft.conditions.length > 0 || draft.supplier_ids.length > 0;
+    || draft.sort_field !== null || draft.conditions.length > 0 || draft.supplier_ids.length > 0
+    || draft.supplier_include_own === true;
   if (!hasFilter) return "hintNeedOne";
   const reversed = (min: number | null, max: number | null) => min !== null && max !== null && min > max;
   if (reversed(draft.price_min, draft.price_max) || reversed(draft.qty_min, draft.qty_max)) return "hintRange";

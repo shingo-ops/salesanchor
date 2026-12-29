@@ -11,6 +11,7 @@ import os
 import re
 import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -66,13 +67,15 @@ def mixed(pg, ids):  # noqa: F811
 
 
 def _own(env, product_id: int, *, condition: str = "Sealed box", physical: int = 10, reserved: int = 0,
-         price: int | None = 1000, status: str = "active", tenant_id: int = _TID) -> int:
+         price: int | None = 1000, status: str = "active", tenant_id: int = _TID,
+         unit: str | None = None, bundle_size: int | None = None, updated_at: str | None = None) -> int:
     with env.pg[0].cursor() as cur:
         cur.execute(
             f"""INSERT INTO tenant_{_TID}.own_inventory
-                (tenant_id, product_id, physical_qty, reserved_qty, unit_price, condition, status)
-                VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
-            (tenant_id, product_id, physical, reserved, price, condition, status),
+                (tenant_id, product_id, physical_qty, reserved_qty, unit_price, condition, status,
+                 unit, bundle_size, updated_at)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,COALESCE(%s::timestamptz, now())) RETURNING id""",
+            (tenant_id, product_id, physical, reserved, price, condition, status, unit, bundle_size, updated_at),
         )
         return cur.fetchone()[0]
 
@@ -128,6 +131,16 @@ def _get(env, *, settings: dict | None = None, **params) -> dict:
     return asyncio.run(_run())
 
 
+def _updated_at(env, own_id: int) -> datetime:
+    with env.pg[0].cursor() as cur:
+        cur.execute(f"SELECT updated_at FROM tenant_{_TID}.own_inventory WHERE id = %s", (own_id,))
+        return cur.fetchone()[0]
+
+
+def _time(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
 def _own_ids(body: dict) -> list[str]:
     return [r["id"] for r in body["items"] if r["source_kind"] == "A_own"]
 
@@ -143,7 +156,8 @@ def test_a_only_sellable_own_rows_appear_with_available_quantity(mixed):
     assert body["total"] == 1
     (row,) = body["items"]
     assert (row["id"], row["quantity"], row["source_kind"]) == (f"own-{shown}", 7, "A_own")
-    assert (row["own_inventory_id"], row["supplier_id"], row["offered_at"], row["posted_at"]) == (shown, None, None, None)
+    assert (row["own_inventory_id"], row["supplier_id"]) == (shown, None)
+    assert _time(row["offered_at"]) == _time(row["posted_at"]) == _updated_at(mixed, shown)
     assert row["offer_type"] == "in_stock" and row["unit"] is None and row["extraction_item_ids"] == []
     assert body["suppliers"] == []  # 自社は仕入元の候補に入れない
     assert body["categories"] == ["C_A"] and body["conditions"] == ["Sealed box"]  # 分類と状態の候補には入る
@@ -195,7 +209,7 @@ def _view(env, *, merge: bool, own_select: str | None, sort: str, order: str):
     if own_select is not None:
         params["own_tenant_id"] = _TID
     total, expiry, pages, facets = None, None, [], set()
-    skip = {"sort_ord", "cond_block", "source_kind", "own_inventory_id"}
+    skip = {"sort_ord", "cond_block", "source_kind", "own_inventory_id", "bundle_size"}
     with Session(env.pg[1]) as session:
         set_tenant_context_sync(session, _TID)
         for r in session.execute(text(sql), params).mappings().all():
@@ -283,6 +297,74 @@ def test_p_the_list_works_before_the_source_kind_column_exists(mixed):
         cur.execute(f"ALTER TABLE tenant_{_TID}.own_inventory DROP COLUMN source_kind")
     body = _get(mixed)
     assert [(r["id"], r["source_kind"]) for r in body["items"]] == [(own, "A_own")]
+
+
+def _unit_label(env, *, name_ja: str, name_en: str, tenant_id: int | None, code: str, canonical: str = "OWNPACK") -> None:
+    with env.pg[0].cursor() as cur:
+        cur.execute(
+            "INSERT INTO public.line_units(code,canonical,kubun,is_active,name_ja,name_en,tenant_id) "
+            "VALUES (%s,%s,'箱系',false,%s,%s,%s)",
+            (code, canonical, name_ja, name_en, tenant_id),
+        )
+
+
+def _name_product(env, product_id: int) -> None:
+    with env.pg[0].cursor() as cur:
+        cur.execute("UPDATE public.products SET name = '架空の商品', name_en = 'Fiction item' WHERE id = %s", (product_id,))
+
+
+# 便2 L3: 自社の行の商品名にセット数と単位が付く
+def test_own_title_has_set_count_and_unit(mixed):
+    _name_product(mixed, mixed.ids.p1)
+    _unit_label(mixed, name_ja="パック", name_en="Pack", tenant_id=None, code="UN-T-OWN1")
+    with_set = f"own-{_own(mixed, mixed.ids.p1, unit='OWNPACK', bundle_size=3)}"
+    single = f"own-{_own(mixed, mixed.ids.p1, unit='OWNPACK')}"
+    by_id = {r["id"]: r for r in _get(mixed)["items"]}
+    assert (by_id[with_set]["product_name"], by_id[with_set]["name_en"]) == ("架空の商品 3パックセット", "Fiction item 3 Pack Set")
+    assert (by_id[single]["product_name"], by_id[single]["name_en"]) == ("架空の商品", "Fiction item")
+
+
+# 便2 L4: 単位の呼び名は自分の会社の行が共用より先
+def test_own_unit_label_prefers_the_company_row(mixed):
+    _name_product(mixed, mixed.ids.p1)
+    _unit_label(mixed, name_ja="他社の呼び名", name_en="Other", tenant_id=_OTHER, code="UN-T-OWN3")
+    _unit_label(mixed, name_ja="共用の呼び名", name_en="Shared", tenant_id=None, code="UN-T-OWN1")
+    _unit_label(mixed, name_ja="自社の呼び名", name_en="Mine", tenant_id=_TID, code="UN-T-OWN2")
+    _own(mixed, mixed.ids.p1, unit="OWNPACK", bundle_size=2)
+    body = _get(mixed)
+    assert body["total"] == 1
+    (row,) = body["items"]
+    assert (row["product_name"], row["name_en"]) == ("架空の商品 2自社の呼び名セット", "Fiction item 2 Mine Set")
+
+
+# 便2 L5: 自社の行の提供日は最後に直した日時。期限の秒数は仕入元の行だけで決まる
+def test_own_offered_at_is_updated_at_and_does_not_move_the_expiry(mixed):
+    own = _own(mixed, mixed.ids.p1, updated_at="2020-01-01 09:00:00+09")
+    body = _get(mixed)
+    assert body["next_expiry_in_seconds"] is None  # 仕入元の行が無ければ期限なし
+    _feed(mixed, mixed.ids.p2, hours_ago=1)
+    body = _get(mixed)
+    assert 47 * 3600 - 120 <= body["next_expiry_in_seconds"] <= 47 * 3600
+    row = next(r for r in body["items"] if r["id"] == f"own-{own}")
+    assert _time(row["offered_at"]) == _time(row["posted_at"]) == _updated_at(mixed, own)
+    _, expiry, rows, _ = _view(mixed, merge=False, own_select=own_inventory_rows_select(), sort="release_date", order="DESC")
+    assert 47 * 3600 - 120 <= expiry <= 47 * 3600
+    assert [r["posted_at"] for r in rows if r["row_key"] == f"own-{own}"] == ["2020-01-01 09:00:00"]
+
+
+# 便2 L6: 1文の行の bundle_size は元の列と同じ
+@pytest.mark.parametrize("merge", ["false", "true"])
+def test_rows_carry_bundle_size_from_their_source(mixed, merge):
+    job = _add_job(mixed.pg, 1)
+    _set_supplier(mixed.pg, job, "甲提供者")
+    bundled = _add_row(mixed.pg, job, mixed.ids.p1, mixed.ids.box, note="a")
+    plain = _add_row(mixed.pg, job, mixed.ids.p1, mixed.ids.box, note="b")
+    with mixed.pg[0].cursor() as cur:
+        cur.execute(f"UPDATE {distribution.TCG_SCHEMA}.analysis_results SET bundle_size = 5 WHERE id = %s", (bundled,))
+    own_bundled = f"own-{_own(mixed, mixed.ids.p1, bundle_size=4)}"
+    own_plain = f"own-{_own(mixed, mixed.ids.p2)}"
+    body = _get(mixed, merge_same_post=merge)
+    assert {r["id"]: r["bundle_size"] for r in body["items"]} == {bundled: 5, plain: None, own_bundled: 4, own_plain: None}
 
 
 # (j)
