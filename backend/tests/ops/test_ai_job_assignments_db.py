@@ -98,6 +98,7 @@ def db(cluster):
     from sqlalchemy.ext.asyncio import create_async_engine
 
     from tests.rls_bootstrap import bootstrap_tenant_schema
+    from tests.role_catalog_lock import role_catalog_lock
 
     name = f"ai_job_assign_{uuid.uuid4().hex[:12]}"
     cur = cluster.control.cursor()
@@ -106,8 +107,9 @@ def db(cluster):
     conn.autocommit = True
     try:
         c = conn.cursor()
-        c.execute(_read(_AI_READER_SQL))
-        c.execute(_read(_ROLE_SQL))
+        with role_catalog_lock():
+            c.execute(_read(_AI_READER_SQL))
+            c.execute(_read(_ROLE_SQL))
         c.execute(_read(_META_SQL))
         url = _psycopg_url(ADMIN_PG_URL, name).replace("postgresql://", "postgresql+asyncpg://", 1)
 
@@ -595,10 +597,13 @@ def test_o_app_role_cannot_delete(db):
     """新しい表に4つの権限が自動で付く状態でも、salesanchor_app に DELETE は残らない。"""
     import psycopg2
 
+    from tests.role_catalog_lock import role_catalog_lock
+
     c = db.cursor()
-    c.execute("SELECT 1 FROM pg_roles WHERE rolname = 'salesanchor_app'")
-    if c.fetchone() is None:
-        c.execute("CREATE ROLE salesanchor_app NOLOGIN NOSUPERUSER NOBYPASSRLS")
+    with role_catalog_lock():
+        c.execute("SELECT 1 FROM pg_roles WHERE rolname = 'salesanchor_app'")
+        if c.fetchone() is None:
+            c.execute("CREATE ROLE salesanchor_app NOLOGIN NOSUPERUSER NOBYPASSRLS")
     c.execute(
         "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO salesanchor_app"
     )

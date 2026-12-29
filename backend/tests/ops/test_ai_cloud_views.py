@@ -21,6 +21,7 @@ from urllib.parse import urlsplit, urlunsplit
 import pytest
 
 from app.ops.readonly_query import DENY_COLUMN_RE
+from tests.role_catalog_lock import role_catalog_lock
 
 ADMIN_PG_URL = os.getenv("RLS_ADMIN_DATABASE_URL") or os.getenv("TEST_PG_URL")
 
@@ -120,11 +121,12 @@ def cluster():
 def _prepare_roles(conn):
     """ai_reader（既存の migration）と、表の持ち主になる非 superuser（RLS を越えることの確認用）を用意する。"""
     cur = conn.cursor()
-    cur.execute(_read(_AI_READER_SQL))
-    cur.execute("SELECT 1 FROM pg_roles WHERE rolname = 'aic_owner'")
-    if cur.fetchone() is None:
-        cur.execute("CREATE ROLE aic_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
-    cur.execute(_read(_ROLE_SQL))
+    with role_catalog_lock():
+        cur.execute(_read(_AI_READER_SQL))
+        cur.execute("SELECT 1 FROM pg_roles WHERE rolname = 'aic_owner'")
+        if cur.fetchone() is None:
+            cur.execute("CREATE ROLE aic_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
+        cur.execute(_read(_ROLE_SQL))
 
 
 @pytest.fixture(scope="module")
@@ -249,9 +251,10 @@ def test_meta_grants_with_ai_reader(cluster):
     name, conn = _new_db(cluster.control, "ai_cloud_reader")
     try:
         c = conn.cursor()
-        c.execute(_read(_AI_READER_SQL))
+        with role_catalog_lock():
+            c.execute(_read(_AI_READER_SQL))
         c.execute(_read(_META_SQL))
-        one = lambda sql: _rows(conn, sql)[0][0]  # noqa: E731
+        one =lambda sql: _rows(conn, sql)[0][0]  # noqa: E731
         assert one("SELECT has_schema_privilege('ai_reader', 'ai_cloud_meta', 'USAGE')") is True
         for t in ("column_class", "build_log", "build_columns"):
             assert one(f"SELECT has_table_privilege('ai_reader', 'ai_cloud_meta.{t}', 'SELECT')") is True
@@ -461,24 +464,26 @@ def test_t10b_role_with_other_attributes_stops_migration(pg):
     c.execute("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
     if not c.fetchone()[0]:
         pytest.skip("ロールの属性を変えるには superuser が要る")
-    c.execute("ALTER ROLE ai_reader_cloud BYPASSRLS")
-    try:
-        with pytest.raises(psycopg2.Error) as ei:
-            c.execute(_read(_ROLE_SQL))
-        assert "unexpected attributes" in str(ei.value)
-        # 属性は書き換えられていない（止まっただけ）
-        assert _rows(pg, "SELECT rolbypassrls FROM pg_roles WHERE rolname = 'ai_reader_cloud'")[0][0] is True
-    finally:
-        c.execute("ALTER ROLE ai_reader_cloud NOBYPASSRLS")
-    # 元に戻せば通る
-    c.execute(_read(_ROLE_SQL))
-    assert _rows(pg, "SELECT rolbypassrls FROM pg_roles WHERE rolname = 'ai_reader_cloud'")[0][0] is False
+    with role_catalog_lock():
+        c.execute("ALTER ROLE ai_reader_cloud BYPASSRLS")
+        try:
+            with pytest.raises(psycopg2.Error) as ei:
+                c.execute(_read(_ROLE_SQL))
+            assert "unexpected attributes" in str(ei.value)
+            # 属性は書き換えられていない（止まっただけ）
+            assert _rows(pg, "SELECT rolbypassrls FROM pg_roles WHERE rolname = 'ai_reader_cloud'")[0][0] is True
+        finally:
+            c.execute("ALTER ROLE ai_reader_cloud NOBYPASSRLS")
+        # 元に戻せば通る
+        c.execute(_read(_ROLE_SQL))
+        assert _rows(pg, "SELECT rolbypassrls FROM pg_roles WHERE rolname = 'ai_reader_cloud'")[0][0] is False
 
 
 def test_role_migration_is_idempotent(pg):
     """同じ属性なら何度流しても通り、drop → create もできる（デプロイの毎回の実行）。"""
     c = pg.cursor()
-    c.execute(_read(_ROLE_SQL))
+    with role_catalog_lock():
+        c.execute(_read(_ROLE_SQL))
     c.execute(_read(_DROP_SQL))
     assert _rows(pg, "SELECT count(*) FROM pg_namespace WHERE nspname = 'ai_cloud'")[0][0] == 0
     c.execute(_read(_CREATE_SQL))
@@ -536,8 +541,9 @@ def test_t10_classification_covers_real_shaped_tables(cluster):
     name, conn = _new_db(cluster.control, "ai_cloud_t10")
     try:
         c = conn.cursor()
-        c.execute(_read(_AI_READER_SQL))
-        c.execute(_read(_ROLE_SQL))
+        with role_catalog_lock():
+            c.execute(_read(_AI_READER_SQL))
+            c.execute(_read(_ROLE_SQL))
         c.execute(_read(_META_SQL))
         url = _psycopg_url(ADMIN_PG_URL, name).replace("postgresql://", "postgresql+asyncpg://", 1)
         # public / tenant の表は、既存の試験と同じ本番 migration 順の作り方（tests/rls_bootstrap.py）で作る
@@ -600,8 +606,9 @@ def test_t10_new_device_approval_columns_are_classified_on_bootstrapped_db(clust
     name, conn = _new_db(cluster.control, "ai_cloud_t10_device")
     try:
         c = conn.cursor()
-        c.execute(_read(_AI_READER_SQL))
-        c.execute(_read(_ROLE_SQL))
+        with role_catalog_lock():
+            c.execute(_read(_AI_READER_SQL))
+            c.execute(_read(_ROLE_SQL))
         c.execute(_read(_META_SQL))
         url = _psycopg_url(ADMIN_PG_URL, name).replace("postgresql://", "postgresql+asyncpg://", 1)
         from tests.rls_bootstrap import bootstrap_tenant_schema
@@ -652,8 +659,9 @@ def test_t10_web_push_columns_are_classified_on_bootstrapped_db(cluster):
     name, conn = _new_db(cluster.control, "ai_cloud_t10_webpush")
     try:
         c = conn.cursor()
-        c.execute(_read(_AI_READER_SQL))
-        c.execute(_read(_ROLE_SQL))
+        with role_catalog_lock():
+            c.execute(_read(_AI_READER_SQL))
+            c.execute(_read(_ROLE_SQL))
         c.execute(_read(_META_SQL))
         url = _psycopg_url(ADMIN_PG_URL, name).replace("postgresql://", "postgresql+asyncpg://", 1)
         from tests.rls_bootstrap import bootstrap_tenant_schema
@@ -715,8 +723,9 @@ def test_t10_ai_job_assignment_columns_are_classified_on_bootstrapped_db(cluster
     name, conn = _new_db(cluster.control, "ai_cloud_t10_aijob")
     try:
         c = conn.cursor()
-        c.execute(_read(_AI_READER_SQL))
-        c.execute(_read(_ROLE_SQL))
+        with role_catalog_lock():
+            c.execute(_read(_AI_READER_SQL))
+            c.execute(_read(_ROLE_SQL))
         c.execute(_read(_META_SQL))
         url = _psycopg_url(ADMIN_PG_URL, name).replace("postgresql://", "postgresql+asyncpg://", 1)
         from tests.rls_bootstrap import bootstrap_tenant_schema
@@ -796,8 +805,9 @@ def test_t10_viewer_contract_columns_are_classified_on_bootstrapped_db(cluster):
     name, conn = _new_db(cluster.control, "ai_cloud_t10_vcontract")
     try:
         c = conn.cursor()
-        c.execute(_read(_AI_READER_SQL))
-        c.execute(_read(_ROLE_SQL))
+        with role_catalog_lock():
+            c.execute(_read(_AI_READER_SQL))
+            c.execute(_read(_ROLE_SQL))
         c.execute(_read(_META_SQL))
         url = _psycopg_url(ADMIN_PG_URL, name).replace("postgresql://", "postgresql+asyncpg://", 1)
         from tests.rls_bootstrap import bootstrap_tenant_schema
@@ -872,8 +882,9 @@ def test_t10_issuer_columns_are_classified_on_bootstrapped_db(cluster):
     name, conn = _new_db(cluster.control, "ai_cloud_t10_issuer")
     try:
         c = conn.cursor()
-        c.execute(_read(_AI_READER_SQL))
-        c.execute(_read(_ROLE_SQL))
+        with role_catalog_lock():
+            c.execute(_read(_AI_READER_SQL))
+            c.execute(_read(_ROLE_SQL))
         c.execute(_read(_META_SQL))
         url = _psycopg_url(ADMIN_PG_URL, name).replace("postgresql://", "postgresql+asyncpg://", 1)
         from tests.rls_bootstrap import bootstrap_tenant_schema
@@ -936,8 +947,9 @@ def test_t10_secretary_rules_columns_are_classified_on_bootstrapped_db(cluster):
     name, conn = _new_db(cluster.control, "ai_cloud_t10_secretary")
     try:
         c = conn.cursor()
-        c.execute(_read(_AI_READER_SQL))
-        c.execute(_read(_ROLE_SQL))
+        with role_catalog_lock():
+            c.execute(_read(_AI_READER_SQL))
+            c.execute(_read(_ROLE_SQL))
         c.execute(_read(_META_SQL))
         url = _psycopg_url(ADMIN_PG_URL, name).replace("postgresql://", "postgresql+asyncpg://", 1)
         from tests.rls_bootstrap import bootstrap_tenant_schema
@@ -1009,8 +1021,9 @@ def test_t10_duty_and_invoice_columns_are_classified_on_bootstrapped_db(cluster)
     name, conn = _new_db(cluster.control, "ai_cloud_t10_duty")
     try:
         c = conn.cursor()
-        c.execute(_read(_AI_READER_SQL))
-        c.execute(_read(_ROLE_SQL))
+        with role_catalog_lock():
+            c.execute(_read(_AI_READER_SQL))
+            c.execute(_read(_ROLE_SQL))
         c.execute(_read(_META_SQL))
         url = _psycopg_url(ADMIN_PG_URL, name).replace("postgresql://", "postgresql+asyncpg://", 1)
         from tests.rls_bootstrap import bootstrap_tenant_schema
@@ -1051,8 +1064,9 @@ def test_t10_calendar_color_key_is_classified_on_bootstrapped_db(cluster):
     name, conn = _new_db(cluster.control, "ai_cloud_t10_color")
     try:
         c = conn.cursor()
-        c.execute(_read(_AI_READER_SQL))
-        c.execute(_read(_ROLE_SQL))
+        with role_catalog_lock():
+            c.execute(_read(_AI_READER_SQL))
+            c.execute(_read(_ROLE_SQL))
         c.execute(_read(_META_SQL))
         url = _psycopg_url(ADMIN_PG_URL, name).replace("postgresql://", "postgresql+asyncpg://", 1)
         from tests.rls_bootstrap import bootstrap_tenant_schema
@@ -1093,8 +1107,9 @@ def test_t10_calendar_categories_are_classified_on_bootstrapped_db(cluster):
     name, conn = _new_db(cluster.control, "ai_cloud_t10_calcat")
     try:
         c = conn.cursor()
-        c.execute(_read(_AI_READER_SQL))
-        c.execute(_read(_ROLE_SQL))
+        with role_catalog_lock():
+            c.execute(_read(_AI_READER_SQL))
+            c.execute(_read(_ROLE_SQL))
         c.execute(_read(_META_SQL))
         url = _psycopg_url(ADMIN_PG_URL, name).replace("postgresql://", "postgresql+asyncpg://", 1)
         from tests.rls_bootstrap import bootstrap_tenant_schema
@@ -1138,8 +1153,9 @@ def test_t10_calendar_owner_settings_is_classified_on_bootstrapped_db(cluster):
     name, conn = _new_db(cluster.control, "ai_cloud_t10_owner")
     try:
         c = conn.cursor()
-        c.execute(_read(_AI_READER_SQL))
-        c.execute(_read(_ROLE_SQL))
+        with role_catalog_lock():
+            c.execute(_read(_AI_READER_SQL))
+            c.execute(_read(_ROLE_SQL))
         c.execute(_read(_META_SQL))
         url = _psycopg_url(ADMIN_PG_URL, name).replace("postgresql://", "postgresql+asyncpg://", 1)
         from tests.rls_bootstrap import bootstrap_tenant_schema
@@ -1197,8 +1213,9 @@ def test_t10_ops_incidents_alertname_severity_are_allowed(cluster):
     name, conn = _new_db(cluster.control, "ai_cloud_t10_ops")
     try:
         c = conn.cursor()
-        c.execute(_read(_AI_READER_SQL))
-        c.execute(_read(_ROLE_SQL))
+        with role_catalog_lock():
+            c.execute(_read(_AI_READER_SQL))
+            c.execute(_read(_ROLE_SQL))
         c.execute(_read(_META_SQL))
         c.execute(_read("20261016_100000_create_ops_incident_tables.sql"))
         c.execute(_read(_CREATE_SQL))

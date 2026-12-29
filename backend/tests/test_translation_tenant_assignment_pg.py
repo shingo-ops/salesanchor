@@ -99,8 +99,9 @@ async def env(monkeypatch):
     import psycopg2
 
     from tests.rls_bootstrap import _apply_migration_on_conn, bootstrap_tenant_schema
+    from tests.role_catalog_lock import role_catalog_lock
 
-    name = f"translation_tenant_{uuid.uuid4().hex[:12]}"
+    name =f"translation_tenant_{uuid.uuid4().hex[:12]}"
     control = psycopg2.connect(ADMIN_PG_URL.replace("postgresql+asyncpg://", "postgresql://"))
     control.autocommit = True
     control.cursor().execute(f'CREATE DATABASE "{name}"')
@@ -110,8 +111,9 @@ async def env(monkeypatch):
         sync = psycopg2.connect(_url(name, driver="postgresql"))
         sync.autocommit = True
         cur = sync.cursor()
-        for fname in _BEFORE_BOOTSTRAP:
-            cur.execute((_MIGRATIONS_DIR / fname).read_text("utf-8"))
+        with role_catalog_lock():
+            for fname in _BEFORE_BOOTSTRAP:
+                cur.execute((_MIGRATIONS_DIR / fname).read_text("utf-8"))
         engine = create_async_engine(_url(name))
         await bootstrap_tenant_schema(engine, 1)
         async with engine.begin() as conn:
