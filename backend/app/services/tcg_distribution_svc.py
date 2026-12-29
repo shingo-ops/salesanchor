@@ -278,6 +278,15 @@ def bundle_title_sql() -> tuple[str, str]:
     return japanese, english
 
 
+def search_keywords_sql() -> str:
+    """商品の検索ワードを ' | ' でつなぐ SQL の式。作り方はここだけに置く。p（products）の別名を前提にする。"""
+    return """COALESCE((
+                SELECT string_agg(psk.keyword, ' | ' ORDER BY psk.position, psk.id)
+                FROM public.product_search_keywords psk
+                WHERE psk.product_id = p.id
+            ), '')"""
+
+
 # 区分（offer_type）と LINE 解析の status の対応。1つの定数で持ち、絞り込みは逆引きに使う。
 OFFER_TYPE_TO_STATUS: dict[str, str] = {"in_stock": "In Stock", "pre_order": "Pre-order"}
 _STATUS_TO_OFFER_TYPE = {status_value: offer for offer, status_value in OFFER_TYPE_TO_STATUS.items()}
@@ -335,11 +344,7 @@ def distribution_rows_parts(
             COALESCE(p.release_date::text, '')                      AS release_date,
             COALESCE(ser.name_ja, '')                               AS series,
             COALESCE(ps.name, '')                                   AS provider,
-            COALESCE((
-                SELECT string_agg(psk.keyword, ' | ' ORDER BY psk.position, psk.id)
-                FROM public.product_search_keywords psk
-                WHERE psk.product_id = p.id
-            ), '')                                                  AS search_keywords,
+            {search_keywords_sql()}                                                  AS search_keywords,
             COALESCE(ar.ship_ja, '')                                AS ship_ja,
             ar.id::text                                             AS row_key,
             ei.id::text                                             AS item_key,

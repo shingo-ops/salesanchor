@@ -185,6 +185,7 @@ def _project_inventory_rows(raw_rows: list[dict[str, object]]) -> list[Inventory
                 mark=row.get("mark") or None,
                 condition=str(row.get("condition") or ""),
                 unit=row.get("unit_canonical") or None,
+                bundle_size=row.get("bundle_size"),
                 offer_type=status_to_offer_type(status_value),
                 ship_timing=None,
                 supplier_id=None if supplier_id is None else int(supplier_id),
@@ -323,10 +324,16 @@ _ROW_COLUMNS_BEFORE_SORT = (
 
 
 def _with_own_rows(final_select: str, own_select: str) -> str:
-    """配信行（B_feed）と自社の行を合わせた副問い合わせ。並びの番号は付け直していない。"""
+    """配信行（B_feed）と自社の行を合わせた副問い合わせ。並びの番号は付け直していない。
+
+    まとめの数（bundle_size）は列で持つ。仕入元の行は analysis_results から、自社の行は own_select の最後の列から。
+    """
     return (
-        f"SELECT f.*, '{SOURCE_KIND_FEED}'::text AS source_kind, NULL::integer AS own_inventory_id "
-        f"FROM ({final_select}) f UNION ALL {own_select}"
+        f"SELECT f.*, '{SOURCE_KIND_FEED}'::text AS source_kind, NULL::integer AS own_inventory_id, "
+        "arb.bundle_size AS bundle_size "
+        f"FROM ({final_select}) f "
+        f"LEFT JOIN {_distribution.TCG_SCHEMA}.analysis_results arb ON arb.id = CAST(f.row_key AS uuid) "
+        f"UNION ALL {own_select}"
     )
 
 
@@ -345,7 +352,7 @@ def _merged_rows_main(final_main: str, own_select: str) -> str:
     )
     return (
         f"SELECT {columns}, ROW_NUMBER() OVER (ORDER BY {order}) AS sort_ord, u.extraction_item_ids, "
-        "u.source_kind, u.own_inventory_id "
+        "u.source_kind, u.own_inventory_id, u.bundle_size "
         f"FROM ({_with_own_rows(final_main, own_select)}) u "
         "LEFT JOIN public.products pp ON pp.id = u.product_id"
     )
@@ -398,9 +405,11 @@ def _build_inventory_view_sql(
         f"rows_pg AS (SELECT d.*, ROW_NUMBER() OVER ({order_by}) AS __ord, {badge_cheapest}, {badge_most_stock} "
         f"FROM rows_f d {order_by} LIMIT :limit OFFSET :offset)"
     )
+    # 自社の行は時間の枠で消えないので、期限の秒数は仕入元の行だけで決める
+    expiry_from = "" if own_select is None else f" WHERE d.source_kind = '{SOURCE_KIND_FEED}'"
     expiry_expr = (
         "(SELECT CEIL(EXTRACT(EPOCH FROM (MIN(d.posted_ts) + make_interval(hours => :expiry_hours) - NOW())))::bigint "
-        f"FROM {facet_src} d)"
+        f"FROM {facet_src} d{expiry_from})"
         if expiry else "NULL::bigint"
     )
     q_total = (
@@ -545,24 +554,6 @@ async def read_inventory_view(
     )
 
 
-async def load_bundle_sizes(db: AsyncSession, tenant_id: int, rows: list[dict]) -> dict[str, int | None]:
-    """ページに出る行のまとめの数だけを引く（配信の部品は変えない）。鍵は在庫表の行の番号。"""
-    feed_ids = [str(r["row_key"]) for r in rows if (r.get("source_kind") or SOURCE_KIND_FEED) == SOURCE_KIND_FEED]
-    own_ids = [int(r["own_inventory_id"]) for r in rows if r.get("own_inventory_id") is not None]
-    if not feed_ids and not own_ids:
-        return {}
-    result = await db.execute(
-        text(
-            f"SELECT id::text AS row_key, bundle_size FROM {_distribution.TCG_SCHEMA}.analysis_results "
-            "WHERE id = ANY(CAST(:feed_ids AS uuid[])) "
-            "UNION ALL SELECT CONCAT('own-', id), bundle_size FROM own_inventory "
-            "WHERE tenant_id = :tenant_id AND id = ANY(CAST(:own_ids AS integer[]))"
-        ),
-        {"feed_ids": feed_ids, "own_ids": own_ids, "tenant_id": tenant_id},
-    )
-    return {r["row_key"]: r["bundle_size"] for r in result.mappings().all()}
-
-
 def _facet_values(facet_rows: list[dict]) -> tuple[list[InventorySupplierFacet], list[str], list[str], list[str]]:
     """フィルタ UI の候補は、まとめなし・絞り込みなしの配信行から作る（非表示にした候補も残る）。
 
@@ -630,8 +621,6 @@ async def list_inventory_view(
         merge_same_post=merge_same_post, fresh_only=fresh_only, sort=sort, order=order, page=page, per_page=per_page,
     )
     items = _project_inventory_rows(view.page_rows)
-    bundles = await load_bundle_sizes(db, tenant_id, view.page_rows)
-    items = [item.model_copy(update={"bundle_size": bundles.get(item.id)}) for item in items]
     suppliers, categories, condition_facet, unit_facet = _facet_values(view.facet_rows)
     return InventoryListResponse(
         items=items,
@@ -703,7 +692,6 @@ async def _item_candidate_response(
 ) -> ItemCandidateListResponse:
     """読んだ行から候補の返事を作る。見積・請求書の候補と、注文の商品行の候補が同じ組み立てを使う（D60）。"""
     rows = _project_inventory_rows(view.page_rows)
-    bundles = await load_bundle_sizes(db, tenant_id, view.page_rows)
     extras = await _load_draft_product_extras(db, sorted({r.product_id for r in rows}))
     items = []
     for raw, row in zip(view.page_rows, rows):
@@ -726,7 +714,7 @@ async def _item_candidate_response(
             work_code=row.work_code,
             condition=row.condition,
             unit=row.unit,
-            bundle_size=bundles.get(row.id),
+            bundle_size=row.bundle_size,
             offered_at=row.offered_at,
             box_weight_kg=extra.get("box_weight_kg"),
             case_weight_kg=extra.get("case_weight_kg"),
@@ -841,10 +829,9 @@ async def get_item_candidate_default_price(
     if chosen is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="item_source_row_gone")
     feed = [r for r in view.page_rows if r.get("source_kind") == SOURCE_KIND_FEED]
-    bundles = await load_bundle_sizes(db, tenant_id, feed)
 
     def _group(row: dict) -> tuple:
-        return (row.get("condition") or "", row.get("unit_canonical") or "", bundles.get(str(row["row_key"])))
+        return (row.get("condition") or "", row.get("unit_canonical") or "", row.get("bundle_size"))
 
     offers = [
         {

@@ -35,7 +35,8 @@ function upper(a: number | null, b: number | null): number | null {
 /** カスタム条件と各欄の両方に合う絞り込みを作る（design.md §13-2 の 5） */
 export function buildEffectiveFilters(own: IndividualFilters, saved: InventoryCustomCondition | null): EffectiveFilters {
   if (!saved) return { ...own, noMatch: false };
-  const suppliers = mergeList(own.supplierIds, saved.supplier_ids.map(String));
+  const savedSuppliers = [...(saved.supplier_include_own === true ? ["own"] : []), ...saved.supplier_ids.map(String)];
+  const suppliers = mergeList(own.supplierIds, savedSuppliers);
   const conditions = mergeList(own.conditions, saved.conditions);
   return {
     supplierIds: suppliers.list,
