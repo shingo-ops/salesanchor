@@ -354,7 +354,8 @@ def test_fetch_output_rows_has_search_keywords_as_13th_column():
         "Quantity", "Ship_JA", "Note_JA", "提供者", "Release Date", "Series", "Search Keywords", "商品ID",
     ]
     src = inspect.getsource(svc.distribution_rows_parts)
-    assert "string_agg(psk.keyword, ' | ' ORDER BY psk.position, psk.id)" in src
+    assert "search_keywords_sql()" in src
+    assert "string_agg(psk.keyword, ' | ' ORDER BY psk.position, psk.id)" in svc.search_keywords_sql()
     assert svc._GAS_COLUMNS[12] == "search_keywords"
 
 
