@@ -2202,7 +2202,7 @@
       "profit_plus": "▲ {{amount}} (profit)",
       "profit_minus": "▼ {{amount}} (loss)",
       "profit_zero": "{{amount}}",
-      "cannotCalculate": "Cannot be calculated",
+      "cannotCalculate": "Cannot be calculated because the invoice has no JPY exchange rate. Check \"Exchange Rate JPY\" on the invoice.",
       "enterCost": "Enter unit costs to see it",
       "profitNote": "Estimated profit is invoiced amount minus subtotals. Shipping and fees are not deducted.",
       "noSources": "No supplier yet",

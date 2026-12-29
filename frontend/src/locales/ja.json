@@ -2202,7 +2202,7 @@
       "profit_plus": "▲ {{amount}}（黒字）",
       "profit_minus": "▼ {{amount}}（赤字）",
       "profit_zero": "{{amount}}",
-      "cannotCalculate": "計算できません",
+      "cannotCalculate": "請求書に円の為替が無いため計算できません。請求書の「為替 JPY」を確認してください。",
       "enterCost": "払いを入れると出ます",
       "profitNote": "見込み利益は「請求 − 小計」です。送料と手数料は引いていません。",
       "noSources": "仕入元はまだありません",
