@@ -21,6 +21,7 @@ import { mockApi } from "../utils/api-mock";
 import type { MockMap } from "../utils/api-mock";
 import { commonMocks } from "../utils/common-mocks";
 import { loadFixture } from "../utils/fixtures";
+import { BREAKPOINTS } from "../../src/constants/breakpoints";
 
 type MessagesFixture = {
   messages: Array<Record<string, unknown>>;
@@ -135,6 +136,19 @@ function isJsonApiCall(pathname: string): boolean {
   return !pathname.startsWith(SIGNED_ATTACHMENT_PATHNAME_PREFIX);
 }
 
+// measurement.md（2026-12-29 実測）: 「スレッドを開く」操作とは無関係に動く
+// アプリ全体の常時接続・一度きりの呼び出しが isJsonApiCall に紛れ込み、
+// jsonApiCalls を押し上げる・ブレさせていた（実測 6〜10）。
+// - /api/v1/me/permissions: アプリ起動時に一度だけ読む権限情報（スレッドとは無関係）
+// - /api/v1/conversations/stream, /api/v1/events/stream: DesktopShell/MobileShell/
+//   useInboxSSE/RealtimeProvider が張る SSE。mock が 404 を返すため再接続を繰り返し、
+//   1500ms の待ちの間に 1〜4 回ゆらぐ（raw-request-log で実測）。
+const BACKGROUND_NOISE_PATHNAMES: ReadonlySet<string> = new Set(["/api/v1/me/permissions"]);
+function isBackgroundNoise(pathname: string): boolean {
+  if (BACKGROUND_NOISE_PATHNAMES.has(pathname)) return true;
+  return pathname.endsWith("/stream");
+}
+
 async function openInbox(page: Page): Promise<void> {
   await page.goto("/lead-chat");
   await expect(page.getByRole("heading", { name: "受信箱" })).toBeVisible({ timeout: 20_000 });
@@ -147,6 +161,24 @@ async function selectTaro(page: Page, expectedPhotoCount: number): Promise<void>
   if (expectedPhotoCount > 0) {
     await expect(page.locator("img.msg-attachment-img")).toHaveCount(expectedPhotoCount, { timeout: 10_000 });
   }
+}
+
+/** useIsMobile（src/hooks/useIsMobile.ts）と同じ閾値で、いま流れている
+ * project の幅がモバイル扱いかを判定する（タイミング競争を避けるため、
+ * 画面の見た目を見て待つのではなく viewport 幅で決め打ちする）。 */
+function isMobileViewport(page: Page): boolean {
+  const width = page.viewportSize()?.width ?? 0;
+  return width <= BREAKPOINTS.MOBILE_MAX;
+}
+
+/** モバイル（1画面1ページ）でスレッドを開いた後、一覧の会話ボタンへ戻る。
+ * PC・タブレットは一覧とスレッドが同時に見えているので何もしない。
+ * 実測: モバイルでこれを挟まずに別の会話ボタンを押すと、一覧がスレッドの
+ * 裏に隠れていて見つからず TimeoutError: locator.click になる
+ * （判定3・vl-mobile-390。design.md のスマホ1画面1ページと同じ構造）。 */
+async function returnToListIfMobile(page: Page): Promise<void> {
+  if (!isMobileViewport(page)) return;
+  await page.locator(".inbox-back-to-list").click();
 }
 
 /** /api/v1 配下の全リクエストを記録する（JSON API と添付配信を後で分ける） */
@@ -165,14 +197,33 @@ test.describe("visual-language: inbox attachment delivery — API 回数（desig
     await installAuthBypass(page);
     const counter5 = { calls: 0 };
     await mockApi(page, { ...baseMocksFor(5), ...attachmentMocks(5, counter5) });
+
+    // measurement.md（2026-12-29 実測）: PC 幅（isMobile=false）では一覧読み込み直後に
+    // 「先頭会話の自動選択」（useInboxState.ts、mock-conversations.json 先頭の Taro が対象）
+    // が計測前に Taro を開いてしまい、後段の selectTaro クリックは何もしない no-op に
+    // なっていた（実測: attachmentCalls.length が 0 になる＝#4165 と同じ「先頭会話の
+    // 自動選択」が真因）。トラッカーを openInbox() より前から張ることで、自動選択・
+    // 明示クリックのどちらで開いても同じ網にかかるようにする。
+    const tracker = trackApiRequests(page);
     await openInbox(page);
 
-    const tracker = trackApiRequests(page);
-    await selectTaro(page, 5);
+    if (isMobileViewport(page)) {
+      // モバイルは自動選択が無い（useInboxState.ts: isMobile なら return）ので明示的に開く
+      await selectTaro(page, 5);
+    } else {
+      // PC・タブレットは自動選択がすでに Taro を開いている。ここで選び直すと
+      // 署名付き配信が二重に呼ばれてしまう（counter5 が 10 になる）ため、
+      // 開き終わるのを待つだけにする。
+      await expect(page.locator(".inbox-textarea")).toBeVisible({ timeout: 10_000 });
+      await expect(page.locator("img.msg-attachment-img")).toHaveCount(5, { timeout: 10_000 });
+    }
     await page.waitForTimeout(1500); // recipient-language 等、非同期で出切る分
     tracker.stop();
 
-    const jsonApiCalls = tracker.paths.filter((p) => isJsonApiCall(p.split(" ")[1] ?? p));
+    const jsonApiCalls = tracker.paths.filter((p) => {
+      const pathname = p.split(" ")[1] ?? p;
+      return isJsonApiCall(pathname) && !isBackgroundNoise(pathname);
+    });
     const attachmentCalls = tracker.paths.filter((p) => !isJsonApiCall(p.split(" ")[1] ?? p));
 
     await testInfo.attach("raw-request-log-5-photos", {
@@ -208,6 +259,10 @@ test.describe("visual-language: inbox attachment delivery — API 回数（desig
     const callsAfterFirstOpen = counter.calls;
 
     // よそ見（Hanako へ切り替え）→ 戻ってくる
+    // モバイルは1画面1ページ（スレッドを開くと一覧が裏に隠れる）なので、
+    // 一覧の会話ボタンを押す前に明示的に戻る（実測: これが無いと
+    // TimeoutError: locator.click('Hanako Insta') で落ちる）。
+    await returnToListIfMobile(page);
     await page.locator("button.conversation-item", { hasText: "Hanako Insta" }).click();
     await expect(page.locator(".inbox-textarea")).toBeVisible({ timeout: 10_000 });
     await page.waitForTimeout(300);

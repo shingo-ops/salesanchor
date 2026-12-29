@@ -241,3 +241,173 @@ FAIL Required test coverage of 60% not reached. Total coverage: 29.23%
 
 - **Playwright（API 回数の実測）**: ブラウザがこの端末で動かない制約は未解消。CI が一次情報。
 - **PostgreSQL の RLS 側の pytest**: Docker が無いため未実行。CI が一次情報。
+
+## §7 CI（PR #6044・run 52511449223）の赤を一次情報で確定（2026-12-29）
+
+CI が確定し、本物の赤が2種類出た。`gh run view 52511449223 --log-failed` の全文と、
+`gh run download` で取得した `visual-language-report`（Playwright HTML レポートに
+埋め込まれた zip を `base64 -d` して展開し、各テストの attachment 本文を直接読んだ）
+を一次情報にした。推測では進めていない。
+
+### 7-1 赤1（backend 守り手）— 意図した例外として登録・緑確認済み
+
+```
+FAILED tests/test_viewer_isolation.py::test_viewer_token_gets_401_on_every_app_route
+assert not ['GET /api/v1/attachments/signed/{attachment_id} -> 422']
+```
+
+`backend/tests/test_viewer_isolation.py` には既に **`_PUBLIC_NO_AUTH_ROUTES`**
+という「トークンを見ない公開ルート」の allowlist（frozenset）があった（新しい仕組みを
+作る必要は無かった）。この一覧にある (method, path) は 401 以外でも不正解にしない。
+
+`GET /api/v1/attachments/signed/{attachment_id}` をここに追加し、理由をコメントで
+明記した（`backend/app/routers/attachments_signed.py` の設計どおり、HMAC-SHA256の
+署名＋期限＋tenant_id/lead_id の突き合わせが安全を担う無認証口。閲覧者のトークンは
+見ない＝クエリの署名が合わなければ常に403になるので登録してよい）。
+
+手元で該当試験だけ流して確認（venv312）:
+
+```
+$ <venv312>/bin/python -m pytest tests/test_viewer_isolation.py -q
+2 passed, 1 warning in 75.17s
+FAIL Required test coverage of 60% not reached. Total coverage: 29.88%
+```
+
+**2 passed**（coverage 60% の行は2ファイルだけを指定した全体被覆率の判定で、この便の
+失敗ではない。§6-2 と同じ注記）。
+
+### 7-2 赤2（画面検査の回数）— 実際の数字と判定
+
+`frontend/tests-e2e/visual-language/inbox-attachment-delivery-api-count.spec.ts` は
+3幅すべてで「判定1・2」「判定3」の2本が落ちていた（他549件は passed）。
+Playwright HTML レポートに埋め込まれた各テストの attachment 本文（`raw-request-log-*`・
+`json-api-call-count-*`・`attachment-calls-*`・`route-handler-calls-total`）を実際に読んだ
+結果、**3つの異なる測定方法の不具合**が判明した。いずれも (b)（測り方が間違っていた）で、
+実装（署名付き配信そのもの）が効いていないわけではない。根拠: `attachmentMocks()` の
+route ハンドラ内カウンタ（mock 登録の瞬間から数える「地の数字」）は、捕まえられた
+回ではいつも正確に 5 件・3 件（枚数ぶん）だった。ブレていたのは「いつから数え始めるか」
+「何を“スレッドを開く費用”に含めるか」という Playwright 側の計測方法だけ。
+
+#### 判定1・2（「0枚 vs 5枚」で JSON API が flat・添付は5回）
+
+| 項目 | desktop-1280 / tablet-768（直す前） | mobile-390（直す前） |
+|---|---|---|
+| `attachmentCalls.length`（期待5） | **0**（受信済） | 5（期待どおり） |
+| `jsonApiCalls.length`（期待 3〜6） | （attachmentCalls で落ちたため未到達） | **6 / 9 / 10**（リトライごとにブレ） |
+
+**真因A（desktop/tablet の 0 件）**: PC幅（`isMobile=false`）では一覧読み込み直後に
+「先頭会話の自動選択」（`frontend/src/pages/inbox/useInboxState.ts:801-810`）が
+`mock-conversations.json` 先頭の Taro を自動で開く。これが `openInbox()` の中、
+つまりテストが `trackApiRequests()` でトラッカーを張る**前**に完了してしまうため、
+後段の明示クリック（`selectTaro`）は「もう選ばれている会話をもう一度押すだけ」の
+no-op になり、トラッカーに何も残らない（実測0）。一方 `counter5.calls`
+（route ハンドラの地の数字）は自動選択の時点で正しく5を記録しており、常に
+`toBe(5)` は通っていた＝**実装は正しく5回配っている**ことの直接証拠。
+
+**真因B（mobile の 6/9/10 とブレ）**: raw-request-log の実際の中身（mobile 1回目の例）:
+
+```
+GET /api/v1/conversations/stream
+GET /api/v1/leads/5001/messages
+POST /api/v1/leads/5001/messages/mark-read
+GET /api/v1/leads/5001
+GET /api/v1/leads/5001/recipient-language
+GET /api/v1/attachments/signed/9100 ...9104（5件）
+GET /api/v1/me/permissions
+GET /api/v1/conversations/stream
+GET /api/v1/conversations/stream
+GET /api/v1/events/stream
+GET /api/v1/conversations/stream
+```
+
+`isJsonApiCall()` は「署名付き配信口以外は全部 JSON API」という定義だったため、
+スレッドを開く操作そのものとは無関係な2系統が紛れ込んでいた。
+- `GET /api/v1/me/permissions`: アプリ起動時に一度だけ読む権限情報
+  （`frontend/src/pages/inbox/InboxPage.tsx` 系ではなく、アプリ全体の共通初期化）
+- `GET /api/v1/conversations/stream` / `GET /api/v1/events/stream`: `DesktopShell.tsx`・
+  `MobileShell.tsx`・`useInboxSSE.ts`・`RealtimeProvider.tsx` が張る SSE 接続。
+  mock に該当エントリが無いため 404 になり、ブラウザが再接続を繰り返す。
+  1500ms の `waitForTimeout` の間に何回つなぎ直すかは実行ごとに変わり、
+  実測で 1〜4 件ゆらいだ（= 6 → 9 → 10 の差分そのもの）。
+
+**判定（b・測り方の誤り）**: 「スレッドを開く費用」を測るはずが、アプリ全体の
+常時接続・一度きりの初期化呼び出しまで数えてしまっていた。土台4回
+（messages・mark-read・lead詳細・recipient-language）自体は raw-request-log の
+どのサンプルにも欠けず現れている。
+
+**直した内容**（`inbox-attachment-delivery-api-count.spec.ts`）:
+1. トラッカーを `openInbox()` より前から張り、PC幅の自動選択・モバイルの明示クリックの
+   どちらで開いても同じ網にかかるようにした。PC幅では「開き終わるのを待つだけ」にして
+   二重に選び直さない（二重に選ぶと `counter5.calls` が 10 になってしまうため）。
+   モバイル判定は `useIsMobile`（`src/hooks/useIsMobile.ts`）と同じ閾値
+   （`BREAKPOINTS.MOBILE_MAX`）を `page.viewportSize()` で見て決め打ちし、
+   画面の見た目を待つ形のタイミング競争を避けた。
+2. `isBackgroundNoise()` を新設し、`/api/v1/me/permissions` と `*/stream`（SSE）を
+   `jsonApiCalls` の集計から除外した。
+3. 期待値（`toBe(5)`・`toBeLessThanOrEqual(6)`・`toBeGreaterThanOrEqual(3)`）は
+   **変更していない**（指示どおり、期待値を実測に合わせて書き換えることはしていない）。
+
+#### 判定3（同じスレッドを開き直すと添付の配信口は0件）
+
+実際の数字（desktop/tablet、2回とも同じ):
+
+```
+attachment-calls-first-open: 3
+attachment-calls-second-open-raw-log:
+  GET /api/v1/attachments/signed/9100
+  GET /api/v1/attachments/signed/9101
+  GET /api/v1/attachments/signed/9102
+route-handler-calls-total: 6   (期待は 3 のまま＝増えていないこと)
+```
+
+mobile は `attachment-calls-first-open` すら記録されず、
+`TimeoutError: locator.click` で Hanako の会話ボタンを押せずに落ちていた。
+スレッドを開くとモバイルは1画面1ページで一覧が裏に隠れる
+（`InboxMessageThread.tsx`/`InboxThreadHeaderMobile.tsx` の `.inbox-back-to-list`
+＝「一覧へ戻る」ボタンが必要）ため、という既存の設計どおりの挙動。
+これは直した（`returnToListIfMobile()` を Hanako クリックの前に追加）。
+
+**真因（desktop/tablet・1点のみ・未解決のまま報告）**: 2回目に選び直した3枚は
+**実際にネットワークへ出て route ハンドラまで届いている**（`secondOpenAttachmentCalls`
+に本物の3件が載っている＝ダブルカウントのバグではない）。原因は Playwright 自身の
+公式ドキュメント（手元にインストール済みの型定義に一次情報として存在）:
+
+> `frontend/node_modules/playwright-core/types/types.d.ts:4063`（`page.route()`）
+> `frontend/node_modules/playwright-core/types/types.d.ts:9351`（`context.route()`）
+>
+> **"Enabling routing disables http cache."**
+
+`tests-e2e/utils/api-mock.ts` の `mockApi()` は `page.route()` を使って署名付き配信口を
+mock している。この一文のとおり、**一致する URL に対してルートを1本でも登録すると、
+その URL のブラウザ HTTP キャッシュは丸ごと無効化される**。`Cache-Control:
+private, max-age=3600` をいくら正しく返しても、Playwright が route 越しに応答した
+時点でキャッシュへの書き込み自体が起きないため、2回目は（本物のブラウザキャッシュの
+有無に関わらず）**必ず**ネットワークに出て mock に再度届く。これは実装の不具合ではなく、
+「page.route でモックした URL のブラウザキャッシュ挙動は Playwright では検証できない」
+という、このテスト手法そのものの限界。
+
+design.md §0 KGI 3「同じ画像の2回目以降は通信が発生しない（ブラウザのキャッシュが
+効く）」・design.md §2-1「検査でも2回目の通信がゼロであることを測る」は、この限界を
+踏まえずに書かれていた（design.md 執筆時点ではこの Playwright の制約が未確認だった）。
+
+**この1点は直していない。** `期待値を実測に合わせて書き換えるのは禁止`
+という指示と、`設計上の判断が必要な曖昧点は勝手に決めずに報告する`という指示の
+両方に該当するため、判定3の `expect(counter.calls).toBe(3)` と
+`expect(secondOpenAttachmentCalls.length).toBe(0)` はコードを変更せず、
+CI では desktop/tablet/mobile の3幅すべてで赤のまま残す。設計判断（Opus/PO）を
+仰ぎたい選択肢:
+
+- (i) 判定3を「2回目のネットワーク回数が0件」という検証から、「2回目に使われる
+  `<img src>` が1回目と完全に同一（期限の丸めが効いて署名が変わらない）」＋
+  「mock が返す `Cache-Control` ヘッダの値そのものが正しい」という、
+  Playwright の制約を受けない代理指標に置き換える（design.md のキャッシュの
+  実地検証は本番監視・手動確認に委ねる）
+- (ii) 署名付き配信口だけ `page.route()` を使わず、実際にレスポンスを返す
+  軽量なローカル HTTP サーバーを別途立てて本物のブラウザキャッシュを検証する
+  （実装コストは高いが、design.md の KGI をそのまま検証できる）
+- (iii) 判定3のネットワーク回数の検証を諦め、`test.fixme()` 等で明示的に保留し、
+  理由をコードコメントと本書に残す
+
+実装担当の立場としては (i) が最も安価で、design.md の主張（署名が安定していて
+キャッシュが効く「はず」）を直接裏付ける代理指標になるため望ましいと考えるが、
+KGI の文言そのものを変える話でもあるため、設計判断を仰ぐ。
