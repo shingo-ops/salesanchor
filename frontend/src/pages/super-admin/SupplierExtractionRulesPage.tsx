@@ -12,7 +12,7 @@ import { useTranslation } from "react-i18next";
 import { api, ApiError } from "../../lib/api";
 import { apiErrorReasonMessage } from "../../lib/apiErrorReason";
 import { SupplierKnowledgeRulesSection } from "./components/SupplierKnowledgeRulesSection";
-import { useSupplierKnowledgeRules, type SelectedSupplier, type WriteErrorPlace } from "./components/useSupplierKnowledgeRules";
+import { useSupplierKnowledgeRules, type LoadState, type SelectedSupplier, type WriteErrorPlace } from "./components/useSupplierKnowledgeRules";
 import { useSuperAdmin } from "../../hooks/useSuperAdmin";
 import { PageLayout } from "../../components/PageLayout";
 import { DataTable, type DataTableColumn } from "../../components/DataTable";
@@ -109,6 +109,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
 
   const [messages, setMessages] = useState<SupplierSourceMessage[]>([]);
   const [messageIndex, setMessageIndex] = useState(0);
+  const [messagesState, setMessagesState] = useState<LoadState>("loading");
 
   // ---------------------------------------------------------------------------
   // 一覧取得
@@ -132,32 +133,37 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
   // 詳細取得
   // ---------------------------------------------------------------------------
 
-  const fetchDetail = useCallback(async (id: number) => {
+  const fetchDetail = useCallback(async (supplier: SelectedSupplier) => {
     setLoadingDetail(true);
     setDetailError("");
     try {
       const data = await api.get<SupplierExtractionDetail>(
-        `/super-admin/suppliers/${id}/extraction-rules`
+        `/super-admin/suppliers/${supplier.supplier_id}/extraction-rules`
       );
+      if (openSupplierRef.current !== supplier) return;
       setDetail(data);
       setForm(detailToForm(data));
     } catch {
-      setDetailError(t("common.errorLoading"));
+      if (openSupplierRef.current === supplier) setDetailError(t("common.errorLoading"));
     } finally {
-      setLoadingDetail(false);
+      if (openSupplierRef.current === supplier) setLoadingDetail(false);
     }
   }, [t]);
 
-  const fetchMessages = useCallback(async (id: number) => {
+  const fetchMessages = useCallback(async (supplier: SelectedSupplier) => {
     try {
       const data = await api.get<{ messages: SupplierSourceMessage[]; total: number }>(
-        `/super-admin/suppliers/${id}/source-messages`
+        `/super-admin/suppliers/${supplier.supplier_id}/source-messages`
       );
+      if (openSupplierRef.current !== supplier) return;
       setMessages(data.messages);
       setMessageIndex(0);
+      setMessagesState("ready");
     } catch {
+      if (openSupplierRef.current !== supplier) return;
       setMessages([]);
       setMessageIndex(0);
+      setMessagesState("failed");
     }
   }, []);
 
@@ -215,9 +221,10 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
       setSavedMessage(false);
       setMessages([]);
       setMessageIndex(0);
-      void fetchDetail(row.supplier_id);
-      void fetchMessages(row.supplier_id);
-      openKnowledge(row.supplier_id);
+      setMessagesState("loading");
+      void fetchDetail(supplier);
+      void fetchMessages(supplier);
+      openKnowledge(supplier);
     },
     [fetchDetail, fetchMessages, openKnowledge]
   );
@@ -231,6 +238,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
     setSavedMessage(false);
     setMessages([]);
     setMessageIndex(0);
+    setMessagesState("loading");
     setFormatTokens([]);
     resetKnowledge();
   }, [resetKnowledge]);
@@ -488,6 +496,10 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
                 </div>
                 <pre className="supplier-rules-source-pre">{messages[messageIndex].raw_text}</pre>
               </>
+            ) : messagesState === "loading" ? (
+              <LoadingBlock />
+            ) : messagesState === "failed" ? (
+              <div className="error-message" role="alert">{t("supplierExtractionRules.loadError.messages")}</div>
             ) : (
               <span className="supplier-rules-source-empty">
                 {t("supplierExtractionRules.noMessages")}

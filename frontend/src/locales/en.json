@@ -6720,6 +6720,11 @@
     "newRuleNormalizedTo": "Maps To",
     "ruleLinked": "Linked",
     "noRulesLinked": "Not configured",
+    "loadError": {
+      "links": "Could not load the rules for this supplier. Please check your connection and open this supplier again.",
+      "rules": "Could not load the list of rules you can add. Please check your connection and open this supplier again.",
+      "messages": "Could not load the source messages. Please check your connection and open this supplier again."
+    },
     "writeError": {
       "saveRefused": "Could not save. Your input is still on the screen. Please press \"Save\" again. If this continues, please contact support.",
       "saveUnconfirmed": "Could not confirm that your changes were saved. Your input is still on the screen. Please check your connection and press \"Save\" again.",

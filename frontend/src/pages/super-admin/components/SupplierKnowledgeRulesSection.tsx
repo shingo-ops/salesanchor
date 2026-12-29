@@ -9,6 +9,7 @@ import { Badge } from "../../../components/Badge";
 import { TextField } from "../../../components/TextField";
 import { SelectControl } from "../../../components/Select";
 import { Button } from "../../../components/Button";
+import { LoadingBlock } from "../../../components/loading";
 import { SCHEDULE_SETTINGS_ICONS } from "../../../constants/icons";
 import { ICON } from "../../../constants/iconSizes";
 import type { useSupplierKnowledgeRules, SelectedSupplier, WriteErrorPlace } from "./useSupplierKnowledgeRules";
@@ -41,10 +42,14 @@ export function SupplierKnowledgeRulesSection({
     knowledgeNewNormalizedTo,
     setKnowledgeNewNormalizedTo,
     knowledgeBusy,
+    knowledgeLinksState,
+    knowledgeRulesFailed,
     handleDeleteKnowledgeLink,
     handleAddKnowledgeLink,
     handleCreateAndLinkKnowledgeRule,
   } = knowledge;
+  // 付いているルールを読めていない間は書かせない
+  const locked = knowledgeBusy || knowledgeLinksState !== "ready";
 
   return (
     <div style={{ marginBottom: "var(--space-4)" }}>
@@ -72,7 +77,11 @@ export function SupplierKnowledgeRulesSection({
 
             {/* リンク済みバッジ */}
             <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)", marginBottom: "var(--space-2)" }}>
-              {linkedItems.length === 0 ? (
+              {knowledgeLinksState === "loading" ? (
+                <LoadingBlock inline size="sm" />
+              ) : knowledgeLinksState === "failed" ? (
+                <div className="error-message" role="alert">{t("supplierExtractionRules.loadError.links")}</div>
+              ) : linkedItems.length === 0 ? (
                 <span style={{ fontSize: "var(--font-xs)", color: "var(--text-secondary)" }}>
                   {t("supplierExtractionRules.noRulesLinked")}
                 </span>
@@ -86,7 +95,7 @@ export function SupplierKnowledgeRulesSection({
                       iconOnly
                       aria-label={t("common.delete")}
                       onClick={() => void handleDeleteKnowledgeLink(supplier, category, link.id)}
-                      disabled={knowledgeBusy}
+                      disabled={locked}
                     >
                       {(() => { const CloseIcon = SCHEDULE_SETTINGS_ICONS.close; return <CloseIcon size={ICON.sm} />; })()}
                     </Button>
@@ -94,6 +103,10 @@ export function SupplierKnowledgeRulesSection({
                 ))
               )}
             </div>
+
+            {knowledgeLinksState === "ready" && knowledgeRulesFailed[category] && (
+              <div className="error-message" role="alert">{t("supplierExtractionRules.loadError.rules")}</div>
+            )}
 
             {writeErrors[category] && (
               <div className="error-message" role="alert">{writeErrors[category]}</div>
@@ -106,7 +119,7 @@ export function SupplierKnowledgeRulesSection({
                   variant="ghost"
                   size="sm"
                   onClick={() => setKnowledgeAddMode((prev) => ({ ...prev, [category]: "select" }))}
-                  disabled={availableRules.length === 0 || knowledgeBusy}
+                  disabled={availableRules.length === 0 || locked}
                 >
                   + {t("supplierExtractionRules.addRule")}
                 </Button>
@@ -114,7 +127,7 @@ export function SupplierKnowledgeRulesSection({
                   variant="ghost"
                   size="sm"
                   onClick={() => setKnowledgeAddMode((prev) => ({ ...prev, [category]: "create" }))}
-                  disabled={knowledgeBusy}
+                  disabled={locked}
                 >
                   + {t("supplierExtractionRules.createNewRule")}
                 </Button>
@@ -138,7 +151,7 @@ export function SupplierKnowledgeRulesSection({
                   variant="primary"
                   size="sm"
                   onClick={() => void handleAddKnowledgeLink(supplier, category)}
-                  disabled={!knowledgeSelectValue[category] || knowledgeBusy}
+                  disabled={!knowledgeSelectValue[category] || locked}
                 >
                   {t("supplierExtractionRules.addRule")}
                 </Button>
@@ -179,7 +192,7 @@ export function SupplierKnowledgeRulesSection({
                     variant="primary"
                     size="sm"
                     onClick={() => void handleCreateAndLinkKnowledgeRule(supplier, category)}
-                    disabled={!knowledgeNewPattern[category].trim() || knowledgeBusy}
+                    disabled={!knowledgeNewPattern[category].trim() || locked}
                   >
                     {t("supplierExtractionRules.createNewRule")}
                   </Button>
