@@ -108,3 +108,57 @@ mode: handoff
 | npm run test:unit -- src/pages/orders | 0 | 3 ファイル、passed 50、failed 0、skipped 0 |
 
 `npm run generate:api-types` はカード §3 に無い準備の命令（`build` の前に自動で走る物と同じ）。
+
+## 便2-UI-c（追跡番号の出どころと、審査の指摘の直し）
+
+カード 便2-UI-c を受領。結果は **DONE**（審査で確かめてほしい点が1つある。下の1）。
+
+### 確かめてほしい点
+
+1. カード §2-1 の「読み込み中は `t("common.loading")` を出す」は、はじめ文字だけの `<p>` で書いた。提出前の入口の `check-ui-governance` が「読み込み中の文字だけの表示 → `<LoadingBlock>` を使うこと」で1回目の push を止めたので、決まりの共通部品 `<LoadingBlock label={t("common.loading")} />` にした。画面に出るのは回る印で、文は読み上げ用の名前になる（目には見えない）。点検と基準表は直していない。
+
+### 流した命令
+
+| 命令 | exit | 中身 |
+|---|---|---|
+| executor-preflight.sh | 1 | GitHub API と gh の2項目が FAIL（クラウドの想定どおり）。git の名前と origin/main は OK |
+| npm ci | 0 | 版の変更なし |
+| npm run test:unit -- src/pages/orders src/components/OrderLeadButtonMigration.test.tsx | 0 | 4 ファイル、passed 94、failed 0、skipped 0（最後の版） |
+| npm run check:all | 0 | 最後の版 |
+| npm run generate:api-types | 0 | git の差分は出ない |
+| npx tsc --noEmit（1回目） | 2 | 足した試験の `ApiError` の引数が2か所足りない。直した |
+| npx tsc --noEmit（2回目） | 0 | |
+| python -m pytest -n0 --no-cov tests/test_order_sales_pg.py tests/test_celery.py | 0 | passed 48、failed 0、skipped 0 |
+| ruff check app/ | 0 | |
+| `frontend/src/pages/orders` で `o.tracking_number` を検索 | 一致なし | 0件 |
+| git push（1回目） | 1 | 提出前の入口の `check-ui-governance`（上の1） |
+| git push（2回目から） | 0 | |
+
+サーバー側の試験は、このクラウドの中の使い捨ての PostgreSQL 16（UTF8・C.UTF-8）と Redis で、`test.yml` と同じロールと環境変数にして流した。pytest には `-p no:cacheprovider -q -rs` も付けた。
+
+### a と h が直す前に落ちた記録
+
+画面の4ファイル（`OrderActionModals.tsx`・`OrderSourcingModal.tsx`・`orderSourcing.ts`・`useOrderSourcing.ts`）だけを `f4f16a8d2` に戻し、新しい試験の2本を流して exit 1（failed 2）。その後、HEAD に戻した。
+
+- a `(a) starts from the number in the shipping record and sends it unchanged`: `expected '' to be 'TRK-1'`
+- h `keeps two rows apart after a row is reselected and the first candidate is added again`: `expected [ '4', '4' ] to deeply equal [ '4', '1' ]`
+
+### 直したファイル
+
+- `frontend/src/pages/orders/`: `OrderActionModals.tsx`・`OrdersPage.tsx`・`OrdersFormModal.tsx`・`orders.types.ts`・`useOrdersState.ts`・`OrderSourcingModal.tsx`・`orderSourcing.ts`・`useOrderSourcing.ts`
+- `frontend/src/locales/ja.json`・`en.json`
+- `backend/app/tasks/reports.py`
+- 試験: `OrderActionModals.test.tsx`・`OrderSourcingModal.test.tsx`・`orderSourcing.test.ts`・`OrderLeadButtonMigration.test.tsx`・`backend/tests/test_order_sales_pg.py`
+- この報告
+
+### 置き換えた試験
+
+- `records a shipment with the existing tracking number, and not with an empty one` → 番号は窓の引数でなく配送の表から読むので、(a) と `does not record a shipment with an empty number` に分けた。
+- `edits only the four fields and PATCHes only what changed, then reloads` → 編集はメモだけになったので `edits only the notes and PATCHes them, then reloads` にした。
+- ほかは、目印の変更（`sourcing-qty-row-r2` → `sourcing-qty-new-1`）と、無くなった型の項目を試験の見本から外しただけ。
+
+### 確かめていないこと
+
+- 実機と本番の見た目。`frontend/tests-e2e/`（直してよい表の外。流していない）。
+
+コードと試験の最後の commit: `71ba7d69693a739930ed8c7476202bfe57095147`（この報告は次の commit）。
