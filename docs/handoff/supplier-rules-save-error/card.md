@@ -126,7 +126,7 @@ const reloadKnowledgeRules = async (category): Promise<KnowledgeRule[] | null>  
 - `wc -l src/pages/super-admin/SupplierExtractionRulesPage.tsx` が1000以下
 - `git diff --stat origin/main` に、上のファイルと `docs/handoff/supplier-rules-save-error/`・台帳のほかが無い
 
-E9 は commit の後に行い、終わったら `git checkout -- <画面のファイル>` で戻して `git status` が空なことを見る。
+E9 は commit の後に行い、終わったら `git checkout -- frontend/src/pages/super-admin/SupplierExtractionRulesPage.tsx`（リポジトリの一番上で）で戻して `git status` が空なことを見る。
 
 ## 終わったら
 
