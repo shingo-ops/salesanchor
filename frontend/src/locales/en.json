@@ -7145,5 +7145,16 @@
       "bundle_size": "Set count: {{before}} when chosen → {{after}} now",
       "condition": "State: {{before}} when chosen → {{after}} now"
     }
+  },
+  "unitSharedWord": {
+    "conflict": "\"{{word}}\" is the same word as the shared unit \"{{shared}}\", so it cannot be registered. Use the shared unit, or contact the operator if you need a new one.",
+    "conflictLine": "Line {{line}}: \"{{word}}\" is the same word as the shared unit \"{{shared}}\", so it cannot be registered. Use the shared unit, or contact the operator if you need a new one.",
+    "adminTitle": "Some company units use the same word as a shared unit",
+    "adminBody": "Counts get split in analysis. Ask the company to move to the shared unit.",
+    "colTenant": "Company",
+    "colCode": "Code",
+    "colName": "Name",
+    "colShared": "Shared unit with the same word",
+    "skippedShared": "{{count}} shared unit rows will be skipped."
   }
 }
