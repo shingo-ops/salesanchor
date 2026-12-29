@@ -157,3 +157,20 @@ KGI の承認: PO 2026-11-26「1」（5種類すべてを直す設計にする�
 - 読む側の試験は `backend/tests/test_products_cross_tenant_fk.py` の2つ。どちらも走査を札なしで呼んでいた。同じファイルの準備と後片付けは `public_bootstrap_lock` の中にある。
 - 消す側: `backend/tests/test_invoice_totals_pg.py:295-302`（tenant_953）と `backend/tests/test_duty_rules_pg.py:147-149`（tenant_964）。どちらも `public_bootstrap_lock` の中で消している。
 - `git grep -n "_check_product_references" -- backend/tests` で、走査を直に呼ぶのはこの2か所だけ。商品の削除の口（API）を通して実 DB で走査する試験が他にあるかは未確認。
+
+## 9. 追記（2026-12-30・種類 H。Opus が origin/main 0c5cf07be と PR 6055 の失敗の記録で確かめた）
+### 9-1. 起きたこと
+- PR 6055 の run 52594529831（2回目）: 2件 ERROR。`backend/tests/test_ops_guard_router.py::test_none_when_nothing_to_hand` と `backend/tests/test_ai_credentials_pg.py::test_company_key_failures[tool_error-_outbound]`。
+- PR 6055 の run 52602892934（1回目）: `11327 passed, 79 skipped, 1 xfailed, 1 error`。落ちたのは `test_ai_credentials_pg.py` の `env` の準備（:120）。文面は `tuple concurrently updated`。PR 6055 の差分にこのファイルは無い。
+
+### 9-2. 仕組み
+- 役割と、役割ごとの設定は、サーバー全体で1つの表にある（PostgreSQL 16 公式: https://www.postgresql.org/docs/16/catalog-pg-authid.html ・ https://www.postgresql.org/docs/16/catalog-pg-db-role-setting.html ）。使い捨ての DB を分けても、この2つは分かれない。
+- 役割を作る・書き換える移行は5本: `migrations/20260605_030000_create_salesanchor_app_role.sql`・`migrations/20261017_130000_create_ai_reader_role.sql`・`migrations/20261024_100100_create_ai_reader_cloud_role.sql`・`migrations/20261031_210000_create_ops_case.sql`・`migrations/20261130_100000_create_ai_dev001_writer_role.sql`。
+- 例: `migrations/20261017_130000_create_ai_reader_role.sql:25-27` は、流すたびに同じ役割へ設定を書く。2つの試験が同時に流すと、後の方が同じ行の書き換えで落ちる。
+- 札（advisory lock）は DB ごとに別（recon §2 と同じ前提）。使い捨ての DB の中で札を取っても防げない。全試験に共通の DB で取る。
+
+### 9-3. 流す側（機械で数えた。12ファイル）
+`backend/tests/` の `test_ai_credentials_pg.py`・`test_ai_credentials_tables_pg.py`・`test_openai_choices_migration_pg.py`・`test_translation_tenant_assignment_pg.py`・`test_ops_case_router.py`・`test_ops_guard_router.py` と、`backend/tests/ops/` の `test_ai_cloud_views.py`・`test_ai_dev001_writer_db.py`・`test_ai_job_assignments_db.py`・`test_ai_ro_views.py`・`test_ops_case_db.py`・`test_ops_case_report_kind_migration.py`。
+- 12ファイルとも `ADMIN_PG_URL` は同じ決め方（`RLS_ADMIN_DATABASE_URL`、無ければ `TEST_PG_URL`）で、移行は autocommit の接続で流す。
+- 属性をわざと変えて戻す試験が3つある: `backend/tests/ops/test_ai_cloud_views.py:464-474`・`backend/tests/ops/test_ops_case_db.py:612-618`・`backend/tests/ops/test_ai_dev001_writer_db.py:385-391`。変えている間に別の試験が同じ移行を流すと、移行は決まりどおり止まる。
+- 対象外: `test_tenant_duty_rules_pg.py:278`・`test_tenant_isolation_daily_check.py:205,232`（役割の名前が毎回違う）、`ops/test_deny_column_regex_sync.py`（移行を文字として読むだけ）。
