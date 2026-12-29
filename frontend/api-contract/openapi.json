@@ -5235,8 +5235,15 @@
             "type": "number"
           },
           "gross_margin": {
-            "title": "Gross Margin",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Margin"
           },
           "initiative": {
             "title": "Initiative",
@@ -14045,12 +14052,26 @@
       "GrossMarginBlock": {
         "properties": {
           "amount": {
-            "title": "Amount",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
           },
           "uncosted_orders": {
-            "title": "Uncosted Orders",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uncosted Orders"
           }
         },
         "required": [
@@ -22771,8 +22792,15 @@
         "description": "月次集計レスポンス（テナント単位）。\n\nADR-021 第 4 節 AC-004 の月次レポート最小実装。staff_id 別の集計は\nPhase 5 で実装する（本 Sprint では受け取って無視 = 全件集計）。",
         "properties": {
           "cost_total": {
-            "title": "Cost Total",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Total"
           },
           "count": {
             "title": "Count",
@@ -22790,8 +22818,15 @@
             "title": "Gross Profit Rate"
           },
           "gross_profit_total": {
-            "title": "Gross Profit Total",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Profit Total"
           },
           "month": {
             "title": "Month",
@@ -22812,6 +22847,17 @@
             ],
             "title": "Staff Id"
           },
+          "uncosted_orders": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uncosted Orders"
+          },
           "year": {
             "title": "Year",
             "type": "integer"
@@ -22824,7 +22870,8 @@
           "revenue_total",
           "cost_total",
           "gross_profit_total",
-          "gross_profit_rate"
+          "gross_profit_rate",
+          "uncosted_orders"
         ],
         "title": "MonthlySummaryResponse",
         "type": "object"
@@ -24365,21 +24412,45 @@
         "type": "object"
       },
       "OrderFinancialResponse": {
-        "description": "レスポンス。DB 列 + 導出列 4 種を一緒に返す。",
+        "description": "レスポンス。DB 列 + 導出列 4 種を一緒に返す。\n\n請求書のある注文の売上・仕入れ・粗利は、order_sales の値（空があり得る）。\n払いと利益は、`orders.view_cost` が無い人には空で返す。",
         "properties": {
           "ad_cost": {
-            "default": "0",
-            "title": "Ad Cost",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ad Cost"
+          },
+          "amounts_from_invoice": {
+            "default": false,
+            "title": "Amounts From Invoice",
+            "type": "boolean"
           },
           "commission_base_amount": {
-            "default": "0",
-            "title": "Commission Base Amount",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commission Base Amount"
           },
           "cost_total": {
-            "title": "Cost Total",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Total"
           },
           "created_at": {
             "format": "date-time",
@@ -24387,13 +24458,26 @@
             "type": "string"
           },
           "exchange_fee": {
-            "default": "0",
-            "title": "Exchange Fee",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exchange Fee"
           },
           "gross_profit": {
-            "title": "Gross Profit",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Profit"
           },
           "gross_profit_rate": {
             "anyOf": [
@@ -24423,57 +24507,129 @@
             "title": "Notes"
           },
           "operating_profit_with_tax_refund": {
-            "title": "Operating Profit With Tax Refund",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operating Profit With Tax Refund"
           },
           "order_id": {
             "title": "Order Id",
             "type": "integer"
           },
           "outsource_fee": {
-            "default": "0",
-            "title": "Outsource Fee",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outsource Fee"
           },
           "packing_fee": {
-            "default": "0",
-            "title": "Packing Fee",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Packing Fee"
           },
           "paypal_fee": {
-            "default": "0",
-            "title": "Paypal Fee",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paypal Fee"
           },
           "purchase_cost": {
-            "default": "0",
-            "title": "Purchase Cost",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Cost"
           },
           "purchase_shipping": {
-            "default": "0",
-            "title": "Purchase Shipping",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Shipping"
           },
           "refund_amount": {
-            "default": "0",
-            "title": "Refund Amount",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refund Amount"
           },
           "return_fee": {
-            "default": "0",
-            "title": "Return Fee",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Fee"
           },
           "revenue_amount": {
-            "default": "0",
-            "title": "Revenue Amount",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revenue Amount"
+          },
+          "sales_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sales State"
           },
           "tax_refund": {
-            "default": "0",
-            "title": "Tax Refund",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Refund"
           },
           "tenant_id": {
             "title": "Tenant Id",
@@ -24485,9 +24641,15 @@
             "type": "string"
           },
           "wise_fee": {
-            "default": "0",
-            "title": "Wise Fee",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wise Fee"
           }
         },
         "required": [
@@ -27585,14 +27747,28 @@
             "type": "integer"
           },
           "cost_coverage_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "default": 0.0,
-            "title": "Cost Coverage Rate",
-            "type": "number"
+            "title": "Cost Coverage Rate"
           },
           "gross_profit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "default": 0.0,
-            "title": "Gross Profit",
-            "type": "number"
+            "title": "Gross Profit"
           },
           "gross_profit_margin": {
             "anyOf": [
@@ -37737,11 +37913,30 @@
         "type": "object"
       },
       "SalesListResponse": {
-        "description": "`GET /financials/orders` のレスポンス（区切り4）。\n\n受注ごとの売上行 + 全体集計（売上合計 / 原価合計 / 粗利合計 / 件数 / 粗利率）。\n通貨混在時の合算は単純合計（表示は JPY 換算前提・将来通貨別集計検討）。",
+        "description": "`GET /financials/orders` のレスポンス（区切り4）。\n\n受注ごとの売上行 + 全体集計（売上合計 / 原価合計 / 粗利合計 / 件数 / 粗利率）。\n金額はすべて円。合計は発送を記録した行だけを足す。\n残高3つは期間で絞らない今の額で、売上の合計には混ぜない。",
         "properties": {
-          "cost_total": {
-            "title": "Cost Total",
+          "accounts_receivable_total": {
+            "title": "Accounts Receivable Total",
             "type": "string"
+          },
+          "advance_received_total": {
+            "title": "Advance Received Total",
+            "type": "string"
+          },
+          "awaiting_payment_total": {
+            "title": "Awaiting Payment Total",
+            "type": "string"
+          },
+          "cost_total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Total"
           },
           "count": {
             "title": "Count",
@@ -37759,8 +37954,15 @@
             "title": "Gross Profit Rate"
           },
           "gross_profit_total": {
-            "title": "Gross Profit Total",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Profit Total"
           },
           "items": {
             "items": {
@@ -37772,6 +37974,17 @@
           "revenue_total": {
             "title": "Revenue Total",
             "type": "string"
+          },
+          "uncosted_orders": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uncosted Orders"
           }
         },
         "required": [
@@ -37780,7 +37993,11 @@
           "revenue_total",
           "cost_total",
           "gross_profit_total",
-          "gross_profit_rate"
+          "gross_profit_rate",
+          "uncosted_orders",
+          "awaiting_payment_total",
+          "advance_received_total",
+          "accounts_receivable_total"
         ],
         "title": "SalesListResponse",
         "type": "object"
@@ -37788,6 +38005,11 @@
       "SalesOrderItem": {
         "description": "売上管理一覧の 1 行（区切り4）。\n\n受注 1 件 = 売上情報 1 件（無い場合もある）。order_financials があれば\n導出値（gross_profit / gross_profit_rate）を同梱し、無ければ null。\n会社名 / 受注番号 / 作成日は orders 側から JOIN 取得する。",
         "properties": {
+          "amounts_from_invoice": {
+            "default": false,
+            "title": "Amounts From Invoice",
+            "type": "boolean"
+          },
           "company_name": {
             "anyOf": [
               {
@@ -37859,6 +38081,17 @@
             ],
             "title": "Gross Profit Rate"
           },
+          "invoice_amount_jpy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Amount Jpy"
+          },
           "order_id": {
             "title": "Order Id",
             "type": "integer"
@@ -37866,6 +38099,18 @@
           "order_number": {
             "title": "Order Number",
             "type": "string"
+          },
+          "paid_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid At"
           },
           "revenue_amount": {
             "anyOf": [
@@ -37877,6 +38122,29 @@
               }
             ],
             "title": "Revenue Amount"
+          },
+          "sales_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sales State"
+          },
+          "shipped_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shipped At"
           }
         },
         "required": [
@@ -48911,7 +49179,7 @@
     },
     "/api/v1/analytics/revenue-summary": {
       "get": {
-        "description": "月次売上サマリー。api-contract.md section 3 に準拠。\n- target: goals.revenue 目標\n- actual: 当月 closed_at の won deals amount 合計\n- pace: elapsed_pct 基準の目標按分に対する達成率（%）\n- split.new: 新規顧客（当月初回発注）の売上合計\n- split.repeat: リピート顧客の売上合計\n- new_customers: 当月新規顧客数\n- active_existing_customers: 当月リピート購買のユニーク既存顧客数\n- gross_margin: (revenue - purchase_cost) / revenue * 100（costed orders のみ）\n- uncosted_orders: purchase_cost が NULL の注文数",
+        "description": "月次売上サマリー。api-contract.md section 3 に準拠。\n- target: goals.revenue 目標\n- actual: 当月に発送を記録した注文の売上（order_sales の決まり）\n- pace: elapsed_pct 基準の目標按分に対する達成率（%）\n- split.new: 当月より前に売上が無い会社の売上合計\n- split.repeat: 当月より前に売上がある会社の売上合計\n- new_customers: 初めての入金が当月にある会社の数\n- active_existing_customers: 当月の売上があるリピートの会社の数\n- gross_margin.amount: 当月に発送した注文の粗利の合計（仕入れが決まった注文だけ）\n- uncosted_orders: 当月に発送した注文のうち仕入れが決まっていない数",
         "operationId": "revenue_summary_api_v1_analytics_revenue_summary_get",
         "parameters": [
           {
@@ -55430,7 +55698,7 @@
     },
     "/api/v1/financials/monthly": {
       "get": {
-        "description": "月次集計（売上合計 / 仕入原価合計 / 粗利合計 / 件数 / 利益率）を返す。\n\nADR-021 第 4 節 AC-004 の最小実装。集計範囲は order_financials.created_at が\n指定月内のレコードのみ。staff_id は Phase 5 で受注 → 担当者紐付けが入った\n時点で WHERE 条件を追加するため、本 Sprint では stub 受け取りのみ。",
+        "description": "月次集計（売上合計 / 仕入原価合計 / 粗利合計 / 件数 / 利益率）を返す。\n\n発送を記録した日（日本時間）がその月の注文だけを足す（D65）。staff_id は Phase 5 で受注 →\n担当者紐付けが入った時点で条件を足すため、今は受け取るだけ。",
         "operationId": "get_monthly_summary_api_v1_financials_monthly_get",
         "parameters": [
           {
@@ -55514,7 +55782,7 @@
     },
     "/api/v1/financials/orders": {
       "get": {
-        "description": "売上管理一覧（区切り4）。\n\n受注ごとに order_financials を LEFT JOIN し、売上 / 原価 / 粗利 / 粗利率を\n1 クエリで返す（一覧の N+1 を避ける）。全体集計も同梱する。\n導出値（gross_profit / gross_profit_rate）は SQL 側で計算する。\n売上情報未登録の受注は revenue 等が NULL のまま行として返す。",
+        "description": "売上管理一覧（区切り4）。\n\n数える注文を1件1行で返す。発送前の行は売上・仕入れ・粗利・率が空。\n合計は発送を記録した行だけを足し、残高3つは期間で絞らず状態ごとに足す。",
         "operationId": "list_sales_orders_api_v1_financials_orders_get",
         "responses": {
           "200": {

@@ -36,6 +36,13 @@ from app.services.commission_calculator import (
     calculate,
     calculate_all,
 )
+from tests import conftest as shared
+
+
+@pytest.fixture(autouse=True)
+def _with_view_cost(monkeypatch):
+    """報酬の受け口は orders.view_cost も要る（便2-API C）。模擬の権限に足す。"""
+    monkeypatch.setattr(shared, "ALL_TEST_PERMISSIONS", shared.ALL_TEST_PERMISSIONS | {"orders.view_cost"})
 
 
 # ---------------------------------------------------------------------------

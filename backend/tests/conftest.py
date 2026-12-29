@@ -2022,6 +2022,7 @@ async def db_session(test_engine, setup_test_db):
         await conn.execute(text("DELETE FROM notification_channels"))
         await conn.execute(text("DELETE FROM purchase_order_items"))
         await conn.execute(text("DELETE FROM purchase_orders"))
+        await conn.execute(text("DELETE FROM order_item_allocations"))  # order_items より先（外部キー）
         await conn.execute(text("DELETE FROM order_items"))
         await conn.execute(text("DELETE FROM suppliers"))
         # Sprint 8: tenant_profile

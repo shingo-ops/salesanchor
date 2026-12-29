@@ -32,14 +32,15 @@ interface SalesOrderItem {
   cost_total: number | null;
   gross_profit: number | null;
   gross_profit_rate: number | null;
+  amounts_from_invoice?: boolean;
 }
 
 interface SalesListDto {
   items: SalesOrderItem[];
   count: number;
   revenue_total: number;
-  cost_total: number;
-  gross_profit_total: number;
+  cost_total: number | null;
+  gross_profit_total: number | null;
   gross_profit_rate: number | null;
 }
 
@@ -90,10 +91,10 @@ export default function SalesPage() {
                   {t("sales.revenueTotal")}: <strong>{fmt(data.revenue_total)}</strong>
                 </span>
                 <span data-testid="sales-cost-total">
-                  {t("sales.costTotal")}: <strong>{fmt(data.cost_total)}</strong>
+                  {t("sales.costTotal")}: <strong>{data.cost_total === null ? "-" : fmt(data.cost_total)}</strong>
                 </span>
                 <span data-testid="sales-gross-total">
-                  {t("sales.grossProfitTotal")}: <strong>{fmt(data.gross_profit_total)}</strong>
+                  {t("sales.grossProfitTotal")}: <strong>{data.gross_profit_total === null ? "-" : fmt(data.gross_profit_total)}</strong>
                 </span>
                 <span data-testid="sales-rate-total">
                   {t("sales.grossProfitRate")}: <strong>{fmtRate(data.gross_profit_rate)}</strong>
@@ -183,6 +184,7 @@ export default function SalesPage() {
         <OrderFinancialPanel
           orderId={editing.order_id}
           orderNumber={editing.order_number}
+          amountsFromInvoice={editing.amounts_from_invoice}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);

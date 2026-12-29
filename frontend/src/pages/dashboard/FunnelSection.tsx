@@ -310,10 +310,10 @@ function RevenueSummaryCard({ data, onOpen }: { data: RevenueSummaryResponse; on
       {/* 粗利 */}
       <div className="fn-gross-margin-row">
         <span className="fn-gross-label">{t("funnel.grossMargin")}:</span>
-        <span className="fn-gross-value">{fmtMoneyFull(gross_margin.amount)}</span>
-        {gross_margin.uncosted_orders > 0 && (
+        <span className="fn-gross-value">{gross_margin.amount === null ? "-" : fmtMoneyFull(gross_margin.amount)}</span>
+        {(gross_margin.uncosted_orders ?? 0) > 0 && (
           <span className="fn-gross-note">
-            ※{t("funnel.uncostedNote", { count: gross_margin.uncosted_orders })}
+            ※{t("funnel.uncostedNote", { count: gross_margin.uncosted_orders ?? 0 })}
           </span>
         )}
       </div>
