@@ -1,7 +1,7 @@
 # design — 在庫表で「同じ物」を条件で1行にまとめる（自社在庫も候補）
 
 - 状態: PO 承認済み（2026-12-28 PO「1」= §9 A〜J をそのまま決定・3便で本番まで進める）。設計審査は §12。
-- 現状の事実: recon.md（同じフォルダ）。番号は recon の節。
+- 現状の事実: docs/handoff/inventory-collapse-same-item/recon.md（同じフォルダ）。番号は recon の節。
 - 発行名義: POの委任に基づくClaude Opus（ccopusgo）。
 
 ## 1. 目的と成功条件（KGI）
@@ -271,3 +271,123 @@ K8 のために期待値を作り直す試験（審査 第2回の指摘3。作�
   30.【直すとよい】変更の受け口の `_UPDATABLE` に2列を足すことが書かれていない → card-bin1 §3-2 に書き、§3-5 に (12)。
   31.【直すとよい】取り込みの並べ順に空の鍵が混ざると 500 → 並べ順は `unit or ""`・`bundle_size or 0` と書き、§3-5 に (13)。「5つの鍵」の書き違いも4つに直した。
 - 直し（2026-12-28・Opus）: 上を card-bin1 に入れた。Opus が実物（own_inventory_svc.py:407・routers/own_inventory.py:59・:327・card-bin1.md:62 の索引）で3件とも成り立つことを確かめた。設計の中身は変えていない。PO に見える振る舞いで新しく決めたことは無い。設計審査はここで合格とし、便1 の実装へ進む。
+
+## 13. 先に入った「自社在庫を在庫表に出す」作りとの照合と、便2・便3の作り直し（2026-12-30・Opus）
+
+便1の後、別の仕事 own-inventory-in-list（PR #5988・2026-12-28 17:06 JST 合流・本番反映済み）が、自社在庫の行を在庫表に混ぜて出す作りを先に入れた。この設計の recon の土台（19f94e3c2）より後なので、recon.md:27「在庫表に自社在庫は出ていない」は今は成り立たない。便2・便3は、今の main（6fc1a21d1）の作りの上に作り直す。今の作りの決め事は docs/handoff/own-inventory-in-list/design.md §4。
+
+### 13-1. 照合の表（実物は origin/main 6fc1a21d1）
+
+| この設計の項目 | 今の作り（file:line） | 扱い |
+|---|---|---|
+| 自社の行を在庫表に出す（§5-2・K6） | backend/app/services/inventory_sources.py:16-59 `own_inventory_rows_select`・backend/app/routers/inventory_offers.py:325-373・:509-515 | 済み。今の作りを正にする。列の名前は `source_kind`（`A_own`/`B_feed`）・`own_inventory_id`、行の番号は `own-` で始まる。§5-2 の rows_u・`source`・`stock_source`・`own:` は使わない |
+| 自社の行の並び | inventory_offers.py:333-351（同じ商品・状態のまとまりで自社が先頭） | 今の作りを正にする（§5-2 の「配信行の後ろ」はやめる。PO の決め事ではなかった） |
+| 提供者の欄で「自社在庫」を選ぶ（§9-F） | inventory_offers.py:240-252（札 `own`）・frontend/src/pages/inventory/InventoryPage.tsx:418 | 在庫表の欄は済み。受け口に `supplier_include_own` は足さず、今の札 `own` を使う |
+| 仕入元を隠しても自社は消えない（§5-3） | inventory_offers.py:254-260 | 済み |
+| 値段の空は空のまま・supplier_id は空可（§5-9） | inventory_offers.py:172-193・frontend/src/features/inventory/inventoryColumns.tsx:39-42 | 済み |
+| 自社の行を押したとき（§5-9） | frontend/src/features/inventory/InventoryRowDrawer.tsx:208（自社在庫の中身を読むだけで開く。原文は読まない） | 済み。今の作りを正にする（§12 第3回の「押しても何も開かない」より、中身が見える方が役に立つ） |
+| 期限の秒数を仕入元の行だけで（§5-7） | inventory_sources.py:43（自社の posted_ts は NULL で、MIN が無視する） | 今は済み。13-2 (2) で自社に日時を入れるので、そこで仕入元の行だけに絞る |
+| 印に自社の行も入れて比べる | inventory_offers.py:385-396（3つのまとまり） | 比べる中身は済み。まとまりを5つにするのは便3 |
+| 提供日の欄に自社在庫を最後に直した日時（§9-E・PO 決定） | inventory_sources.py:24・:43（空と NULL）・inventoryColumns.tsx:203-205（印だけで日時なし） | **まだ**。便2で直す |
+| 自社の行の商品名にセット数と単位（§5-2・ADR-1027 の bundle_title_sql） | inventory_sources.py:27-28（`p.name`・`p.name_en` だけ） | **まだ**。便2で直す。直さないと、同じ商品・状態の1枚売りと3個セットが同じ名前に見える（K4・K5 が画面で確かめられない） |
+| 検索ワードの式を1か所に（§5-2） | 同じ式が2か所: backend/app/services/tcg_distribution_svc.py:337-342 と inventory_sources.py:36-41 | **まだ**。便2で1つの関数にする（配線の SSOT） |
+| セット数を1文の中の列に（§5-1） | 1文には無い。ページの後で別に引く（inventory_offers.py:548-563 `load_bundle_sizes`） | **まだ**。便3の印とまとめに要るので便2で列に足す。`load_bundle_sizes` は便2で消し、呼ぶ4か所は1文の列を読む（13-2 (3)。取り元を1つにする・第1回審査の指摘4） |
+| カスタム条件で自社在庫を選ぶ（§5-3・§9-F） | backend/app/schemas/inventory_settings.py:24（`supplier_ids: list[int]` だけ）・InventoryPage.tsx:417 のコメント「共有の条件は仕入元の番号で持つので足さない」 | **まだ**。便2で足す（PO 決定 §9-F の範囲。今の作りの決め事「仕入元を選ぶ共有の条件では自社は出ない」は、`supplier_include_own` が偽のときにそのまま守られる） |
+| 試験 DB の単位の表に tenant_id（§7・§12 指摘28） | backend/tests/test_tcg_work_matching_integration.py:248-269（tenant_id を足していない） | **まだ**。便2で直す（13-2 (2) の単位の呼び名が tenant_id を読むため） |
+| まとめる段 rows_c・4項目・編集画面・印の5つ（§4-1・§5-4〜6・§6） | 無い | 便3 |
+
+PO に見える振る舞いで、12/28 に PO が決めたこと（§9 A〜J）と今の作りが食い違う点は、上の「まだ」の2つ（提供日・商品名）と「カスタム条件で自社在庫を選ぶ」だけ。どれも §9 の決定どおりに直すので、新しく PO に聞くことは無い。今の作りで AI が決めた振る舞い（自社が先頭・押すと中身が開く）は、§9 のどれとも食い違わないのでそのまま使う。
+
+今の作りの設計（own-inventory-in-list design.md §5「時刻は出さない」「共有の条件を作る画面の仕入元の選択肢には足さない」）は、PO が「2」（同じ一覧に混ぜて出す）を選んだ後に AI が決めた形（同 design.md 冒頭の状態の行）。その後の 12/28 に PO が §9-E（提供日は最後に直した日時）と §9-F（提供者の絞り込みに自社在庫）を決めたので、§9 を正にして便2で直す。これを守っている試験2つ（13-2 (2)・(5) に書いた）は、§9 の決定に合わせて書き直す。
+
+### 13-2. 便2（作り直し）: 自社の行の見え方・式の1か所化・セット数の列・カスタム条件の自社在庫
+
+危険な道（migrations/・deploy.yml・本番 scripts/）は触らない。GAS の配信行の文字列は1文字も変えない。
+
+(1) 検索ワードの式を1つの関数へ
+- tcg_distribution_svc.py に `search_keywords_sql() -> str` を足し、:337-342 の `COALESCE((SELECT string_agg(psk.keyword, ' | ' ORDER BY psk.position, psk.id) FROM public.product_search_keywords psk WHERE psk.product_id = p.id), '')` の文字列（改行と空白も今と同じ）を返す。配信行はこの関数の戻り値を埋め込む。
+- 出来上がる配信行の文字列が今と同じことは、固定の長さと SHA の試験（backend/tests/test_inventory_distribution_rows.py:100-117 `test_fresh_only_false_sql_is_identical_to_before` の `_VIEW_SQL_BEFORE`）が直さずに通ることで確かめる。`_VIEW_SQL_BEFORE` は便2では作り直さない。
+- inventory_sources.py:36-41 も同じ関数を使う（自社の行の文字列の空白が変わってよい）。
+- backend/tests/test_read_probe_tables.py の INVENTORY_FUNCTIONS（:17-25）に `("backend/app/services/tcg_distribution_svc.py", "search_keywords_sql")` を足す（§12 指摘19 と同じ理由）。
+
+(2) 自社の行（inventory_sources.py `own_inventory_rows_select`）
+- 商品名: `bundle_title_sql()`（tcg_distribution_svc.py:262-278）をそのまま使う。前提の別名に合わせ、`FROM own_inventory oi CROSS JOIN LATERAL (SELECT oi.bundle_size AS bundle_size, oi.unit AS unit_canonical) ar` とし、`p`（public.products）と下の `lu` を結合してから式を使う。式の文字列は書き写さない。
+- 単位の呼び名 `lu`: `LEFT JOIN LATERAL (SELECT l.name_ja, l.name_en, l.canonical FROM public.line_units l WHERE l.canonical = oi.unit AND (l.tenant_id IS NULL OR l.tenant_id = :own_tenant_id) ORDER BY (l.tenant_id IS NULL), l.id LIMIT 1) lu ON TRUE`。並び「自分の会社 → 共用 → id の小さい順」は登録画面の選択肢（backend/app/services/own_inventory_svc.py:140-154 `unit_options`）と同じ。is_active では絞らない（登録の後で外れた単位でも呼び名を出す）。会社の番号は今の bind `:own_tenant_id` を使う。この LATERAL は inventory_sources.py の中の1か所だけに置く。
+- 提供日: `posted_at` は `TO_CHAR(oi.updated_at AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI:SS')`（配信行 tcg_distribution_svc.py:324-325 と同じ形）、`posted_ts` は `oi.updated_at`（migrations/20260604_140000_create_own_inventory.sql:43 で NOT NULL）。
+- 期限の秒数（inventory_offers.py:401-405）: `own_select` があるときは `WHERE d.source_kind = 'B_feed'` を付け、仕入元の行だけで計算する（自社の古い更新日時で負の秒数を出さない）。`own_select` が無いときの文字列は今のまま。
+- 新しさの絞り込み（fresh_only）は配信行の計算の内側で絞る（inventory_offers.py:474-480）ので、自社の行には効かない（今の作りの決め事と同じ）。提供日の並び替え（`_SORT_COLUMNS["offered_at"] = "d.posted_ts"`）では自社の行も日時で並ぶ。
+- 列の最後に `oi.bundle_size AS bundle_size` を足す（`own_inventory_id` の後）。
+- 書き直す既存の試験（第1回審査の指摘1。今は「自社の行に時刻なし」を固定している）:
+  - backend/tests/test_inventory_sources_pg.py:146: `row["offered_at"]` と `row["posted_at"]` の `None` をやめ、`offered_at` と `posted_at` がその行の own_inventory.updated_at と同じ時刻であることを確かめる（応答の2つは `posted_ts` から作る・inventory_offers.py:196-197。文字の `posted_at` 列は応答に出ない）（`own_inventory_id`・`supplier_id` の確かめはそのまま）。
+  - frontend/src/pages/inventory/InventoryPage.ownstock.test.tsx:118-122 の (l): 固定値（:31 の `offered_at: null, posted_at: null`）に日時を入れ、自社の行にも日時が出ることを確かめる形に変える（印と「-」の確かめはそのまま）。試験の名前の「without a time」も直す。
+
+(3) 仕入元の行のセット数（inventory_offers.py `_with_own_rows`・`_merged_rows_main`）
+- `_with_own_rows` の仕入元の側を `SELECT f.*, 'B_feed'::text AS source_kind, NULL::integer AS own_inventory_id, arb.bundle_size AS bundle_size FROM (...) f LEFT JOIN {_distribution.TCG_SCHEMA}.analysis_results arb ON arb.id = CAST(f.row_key AS uuid)` にする（表の置き場は TCG_SCHEMA から取る・§12 指摘18。列の側を文字にしない・指摘14）。
+- `_merged_rows_main` の外の列に `u.bundle_size` を足す。
+- `own_select` が無いときの1文は今のまま（上の SHA の試験で確かめる）。
+- セット数の取り元を1つにする（第1回審査の指摘4）: `load_bundle_sizes`（inventory_offers.py:548-563）を消し、呼ぶ4か所は行の `bundle_size` を読む。inventory_offers.py:633-634 は `_project_inventory_rows` が `row.get("bundle_size")` を入れる形に（他の列と同じ `.get`。鍵の無い辞書を渡す既存の試験 backend/tests/test_inventory_distribution_rows.py:400-404 を直さずに通すため・第2回審査の指摘7）、:706・:729 は `row.bundle_size`（同じ投影から）、:844-847 は `row.get("bundle_size")`、backend/app/services/item_sources.py:165-178 は `row.get("bundle_size")`。本番の1文は `read_inventory_view`（inventory_offers.py:514）でいつも `own_select` を渡すので、この4か所の行には必ず列がある。値が前と同じことは、見積・請求の候補の既存の試験（backend/tests/test_item_candidates_pg.py）が直さずに通ることと、上の L6 で確かめる。
+- 本物 PostgreSQL の試験 backend/tests/test_inventory_sources_pg.py:191-203 `_view` の `skip` に `"bundle_size"` を足す（前の文には無い列）。別に、仕入元の行の `bundle_size` が analysis_results の値と同じ・自社の行が own_inventory の値と同じことを確かめる試験を足す。
+
+(4) 画面の提供日（frontend/src/features/inventory/inventoryColumns.tsx:203-205）
+- 自社の行も、印の下に仕入元の行と同じ `<div className="inventory-cell__sub">{fmtOfferedAt(it.offered_at ?? "")}</div>` を出す。新しい色・文字・部品は使わない。
+
+(5) カスタム条件で自社在庫を選ぶ
+- 保存の形: backend/app/schemas/inventory_settings.py `InventoryCustomCondition` に `supplier_include_own: bool = Field(default=False, ...)` を足す。「何か1つは条件を入れる」検査（:35-36）にも数える。画面の型（frontend/src/pages/inventory/InventoryConditionForm.tsx:28 付近）には省略できる項目 `supplier_include_own?: boolean` として足し、読むところは全部 `=== true` で読む（前に保存された条件には無い値で、受け口の既定と同じく偽に読む）。初期値（:35）には `false` を入れる。省略できる形なので、型付きの既存の固定値（inventoryEffectiveFilters.test.ts:8・InventoryPage.settings.test.tsx:80・:112・:194・InvoiceCreatePage.test.tsx:568）は直さずに型の検査を通る（第1回審査の指摘6）。
+- 受け口の形の写し: 保存の形に項目を足すと frontend/api-contract/openapi.json がずれ、CI の「API contract is up to date」（.github/workflows/api-contract-check.yml:34-58）が落ちる。`cd backend && ENVIRONMENT=test python -m tools.export_openapi ../frontend/api-contract/openapi.json` で作り直し、同じ commit に入れる（第2回審査の指摘8）。便3で受け口に4項目を足すときも同じ。
+- 編集画面: :195-203 の提供者の候補の先頭に、在庫表の欄（InventoryPage.tsx:418）と同じ `{ value: "own", label: t("inventory.ownInventory") }` を足す。selected は `supplier_include_own` が真なら `"own"` を先頭に足す。onChange は `"own"` を取り除いて `supplier_include_own` に、残りを `Number` にして `supplier_ids` に入れる。
+- 概要（:81-84）: `supplier_include_own` が真なら提供者の並びの先頭に `t("inventory.ownInventory")` を出す。
+- 保存できるかの検査（:235-237 `hasFilter`）: `draft.supplier_include_own` も数える。
+- 重なり（frontend/src/pages/inventory/inventoryEffectiveFilters.ts:38）: 保存側の一覧を `[...(saved.supplier_include_own ? ["own"] : []), ...saved.supplier_ids.map(String)]` にしてから今の `mergeList` で重ねる。在庫表の欄は今も札 `own` を持つので、送る形（`supplier_ids` の CSV に `own`）は今のまま。受け口は変えない。
+- InventoryPage.tsx:417 のコメントは、カスタム条件でも自社在庫を選べる、に直す。
+- 書き直す既存の試験: InventoryPage.ownstock.test.tsx:147-155 の (m)「the shared condition form offers suppliers only」は、編集画面に「自社在庫」の候補が無いことを固定している。§9-F に合わせ、候補 `inventory-condition-suppliers-option-own` が出ることを確かめる形に変え、名前も直す。
+- 見積・請求の候補（frontend/src/pages/quote-create/useItemCandidates.ts:78-87 は保存した条件を `buildEffectiveFilters` で重ねる）: 上の重なりの直しで、自社在庫を選んだ条件は候補にも自社在庫を含めて渡る（候補の受け口は札 `own` を受け付ける・inventory_offers.py:756）。絞り込みの意味が在庫表と同じになるだけで、新しい振る舞いではない。
+- 戻し方（§10 と同じ考え）: 戻すときも保存の形の `supplier_include_own` と検査に数える部分は残す。
+
+(6) 試験 DB の単位の表（§12 指摘28 のまま）
+- test_tcg_work_matching_integration.py の `apply_bundle_sale_columns`（:248-269）で、line_units が実表なら tenant_id が無いとき `ALTER TABLE public.line_units ADD COLUMN IF NOT EXISTS tenant_id integer`。それ以外は `CREATE VIEW` より前に units に tenant_id が無ければ `ALTER TABLE public.units ADD COLUMN IF NOT EXISTS tenant_id integer`。既に VIEW で tenant_id を持たないときは `CREATE OR REPLACE VIEW public.line_units AS SELECT * FROM public.units`。列の確かめ（:254 のロックを取らない作り）は同じ形で守る。
+
+受け入れ基準（便2）
+
+| 基準 | 検証方法 |
+|---|---|
+| L1 GAS の配信行と、自社の行を足さない1文が1文字も変わらない | test_inventory_distribution_rows.py の SHA の試験を直さずに通す |
+| L2 自社在庫が0件の会社の在庫表は今と同じ | test_inventory_sources_pg.py の (d) が通る（skip に bundle_size を足しただけ） |
+| L3 自社の行の商品名にセット数と単位が付く（セット数が空なら今と同じ商品名） | 本物 PostgreSQL の試験: 3個セット・単位「パック」の自社在庫で `商品名 3パックセット` と英語名 `name 3 Pack Set`。セット数が空なら `p.name` |
+| L4 単位の呼び名は自分の会社の行が共用より先 | 同じ canonical の共用と自社の行を作り、自社の name_ja が出る。行が増えない |
+| L5 自社の行の提供日は最後に直した日時。期限の秒数は仕入元の行だけで決まる | 本物 PostgreSQL の試験で posted_at と `__expiry_s` を確かめる |
+| L6 1文の行に bundle_size があり、仕入元・自社とも元の列と同じ | 本物 PostgreSQL の試験 |
+| L7 カスタム条件で「自社在庫」を選んで保存でき、選ぶと自社の行だけ出る。自社在庫を選ばず仕入元を選んだ条件では自社の行は出ない | pytest（保存の形）・vitest（編集画面・重なり）・本番で PO の目視 |
+| L8 本番の在庫表で、自社の行に提供日が出て、セット売りの自社在庫の名前にセット数が付く | 本番反映の後、Chrome で在庫表を見る（読むだけ） |
+
+### 13-3. 便3（作り直し）: 印の5つ・まとめる段・4項目・編集画面
+
+§4-1・§5-4・§5-5・§5-6・§6 の中身はそのまま使う。今の作りに合わせて次を読み替える。
+- 列の名前: §5 の `source = 'own'` は `source_kind = 'A_own'`、`source = 'supplier'` は `source_kind = 'B_feed'`。行の番号は `own-`。
+- 同じ物の5つ: `PARTITION BY d.product_id, d.status, d.condition, COALESCE(d.bundle_size, 0), COALESCE(d.unit_canonical, '')`。`bundle_size` は便2で1文の列になっている。`own_select` が無い組み立ての扱いは下の項目のとおり。
+- 同点のとき自社在庫を先（§9-D）: 安い順の「自社在庫を先」は `(d.source_kind = 'A_own') DESC`。
+- 受け口に足す問い合わせ値は collapse・collapse_price_diff・collapse_qty_diff・collapse_show_own の4つ（§5-8 の `supplier_include_own` は受け口に足さない。札 `own` で足りる）。
+- `own_select` が無い組み立て（第1回審査の指摘2）: 本番の道はいつも `own_select` を渡す（inventory_offers.py:514）。渡さないのは試験の手伝い `_new_single_statement`（test_inventory_distribution_rows_pg.py:339）だけで、その1文には `source_kind` も `bundle_size` も無い。そこで `own_select` が無いときは印のまとまりを今の3つのまま、まとめる段を作らない（rows_c = rows_b）。`own_select` が無い1文は便3でも変えない（`_VIEW_SQL_BEFORE` は作り直さない）。
+- まとめる対象（第1回審査の指摘3）: §2 の対象どおり、まとめるのはアプリの在庫表（GET /inventory と InventoryPage）だけ。見積・請求の候補（inventory_offers.py:754-844 と useItemCandidates.ts）には collapse の4項目を渡さず、候補は今のまま全部の仕入元の行を出す（候補は仕入元を選び直すための一覧で、既定の値段は §2 の対象外の inventory_aggregation_rules が決める）。§9 で PO が決めた範囲の中のことで、新しい決定ではない。
+- 古くなった記述（第1回審査の指摘5）: §5-3 の受け口の `supplier_include_own`・`d.source = 'own'`・`has_own_stock`・facet の source は使わない（札 `own` と今の facet で足りる）。§7 の「期待値を作り直す試験」の一覧のうち、非表示の文字列（:352-362）・`__f_source`・`source` を除く比べ方は、今の作りでは当たらない。便3で作り直すのは、まとめる段と印の5つに触れる試験だけで、便3のカードに一覧を書く。
+- 画面の型（第2回審査の指摘9）: collapse の4項目は画面の型で省略できる項目（`collapse?:` など）として足し、無いときは §4-1 の既定で読む。型付きの既存の固定値（inventoryEffectiveFilters.test.ts:8-11 など）を直さずに型の検査を通すため。
+- 便3のカードは便2の本番反映の後に、その時の main で行番号を取り直して作る。
+
+### 13-4. 分け方と順番（§10 の読み替え）
+
+| 便 | 中身 | 危険な道 | 戻し方 |
+|---|---|---|---|
+| 便1 | 済み（PR #6016・本番反映済み） | — | — |
+| 便2 | 13-2 | なし | 13-2 の (1)〜(4)・(6) を戻す（`load_bundle_sizes` も戻す）。(5) は保存の形と検査を残し、画面だけ戻す |
+| 便3 | 13-3 | なし | §10 のまま |
+
+- 便2の合流の前に、reader 鍵で全社の own_inventory に unit・bundle_size の2列があることを読み直す（§10 のまま）。
+
+### 13-5. §13 の設計審査
+
+- 第1回（2026-12-30・クラウドの審査役・読むだけ・HEAD cddbd84c3・cse_01HHUUpQMALdt7sDxmCZo6YX）: REVISE。指摘1〜6（【作れない】1・2、【直すとよい】3〜6）。中身と直し方は recon.md §7 追記2。§13-1 の表は実物と合う、§13-2 の SQL に壊れる所は無い、L1 は守れると判定。
+- 直し（2026-12-30・Opus・483142f62）: 6件を §13-1〜13-4 に入れた。PO に見える振る舞いで新しく決めたことは無い。
+- 第2回（2026-12-30・クラウドの審査役・読むだけ・HEAD 483142f62・cse_01HHUUpU69pMqGEcXwa96AU4）: APPROVE。第1回の6件は直ったと判定。§9 との食い違い無し。【作れない】は無し。【直すとよい】3件:
+  7. `row["bundle_size"]` だと、鍵の無い辞書を渡す既存の試験（backend/tests/test_inventory_distribution_rows.py:400-404）が落ちる → 13-2 (3) を `row.get("bundle_size")` に直した。Opus が試験の :400-402 に `bundle_size` の鍵が無いことを実物で確かめた。
+  8. 保存の形に項目を足すと openapi.json がずれ CI が落ちる → 13-2 (5) に作り直しの手順を足した。Opus が .github/workflows/api-contract-check.yml:34-58 で確かめた。
+  9. 便3の4項目を画面の型で必須にすると既存の固定値が型の検査で落ちる → 13-3 に「省略できる項目」を足した。Opus が inventoryEffectiveFilters.test.ts:8-11 で確かめた。
+- §13 の設計審査はここで合格とし、便2のカードを作る。設計の中身（PO に見える振る舞い）は変えていない。

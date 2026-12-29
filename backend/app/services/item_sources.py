@@ -162,10 +162,9 @@ async def load_feed_rows(db: AsyncSession, tenant_id: int, row_ids: set[str]) ->
     """在庫表に今出ている仕入元の行を番号で読む。出ていない番号は入らない。"""
     if not row_ids:
         return {}
-    from app.routers.inventory_offers import load_bundle_sizes, read_inventory_view
+    from app.routers.inventory_offers import read_inventory_view
 
     view = await read_inventory_view(db, tenant_id, row_keys=sorted(row_ids), per_page=len(row_ids))
-    bundles = await load_bundle_sizes(db, tenant_id, view.page_rows)
     found: dict[str, StockRow] = {}
     for row in view.page_rows:
         if row.get("source_kind") != SOURCE_KIND_FEED:
@@ -175,7 +174,7 @@ async def load_feed_rows(db: AsyncSession, tenant_id: int, row_ids: set[str]) ->
         found[key] = StockRow(
             kind=SOURCE_KIND_FEED, row_id=key, product_id=int(row["product_id"]),
             condition=str(row.get("condition") or ""), unit=row.get("unit_canonical") or None,
-            bundle_size=bundles.get(key), quantity=_round(row.get("qty_num")),
+            bundle_size=row.get("bundle_size"), quantity=_round(row.get("qty_num")),
             unit_cost=_round(row.get("price_num")),
             supplier_id=None if supplier_id is None else int(supplier_id),
             name=row.get("provider") or "", posted_at=row.get("posted_ts"),

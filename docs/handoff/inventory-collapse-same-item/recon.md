@@ -59,3 +59,17 @@
 ## 6. 未確認
 
 - なし（設計の判断が要る点は design.md §9 で PO に一括で確かめる）。
+
+## 7. 追記（2026-12-30・origin/main 6fc1a21d1）
+
+- 節1の「在庫表に自社在庫は出ていない」は、PR #5988（2026-12-28 17:06 JST 合流）の後は成り立たない。今は backend/app/services/inventory_sources.py:16-59 の自社の行が、backend/app/routers/inventory_offers.py:325-373・:509-515 で在庫表の1文に混ざる。
+- 照合の表と、便2・便3の作り直しは design.md §13。
+- 検索ワードの式が2か所にある: backend/app/services/tcg_distribution_svc.py:337-342 と backend/app/services/inventory_sources.py:36-41。
+- 自社の行の商品名は products の名前だけ（inventory_sources.py:27-28）。提供日は空（同:24・:43）。
+- 試験 DB の単位の表に tenant_id が無い（backend/tests/test_tcg_work_matching_integration.py:248-269）。
+- 追記2（2026-12-30・§13 第1回審査の指摘の照合・Opus が読んだ）:
+  - backend/tests/test_inventory_sources_pg.py:146 は自社の行の offered_at・posted_at を None と固定している。
+  - frontend/src/pages/inventory/InventoryPage.ownstock.test.tsx:118-122 (l) は自社の行に時刻が無いこと、:147-155 (m) は条件の編集画面に「自社在庫」の候補が無いことを固定している。
+  - 応答の offered_at・posted_at は `posted_ts` から作る（backend/app/routers/inventory_offers.py:196-197）。
+  - `load_bundle_sizes`（inventory_offers.py:548-563）を呼ぶのは inventory_offers.py:633・:706・:844 と backend/app/services/item_sources.py:168 の4か所。本番の `read_inventory_view` はいつも own_select を渡す（inventory_offers.py:514）。
+  - own-inventory-in-list design.md §5 の「時刻は出さない」「条件の編集画面に足さない」は、PO の「2」の後に AI が決めた形（同 design.md 冒頭の状態の行）。
