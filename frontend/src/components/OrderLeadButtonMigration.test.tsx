@@ -60,12 +60,12 @@ describe('order and lead action Button migration', () => {
     render(wrap(<OrdersPage />)); expect(await screen.findByText(tr('orders.noOrders'))).toBeTruthy();
   });
 
-  it('edits only the four fields and PATCHes only what changed, then reloads', async () => {
+  it('edits only the notes and PATCHes them, then reloads', async () => {
     orderRows = [order]; mock.patch.mockResolvedValue({}); render(wrap(<OrdersPage />));
-    const dialog = await openEdit(); expect(dialog.querySelectorAll('input')).toHaveLength(3); expect(dialog.querySelectorAll('textarea')).toHaveLength(1); expect(dialog.querySelector('select')).toBeNull();
+    const dialog = await openEdit(); expect(dialog.querySelectorAll('input')).toHaveLength(0); expect(dialog.querySelectorAll('textarea')).toHaveLength(1); expect(dialog.querySelector('select')).toBeNull();
     const before = mock.get.mock.calls.filter(c => String(c[0]).startsWith('/orders?')).length;
-    fireEvent.change(within(dialog).getByTestId('order-edit-tracking_number'), { target: { value: 'TRK-1' } }); fireEvent.click(updateOf(dialog));
-    await waitFor(() => expect(mock.patch).toHaveBeenCalledExactlyOnceWith('/orders/9', { tracking_number: 'TRK-1' }));
+    fireEvent.change(notesOf(dialog), { target: { value: 'new note' } }); fireEvent.click(updateOf(dialog));
+    await waitFor(() => expect(mock.patch).toHaveBeenCalledExactlyOnceWith('/orders/9', { notes: 'new note' }));
     await waitFor(editClosed);
     await waitFor(() => expect(mock.get.mock.calls.filter(c => String(c[0]).startsWith('/orders?'))).toHaveLength(before + 1));
   });

@@ -3,9 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   computeTotals,
   confirmProblem,
+  costInvalid,
+  costValue,
   newRowQuantity,
   profitSign,
   rowsFromItem,
+  rowsSavable,
   toAllocationInputs,
   type AllocationItem,
   type DraftRow,
@@ -68,6 +71,26 @@ describe("(b) the body that is sent", () => {
   it("sends an emptied unit cost as null, and never sends it without the cost permission", () => {
     expect(toAllocationInputs([added({ cost: "", costTouched: true })], true)).toEqual([{ id: 101, quantity: 2, unit_cost: null }]);
     expect(toAllocationInputs(rows, false).some((input) => "unit_cost" in input)).toBe(false);
+  });
+});
+
+describe("the unit cost is a whole number of yen", () => {
+  it.each([
+    ["1.5", null],
+    ["-1", null],
+    ["abc", null],
+    ["", null],
+    ["0", 0],
+    ["1200.00", 1200],
+  ])("costValue(%j) is %j", (text, value) => {
+    expect(costValue(text)).toBe(value);
+  });
+
+  it("marks only a filled, unusable value as invalid, and blocks saving it", () => {
+    expect(["", "0", "1.5", "-1"].map(costInvalid)).toEqual([false, false, true, true]);
+    expect(rowsSavable([row(1, ""), row(1, "800")])).toBe(true);
+    expect(rowsSavable([row(1, "800"), row(1, "1.5")])).toBe(false);
+    expect(rowsSavable([row(0, "800")])).toBe(false);
   });
 });
 

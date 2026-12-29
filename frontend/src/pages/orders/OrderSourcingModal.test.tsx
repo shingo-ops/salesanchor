@@ -54,6 +54,7 @@ beforeEach(async () => {
   mock.get.mockImplementation(async (url: string) => {
     if (url === "/me/permissions") return { permissions };
     if (url === "/orders/9/allocations") return view;
+    if (url === "/suppliers/catalog") return [];
     if (url === "/orders/9/items/11/candidates?per_page=200") {
       return {
         items: [
@@ -186,9 +187,139 @@ describe("choosing a source", () => {
     expect(select.options[2].textContent).toContain(tr("orders.sourcing.otherBundle"));
     expect(select.options[3].textContent).toContain(tr("orders.sourcing.otherUnit"));
     fireEvent.change(select, { target: { value: "r2" } });
-    expect((screen.getByTestId("sourcing-qty-row-r2") as HTMLInputElement).value).toBe("2");
+    expect((screen.getByTestId("sourcing-qty-new-1") as HTMLInputElement).value).toBe("2");
     fireEvent.click(saveButton());
     await waitFor(() => expect(mock.put).toHaveBeenCalledExactlyOnceWith("/orders/9/items/11/allocations", { allocations: [{ id: 101, quantity: 1 }, { row_id: "r2", quantity: 2 }] }));
+  });
+});
+
+const pick = async (button: HTMLElement, rowId: string) => {
+  fireEvent.click(button);
+  const select = (await screen.findByTestId("sourcing-candidates")) as HTMLSelectElement;
+  await waitFor(() => expect(Array.from(select.options).some((o) => o.value === rowId)).toBe(true));
+  fireEvent.change(select, { target: { value: rowId } });
+};
+const addButton = () => screen.getByRole("button", { name: tr("orders.sourcing.add") });
+const reselectButtons = () => screen.getAllByRole("button", { name: tr("orders.sourcing.reselect") });
+const quantities = () => screen.queryAllByTestId(/^sourcing-qty-/) as HTMLInputElement[];
+const loads = () => mock.get.mock.calls.filter((c) => c[0] === "/orders/9/allocations").length;
+
+describe("row identity", () => {
+  it("keeps two rows apart after a row is reselected and the first candidate is added again", async () => {
+    const fallback = mock.get.getMockImplementation()!;
+    mock.get.mockImplementation(async (url: string) =>
+      url === "/orders/9/items/11/candidates?per_page=200"
+        ? { items: [candidate({}), candidate({ row_id: "r5", source_name: "Fifth Supplier" })] }
+        : fallback(url),
+    );
+    view = response([item({ quantity: 5, allocations: [], allocated_qty: 0 })]);
+    open();
+    await pick(await screen.findByRole("button", { name: tr("orders.sourcing.add") }), "r2");
+    await pick(reselectButtons()[0], "r5");
+    await pick(addButton(), "r2");
+    expect(quantities()).toHaveLength(2);
+    const second = quantities()[1].value;
+    fireEvent.change(quantities()[0], { target: { value: "4" } });
+    expect(quantities().map((q) => q.value)).toEqual(["4", second]);
+    fireEvent.click(screen.getAllByRole("button", { name: tr("orders.sourcing.remove") })[0]);
+    expect(quantities().map((q) => q.value)).toEqual([second]);
+  });
+
+  it("reselects the supplier of the same row and keeps the quantity", async () => {
+    open();
+    await screen.findByTestId("sourcing-qty-saved-101");
+    await pick(reselectButtons()[0], "r2");
+    expect(screen.getByTestId("sourcing-source-saved-101").textContent).toContain("Other Supplier");
+    expect((qty() as HTMLInputElement).value).toBe("3");
+  });
+});
+
+describe("an order that another person already changed", () => {
+  const details = ["order_status_changed", "order_allocation_confirmed", "order_status_not_allowed"];
+
+  it.each(details)("save: %s drops the draft, shows the reason and reloads", async (detail) => {
+    mock.put.mockRejectedValue(new ApiError(`Refused ${detail}`, 409, detail));
+    open();
+    fireEvent.change(await screen.findByTestId("sourcing-qty-saved-101"), { target: { value: "2" } });
+    const before = loads();
+    fireEvent.click(saveButton());
+    expect(await screen.findByText(`Refused ${detail}`)).toBeTruthy();
+    await waitFor(() => expect((qty() as HTMLInputElement).value).toBe("3"));
+    expect(saveButton().disabled).toBe(true);
+    expect(loads()).toBeGreaterThan(before);
+  });
+
+  it.each(details)("confirm: %s shows the reason and reloads", async (detail) => {
+    mock.post.mockImplementation(async () => {
+      view = response(undefined, "awaiting_shipping");
+      throw new ApiError(`Refused ${detail}`, 409, detail);
+    });
+    open();
+    await waitFor(() => expect(confirmButton().disabled).toBe(false));
+    const before = loads();
+    fireEvent.click(confirmButton());
+    expect(await screen.findByText(`Refused ${detail}`)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId("sourcing-confirm")).toBeNull());
+    expect(loads()).toBeGreaterThan(before);
+  });
+});
+
+describe("adding and saving", () => {
+  it("sends a supplier entered by hand in the manual form", async () => {
+    view = response([item({ allocations: [allocation({ quantity: 1, subtotal: 800 })] })]);
+    mock.put.mockResolvedValue(response());
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: tr("orders.sourcing.addManual") }));
+    fireEvent.change(screen.getByLabelText(tr("orders.sourcing.manualName")), { target: { value: "Walk in" } });
+    fireEvent.change(screen.getByTestId("sourcing-manual-cost"), { target: { value: "500" } });
+    fireEvent.click(screen.getByTestId("sourcing-manual-add"));
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(mock.put).toHaveBeenCalledExactlyOnceWith("/orders/9/items/11/allocations", {
+      allocations: [{ id: 101, quantity: 1 }, { manual: { source_name: "Walk in" }, quantity: 2, unit_cost: 500 }],
+    }));
+  });
+
+  it("sends one PUT when save is pressed twice, and does not close while sending", async () => {
+    let release: (value: unknown) => void = () => {};
+    mock.put.mockReturnValue(new Promise((resolve) => { release = resolve; }));
+    open();
+    fireEvent.change(await screen.findByTestId("sourcing-qty-saved-101"), { target: { value: "2" } });
+    fireEvent.click(saveButton());
+    fireEvent.click(saveButton());
+    expect(mock.put).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(document, { key: "Escape" });
+    screen.getAllByRole("button", { name: tr("common.close") }).forEach((button) => fireEvent.click(button));
+    fireEvent.click(document.querySelector(".comp-modal-overlay")!);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("sourcing-discard")).toBeNull();
+    release(view);
+    await waitFor(() => expect(saveButton().getAttribute("aria-busy")).toBeNull());
+    expect(mock.put).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a decimal unit cost and sends the corrected whole number", async () => {
+    mock.put.mockResolvedValue(view);
+    open();
+    const cost = await screen.findByTestId("sourcing-cost-saved-101");
+    fireEvent.change(cost, { target: { value: "1.5" } });
+    expect(screen.getByText(tr("orders.sourcing.costInteger"))).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+    fireEvent.change(cost, { target: { value: "1500" } });
+    expect(screen.queryByText(tr("orders.sourcing.costInteger"))).toBeNull();
+    expect(saveButton().disabled).toBe(false);
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(mock.put).toHaveBeenCalledExactlyOnceWith("/orders/9/items/11/allocations", {
+      allocations: [{ id: 101, quantity: 3, unit_cost: 1500 }],
+    }));
+  });
+
+  it("cannot add a hand-entered supplier with a decimal unit cost", async () => {
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: tr("orders.sourcing.addManual") }));
+    fireEvent.change(screen.getByLabelText(tr("orders.sourcing.manualName")), { target: { value: "Walk in" } });
+    fireEvent.change(screen.getByTestId("sourcing-manual-cost"), { target: { value: "1.5" } });
+    expect(screen.getByText(tr("orders.sourcing.costInteger"))).toBeTruthy();
+    expect((screen.getByTestId("sourcing-manual-add") as HTMLButtonElement).disabled).toBe(true);
   });
 });
 

@@ -8,9 +8,10 @@ import { OrderActionModal, type OrderAction, type OrderActionKind } from "./Orde
 import { OrdersTable } from "./OrdersTable";
 import type { OrderListItem } from "./orders.types";
 import en from "../../locales/en.json";
+import { ApiError } from "../../lib/api";
 import { queryClient } from "../../lib/query/apiQuery";
 
-const mock = vi.hoisted(() => ({ post: vi.fn(), permissions: [] as string[] }));
+const mock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), permissions: [] as string[] }));
 vi.mock("../../lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../lib/api")>()), api: mock }));
 vi.mock("../../hooks/usePermissions", () => ({
   usePermissions: () => ({ hasPermission: (key: string) => mock.permissions.includes(key), loading: false }),
@@ -23,8 +24,8 @@ const ALL = ["orders.view", "orders.update", "orders.confirm_purchase", "invoice
 const order = (status: string, patch: Partial<OrderListItem> = {}): OrderListItem => ({
   id: 9, company_id: 4, contact_id: 5, invoice_id: 3, order_number: "ORD-9", total_amount: 100, currency: "JPY", status,
   paid_at: null, notes: null, created_at: "2026-12-01T00:00:00Z", updated_at: "", company_name: "Company",
-  contact_display_name: null, shipping_city: null, shipping_country_code: null, shipping_carrier: null,
-  tracking_number: null, shipping_country: null, invoice_number: "INV-3", reservation_timing: "on_issue",
+  contact_display_name: null, shipping_city: null, shipping_country_code: null,
+  invoice_number: "INV-3", reservation_timing: "on_issue",
   shipped_at: null, trouble_reason: null, ...patch,
 });
 
@@ -106,7 +107,7 @@ describe("(g) operations for each status", () => {
 const onClose = vi.fn();
 const action = (kind: OrderActionKind, patch: Partial<OrderAction> = {}) => render(
   <I18nextProvider i18n={instance}>
-    <OrderActionModal action={{ kind, orderId: 9, orderNumber: "ORD-9", status: "sourcing", trackingNumber: null, ...patch }} onClose={onClose} />
+    <OrderActionModal action={{ kind, orderId: 9, orderNumber: "ORD-9", status: "sourcing", ...patch }} onClose={onClose} />
   </I18nextProvider>,
 );
 const confirm = () => screen.getByTestId("action-confirm") as HTMLButtonElement;
@@ -134,16 +135,80 @@ describe("(i) confirm windows", () => {
     expect(mock.post).toHaveBeenCalledExactlyOnceWith("/orders/9/cancel", {});
   });
 
-  it("records a shipment with the existing tracking number, and not with an empty one", async () => {
+  it("(a) starts from the number in the shipping record and sends it unchanged", async () => {
+    mock.get.mockResolvedValue({ tracking_number: "TRK-1" });
     mock.post.mockResolvedValue({});
-    action("ship", { trackingNumber: "TRK-1" });
-    const input = screen.getByTestId("action-tracking") as HTMLInputElement;
+    action("ship");
+    const input = (await screen.findByTestId("action-tracking")) as HTMLInputElement;
     expect(input.value).toBe("TRK-1");
+    expect(mock.get).toHaveBeenCalledExactlyOnceWith("/orders/9/shipping");
+    fireEvent.click(confirm());
+    await waitFor(() => expect(mock.post).toHaveBeenCalledExactlyOnceWith("/orders/9/ship", { tracking_number: "TRK-1" }));
+  });
+
+  it("does not record a shipment with an empty number", async () => {
+    mock.get.mockResolvedValue({ tracking_number: "TRK-1" });
+    mock.post.mockResolvedValue({});
+    action("ship");
+    const input = await screen.findByTestId("action-tracking");
     fireEvent.change(input, { target: { value: "  " } });
     expect(confirm().disabled).toBe(true);
     fireEvent.change(input, { target: { value: "TRK-2" } });
     fireEvent.click(confirm());
     await waitFor(() => expect(mock.post).toHaveBeenCalledExactlyOnceWith("/orders/9/ship", { tracking_number: "TRK-2" }));
+  });
+
+  it("(b) has no field and cannot send before the number is read", () => {
+    mock.get.mockReturnValue(new Promise(() => {}));
+    action("ship");
+    expect(screen.queryByTestId("action-tracking")).toBeNull();
+    expect(screen.getByRole("status", { name: tr("common.loading") })).toBeTruthy();
+    expect(confirm().disabled).toBe(true);
+  });
+
+  it("(c) starts empty when there is no shipping record", async () => {
+    mock.get.mockRejectedValue(new ApiError("Not found", 404));
+    mock.post.mockResolvedValue({});
+    action("ship");
+    const input = (await screen.findByTestId("action-tracking")) as HTMLInputElement;
+    expect(input.value).toBe("");
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.change(input, { target: { value: "TRK-3" } });
+    fireEvent.click(confirm());
+    await waitFor(() => expect(mock.post).toHaveBeenCalledExactlyOnceWith("/orders/9/ship", { tracking_number: "TRK-3" }));
+  });
+
+  it("(d) shows the reason and no field when reading fails otherwise", async () => {
+    mock.get.mockRejectedValue(new ApiError("Server broke", 500));
+    action("ship");
+    expect((await screen.findByRole("alert")).textContent).toBe("Server broke");
+    expect(screen.queryByTestId("action-tracking")).toBeNull();
+    expect(confirm().disabled).toBe(true);
+    fireEvent.submit(confirm().closest("form")!);
+    expect(mock.post).not.toHaveBeenCalled();
+  });
+
+  it.each(["cancel", "trouble", "resolve", "unconfirm"] as const)("(e) %s reads nothing", (kind) => {
+    action(kind);
+    expect(mock.get).not.toHaveBeenCalled();
+  });
+
+  it("(f) does not close while sending, and can be closed after a failure", async () => {
+    let fail: (e: Error) => void = () => {};
+    mock.post.mockReturnValue(new Promise((_resolve, reject) => { fail = reject; }));
+    action("cancel");
+    const closers = () => screen.getAllByRole("button", { name: tr("common.close") });
+    fireEvent.click(confirm());
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(closers()).toHaveLength(2);
+    closers().forEach((button) => fireEvent.click(button));
+    fireEvent.click(document.querySelector(".comp-modal-overlay")!);
+    expect(onClose).not.toHaveBeenCalled();
+    fail(new Error("Refused"));
+    expect(await screen.findByText("Refused")).toBeTruthy();
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("needs a reason for trouble, and keeps the window with the message on failure", async () => {
