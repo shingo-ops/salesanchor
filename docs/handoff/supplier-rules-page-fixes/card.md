@@ -63,18 +63,27 @@ const refreshList = useCallback(() => {
 - K4 保存を押さず、リンクの追加・削除・新規作成のそれぞれで同じことを確かめる。
 - K5 1回目の取り直しの返事を止めたまま2回目を行い、2回目（新）→1回目（古）の順に返す → 新しい方が残る。
 - K6 取り直しの返事を止めたまま戻る → 一覧の行が見える。取り直しが失敗 → `common.errorLoading` の文と一覧の行の両方が見える。
+- K6 の試験で文を読む行は1か所だけにする。`const errorText = i18n.t("common.errorLoading");` の直前の行に、次をそのまま書く。
+
+  ```ts
+  // ui-allow: 失敗の文を確かめる試験の期待値で、画面の読み込み中の表示ではない (#4636)
+  ```
+
+  ほかの場所に `ui-allow` を足さない。検査の台本も変えない。
+- 「Add」のボタンは `+ Add` の完全一致で探す（「+ Add Element」にも当たるため）。
 - K7 K1・K3・K4 を直す前の画面のコードで流し、赤になる出力を残す。その後、直したコードに戻す。
 
 ## 確かめ（`frontend/` で。別々に流せるものは同時に流す）
 
 - `npx vitest run --config vitest.unit.config.ts --project unit src/pages/super-admin/SupplierExtractionRulesPage.test.tsx src/pages/super-admin/AnalysisRulesPage.test.tsx src/lib/query`
 - `npm run check:all`
-- `npx tsc -b`（`package.json` の build と同じ型の確かめ）
+- `npx tsc -b`（先に `npm run prebuild` で型を作る。無いと失敗する。build と同じ型の確かめ）
+- commit の後、リポジトリの一番上で送る前の検査（push の時に動く）。`check-ui-governance` が通り、新しい `ui-allow` が1件と出る
 - `git diff --stat origin/main` に上の5ファイルと `docs/handoff/supplier-rules-page-fixes/`・台帳のほかが無い
 
 ## 終わったら
 
-commit して同じ枝に push する。PR は作らない。結果（K1〜K8 の○×と、流した命令の終わりの行）を `docs/handoff/supplier-rules-page-fixes/result.md` に書いて一緒に push する。commit の文の末尾は `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`。
+commit して同じ枝に push する。PR は作らない。結果（K1〜K8 の○×と、流した命令の終わりの行、1回目が部品の検査で止まり `ui-allow` を1件付けたこと）を `docs/handoff/supplier-rules-page-fixes/result.md` に書いて一緒に push する。commit の文の末尾は `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`。
 
 ## 停止する時
 
