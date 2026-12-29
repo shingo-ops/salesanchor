@@ -33,3 +33,34 @@ def go_compat(pattern: str) -> re.Pattern:
 
 def fold(line: str) -> str:
     return line.replace("\u017f", "s").replace("\u212a", "k")
+
+
+def load_replace_patterns(path):
+    # promtail.yml を正として伏せ字の式を読む。4 つの係の並びが違えば止める（K3）。
+    import yaml
+
+    with open(path, encoding="utf-8") as f:
+        data = yaml.safe_load(f)
+    lists = [
+        [s["replace"]["expression"] for s in job.get("pipeline_stages") or [] if "replace" in s]
+        for job in data["scrape_configs"]
+    ]
+    if not lists or not lists[0] or any(x != lists[0] for x in lists):
+        raise ValueError("係ごとの伏せ字の並びが違う")
+    return [go_compat(p) for p in lists[0]]
+
+
+def redact(line, compiled):
+    # Promtail の replace と同じ: 式を順に、前の結果へ当て、1 番目のかっこの中だけを *** にする。
+    for pattern in compiled:
+        folded = fold(line)
+        out = []
+        prev = 0
+        for m in pattern.finditer(folded):
+            if m.start(1) < 0:
+                continue
+            start, end = m.span(1)
+            out.append(line[prev:start] + "***")
+            prev = end
+        line = "".join(out) + line[prev:]
+    return line
