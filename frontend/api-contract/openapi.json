@@ -14396,6 +14396,39 @@
       },
       "InventoryCustomCondition": {
         "properties": {
+          "collapse_method": {
+            "default": "none",
+            "description": "同じ物のまとめ方",
+            "enum": [
+              "none",
+              "cheapest",
+              "balanced"
+            ],
+            "title": "Collapse Method",
+            "type": "string"
+          },
+          "collapse_price_diff": {
+            "default": 0,
+            "description": "balanced の値段の差（円以内）",
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Collapse Price Diff",
+            "type": "integer"
+          },
+          "collapse_qty_diff": {
+            "default": 0,
+            "description": "balanced の在庫の差（個以上）",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Collapse Qty Diff",
+            "type": "integer"
+          },
+          "collapse_show_own": {
+            "default": true,
+            "description": "自社在庫が選ばれなかったときも別の行で出す",
+            "title": "Collapse Show Own",
+            "type": "boolean"
+          },
           "conditions": {
             "description": "状態",
             "items": {
@@ -57719,6 +57752,59 @@
               "minimum": 1,
               "title": "Per Page",
               "type": "integer"
+            }
+          },
+          {
+            "description": "同じ物のまとめ方: none(まとめない) / cheapest(一番安い) / balanced(値段の差の中で在庫が一番多い)",
+            "in": "query",
+            "name": "collapse",
+            "required": false,
+            "schema": {
+              "default": "none",
+              "description": "同じ物のまとめ方: none(まとめない) / cheapest(一番安い) / balanced(値段の差の中で在庫が一番多い)",
+              "pattern": "^(none|cheapest|balanced)$",
+              "title": "Collapse",
+              "type": "string"
+            }
+          },
+          {
+            "description": "balanced の値段の差（円以内）",
+            "in": "query",
+            "name": "collapse_price_diff",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "balanced の値段の差（円以内）",
+              "maximum": 10000000,
+              "minimum": 0,
+              "title": "Collapse Price Diff",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "balanced の在庫の差（個以上）",
+            "in": "query",
+            "name": "collapse_qty_diff",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "balanced の在庫の差（個以上）",
+              "maximum": 1000000,
+              "minimum": 0,
+              "title": "Collapse Qty Diff",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "自社在庫が選ばれなかったときも別の行で出す",
+            "in": "query",
+            "name": "collapse_show_own",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "自社在庫が選ばれなかったときも別の行で出す",
+              "title": "Collapse Show Own",
+              "type": "boolean"
             }
           }
         ],

@@ -37,6 +37,15 @@ describe("buildInventoryRowsParams (a)", () => {
     );
   });
 
+  it("まとめる指定ありは4つの値を付ける。cheapest は差の2つを付けない", () => {
+    const plain = buildInventoryRowsParams(base).toString();
+    expect(buildInventoryRowsParams({ ...base, collapse: null }).toString()).toBe(plain);
+    expect(buildInventoryRowsParams({ ...base, collapse: { method: "balanced", priceDiff: 500, qtyDiff: 3, showOwn: false } }).toString())
+      .toBe(`${plain}&collapse=balanced&collapse_price_diff=500&collapse_qty_diff=3&collapse_show_own=false`);
+    expect(buildInventoryRowsParams({ ...base, collapse: { method: "cheapest", priceDiff: 500, qtyDiff: 3, showOwn: true } }).toString())
+      .toBe(`${plain}&collapse=cheapest&collapse_show_own=true`);
+  });
+
   it("条件の重なりが空は noMatch（問い合わせない）", () => {
     const eff = buildEffectiveFilters({ ...none, supplierIds: ["9"] }, saved);
     expect(eff.noMatch).toBe(true);

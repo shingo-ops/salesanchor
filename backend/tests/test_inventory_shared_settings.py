@@ -276,6 +276,42 @@ async def test_put_shared_settings_saves_audits_and_commits():
     assert reset.await_count == 1
 
 
+def test_collapse_fields_are_saved_and_default_when_omitted():
+    saved = condition(collapse_method="balanced", collapse_price_diff=500, collapse_qty_diff=3, collapse_show_own=False)
+    assert (saved.collapse_method, saved.collapse_price_diff, saved.collapse_qty_diff, saved.collapse_show_own) == (
+        "balanced", 500, 3, False)
+    omitted = condition()
+    assert (omitted.collapse_method, omitted.collapse_price_diff, omitted.collapse_qty_diff, omitted.collapse_show_own) == (
+        "none", 0, 0, True)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"collapse_price_diff": 10_000_001},
+        {"collapse_qty_diff": -1},
+        {"collapse_method": "x"},
+    ],
+)
+def test_rejects_out_of_range_collapse_fields(overrides):
+    with pytest.raises(ValidationError):
+        condition(**overrides)
+
+
+def test_accepts_collapse_method_as_the_only_filter():
+    assert condition(price_min=None, collapse_method="cheapest").collapse_method == "cheapest"
+
+
+@pytest.mark.asyncio
+async def test_put_shared_settings_with_out_of_range_collapse_is_422():
+    payload = {"hidden_columns": [], "custom_conditions": [
+        {"id": "condition-1", "name": "Collapse", "collapse_method": "cheapest", "collapse_price_diff": 10_000_001},
+    ]}
+    async with _client(permissions=frozenset({"inventory.settings.manage"}), db=_CommitTrackingDb()) as (client, _db):
+        response = await client.put("/api/v1/inventory/shared-settings", json=payload)
+    assert response.status_code == 422
+
+
 def test_rejects_oversized_condition_and_hidden_column_lists():
     with pytest.raises(ValidationError):
         condition(conditions=["x" * 41])

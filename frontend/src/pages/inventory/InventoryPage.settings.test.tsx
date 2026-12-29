@@ -76,6 +76,33 @@ describe('InventoryPage shared settings', () => {
     await waitFor(() => expect(mock.put).toHaveBeenCalledWith('/inventory/shared-settings', expect.objectContaining({ custom_conditions: [expect.objectContaining({ name: 'Low price', price_min: 10 })] })));
   });
 
+  it('grouping identical items: the difference fields appear only for balanced and all four values are saved', async () => {
+    mock.get.mockImplementation(async (url: string) => {
+      if (url === '/me/permissions') return { permissions: ['inventory.settings.manage'] };
+      if (url === '/products/tcg-types') return [];
+      if (url === '/inventory/shared-settings') return { hidden_columns: [], custom_conditions: [] };
+      if (url.startsWith('/inventory?')) return { items: [row], total: 1, page: 1, per_page: 50, window_hours: 18, fresh_window_hours: 24 };
+      throw new Error(`Unexpected GET ${url}`);
+    });
+    renderPage();
+    await screen.findByTestId('inventory-row-r1');
+    fireEvent.click(screen.getByTestId('inventory-settings-open'));
+    fireEvent.click(await screen.findByTestId('inventory-condition-create'));
+    fireEvent.change(screen.getByTestId('inventory-condition-name'), { target: { value: 'Grouped' } });
+    const save = () => screen.getByTestId('inventory-condition-save') as HTMLButtonElement;
+    expect(save().disabled).toBe(true);
+    expect(screen.queryByTestId('inventory-condition-collapse-price')).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: en.inventory.customConditions.collapseMethod.balanced }));
+    expect(save().disabled).toBe(false);
+    fireEvent.change(screen.getByTestId('inventory-condition-collapse-price'), { target: { value: '500' } });
+    fireEvent.change(screen.getByTestId('inventory-condition-collapse-qty'), { target: { value: '3' } });
+    fireEvent.click(screen.getByTestId('inventory-condition-collapse-own'));
+    fireEvent.click(save());
+    await waitFor(() => expect(mock.put).toHaveBeenCalledWith('/inventory/shared-settings', expect.objectContaining({
+      custom_conditions: [expect.objectContaining({ collapse_method: 'balanced', collapse_price_diff: 500, collapse_qty_diff: 3, collapse_show_own: false })],
+    })));
+  });
+
   it('deleting a condition saves the remaining conditions', async () => {
     const mk = (id: string, name: string) => ({ id, name, price_min: 10, price_max: null, qty_min: null, qty_max: null, sort_field: null, sort_dir: null, conditions: [], supplier_ids: [] });
     const [a, b] = [mk('a', 'Alpha'), mk('b', 'Beta')];

@@ -1836,7 +1836,21 @@
       "deleteAria": "条件「{{name}}」を消す",
       "back": "一覧へ戻る",
       "sortNone": "指定しない",
-      "empty": "保存した条件はありません"
+      "empty": "保存した条件はありません",
+      "collapseTitle": "同じ物をまとめる",
+      "collapseHint": "商品・状態・単位・セット数が同じ行を1行にします",
+      "collapseMethod": {
+        "none": "まとめない",
+        "cheapest": "一番安い",
+        "balanced": "値段の差の中で在庫が一番多い"
+      },
+      "collapsePriceDiff": "値段の差（以内）",
+      "collapseQtyDiff": "在庫の差（以上）",
+      "collapseShowOwn": "自社在庫が選ばれなかったときも別の行で出す",
+      "summaryCollapseCheapest": "まとめる: 一番安い",
+      "summaryCollapseBalanced": "まとめる: 値段の差{{price}}以内で在庫が一番多い",
+      "summaryCollapseQty": "（在庫の差{{qty}}以上）",
+      "summaryCollapseNoOwn": "・自社在庫は別に出さない"
     },
     "picker": {
       "open": "選択",
