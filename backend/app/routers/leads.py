@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -53,6 +54,10 @@ from app.services.audit import record_audit_log
 from app.services.channel_masters import normalize_channel_type_value
 from app.services.country_codes import parse_country_code
 from app.services.customer_conversion import is_registration_completed, promote_lead_if_customer
+from app.services.inbox_attachment_url import (
+    build_signed_attachment_path,
+    verify_signed_attachment_request,
+)
 from app.services.meta_graph import (
     MetaGraphAPIError,
     MetaGraphError,
@@ -97,6 +102,27 @@ _UPDATABLE_COLUMNS = {
     # Migration 095: ソーシャルリンク
     "instagram_link", "whatsapp_link",
 }
+
+
+# 自社ディスク保管の添付の、受信時に保存した「印」の形（attachment-storage 便4以来）。
+# attachment_url 列にはこの素の形がそのまま入っており、配信用の署名は読み出すたびに
+# ここから導出する（DB には保存しない。design.md §2-1「SSOT を崩さない」）。
+_SELF_HOSTED_ATTACHMENT_RE = re.compile(r"^/leads/(\d+)/attachments/(\d+)$")
+
+
+def _resolve_attachment_url(raw_url: str | None, *, tenant_id: int, lead_id: int) -> str | None:
+    """自社ディスク保管の添付なら署名付きの配信住所に変換し、それ以外（外部CDNや
+    None）はそのまま返す（attachment-delivery 便・design.md §2-5）。
+    """
+    if not raw_url:
+        return raw_url
+    m = _SELF_HOSTED_ATTACHMENT_RE.match(raw_url)
+    if not m:
+        return raw_url
+    attachment_id = int(m.group(2))
+    return build_signed_attachment_path(
+        tenant_id=tenant_id, lead_id=lead_id, attachment_id=attachment_id
+    )
 
 
 def compute_prospect_rank(
@@ -1102,7 +1128,11 @@ async def list_lead_messages(
             "seen_at": _meta_msg_format_dt(r["seen_at"]),
             "seen_by_staff_id": r["seen_by_staff_id"],
             "created_at": _meta_msg_format_dt(r["created_at"]),
-            "attachment_url": r["attachment_url"] if _has_attachment_cols else None,
+            "attachment_url": (
+                _resolve_attachment_url(r["attachment_url"], tenant_id=tenant_id, lead_id=lead_id)
+                if _has_attachment_cols
+                else None
+            ),
             "attachment_type": r["attachment_type"] if _has_attachment_cols else None,
             "reactions": [],  # 後続クエリで上書き
         }
@@ -1509,23 +1539,13 @@ async def translate_message_endpoint(
     }
 
 
-@router.get(
-    "/leads/{lead_id}/attachments/{attachment_id}",
-    dependencies=[Depends(require_permission("messaging.view"))],
-)
-async def serve_lead_attachment(
-    lead_id: int,
-    attachment_id: int,
-    db: AsyncSession = Depends(get_db),
-    tenant_id: int = Depends(get_current_tenant),
+async def _load_and_serve_lead_attachment(
+    db: AsyncSession, *, tenant_id: int, lead_id: int, attachment_id: int
 ):
-    """自社ディスクに保管した添付ファイルを返す（attachment-storage 便4）。
+    """`lead_attachments` の1行を探し、実体ファイルを返す（attachment-storage 便4／
+    attachment-delivery 便の2経路で共有・design.md §4「従来どおり404と同じ検査を通す」）。
 
-    Discord CDN の署名付きURLはブラウザから読めず約24時間で失効するため、
-    受信時に自社へ保存した実体をこのAPI経由で配信する。
-
-    RLS により他テナントの行は見えない。
-    実体が存在しない場合は 404。
+    実体が無い／行が無い場合は 404。`Cache-Control: private` は維持する（design.md §2-4）。
     """
     from pathlib import Path as _Path
 
@@ -1566,6 +1586,78 @@ async def serve_lead_attachment(
         media_type=row[1] or "application/octet-stream",
         filename=row[2] or abs_path.name,
         headers={"Cache-Control": "private, max-age=3600"},
+    )
+
+
+@router.get(
+    "/leads/{lead_id}/attachments/{attachment_id}",
+    dependencies=[Depends(require_permission("messaging.view"))],
+)
+async def serve_lead_attachment(
+    lead_id: int,
+    attachment_id: int,
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+):
+    """自社ディスクに保管した添付ファイルを返す（attachment-storage 便4）。
+
+    Discord CDN の署名付きURLはブラウザから読めず約24時間で失効するため、
+    受信時に自社へ保存した実体をこのAPI経由で配信する。
+
+    RLS により他テナントの行は見えない。
+    実体が存在しない場合は 404。
+
+    Authorization が要るため `<img src>` に直接は渡せない口（旧経路）。
+    一覧 API が返す画像の住所は、署名付きの `serve_lead_attachment_signed` を使う
+    （attachment-delivery 便・design.md §2-5）。本口は後方互換のため残す。
+    """
+    return await _load_and_serve_lead_attachment(
+        db, tenant_id=tenant_id, lead_id=lead_id, attachment_id=attachment_id
+    )
+
+
+@router.get("/attachments/signed/{attachment_id}")
+async def serve_lead_attachment_signed(
+    attachment_id: int,
+    tenant_id: int = Query(...),
+    lead_id: int = Query(...),
+    expires: int = Query(...),
+    sig: str = Query(...),
+    db: AsyncSession = Depends(get_db),
+):
+    """署名付き・期限付きの住所から添付ファイルを配る（attachment-delivery 便。
+    design.md §2-2 判断1=2b・§7 判断1）。
+
+    `Authorization` ヘッダーは要らない（`<img src>` から直接読ませるため）。
+    安全は HMAC-SHA256 の署名＋期限が担う。署名が合わない／期限切れ／
+    他テナント・他リードの組み合わせはすべて 403。削除済み・実体が無い添付は
+    従来の配信口と同じ 404（`_load_and_serve_lead_attachment` を共有）。
+
+    認証を経由しないため RLS 用のテナント文脈（search_path・app.tenant_id）は
+    ここで直接設定する。tenant_id は署名で検証済みの値のみを使う
+    （URL 直書きの値をそのまま使っているのではない）。
+    """
+    if not verify_signed_attachment_request(
+        tenant_id=tenant_id,
+        lead_id=lead_id,
+        attachment_id=attachment_id,
+        expires=expires,
+        sig=sig,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="invalid_signature",
+        )
+
+    if is_postgresql(db):
+        safe_tenant_id = int(tenant_id)
+        schema_name = f"tenant_{safe_tenant_id:03d}"
+        await db.execute(text(f"SET search_path = {schema_name}, public"))
+        await db.execute(text(f"SET app.tenant_id = '{safe_tenant_id}'"))
+        await db.execute(text("SET app.is_operator = ''"))
+
+    return await _load_and_serve_lead_attachment(
+        db, tenant_id=tenant_id, lead_id=lead_id, attachment_id=attachment_id
     )
 
 

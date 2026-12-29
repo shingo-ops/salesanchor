@@ -417,6 +417,50 @@ async def test_get_messages_lead_summary_includes_platform(app_client, db_sessio
     assert body["lead"]["channel_type"] == "instagram"
 
 
+@pytest.mark.asyncio
+async def test_get_messages_self_hosted_attachment_url_is_signed(app_client, db_session, monkeypatch):
+    """自社ディスク保管の添付（/leads/.../attachments/... の形）は、一覧 API では
+    署名付きの配信住所（/api/v1/attachments/signed/...）に変換されて返る
+    （attachment-delivery 便・design.md §2-5）。"""
+    monkeypatch.setenv("AUTH_JWT_SECRET", "a" * 32)
+    await _insert_lead(db_session, lead_id=1, customer_name="Alice")
+    await db_session.execute(text("""
+        INSERT INTO meta_messages
+            (tenant_id, lead_id, platform, sender_id, message_text, direction,
+             attachment_url, attachment_type)
+        VALUES
+            (999, 1, 'discord', 'd-1', '', 'inbound', '/leads/1/attachments/42', 'image')
+    """))
+    await db_session.commit()
+
+    resp = await app_client.get("/api/v1/leads/1/messages")
+    body = resp.json()
+    assert len(body["messages"]) == 1
+    url = body["messages"][0]["attachment_url"]
+    assert url.startswith("/api/v1/attachments/signed/42?")
+    assert "tenant_id=999" in url
+    assert "lead_id=1" in url
+
+
+@pytest.mark.asyncio
+async def test_get_messages_external_cdn_attachment_url_unchanged(app_client, db_session):
+    """外部 CDN（Meta/Discord）の添付 URL は変換せずそのまま返す（design.md §3「やらないこと」）。"""
+    await _insert_lead(db_session, lead_id=1, customer_name="Alice")
+    await db_session.execute(text("""
+        INSERT INTO meta_messages
+            (tenant_id, lead_id, platform, sender_id, message_text, direction,
+             attachment_url, attachment_type)
+        VALUES
+            (999, 1, 'messenger', 'PSID-1', '', 'inbound',
+             'https://cdn.example.com/photo.jpg', 'image')
+    """))
+    await db_session.commit()
+
+    resp = await app_client.get("/api/v1/leads/1/messages")
+    body = resp.json()
+    assert body["messages"][0]["attachment_url"] == "https://cdn.example.com/photo.jpg"
+
+
 # ---------------------------------------------------------------------------
 # POST /leads/{id}/messages/mark-read テスト
 # ---------------------------------------------------------------------------

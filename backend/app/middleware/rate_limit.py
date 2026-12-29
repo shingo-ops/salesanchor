@@ -35,7 +35,12 @@ UNAUTHED_RATE_LIMIT = 60
 UNAUTHED_WINDOW_SEC = 60
 
 # レート制限を適用しないパス
-_SKIP_PATHS = ("/health", "/metrics", "/docs", "/openapi", "/static", "/api/health")
+# /api/v1/attachments/signed は受信箱の添付画像の署名付き配信口（attachment-delivery 便）。
+# 署名＋短い期限（1時間）が防御の代わりになるため勘定から外す（design.md §2-3）。
+_SKIP_PATHS = (
+    "/health", "/metrics", "/docs", "/openapi", "/static", "/api/health",
+    "/api/v1/attachments/signed",
+)
 
 
 def _decode_jwt_email(auth_header: str | None) -> str | None:

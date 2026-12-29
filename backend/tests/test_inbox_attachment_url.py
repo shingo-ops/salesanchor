@@ -1,0 +1,143 @@
+"""署名付き添付住所の生成・検証ユニットテスト（attachment-delivery 便・design.md §5, §7）。
+
+DB・ネットワークに触れない純粋なロジックの検査。
+"""
+from __future__ import annotations
+
+import pytest
+
+from app.services.inbox_attachment_url import (
+    EXPIRY_SECONDS,
+    build_signed_attachment_path,
+    verify_signed_attachment_request,
+)
+
+
+@pytest.fixture(autouse=True)
+def _secrets(monkeypatch):
+    """design.md §7 判断2: 既存の AUTH_JWT_SECRET から導出する前提を再現する。"""
+    monkeypatch.setenv("AUTH_JWT_SECRET", "a" * 32)
+    monkeypatch.setenv("AUTH_JWT_SECRET_PREVIOUS", "")
+
+
+def _parse(path: str) -> dict:
+    """build_signed_attachment_path() が返す住所をテスト用にばらす。"""
+    query = path.split("?", 1)[1]
+    parts = dict(p.split("=", 1) for p in query.split("&"))
+    return {
+        "tenant_id": int(parts["tenant_id"]),
+        "lead_id": int(parts["lead_id"]),
+        "expires": int(parts["expires"]),
+        "sig": parts["sig"],
+    }
+
+
+def test_build_signed_path_shape():
+    """フロントが <img src> にそのまま渡せる絶対パス（/api/v1 を含む）を返す。"""
+    path = build_signed_attachment_path(tenant_id=1, lead_id=10, attachment_id=100)
+    assert path.startswith("/api/v1/attachments/signed/100?")
+    parsed = _parse(path)
+    assert parsed["tenant_id"] == 1
+    assert parsed["lead_id"] == 10
+
+
+def test_correct_signature_verifies():
+    path = build_signed_attachment_path(tenant_id=1, lead_id=10, attachment_id=100)
+    p = _parse(path)
+    assert verify_signed_attachment_request(
+        tenant_id=p["tenant_id"], lead_id=p["lead_id"], attachment_id=100,
+        expires=p["expires"], sig=p["sig"],
+    ) is True
+
+
+def test_tampered_tenant_id_fails():
+    """tenant_id を書き換えた署名は落ちる（design.md §4・§5）。"""
+    path = build_signed_attachment_path(tenant_id=1, lead_id=10, attachment_id=100)
+    p = _parse(path)
+    assert verify_signed_attachment_request(
+        tenant_id=999, lead_id=p["lead_id"], attachment_id=100,
+        expires=p["expires"], sig=p["sig"],
+    ) is False
+
+
+def test_tampered_lead_id_fails():
+    path = build_signed_attachment_path(tenant_id=1, lead_id=10, attachment_id=100)
+    p = _parse(path)
+    assert verify_signed_attachment_request(
+        tenant_id=p["tenant_id"], lead_id=999, attachment_id=100,
+        expires=p["expires"], sig=p["sig"],
+    ) is False
+
+
+def test_tampered_attachment_id_fails():
+    path = build_signed_attachment_path(tenant_id=1, lead_id=10, attachment_id=100)
+    p = _parse(path)
+    assert verify_signed_attachment_request(
+        tenant_id=p["tenant_id"], lead_id=p["lead_id"], attachment_id=999,
+        expires=p["expires"], sig=p["sig"],
+    ) is False
+
+
+def test_tampered_expires_fails():
+    path = build_signed_attachment_path(tenant_id=1, lead_id=10, attachment_id=100)
+    p = _parse(path)
+    assert verify_signed_attachment_request(
+        tenant_id=p["tenant_id"], lead_id=p["lead_id"], attachment_id=100,
+        expires=p["expires"] + EXPIRY_SECONDS, sig=p["sig"],
+    ) is False
+
+
+def test_expired_fails():
+    """期限を過ぎた住所は配信されない（design.md §0 判定5）。"""
+    path = build_signed_attachment_path(tenant_id=1, lead_id=10, attachment_id=100)
+    p = _parse(path)
+    assert verify_signed_attachment_request(
+        tenant_id=p["tenant_id"], lead_id=p["lead_id"], attachment_id=100,
+        expires=0, sig=p["sig"],
+    ) is False
+
+
+def test_previous_secret_still_verifies(monkeypatch):
+    """鍵を入れ替えた直後でも、直前鍵由来の署名は通る（design.md §7 判断2）。"""
+    monkeypatch.setenv("AUTH_JWT_SECRET", "a" * 32)
+    path = build_signed_attachment_path(tenant_id=1, lead_id=10, attachment_id=100)
+    p = _parse(path)
+
+    # 鍵を入れ替える: 現在鍵は新しい値、直前鍵が元の値
+    monkeypatch.setenv("AUTH_JWT_SECRET", "b" * 32)
+    monkeypatch.setenv("AUTH_JWT_SECRET_PREVIOUS", "a" * 32)
+
+    assert verify_signed_attachment_request(
+        tenant_id=p["tenant_id"], lead_id=p["lead_id"], attachment_id=100,
+        expires=p["expires"], sig=p["sig"],
+    ) is True
+
+
+def test_unset_previous_secret_is_not_a_backdoor(monkeypatch):
+    """AUTH_JWT_SECRET_PREVIOUS が未設定（""）のとき、空文字列を鍵として
+    偽造した署名を受け付けてはいけない（検証ロジックの穴ふさぎ）。"""
+    monkeypatch.setenv("AUTH_JWT_SECRET", "a" * 32)
+    monkeypatch.delenv("AUTH_JWT_SECRET_PREVIOUS", raising=False)
+
+    import hashlib
+    import hmac as hmac_mod
+
+    forged_key = hmac_mod.new(b"", b"inbox-attachment-url-v1", hashlib.sha256).digest()
+    expires = 99999999999
+    forged_sig = hmac_mod.new(forged_key, b"1.10.100." + str(expires).encode(), hashlib.sha256).hexdigest()
+
+    assert verify_signed_attachment_request(
+        tenant_id=1, lead_id=10, attachment_id=100, expires=expires, sig=forged_sig,
+    ) is False
+
+
+def test_rounded_expiry_is_stable_within_the_hour(monkeypatch):
+    """同じ1時間枠内なら毎回同じ住所になる（丸めないとキャッシュが効かない。design.md §2-1）。"""
+    import time
+
+    base = 10_000 * EXPIRY_SECONDS  # ちょうど境界
+    monkeypatch.setattr(time, "time", lambda: base + 10)
+    path1 = build_signed_attachment_path(tenant_id=1, lead_id=10, attachment_id=100)
+    monkeypatch.setattr(time, "time", lambda: base + 3000)
+    path2 = build_signed_attachment_path(tenant_id=1, lead_id=10, attachment_id=100)
+    assert path1 == path2
