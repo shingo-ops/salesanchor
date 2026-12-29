@@ -14506,6 +14506,12 @@
             "maxItems": 200,
             "title": "Supplier Ids",
             "type": "array"
+          },
+          "supplier_include_own": {
+            "default": false,
+            "description": "提供者に自社在庫を含める",
+            "title": "Supplier Include Own",
+            "type": "boolean"
           }
         },
         "required": [

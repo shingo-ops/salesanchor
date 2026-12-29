@@ -262,11 +262,18 @@ def apply_bundle_sale_columns(cursor, schema):
     if kind is not None and kind[0] == "r":
         if not _has_columns(cursor, "public", "line_units", ["name_ja", "name_en"]):
             cursor.execute((MIGRATIONS / "20261017_220100_add_line_units_display_names.sql").read_text())
+        # 自社の行の単位の呼び名が tenant_id（NULL は共用）を読む
+        if not _has_columns(cursor, "public", "line_units", ["tenant_id"]):
+            cursor.execute("ALTER TABLE public.line_units ADD COLUMN IF NOT EXISTS tenant_id integer")
     else:
         if not _has_columns(cursor, "public", "units", ["name_ja", "name_en"]):
             cursor.execute("ALTER TABLE public.units ADD COLUMN IF NOT EXISTS name_ja text, ADD COLUMN IF NOT EXISTS name_en text")
+        if not _has_columns(cursor, "public", "units", ["tenant_id"]):
+            cursor.execute("ALTER TABLE public.units ADD COLUMN IF NOT EXISTS tenant_id integer")
         if kind is None:
             cursor.execute("CREATE VIEW public.line_units AS SELECT * FROM public.units")
+        elif not _has_columns(cursor, "public", "line_units", ["tenant_id"]):
+            cursor.execute("CREATE OR REPLACE VIEW public.line_units AS SELECT * FROM public.units")
 
 
 def migrate(cursor):
