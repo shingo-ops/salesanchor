@@ -178,7 +178,7 @@ MUST_KEEP = [
 - (b) で、NORMAL に書いた行が変わったら、その行と変わった後を全文書いて NEEDS_DECISION:。行を消したり言い換えたりして通さない。REQUIRED・MAY_CHANGE・MUST_KEEP の期待値と式は書き換えない。
 - docker が使える環境で (c) が落ちたら、係・行・受けた値を全文書いて NEEDS_DECISION:。
 - protobuf の番号が確かめられない場合は、確かめられなかったことを書いたうえで、印の行で解き方が合うかどうかを (c) の中で確かめる形にして進める。
-- 確かめ 5 で漏れが出たら、件数と規則の名前だけ書いて（値は書かない）NEEDS_DECISION:。
+- 確かめ 5 で漏れが出たら、まず `gitleaks detect --no-git --source monitoring/scripts/tests/test_promtail_redact.py --config .gitleaks.toml --no-banner --redact --report-format json --report-path /tmp/gl.json` を流し、`python3 -c "import json; [print(f['RuleID'], f['StartLine']) for f in json.load(open('/tmp/gl.json'))]"` で規則の名前と行番号だけを出す（値は出さない・書かない）。その行が上の「見本」から写した行なら、直さず NEEDS_DECISION:。その行が自分で作った行（NORMAL の行・試験の組み立ての文字）なら、その 1 行だけを同じ種類の別の行に作り直す（鍵らしい語・長い英数字の並びを入れない）。直すのは 1 回だけで、確かめ 3〜5 を流し直す。まだ漏れが出たら、件数・規則の名前・行番号だけ書いて NEEDS_DECISION:。`.gitleaks.toml` は触らない（2026-12-29 Opus 追記。1 回目の流しで generic-api-key が 1 件出たため）。
 
 ## 提出
 
