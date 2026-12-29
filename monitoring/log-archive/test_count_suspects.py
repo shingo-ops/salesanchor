@@ -107,6 +107,9 @@ REQUEST_LINE_EXCLUDED = [
     f'INFO:     10.0.0.5:41234 - "GET /api/v1/x/{LONG} HTTP/1.1" 404 Not Found',
 ]
 
+# 上の 6 行それぞれで当たって外れる式（design.md K20 (a)。`/pass` の行だけ C8）
+REQUEST_LINE_EXCLUDED_RULES = [{"C3"}, {"C3"}, {"C3"}, {"C3"}, {"C8"}, {"C3"}]
+
 REQUEST_LINE_COUNTED = [
     (f'1.2.3.4 - - [21/Dec/2026:00:00:00 +0000] "GET /cb?state={LONG} HTTP/1.1" 200 1342 "-" "x"', {"C3"}),
     (f'INFO:     10.0.0.5:41234 - "GET /api/v1/x?state={LONG} HTTP/1.1" 500 Internal Server Error', {"C3"}),
@@ -192,7 +195,7 @@ class CountSuspectsTest(unittest.TestCase):
         bad = []
         for index, line in enumerate(REQUEST_LINE_EXCLUDED):
             hits = count_suspects.classify_line(line)
-            if not hits or not all(hit[4] for hit in hits):
+            if {hit[0] for hit in hits} != REQUEST_LINE_EXCLUDED_RULES[index] or not all(hit[4] for hit in hits):
                 bad.append(f"excluded[{index}] {[(hit[0], hit[4]) for hit in hits]}")
         for index, (line, expected) in enumerate(REQUEST_LINE_COUNTED):
             hits = count_suspects.classify_line(line)
@@ -214,10 +217,16 @@ class CountSuspectsTest(unittest.TestCase):
                 text=True,
             )
         self.assertEqual(result.returncode, 0)
-        tail = result.stdout.splitlines()[-2:]
+        # 外した当たりも `# hits` の式ごとの数には入れる（design.md §2-2・K20 (d)）
+        tail = result.stdout.splitlines()[-4:]
         self.assertEqual(
             tail,
-            [f"# request_line_hits={len(REQUEST_LINE_EXCLUDED)}", f"# not_allowlisted={REQUEST_LINE_COUNTED_TOTAL}"],
+            [
+                f"# lines={len(lines)}",
+                "# hits C1=0 C2=1 C3=9 C4=0 C5=1 C6=0 C7=0 C8=1 C9=0",
+                f"# request_line_hits={len(REQUEST_LINE_EXCLUDED)}",
+                f"# not_allowlisted={REQUEST_LINE_COUNTED_TOTAL}",
+            ],
         )
 
     def test_allowlist_matches_design(self):
