@@ -55,7 +55,7 @@ export function candidateNumbers(candidates: ItemCandidate[]): Map<string, numbe
 
 const yen = (value: number | null) => (value === null ? "-" : `¥${value.toLocaleString()}`);
 
-function stockText(t: TFunction, c: ItemCandidate): string {
+export function stockText(t: TFunction, c: ItemCandidate): string {
   if (c.quantity === null) return t("itemSources.noStockNumber");
   const amount = `${c.quantity}${c.unit ?? ""}`;
   return c.bundle_size === null ? amount : t("itemSources.bundle", { amount, size: c.bundle_size });

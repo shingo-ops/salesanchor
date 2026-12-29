@@ -56,12 +56,12 @@ const rows = [
   {
     ...base, id: 5, product_id: 77, product_code: "P-077", product_name_ja: "NAME-JA Blue", product_name_en: "Blue Box",
     physical_qty: 10, reserved_qty: 3, available_qty: 7, unit_price: "1200.00", condition: "Cond A", status: "active",
-    unit: "Box", bundle_size: 6,
+    unit: "Box", bundle_size: 6, order_reserved_qty: 1, manual_reserved_qty: 2,
   },
   {
     ...base, id: 4, product_id: 78, product_code: "P-078", product_name_ja: "NAME-JA Red", product_name_en: null,
     physical_qty: 2, reserved_qty: 0, available_qty: 2, unit_price: null, condition: "Old Cond", status: "sold_out",
-    unit: null, bundle_size: null,
+    unit: null, bundle_size: null, order_reserved_qty: 0, manual_reserved_qty: 0,
   },
 ];
 
@@ -338,6 +338,42 @@ describe("OwnInventoryPage", () => {
     expect(post).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledWith(`/own-inventory/5/${label.toLowerCase()}`, { qty: 2 });
     expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+  });
+
+  // invoice-order-link 便2-UI (l): 取り置きの内訳と、手で戻せる数の上限
+  it("(l) shows the breakdown and refuses to release or ship more than allowed", async () => {
+    getSpy();
+    const post = vi.spyOn(api, "post").mockResolvedValue(undefined as never);
+    view();
+    const drawer = await openRow();
+    expect(within(drawer).getByText("For orders 1 · manual 2")).toBeTruthy();
+    for (const [label, qty, message] of [
+      ["Release", "3", "You can release at most 2 by hand. Enter a smaller quantity."],
+      ["Ship", "10", "You can ship at most 9. Enter a smaller quantity."],
+    ]) {
+      fireEvent.click(within(drawer).getByRole("button", { name: label }));
+      const dialog = screen.getByRole("dialog", { name: label });
+      fireEvent.change(within(dialog).getByLabelText("Qty"), { target: { value: qty } });
+      fireEvent.click(within(dialog).getByRole("button", { name: label }));
+      expect(within(dialog).getByText(message)).toBeTruthy();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    }
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("(l) has no release button when nothing was reserved by hand", async () => {
+    getSpy();
+    rows[0].order_reserved_qty = 3;
+    rows[0].manual_reserved_qty = 0;
+    try {
+      view();
+      const drawer = await openRow();
+      expect(within(drawer).queryByRole("button", { name: "Release" })).toBeNull();
+      expect(within(drawer).getByText("Stock reserved for orders is handled in order management.")).toBeTruthy();
+    } finally {
+      rows[0].order_reserved_qty = 1;
+      rows[0].manual_reserved_qty = 2;
+    }
   });
 
   it("(6) deletes through the delete endpoint once", async () => {

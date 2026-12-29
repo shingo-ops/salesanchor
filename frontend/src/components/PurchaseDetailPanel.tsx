@@ -28,6 +28,7 @@ import { Button } from "./Button";
 import { TextareaControl } from "./Textarea";
 import { TextFieldControl } from "./TextField";
 import { LoadingBlock } from "./loading";
+import { usePermissions } from "../hooks/usePermissions";
 
 export interface PurchaseDetailDto {
   id: number;
@@ -58,9 +59,18 @@ export interface PurchaseDetailDto {
   updated_at: string;
 }
 
+/** 請求書から作った注文で、請求書と仕入元から決まる項目（欄を出さず、送らない） */
+const FROM_INVOICE_KEYS: readonly string[] = [
+  "supplier_name", "purchase_amount", "purchase_quantity", "purchase_total", "purchase_status",
+];
+/** orders.view_cost が無い人に出さず、送らない金額の項目（空で送ってもサーバーが断る） */
+const COST_KEYS: readonly string[] = ["purchase_amount", "purchase_total", "purchase_shipping"];
+
 interface Props {
   orderId: number;
   orderNumber: string;
+  /** 請求書から作った注文（呼ぶ側が reservation_timing から決める） */
+  fromInvoice?: boolean;
   onClose: () => void;
   onSaved?: (purchase: PurchaseDetailDto) => void;
 }
@@ -144,10 +154,16 @@ const dtoToForm = (data: PurchaseDetailDto): FormState => {
 export default function PurchaseDetailPanel({
   orderId,
   orderNumber,
+  fromInvoice = false,
   onClose,
   onSaved,
 }: Props) {
   const { t } = useTranslation();
+  const { hasPermission } = usePermissions();
+  const canViewCost = hasPermission("orders.view_cost");
+  const hidden = (key: string) =>
+    (fromInvoice && FROM_INVOICE_KEYS.includes(key)) || (!canViewCost && COST_KEYS.includes(key));
+  const amountFields = NUMBER_FIELDS.amounts.filter((f) => !hidden(f.key));
   const [existing, setExisting] = useState<PurchaseDetailDto | null>(null);
   const [form, setForm] = useState<FormState>(buildEmptyForm());
   const [loading, setLoading] = useState(true);
@@ -198,10 +214,12 @@ export default function PurchaseDetailPanel({
   const buildPayload = (): Record<string, unknown> => {
     const payload: Record<string, unknown> = {};
     for (const k of ALL_TEXT_KEYS) {
+      if (hidden(k)) continue;
       const raw = form[k].trim();
       payload[k] = raw === "" ? null : raw;
     }
     for (const k of ALL_NUMBER_KEYS) {
+      if (hidden(k)) continue;
       const raw = form[k].trim();
       if (raw === "") {
         payload[k] = null;
@@ -266,21 +284,23 @@ export default function PurchaseDetailPanel({
 
   const footer = (
     <>
-      <Button
-        type="button"
-        variant="secondary"
-        onClick={handleConfirm}
-        loading={confirming}
-        disabled={!existing || confirming}
-        data-testid="pur-confirm"
-        title={
-          existing
-            ? t("purchase.confirmTitle")
-            : t("purchase.confirmTitleDisabled")
-        }
-      >
-        {t("purchase.confirm")}
-      </Button>
+      {!fromInvoice && (
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={handleConfirm}
+          loading={confirming}
+          disabled={!existing || confirming}
+          data-testid="pur-confirm"
+          title={
+            existing
+              ? t("purchase.confirmTitle")
+              : t("purchase.confirmTitleDisabled")
+          }
+        >
+          {t("purchase.confirm")}
+        </Button>
+      )}
       <Button
         type="button"
         variant="secondary"
@@ -359,7 +379,7 @@ export default function PurchaseDetailPanel({
                 gap: "var(--space-2) var(--space-4)",
               }}
             >
-              {TEXT_FIELDS.supplier.map((f) => (
+              {TEXT_FIELDS.supplier.filter((f) => !hidden(f.key)).map((f) => (
                 <div className="form-group" key={f.key}>
                   <label>{t(f.labelKey)}</label>
                   <TextFieldControl
@@ -374,7 +394,7 @@ export default function PurchaseDetailPanel({
           </fieldset>
 
           {/* セクション: 金額・数量 */}
-          <fieldset>
+          {amountFields.length > 0 && <fieldset>
             <legend>{t("purchase.sectionAmounts")}</legend>
             <div
               style={{
@@ -383,7 +403,7 @@ export default function PurchaseDetailPanel({
                 gap: "var(--space-2) var(--space-4)",
               }}
             >
-              {NUMBER_FIELDS.amounts.map((f) => (
+              {amountFields.map((f) => (
                 <div className="form-group" key={f.key}>
                   <label>{t(f.labelKey)}</label>
                   <TextFieldControl
@@ -398,7 +418,7 @@ export default function PurchaseDetailPanel({
                 </div>
               ))}
             </div>
-          </fieldset>
+          </fieldset>}
 
           {/* セクション: 配送 */}
           <fieldset>
@@ -425,21 +445,23 @@ export default function PurchaseDetailPanel({
           </fieldset>
 
           {/* セクション: ステータス */}
-          <div className="form-group">
-            <label>{t("common.status")}</label>
-            <SelectControl
-              fullWidth
-              value={form.purchase_status}
-              onChange={(ev) => setField("purchase_status", ev.target.value)}
-              data-testid="pur-input-purchase_status"
-            >
-              {STATUS_OPTION_KEYS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {t(opt.labelKey)}
-                </option>
-              ))}
-            </SelectControl>
-          </div>
+          {!fromInvoice && (
+            <div className="form-group">
+              <label>{t("common.status")}</label>
+              <SelectControl
+                fullWidth
+                value={form.purchase_status}
+                onChange={(ev) => setField("purchase_status", ev.target.value)}
+                data-testid="pur-input-purchase_status"
+              >
+                {STATUS_OPTION_KEYS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {t(opt.labelKey)}
+                  </option>
+                ))}
+              </SelectControl>
+            </div>
+          )}
 
           {/* メモ */}
           <div className="form-group">

@@ -42,6 +42,10 @@ export function OwnInventoryRowPane({ row, onClose }: Props) {
             <ReadOnlyField label={t("ownInventory.physicalQty")} value={data.physical_qty} />
             <ReadOnlyField label={t("ownInventory.reservedQty")} value={data.reserved_qty} />
             <ReadOnlyField
+              label={t("ownInventory.reservedBreakdown")}
+              value={t("ownInventory.reservedBreakdownValue", { order: data.order_reserved_qty, manual: data.manual_reserved_qty })}
+            />
+            <ReadOnlyField
               label={t("ownInventory.availableQty")}
               value={data.available_qty ?? data.physical_qty - data.reserved_qty}
             />
