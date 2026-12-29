@@ -54,6 +54,7 @@ from app.schemas.order import (
 )
 from app.services import order_flow, paypal_invoice_flow
 from app.services.audit import record_audit_log
+from app.services.order_sales import can_view_cost
 
 router = APIRouter()
 
@@ -497,12 +498,24 @@ async def delete_order(
     raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="order_delete_use_cancel")
 
 
-async def _allocation_view(db: AsyncSession, tenant_id: int, order_id: int, warnings: list[dict] | None = None):
+async def _allocation_view(
+    db: AsyncSession, tenant_id: int, order_id: int, user_id: int, warnings: list[dict] | None = None,
+):
     try:
         view = await order_flow.load_allocation_view(db, tenant_id, order_id)
     except order_flow.OrderFlowError as exc:
         raise exc.as_http() from exc
+    if not await can_view_cost(db, tenant_id, user_id):
+        _hide_costs(view)
     return OrderAllocationsResponse(**view, warnings=warnings or [])
+
+
+def _hide_costs(view: dict) -> None:
+    """orders.view_cost が無い人には、払い・小計・見込み利益を空で返す（仕入元名と数は返す）。"""
+    for item in view["items"]:
+        item.update(cost_jpy=None, profit_jpy=None)
+        for allocation in item["allocations"]:
+            allocation.update(unit_cost=None, subtotal=None)
 
 
 async def _commit_stock_change(db: AsyncSession, tenant_id: int) -> None:
@@ -517,10 +530,10 @@ async def get_order_allocations(
     order_id: int,
     db: AsyncSession = Depends(get_db),
     tenant_id: int = Depends(get_current_tenant),
-    current_user: User = Depends(get_current_user),  # noqa: ARG001
+    current_user: User = Depends(get_current_user),
 ):
     """仕入れ中の画面の読み取り（商品行ごとの仕入元・払い・見込み利益）。"""
-    return await _allocation_view(db, tenant_id, order_id)
+    return await _allocation_view(db, tenant_id, order_id, current_user.id)
 
 
 @router.put("/orders/{order_id}/items/{order_item_id}/allocations", response_model=OrderAllocationsResponse,
@@ -542,7 +555,7 @@ async def replace_order_allocations(
     except order_flow.OrderFlowError as exc:
         raise exc.as_http() from exc
     await _commit_stock_change(db, tenant_id)
-    return await _allocation_view(db, tenant_id, order_id)
+    return await _allocation_view(db, tenant_id, order_id, current_user.id)
 
 
 @router.post("/orders/{order_id}/purchase/confirm", response_model=OrderAllocationsResponse,
@@ -561,7 +574,7 @@ async def confirm_order_purchase(
     except order_flow.OrderFlowError as exc:
         raise exc.as_http() from exc
     await _commit_stock_change(db, tenant_id)
-    return await _allocation_view(db, tenant_id, order_id, warnings)
+    return await _allocation_view(db, tenant_id, order_id, current_user.id, warnings)
 
 
 @router.post("/orders/{order_id}/purchase/unconfirm", response_model=OrderAllocationsResponse,
@@ -580,7 +593,7 @@ async def unconfirm_order_purchase(
     except order_flow.OrderFlowError as exc:
         raise exc.as_http() from exc
     await _commit_stock_change(db, tenant_id)
-    return await _allocation_view(db, tenant_id, order_id)
+    return await _allocation_view(db, tenant_id, order_id, current_user.id)
 
 
 async def _commit_and_read_order(db: AsyncSession, tenant_id: int, order_id: int) -> OrderResponse:

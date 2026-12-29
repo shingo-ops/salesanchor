@@ -24,6 +24,7 @@ from app.auth.dependencies import get_current_tenant, get_current_user, require_
 from app.cache import get_redis
 from app.database import get_db
 from app.models import User
+from app.services.order_sales import AWAITING_PAYMENT, load_order_sales, total_sales
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -112,14 +113,10 @@ async def get_dashboard(
     conversion_rate = round((lead_converted / conversion_denominator * 100), 1) if conversion_denominator > 0 else 0.0
 
     # 注文集計
-    result = await db.execute(text("""
-        SELECT
-            COUNT(*) AS total,
-            COUNT(*) FILTER (WHERE status = 'pending') AS pending_count,
-            COALESCE(SUM(total_amount), 0) AS total_amount
-        FROM orders
-    """))
-    order_row = result.mappings().first()
+    sales = await load_order_sales(db)
+    order_total = len(sales)
+    order_pending = sum(1 for s in sales if s.status == AWAITING_PAYMENT)
+    order_revenue = total_sales(sales).revenue
 
     # 見積集計
     result = await db.execute(text("""
@@ -186,9 +183,9 @@ async def get_dashboard(
         lead_inbound_count=lead_row.get("inbound", 0) or 0,
         lead_outbound_count=lead_row.get("outbound", 0) or 0,
         lead_conversion_rate=conversion_rate,
-        order_count=order_row["total"],
-        order_pending_count=order_row["pending_count"],
-        order_total_amount=float(order_row["total_amount"]),
+        order_count=order_total,
+        order_pending_count=order_pending,
+        order_total_amount=float(order_revenue),
         team_count=team_count,
         quote_count=quote_row.get("total", 0) or 0,
         quote_draft_count=quote_row.get("draft_count", 0) or 0,

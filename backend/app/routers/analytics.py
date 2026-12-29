@@ -34,7 +34,16 @@ from app.schemas.lead_conversion_factors import (
 )
 from app.services import channel_masters
 from app.services import lead_conversion_factors as lcf
-from app.services.time import _jst_month_range_utc
+from app.services.order_sales import (
+    as_datetime,
+    can_view_cost,
+    counted_order_condition,
+    load_order_sales,
+    payment_dates_by_company,
+    shipped_between,
+    total_sales,
+)
+from app.services.time import _jst_month_range_utc, jst_day_start_utc
 
 router = APIRouter()
 
@@ -415,9 +424,10 @@ class OrderSummary(BaseModel):
     total_revenue: float
     order_count: int
     active_count: int
-    gross_profit: float = 0.0
+    # 払いと利益の3つは、orders.view_cost が無い人には空で返す
+    gross_profit: float | None = 0.0
     gross_profit_margin: float | None = None
-    cost_coverage_rate: float = 0.0
+    cost_coverage_rate: float | None = 0.0
 
 
 class CustomerSummary(BaseModel):
@@ -549,19 +559,32 @@ async def dashboard_summary(
     deal_won = int(dr.get("won", 0) or 0)
     win_rate = round(deal_won / deal_total * 100, 1) if deal_total > 0 else 0.0
 
-    # 受注集計（受注はテナント全体のみ）
+    # 受注集計（受注はテナント全体のみ）。件数は注文を作った日の「受注の件数」
     order_result = await db.execute(
         text(f"""
             SELECT
-                COALESCE(SUM(total_amount), 0) AS revenue,
                 COUNT(*) AS cnt,
-                COUNT(*) FILTER (WHERE status IN ('pending', 'processing', 'shipped')) AS active
+                COUNT(*) FILTER (
+                    WHERE status IN ('awaiting_payment', 'sourcing', 'awaiting_shipping', 'trouble')
+                ) AS active
             FROM orders
-            WHERE {date_filter}
+            WHERE {date_filter} AND {counted_order_condition('orders')}
         """),
         {"start": start_date, "end": end_date},
     )
     orr = order_result.mappings().first() or {}
+
+    # 売上と粗利は、発送を記録した日（日本時間）で期間を区切る
+    if period == "1m":
+        sales_from, sales_to = start_date, end_date
+        prev_sales_from, prev_sales_to = prev_start, prev_end
+    else:
+        sales_from, sales_to = jst_day_start_utc(start_date), jst_day_start_utc(end_date + timedelta(days=1))
+        prev_sales_from = jst_day_start_utc(prev_start)
+        prev_sales_to = jst_day_start_utc(prev_end + timedelta(days=1))
+    all_sales = await load_order_sales(db)
+    period_sales = shipped_between(all_sales, sales_from, sales_to)
+    period_totals = total_sales(period_sales)
 
     # ── 前期（同じ期間幅の一つ前）を集計して比較データを生成 ──
     if tab == "individual":
@@ -606,16 +629,14 @@ async def dashboard_summary(
 
     prev_order_result = await db.execute(
         text(f"""
-            SELECT
-                COALESCE(SUM(total_amount), 0) AS revenue,
-                COUNT(*) AS cnt
+            SELECT COUNT(*) AS cnt
             FROM orders
-            WHERE {date_filter}
+            WHERE {date_filter} AND {counted_order_condition('orders')}
         """),
         {"start": prev_start, "end": prev_end},
     )
     porr = prev_order_result.mappings().first() or {}
-    prev_revenue = float(porr.get("revenue", 0) or 0)
+    prev_revenue = float(total_sales(shipped_between(all_sales, prev_sales_from, prev_sales_to)).revenue)
     prev_order_count = int(porr.get("cnt", 0) or 0)
 
     def _kpi_change(current: float, prev: float) -> KpiChange:
@@ -625,68 +646,30 @@ async def dashboard_summary(
         return KpiChange(pct=pct, direction="up" if pct > 0 else "down" if pct < 0 else "flat")
 
     current_order_count = int(orr.get("cnt", 0) or 0)
-    current_revenue = float(orr.get("revenue", 0) or 0)
+    current_revenue = float(period_totals.revenue)
 
-    # ── 粗利集計（order_financials JOIN）──
-    gp_result = await db.execute(
-        text(f"""
-            SELECT
-                COALESCE(SUM(f.revenue_amount), 0) AS rev,
-                COALESCE(SUM(
-                    f.purchase_cost + f.purchase_shipping +
-                    f.paypal_fee + f.wise_fee + f.exchange_fee +
-                    f.outsource_fee + f.packing_fee + f.ad_cost +
-                    f.return_fee + f.refund_amount
-                ), 0) AS cost,
-                COUNT(f.id) AS costed_cnt
-            FROM orders o
-            LEFT JOIN order_financials f ON f.order_id = o.id
-            WHERE {date_filter.replace('created_at', 'o.created_at')}
-        """),
-        {"start": start_date, "end": end_date},
+    # ── 粗利集計（order_sales の決まり）──
+    gross_profit = float(period_totals.gross)
+    gross_profit_margin = (
+        round(float(period_totals.gross / period_totals.billed) * 100, 1) if period_totals.billed > 0 else None
     )
-    gp_row = gp_result.mappings().first() or {}
-    gp_rev = float(gp_row.get("rev", 0) or 0)
-    gp_cost = float(gp_row.get("cost", 0) or 0)
-    gross_profit = gp_rev - gp_cost
-    gross_profit_margin = round(gross_profit / gp_rev * 100, 1) if gp_rev > 0 else None
-    costed_cnt = int(gp_row.get("costed_cnt", 0) or 0)
-    cost_coverage_rate = round(costed_cnt / current_order_count * 100, 1) if current_order_count > 0 else 0.0
+    shipped_cnt = len(period_sales)
+    cost_coverage_rate = (
+        round((shipped_cnt - period_totals.uncosted_orders) / shipped_cnt * 100, 1) if shipped_cnt > 0 else 0.0
+    )
+    visible = await can_view_cost(db, tenant_id, current_user.id)
 
-    # ── 顧客集計 ──
-    # 新規顧客: 当期間に初めて発注した会社
-    new_cust_result = await db.execute(
-        text(f"""
-            SELECT COUNT(DISTINCT o.company_id) AS cnt
-            FROM orders o
-            WHERE {date_filter.replace('created_at', 'o.created_at')}
-              AND o.company_id IS NOT NULL
-              AND NOT EXISTS (
-                  SELECT 1 FROM orders o2
-                  WHERE o2.company_id = o.company_id
-                    AND o2.created_at < :start
-              )
-        """),
-        {"start": start_date, "end": end_date},
-    )
-    new_count = int((new_cust_result.scalar() or 0))
+    # ── 顧客集計（顧客は入金で数える。D65）──
+    payments = payment_dates_by_company(all_sales)
+    # 新規顧客: 初めての入金が当期間にある会社
+    new_count = sum(1 for dates in payments.values() if sales_from <= min(dates) < sales_to)
 
-    # アクティブ既存顧客: 過去12ヶ月以内に発注があった会社（当期間の新規を除く）
-    twelve_months_ago = today - timedelta(days=365)
-    active_existing_result = await db.execute(
-        text("""
-            SELECT COUNT(DISTINCT company_id) AS cnt
-            FROM orders
-            WHERE company_id IS NOT NULL
-              AND created_at >= :twelve_months_ago
-              AND company_id IN (
-                  SELECT company_id FROM orders
-                  WHERE created_at < :start AND company_id IS NOT NULL
-              )
-        """),
-        {"twelve_months_ago": twelve_months_ago, "start": start_date},
+    # アクティブ既存顧客: 12ヶ月以内に入金があり、期間より前にも入金がある会社
+    twelve_months_ago = jst_day_start_utc(today - timedelta(days=365))
+    active_existing_count = sum(
+        1 for dates in payments.values()
+        if any(d >= twelve_months_ago for d in dates) and min(dates) < sales_from
     )
-    active_existing_count = int((active_existing_result.scalar() or 0))
 
     return DashboardSummaryResponse(
         period=period,
@@ -708,9 +691,9 @@ async def dashboard_summary(
             total_revenue=current_revenue,
             order_count=current_order_count,
             active_count=int(orr.get("active", 0) or 0),
-            gross_profit=gross_profit,
-            gross_profit_margin=gross_profit_margin,
-            cost_coverage_rate=cost_coverage_rate,
+            gross_profit=gross_profit if visible else None,
+            gross_profit_margin=gross_profit_margin if visible else None,
+            cost_coverage_rate=cost_coverage_rate if visible else None,
         ),
         customers=CustomerSummary(
             new_count=new_count,
@@ -792,19 +775,13 @@ async def monthly_revenue(
         range_start = today - timedelta(days=count - 1)
         range_end = today + timedelta(days=1)  # 翌日 0時（exclusive）
 
-        actual_result = await db.execute(
-            text("""
-                SELECT
-                    TO_CHAR(DATE_TRUNC('day', created_at), 'YYYY-MM-DD') AS label,
-                    COALESCE(SUM(total_amount), 0) AS actual
-                FROM orders
-                WHERE created_at >= :start AND created_at < :end
-                GROUP BY DATE_TRUNC('day', created_at)
-                ORDER BY DATE_TRUNC('day', created_at)
-            """),
-            {"start": range_start, "end": range_end},
+        sales = await load_order_sales(
+            db, shipped_from=jst_day_start_utc(range_start), shipped_to=jst_day_start_utc(range_end),
         )
-        actual_rows = {row["label"]: float(row["actual"]) for row in actual_result.mappings().all()}
+        actual_rows: dict[str, float] = {}
+        for sale in sales:
+            label = sale.sale_date.isoformat()
+            actual_rows[label] = actual_rows.get(label, 0.0) + float(sale.revenue or 0)
 
         entries: list[RevenueChartEntry] = []
         cur = range_start
@@ -837,19 +814,13 @@ async def monthly_revenue(
     else:
         range_end_m = date(today.year, today.month + 1, 1)
 
-    actual_result = await db.execute(
-        text("""
-            SELECT
-                TO_CHAR(DATE_TRUNC('month', created_at), 'YYYY-MM') AS label,
-                COALESCE(SUM(total_amount), 0) AS actual
-            FROM orders
-            WHERE created_at >= :start AND created_at < :end
-            GROUP BY DATE_TRUNC('month', created_at)
-            ORDER BY DATE_TRUNC('month', created_at)
-        """),
-        {"start": range_start_m, "end": range_end_m},
+    sales = await load_order_sales(
+        db, shipped_from=jst_day_start_utc(range_start_m), shipped_to=jst_day_start_utc(range_end_m),
     )
-    actual_rows_m = {row["label"]: float(row["actual"]) for row in actual_result.mappings().all()}
+    actual_rows_m: dict[str, float] = {}
+    for sale in sales:
+        label = sale.sale_date.strftime("%Y-%m")
+        actual_rows_m[label] = actual_rows_m.get(label, 0.0) + float(sale.revenue or 0)
 
     current_month_str = today.strftime("%Y-%m")
     month_start = today.replace(day=1)
@@ -1350,6 +1321,7 @@ async def follow_ups_summary(
             LEFT JOIN leads l ON l.id = c.lead_id
             LEFT JOIN users u ON u.id = COALESCE(c.sales_rep_id, l.assigned_to)
             WHERE o.company_id IS NOT NULL
+              AND {counted_order_condition('o')}
               {deal_assign_filter}
             GROUP BY c.id, c.name, u.username
             HAVING MAX(o.created_at) < :threshold
@@ -1384,6 +1356,7 @@ async def follow_ups_summary(
             LEFT JOIN leads l ON l.id = c.lead_id
             LEFT JOIN users u ON u.id = COALESCE(c.sales_rep_id, l.assigned_to)
             WHERE o.company_id IS NOT NULL
+              AND {counted_order_condition('o')}
               {deal_assign_filter}
             GROUP BY c.id, c.name, u.username
             HAVING COUNT(o.id) = 1
@@ -1424,6 +1397,7 @@ async def follow_ups_summary(
                   SELECT 1 FROM orders o
                   WHERE o.company_id = c.id
                     AND o.created_at >= l.updated_at
+                    AND {counted_order_condition('o')}
               )
             {deal_assign_filter}
             ORDER BY l.updated_at ASC
@@ -1467,8 +1441,9 @@ class NewCustomersBlock(BaseModel):
 
 
 class GrossMarginBlock(BaseModel):
-    amount: float
-    uncosted_orders: int
+    # orders.view_cost が無い人には2つとも空
+    amount: float | None
+    uncosted_orders: int | None
 
 
 class RevenueSummaryResponse(BaseModel):
@@ -1513,14 +1488,14 @@ async def revenue_summary(
     """
     月次売上サマリー。api-contract.md section 3 に準拠。
     - target: goals.revenue 目標
-    - actual: 当月 closed_at の won deals amount 合計
+    - actual: 当月に発送を記録した注文の売上（order_sales の決まり）
     - pace: elapsed_pct 基準の目標按分に対する達成率（%）
-    - split.new: 新規顧客（当月初回発注）の売上合計
-    - split.repeat: リピート顧客の売上合計
-    - new_customers: 当月新規顧客数
-    - active_existing_customers: 当月リピート購買のユニーク既存顧客数
-    - gross_margin: (revenue - purchase_cost) / revenue * 100（costed orders のみ）
-    - uncosted_orders: purchase_cost が NULL の注文数
+    - split.new: 当月より前に売上が無い会社の売上合計
+    - split.repeat: 当月より前に売上がある会社の売上合計
+    - new_customers: 初めての入金が当月にある会社の数
+    - active_existing_customers: 当月の売上があるリピートの会社の数
+    - gross_margin.amount: 当月に発送した注文の粗利の合計（仕入れが決まった注文だけ）
+    - uncosted_orders: 当月に発送した注文のうち仕入れが決まっていない数
     """
     _validate_scope(scope)
     today = _today_jst()
@@ -1530,8 +1505,8 @@ async def revenue_summary(
 
     # scope で orders を絞る: mine は company.sales_rep_id / lead.assigned_to 経由
     if scope == "mine":
-        order_scope_join = "LEFT JOIN leads l ON l.id = c.lead_id"
-        order_scope_filter = "AND COALESCE(c.sales_rep_id, l.assigned_to) = :uid"
+        order_scope_join = "LEFT JOIN leads l ON l.id = co.lead_id"
+        order_scope_filter = "COALESCE(co.sales_rep_id, l.assigned_to) = :uid"
         order_scope_params: dict = {"uid": current_user.id}
     else:
         order_scope_join = ""
@@ -1561,100 +1536,40 @@ async def revenue_summary(
     }
     revenue_target = goals.get("revenue", 0.0)
 
-    # ── 実績: 当月 closed_at won の orders.amount 合計（scope 適用）──
-    actual_result = await db.execute(
-        text(f"""
-            SELECT COALESCE(SUM(o.total_amount), 0) AS actual
-            FROM orders o
-            LEFT JOIN companies c ON c.id = o.company_id
-            {order_scope_join}
-            WHERE o.created_at >= :start AND o.created_at < :end
-            {order_scope_filter}
-        """),
-        {"start": start_utc, "end": end_utc, **order_scope_params},
+    # ── 実績: 当月に発送を記録した注文の売上（scope 適用。注文は1回だけ読む）──
+    scoped_sales = await load_order_sales(
+        db, join=order_scope_join, where=order_scope_filter, params=order_scope_params,
     )
-    actual = float((actual_result.mappings().first() or {}).get("actual", 0) or 0)
+    month_sales = shipped_between(scoped_sales, start_utc, end_utc)
+    month_totals = total_sales(month_sales)
+    actual = float(month_totals.revenue)
 
     # ── 新規 / リピート 分類 ──
     # 新規顧客: 当月に初めて発注した company（当月以前に orders なし）
     # order_scope_join は mine の場合のみ適用
-    split_result = await db.execute(
-        text(f"""
-            SELECT
-                o.company_id,
-                SUM(o.total_amount) AS total_amount,
-                MIN(o.created_at) AS first_ever
-            FROM orders o
-            LEFT JOIN companies c ON c.id = o.company_id
-            {order_scope_join}
-            WHERE o.company_id IS NOT NULL
-              AND o.created_at >= :start AND o.created_at < :end
-              {order_scope_filter}
-            GROUP BY o.company_id
-        """),
-        {"start": start_utc, "end": end_utc, **order_scope_params},
-    )
-    split_rows = split_result.mappings().all()
+    # 新規 / リピートの金額: 期間より前に売上（発送済み）がある会社をリピートとする
+    prior_companies = {s.company_id for s in scoped_sales if s.shipped and as_datetime(s.shipped_at) < start_utc}
 
     new_revenue = 0.0
     repeat_revenue = 0.0
-    new_customer_ids: set[int] = set()
     repeat_customer_ids: set[int] = set()
 
-    for row in split_rows:
-        company_id = row["company_id"]
-        amt = float(row["total_amount"] or 0)
-        # 当月以前に発注があるか確認
-        prior_result = await db.execute(
-            text("SELECT COUNT(*) AS cnt FROM orders WHERE company_id = :cid AND created_at < :start"),
-            {"cid": company_id, "start": start_utc},
-        )
-        prior_cnt = int((prior_result.mappings().first() or {}).get("cnt", 0) or 0)
-        if prior_cnt == 0:
-            new_revenue += amt
-            new_customer_ids.add(company_id)
+    for sale in month_sales:
+        if sale.company_id is None or sale.revenue is None:
+            continue
+        if sale.company_id in prior_companies:
+            repeat_revenue += float(sale.revenue)
+            repeat_customer_ids.add(sale.company_id)
         else:
-            repeat_revenue += amt
-            repeat_customer_ids.add(company_id)
+            new_revenue += float(sale.revenue)
 
-    # ── 粗利計算（purchase_cost IS NOT NULL の orders のみ・全コスト列を合算）──
-    # cost_total = purchase_cost + purchase_shipping + paypal_fee + wise_fee
-    #            + exchange_fee + outsource_fee + packing_fee + ad_cost
-    #            + return_fee + refund_amount
-    margin_result = await db.execute(
-        text(f"""
-            SELECT
-                COUNT(o.id) AS total_orders,
-                SUM(CASE WHEN f.purchase_cost IS NOT NULL THEN 1 ELSE 0 END) AS costed_cnt,
-                COALESCE(SUM(CASE WHEN f.purchase_cost IS NOT NULL THEN o.total_amount ELSE 0 END), 0) AS costed_revenue,
-                COALESCE(SUM(CASE WHEN f.purchase_cost IS NOT NULL THEN (
-                    COALESCE(f.purchase_cost, 0)
-                    + COALESCE(f.purchase_shipping, 0)
-                    + COALESCE(f.paypal_fee, 0)
-                    + COALESCE(f.wise_fee, 0)
-                    + COALESCE(f.exchange_fee, 0)
-                    + COALESCE(f.outsource_fee, 0)
-                    + COALESCE(f.packing_fee, 0)
-                    + COALESCE(f.ad_cost, 0)
-                    + COALESCE(f.return_fee, 0)
-                    + COALESCE(f.refund_amount, 0)
-                ) ELSE 0 END), 0) AS total_cost
-            FROM orders o
-            LEFT JOIN companies c ON c.id = o.company_id
-            {order_scope_join}
-            LEFT JOIN order_financials f ON f.order_id = o.id
-            WHERE o.created_at >= :start AND o.created_at < :end
-            {order_scope_filter}
-        """),
-        {"start": start_utc, "end": end_utc, **order_scope_params},
+    # 新しいお客様の人数は、初めての入金が当月にある会社
+    new_customer_count = sum(
+        1 for dates in payment_dates_by_company(scoped_sales).values() if start_utc <= min(dates) < end_utc
     )
-    mr = margin_result.mappings().first() or {}
-    total_orders = int(mr.get("total_orders", 0) or 0)
-    costed_cnt = int(mr.get("costed_cnt", 0) or 0)
-    costed_revenue = float(mr.get("costed_revenue", 0) or 0)
-    total_cost = float(mr.get("total_cost", 0) or 0)
-    uncosted_orders = total_orders - costed_cnt
-    gross_amount = round(costed_revenue - total_cost, 2)
+
+    # ── 粗利（仕入れが決まった発送済みの注文だけ）──
+    visible = await can_view_cost(db, tenant_id, current_user.id)
 
     return RevenueSummaryResponse(
         revenue=RevenueBlock(
@@ -1663,9 +1578,12 @@ async def revenue_summary(
             pace=_pace_label(actual, revenue_target, elapsed_pct),
         ),
         split=RevenueSplit(new=new_revenue, repeat=repeat_revenue),
-        new_customers=NewCustomersBlock(target=0, actual=len(new_customer_ids)),
+        new_customers=NewCustomersBlock(target=0, actual=new_customer_count),
         active_existing_customers=len(repeat_customer_ids),
-        gross_margin=GrossMarginBlock(amount=gross_amount, uncosted_orders=uncosted_orders),
+        gross_margin=GrossMarginBlock(
+            amount=float(month_totals.gross) if visible else None,
+            uncosted_orders=month_totals.uncosted_orders if visible else None,
+        ),
     )
 
 
@@ -1680,7 +1598,7 @@ class ChannelRow(BaseModel):
     conversion_rate: float
     win_rate: float
     avg_order_value: float
-    gross_margin: float
+    gross_margin: float | None  # orders.view_cost が無い人には空
 
 
 class ChannelsResponse(BaseModel):
@@ -1760,40 +1678,30 @@ async def channels_summary(
     )
     rows_raw = result.mappings().all()
 
-    # ── 粗利: lead → company → order → order_financials（二重カウント回避のため別クエリ）──
-    margin_result = await db.execute(
+    # ── 粗利: lead → company → 注文（order_sales の粗利。発送済みの注文だけが持つ）──
+    company_result = await db.execute(
         text(f"""
             SELECT
+                c.id AS company_id,
                 COALESCE(l.initiative, '') AS initiative,
-                COALESCE(l.channel_type, 'unknown') AS channel,
-                COALESCE(SUM(CASE WHEN f.purchase_cost IS NOT NULL THEN (
-                    o.total_amount
-                    - COALESCE(f.purchase_cost, 0)
-                    - COALESCE(f.purchase_shipping, 0)
-                    - COALESCE(f.paypal_fee, 0)
-                    - COALESCE(f.wise_fee, 0)
-                    - COALESCE(f.exchange_fee, 0)
-                    - COALESCE(f.outsource_fee, 0)
-                    - COALESCE(f.packing_fee, 0)
-                    - COALESCE(f.ad_cost, 0)
-                    - COALESCE(f.return_fee, 0)
-                    - COALESCE(f.refund_amount, 0)
-                ) ELSE 0 END), 0.0) AS gross_margin_amount
+                COALESCE(l.channel_type, 'unknown') AS channel
             FROM leads l
             JOIN companies c ON c.lead_id = l.id
-            JOIN orders o ON o.company_id = c.id
-            LEFT JOIN order_financials f ON f.order_id = o.id
             WHERE l.created_at >= :start AND l.created_at < :end
               AND l.initiative IN ('inbound', 'outbound')
             {lead_assign}
-            GROUP BY COALESCE(l.initiative, ''), COALESCE(l.channel_type, 'unknown')
         """),
         {"start": start_utc, "end": end_utc, **scope_params},
     )
-    margin_map: dict[tuple[str, str], float] = {
-        (row["initiative"], row["channel"]): float(row["gross_margin_amount"] or 0)
-        for row in margin_result.mappings().all()
+    company_channels = {
+        row["company_id"]: (row["initiative"], row["channel"]) for row in company_result.mappings().all()
     }
+    margin_map: dict[tuple[str, str], float] = {}
+    for sale in await load_order_sales(db):
+        key = company_channels.get(sale.company_id)
+        if key is not None and sale.gross is not None:
+            margin_map[key] = margin_map.get(key, 0.0) + float(sale.gross)
+    visible = await can_view_cost(db, tenant_id, current_user.id)
 
     rows: list[ChannelRow] = []
     for row in rows_raw:
@@ -1811,7 +1719,7 @@ async def channels_summary(
             conversion_rate=conversion_rate,
             win_rate=win_rate,
             avg_order_value=round(float(row["avg_order_value"] or 0), 2),
-            gross_margin=round(margin_map.get((ini, ch), 0.0), 2),
+            gross_margin=round(margin_map.get((ini, ch), 0.0), 2) if visible else None,
         ))
 
     return ChannelsResponse(rows=rows)
@@ -2215,12 +2123,12 @@ async def weekly_advisor_defensive(
                 o.company_id,
                 COALESCE(c.name, '') AS company_name,
                 c.lead_id,
-                o.created_at,
-                COALESCE(o.total_amount, 0) AS total_amount
+                o.created_at
             FROM orders o
             LEFT JOIN companies c ON c.id = o.company_id
             LEFT JOIN leads l ON l.id = c.lead_id
             WHERE o.company_id IS NOT NULL
+              AND {counted_order_condition('o')}
               AND o.created_at >= :previous_start
               AND o.created_at < :current_end
               {scope_filter}
@@ -2243,11 +2151,22 @@ async def weekly_advisor_defensive(
             grouped_lead_ids[company_id] = int(lead_id) if lead_id is not None else None
         grouped_orders.setdefault(company_id, []).append({
             "created_at": _normalize_date(row["created_at"]),
-            "total_amount": float(row["total_amount"] or 0),
         })
 
     if not candidate_company_ids:
         return WeeklyAdvisorResponse(period=period, scope=scope, stale_days=stale_days, actions=[])
+
+    # 金額は発送を記録した日の売上（件数・間隔・最後の注文は、注文を作った日のまま）
+    def _sales_bound(value: object) -> datetime:
+        return value if isinstance(value, datetime) else jst_day_start_utc(value)
+
+    all_sales = await load_order_sales(db)
+    read_sales = shipped_between(all_sales, _sales_bound(previous_start), _sales_bound(current_end))
+    current_sales = shipped_between(all_sales, _sales_bound(current_start), _sales_bound(current_end))
+    previous_sales = shipped_between(all_sales, _sales_bound(previous_start), _sales_bound(previous_end))
+
+    def _company_revenue(rows: list, company_id: int) -> float:
+        return float(total_sales(r for r in rows if r.company_id == company_id).revenue)
 
     contact_last_seen: dict[int, datetime] = {}
     try:
@@ -2289,7 +2208,7 @@ async def weekly_advisor_defensive(
         ]
 
         all_order_count = len(orders_sorted)
-        all_total_amount = sum(float(item["total_amount"] or 0) for item in orders_sorted)
+        sales_count = sum(1 for r in read_sales if r.company_id == company_id)
         first_order_at = orders_sorted[0]["created_at"]
         last_order_at = orders_sorted[-1]["created_at"]
         days_since_last_order = (today - last_order_at).days
@@ -2301,11 +2220,13 @@ async def weekly_advisor_defensive(
             ]
             avg_interval_days = round(sum(intervals) / len(intervals), 1)
 
-        avg_order_amount = round(all_total_amount / all_order_count, 2)
+        avg_order_amount = (
+            round(_company_revenue(read_sales, company_id) / sales_count, 2) if sales_count else 0.0
+        )
         current_order_count = len(current_orders)
         previous_order_count = len(previous_orders)
-        current_revenue = round(sum(float(item["total_amount"] or 0) for item in current_orders), 2)
-        previous_revenue = round(sum(float(item["total_amount"] or 0) for item in previous_orders), 2)
+        current_revenue = round(_company_revenue(current_sales, company_id), 2)
+        previous_revenue = round(_company_revenue(previous_sales, company_id), 2)
 
         last_contact_at = contact_last_seen.get(company_id)
         days_since_contact = (today - _normalize_date(last_contact_at)).days if last_contact_at else None

@@ -52,6 +52,7 @@ from app.schemas.order_purchase_detail import (
 from app.services import order_flow
 from app.services.audit import record_audit_log
 from app.services.item_sources import load_supplier_name_settings
+from app.services.order_sales import can_view_cost
 
 router = APIRouter()
 
@@ -516,6 +517,8 @@ async def list_purchase_by_supplier(
     rows = [dict(r) for r in res.mappings().all()]
     if not show_names:
         rows = [{**r, "supplier_name": None, "supplier_url": None} for r in rows]
+    if not await can_view_cost(db, tenant_id, current_user.id):
+        rows = [{**r, "purchase_amount": None, "purchase_total": None, "purchase_shipping": None} for r in rows]
 
     items = [PurchaseBySupplierItem(**r) for r in rows]
     return PurchaseBySupplierResponse(

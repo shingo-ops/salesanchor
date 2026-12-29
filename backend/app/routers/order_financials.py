@@ -47,7 +47,17 @@ from app.schemas.order_financial import (
     SalesOrderItem,
     compute_derived,
 )
+from app.services import order_flow
 from app.services.audit import record_audit_log
+from app.services.order_sales import (
+    ACCOUNTS_RECEIVABLE,
+    ADVANCE_RECEIVED,
+    AWAITING_PAYMENT,
+    can_view_cost,
+    load_order_sales,
+    profit_rate,
+    total_sales,
+)
 from app.services.time import _jst_month_range_utc
 
 router = APIRouter()
@@ -73,6 +83,14 @@ _NUMERIC_INPUT_COLUMNS: tuple[str, ...] = (
     "tax_refund",
 )
 _UPDATABLE_COLUMNS: frozenset[str] = frozenset(_NUMERIC_INPUT_COLUMNS + ("notes",))
+
+# orders.view_cost が無い人には空で返す列（仕入れ・手数料・粗利と、そこから逆算できる列）
+_HIDDEN_WITHOUT_VIEW_COST: tuple[str, ...] = (
+    "purchase_cost", "purchase_shipping", "paypal_fee", "wise_fee", "exchange_fee",
+    "outsource_fee", "packing_fee", "ad_cost", "return_fee", "refund_amount",
+    "commission_base_amount", "tax_refund",
+    "cost_total", "gross_profit", "gross_profit_rate", "operating_profit_with_tax_refund",
+)
 
 _SELECT_COLS = """
     id, order_id, tenant_id,
@@ -109,18 +127,62 @@ async def _fetch_financial_row(db: AsyncSession, order_id: int, tenant_id: int) 
     return dict(row) if row else None
 
 
-def _build_response(row: dict) -> OrderFinancialResponse:
-    """DB row から導出列を計算してレスポンスを組み立てる。"""
+async def _build_response(
+    db: AsyncSession, tenant_id: int, user_id: int, row: dict
+) -> OrderFinancialResponse:
+    """DB row から導出列を計算してレスポンスを組み立てる（commit より前に呼ぶ）。
+
+    請求書のある注文の売上・仕入れ・粗利は order_sales の値。入金前は3つとも空。
+    """
     enriched = dict(row)
     enriched.update(compute_derived(enriched))
+
+    order_id = row["order_id"]
+    orders_t = tenant_table_ref(db, tenant_id, "orders")
+    order = (await db.execute(
+        text(f"SELECT invoice_id, reservation_timing FROM {orders_t} WHERE id = :id"),
+        {"id": order_id},
+    )).mappings().one()
+    rows = await load_order_sales(db, tenant_id=tenant_id, order_id=order_id)
+    sale = rows[0] if rows else None
+
+    if order["invoice_id"] is not None:
+        paid = sale is not None and sale.paid_at is not None
+        revenue = sale.revenue if paid else None
+        cost = sale.cost if paid else None
+        gross = sale.gross if paid else None
+        enriched.update(
+            revenue_amount=revenue,
+            purchase_cost=cost,
+            cost_total=cost,
+            gross_profit=gross,
+            gross_profit_rate=profit_rate(gross, sale.billed_goods_jpy if sale else None),
+            operating_profit_with_tax_refund=(
+                None if gross is None else gross + Decimal(str(row["tax_refund"] or 0))
+            ),
+        )
+    enriched["sales_state"] = sale.sales_state if sale else None
+    enriched["amounts_from_invoice"] = order["reservation_timing"] is not None
+
+    if not await can_view_cost(db, tenant_id, user_id):
+        enriched.update({name: None for name in _HIDDEN_WITHOUT_VIEW_COST})
     return OrderFinancialResponse(**enriched)
+
+
+async def _refuse_values_from_invoice(db: AsyncSession, order_id: int, sent: set[str]) -> None:
+    """請求書から作った注文では、売上と仕入れの金額を手で書けない（設計 §3-4）。"""
+    if sent & {"revenue_amount", "purchase_cost"} and await order_flow.load_invoice_order_flag(db, order_id):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="order_value_from_invoice")
 
 
 @router.post(
     "/orders/{order_id}/financial",
     response_model=OrderFinancialResponse,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_permission("orders.update"))],
+    dependencies=[
+        Depends(require_permission("orders.update")),
+        Depends(require_permission("orders.view_cost")),
+    ],
 )
 async def create_order_financial(
     order_id: int,
@@ -131,6 +193,7 @@ async def create_order_financial(
 ):
     """受注に売上情報を新規登録する。既存があれば 409。"""
     await _ensure_order_exists(db, order_id, tenant_id)
+    await _refuse_values_from_invoice(db, order_id, data.model_fields_set)
 
     existing = await _fetch_financial_row(db, order_id, tenant_id)
     if existing:
@@ -180,9 +243,10 @@ async def create_order_financial(
         record_id=row["id"],
         new_data=data.model_dump(mode="json"),
     )
+    response = await _build_response(db, tenant_id, current_user.id, dict(row))
     await db.commit()
 
-    return _build_response(dict(row))
+    return response
 
 
 @router.get(
@@ -204,13 +268,16 @@ async def get_order_financial(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="not_found:order_financial",
         )
-    return _build_response(row)
+    return await _build_response(db, tenant_id, current_user.id, row)
 
 
 @router.patch(
     "/orders/{order_id}/financial",
     response_model=OrderFinancialResponse,
-    dependencies=[Depends(require_permission("orders.update"))],
+    dependencies=[
+        Depends(require_permission("orders.update")),
+        Depends(require_permission("orders.view_cost")),
+    ],
 )
 async def update_order_financial(
     order_id: int,
@@ -226,6 +293,7 @@ async def update_order_financial(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="not_found:order_financial",
         )
+    await _refuse_values_from_invoice(db, order_id, data.model_fields_set)
 
     update_data = data.model_dump(exclude_unset=True)
     # ホワイトリスト経由でのみ列を許可（FK / id / tenant_id / *_at は変更不可）
@@ -260,15 +328,19 @@ async def update_order_financial(
         old_data=old_row,
         new_data=update_data,
     )
+    response = await _build_response(db, tenant_id, current_user.id, dict(new_row))
     await db.commit()
 
-    return _build_response(dict(new_row))
+    return response
 
 
 @router.delete(
     "/orders/{order_id}/financial",
     status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(require_permission("orders.update"))],
+    dependencies=[
+        Depends(require_permission("orders.update")),
+        Depends(require_permission("orders.view_cost")),
+    ],
 )
 async def delete_order_financial(
     order_id: int,
@@ -321,65 +393,25 @@ async def get_monthly_summary(
 ):
     """月次集計（売上合計 / 仕入原価合計 / 粗利合計 / 件数 / 利益率）を返す。
 
-    ADR-021 第 4 節 AC-004 の最小実装。集計範囲は order_financials.created_at が
-    指定月内のレコードのみ。staff_id は Phase 5 で受注 → 担当者紐付けが入った
-    時点で WHERE 条件を追加するため、本 Sprint では stub 受け取りのみ。
+    発送を記録した日（日本時間）がその月の注文だけを足す（D65）。staff_id は Phase 5 で受注 →
+    担当者紐付けが入った時点で条件を足すため、今は受け取るだけ。
     """
-    # 期間境界（[start, end)）。
-    # ADR-021 J2 fix (2026-05-13): JST 暦月境界を UTC 等価で計算する。
-    # 例: month=5 → JST 2026-05-01 00:00 〜 6-01 00:00（= UTC 04-30 15:00 〜 05-31 15:00）。
     start, end = _jst_month_range_utc(year, month)
-
-    # 集計クエリ。COALESCE で空期間時の NULL を 0 に丸める。
-    # SUM の戻りは数値型 / NULL のいずれか（PostgreSQL）/ 文字列 (SQLite テスト) もあり得るが、
-    # _to_decimal で吸収する。
-    order_financials_t = tenant_table_ref(db, tenant_id, "order_financials")
-    sql = text(f"""
-        SELECT
-            COUNT(*) AS cnt,
-            COALESCE(SUM(revenue_amount), 0) AS revenue_total,
-            COALESCE(SUM(
-                purchase_cost + purchase_shipping +
-                paypal_fee + wise_fee + exchange_fee +
-                outsource_fee + packing_fee + ad_cost +
-                return_fee + refund_amount
-            ), 0) AS cost_total
-        FROM {order_financials_t}
-        WHERE created_at >= :start AND created_at < :end
-    """)
-    res = await db.execute(sql, {"start": start, "end": end})
-    row = res.mappings().first()
-
-    cnt = int(row["cnt"]) if row and row["cnt"] is not None else 0
-    revenue_total = Decimal(str(row["revenue_total"] if row and row["revenue_total"] is not None else 0))
-    cost_total = Decimal(str(row["cost_total"] if row and row["cost_total"] is not None else 0))
-    gross_profit_total = revenue_total - cost_total
-    if revenue_total == 0:
-        rate: Decimal | None = None
-    else:
-        rate = (gross_profit_total / revenue_total).quantize(Decimal("0.000001"))
+    rows = await load_order_sales(db, tenant_id=tenant_id, shipped_from=start, shipped_to=end)
+    totals = total_sales(rows)
+    visible = await can_view_cost(db, tenant_id, current_user.id)
 
     return MonthlySummaryResponse(
         year=year,
         month=month,
-        count=cnt,
-        revenue_total=revenue_total,
-        cost_total=cost_total,
-        gross_profit_total=gross_profit_total,
-        gross_profit_rate=rate,
+        count=len(rows),
+        revenue_total=totals.revenue,
+        cost_total=totals.cost if visible else None,
+        gross_profit_total=totals.gross if visible else None,
+        gross_profit_rate=totals.rate if visible else None,
+        uncosted_orders=totals.uncosted_orders if visible else None,
         staff_id=staff_id,
     )
-
-
-# cost_total を構成するカラム（SQL 集計用）。schema の _COST_FIELDS と一致させる。
-# 各列を COALESCE(col, 0) で囲み、いずれかが NULL の場合に合計全体が NULL に
-# 伝播するのを防ぐ（Reviewer #1598 F2）。
-_COST_SQL_EXPR = (
-    "COALESCE(purchase_cost, 0) + COALESCE(purchase_shipping, 0) + "
-    "COALESCE(paypal_fee, 0) + COALESCE(wise_fee, 0) + COALESCE(exchange_fee, 0) + "
-    "COALESCE(outsource_fee, 0) + COALESCE(packing_fee, 0) + COALESCE(ad_cost, 0) + "
-    "COALESCE(return_fee, 0) + COALESCE(refund_amount, 0)"
-)
 
 
 @router.get(
@@ -394,79 +426,48 @@ async def list_sales_orders(
 ):
     """売上管理一覧（区切り4）。
 
-    受注ごとに order_financials を LEFT JOIN し、売上 / 原価 / 粗利 / 粗利率を
-    1 クエリで返す（一覧の N+1 を避ける）。全体集計も同梱する。
-    導出値（gross_profit / gross_profit_rate）は SQL 側で計算する。
-    売上情報未登録の受注は revenue 等が NULL のまま行として返す。
+    数える注文を1件1行で返す。発送前の行は売上・仕入れ・粗利・率が空。
+    合計は発送を記録した行だけを足し、残高3つは期間で絞らず状態ごとに足す。
     """
-    orders_t = tenant_table_ref(db, tenant_id, "orders")
-    companies_t = tenant_table_ref(db, tenant_id, "companies")
-    contacts_t = tenant_table_ref(db, tenant_id, "contacts")
-    financials_t = tenant_table_ref(db, tenant_id, "order_financials")
-
-    result = await db.execute(
-        text(f"""
-            SELECT
-                o.id AS order_id,
-                o.order_number,
-                o.currency,
-                o.created_at,
-                c.name AS company_name,
-                ct.display_name AS contact_display_name,
-                f.revenue_amount AS revenue_amount,
-                ({_COST_SQL_EXPR}) AS cost_total
-            FROM {orders_t} o
-            LEFT JOIN {companies_t} c ON c.id = o.company_id
-            LEFT JOIN {contacts_t} ct ON ct.id = o.contact_id
-            LEFT JOIN {financials_t} f ON f.order_id = o.id
-            ORDER BY o.created_at DESC, o.id DESC
-        """),
-    )
-    rows = result.mappings().all()
+    rows = await load_order_sales(db, tenant_id=tenant_id)
+    visible = await can_view_cost(db, tenant_id, current_user.id)
 
     items: list[SalesOrderItem] = []
-    revenue_total = Decimal(0)
-    cost_total_sum = Decimal(0)
+    balances = {AWAITING_PAYMENT: Decimal(0), ADVANCE_RECEIVED: Decimal(0), ACCOUNTS_RECEIVABLE: Decimal(0)}
     for row in rows:
-        has_financial = row["revenue_amount"] is not None or row["cost_total"] is not None
-        if has_financial:
-            revenue = Decimal(str(row["revenue_amount"])) if row["revenue_amount"] is not None else Decimal(0)
-            cost = Decimal(str(row["cost_total"])) if row["cost_total"] is not None else Decimal(0)
-            gross = revenue - cost
-            rate = (gross / revenue).quantize(Decimal("0.000001")) if revenue != 0 else None
-            revenue_total += revenue
-            cost_total_sum += cost
-        else:
-            revenue = cost = gross = None  # type: ignore[assignment]
-            rate = None
-
+        if row.sales_state in balances:
+            balances[row.sales_state] += row.invoice_amount_jpy or Decimal(0)
+        show_cost = visible and row.shipped
         items.append(
             SalesOrderItem(
-                order_id=row["order_id"],
-                order_number=row["order_number"],
-                company_name=row["company_name"],
-                contact_display_name=row["contact_display_name"],
-                currency=row["currency"],
-                created_at=row["created_at"],
-                revenue_amount=revenue,
-                cost_total=cost,
-                gross_profit=gross,
-                gross_profit_rate=rate,
+                order_id=row.order_id,
+                order_number=row.order_number,
+                company_name=row.company_name,
+                contact_display_name=row.contact_display_name,
+                currency=row.currency,
+                created_at=row.created_at,
+                revenue_amount=row.revenue,
+                cost_total=row.cost if show_cost else None,
+                gross_profit=row.gross if show_cost else None,
+                gross_profit_rate=profit_rate(row.gross, row.billed_goods_jpy) if show_cost else None,
+                paid_at=row.paid_at,
+                shipped_at=row.shipped_at,
+                sales_state=row.sales_state,
+                invoice_amount_jpy=row.invoice_amount_jpy,
+                amounts_from_invoice=row.from_invoice,
             )
         )
 
-    gross_profit_total = revenue_total - cost_total_sum
-    total_rate = (
-        (gross_profit_total / revenue_total).quantize(Decimal("0.000001"))
-        if revenue_total != 0
-        else None
-    )
-
+    totals = total_sales(rows)
     return SalesListResponse(
         items=items,
         count=len(items),
-        revenue_total=revenue_total,
-        cost_total=cost_total_sum,
-        gross_profit_total=gross_profit_total,
-        gross_profit_rate=total_rate,
+        revenue_total=totals.revenue,
+        cost_total=totals.cost if visible else None,
+        gross_profit_total=totals.gross if visible else None,
+        gross_profit_rate=totals.rate if visible else None,
+        uncosted_orders=totals.uncosted_orders if visible else None,
+        awaiting_payment_total=balances[AWAITING_PAYMENT],
+        advance_received_total=balances[ADVANCE_RECEIVED],
+        accounts_receivable_total=balances[ACCOUNTS_RECEIVABLE],
     )

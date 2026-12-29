@@ -33,7 +33,9 @@ from app.schemas.goal import (
     GoalWithActual,
 )
 from app.services.audit import record_audit_log
+from app.services.order_sales import load_order_sales, total_sales
 from app.services.tenant_users import ensure_user_in_tenant
+from app.services.time import jst_day_start_utc
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -376,16 +378,9 @@ async def _fetch_actuals(
 
     params = {"owner_id": owner_id, "start": start, "end": end}
 
-    # 売上（受注の total_amount）
-    r = await db.execute(
-        text("""
-            SELECT COALESCE(SUM(total_amount), 0) AS val
-            FROM orders
-            WHERE created_at >= :start AND created_at < :end
-        """),
-        params,
-    )
-    revenue = float(r.scalar() or 0)
+    # 売上（発送を記録した日が日本時間でこの期間の注文。order_sales の決まり）
+    sales = await load_order_sales(db, shipped_from=jst_day_start_utc(start), shipped_to=jst_day_start_utc(end))
+    revenue = float(total_sales(sales).revenue)
 
     # 商談数（期間内に商談段階へ入ったリード）
     r = await db.execute(

@@ -13,6 +13,7 @@ ADR-021 Phase 5 / Sprint 5: 担当者報酬計算 MVP
 権限:
   - GET 系: require_permission("orders.view")
   - 書込系: require_permission("orders.update")（spec.md の Generator 判断条項より既存パーミッション流用）
+  - 報酬の受け口は、上に加えて require_permission("orders.view_cost") も求める（払いと利益を隠す）
 
 設計:
   受注ごとに 5 ロール分のレコードを縦持ちする（UNIQUE order_id, role）。
@@ -254,7 +255,10 @@ async def _validate_staff(db: AsyncSession, staff_id: int, tenant_id: int) -> No
 @router.post(
     "/orders/{order_id}/commissions/assign",
     response_model=OrderCommissionResponse,
-    dependencies=[Depends(require_permission("orders.update"))],
+    dependencies=[
+        Depends(require_permission("orders.update")),
+        Depends(require_permission("orders.view_cost")),
+    ],
 )
 async def assign_commission(
     order_id: int,
@@ -336,7 +340,10 @@ async def assign_commission(
 @router.delete(
     "/orders/{order_id}/commissions/{role}",
     response_model=OrderCommissionResponse,
-    dependencies=[Depends(require_permission("orders.update"))],
+    dependencies=[
+        Depends(require_permission("orders.update")),
+        Depends(require_permission("orders.view_cost")),
+    ],
 )
 async def unassign_commission(
     order_id: int,
@@ -394,7 +401,10 @@ async def unassign_commission(
 @router.get(
     "/orders/{order_id}/commissions",
     response_model=OrderCommissionsBundleResponse,
-    dependencies=[Depends(require_permission("orders.view"))],
+    dependencies=[
+        Depends(require_permission("orders.view")),
+        Depends(require_permission("orders.view_cost")),
+    ],
 )
 async def list_order_commissions(
     order_id: int,
@@ -414,7 +424,10 @@ async def list_order_commissions(
 @router.post(
     "/orders/{order_id}/commissions/recalc",
     response_model=OrderCommissionsBundleResponse,
-    dependencies=[Depends(require_permission("orders.update"))],
+    dependencies=[
+        Depends(require_permission("orders.update")),
+        Depends(require_permission("orders.view_cost")),
+    ],
 )
 async def recalculate_order_commissions(
     order_id: int,
@@ -485,7 +498,10 @@ async def recalculate_order_commissions(
 @router.get(
     "/commissions/monthly",
     response_model=MonthlyCommissionSummaryResponse,
-    dependencies=[Depends(require_permission("orders.view"))],
+    dependencies=[
+        Depends(require_permission("orders.view")),
+        Depends(require_permission("orders.view_cost")),
+    ],
 )
 async def get_monthly_commissions(
     year: int = Query(..., ge=2000, le=2999, description="集計対象年"),
