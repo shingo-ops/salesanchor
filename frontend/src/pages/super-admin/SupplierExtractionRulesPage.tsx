@@ -15,13 +15,14 @@ import { PageLayout } from "../../components/PageLayout";
 import { DataTable, type DataTableColumn } from "../../components/DataTable";
 import { Badge } from "../../components/Badge";
 import { TextField } from "../../components/TextField";
-import { Select, SelectControl } from "../../components/Select";
+import { SelectControl } from "../../components/Select";
 import { Textarea } from "../../components/Textarea";
 import { Button } from "../../components/Button";
 import { DashboardIcons, SCHEDULE_SETTINGS_ICONS } from "../../constants/icons";
 import { ICON } from "../../constants/iconSizes";
 import "./SupplierExtractionRulesPage.css";
-import { LoadingBlock } from "../../components/loading";
+import { LoadingBlock, Spinner } from "../../components/loading";
+import { useApiQuery, useInvalidateApi } from "../../lib/query/apiQuery";
 import type { components } from "../../api/generated/schema";
 
 // ---------------------------------------------------------------------------
@@ -62,7 +63,6 @@ interface SupplierSourceMessage {
 type RulesFormState = {
   extraction_price_format: string;
   extraction_qty_format: string;
-  extraction_order_pattern: string;
   extraction_default_unit: string;
   extraction_state_format: string;
   extraction_notes: string;
@@ -75,7 +75,6 @@ type RulesFormState = {
 const emptyForm: RulesFormState = {
   extraction_price_format: "",
   extraction_qty_format: "",
-  extraction_order_pattern: "",
   extraction_default_unit: "",
   extraction_state_format: "",
   extraction_notes: "",
@@ -89,7 +88,6 @@ function detailToForm(detail: SupplierExtractionDetail): RulesFormState {
   return {
     extraction_price_format: detail.extraction_price_format ?? "",
     extraction_qty_format: detail.extraction_qty_format ?? "",
-    extraction_order_pattern: detail.extraction_order_pattern ?? "",
     extraction_default_unit: detail.extraction_default_unit ?? "",
     extraction_state_format: detail.extraction_state_format ?? "",
     extraction_notes: detail.extraction_notes ?? "",
@@ -112,10 +110,6 @@ interface SupplierExtractionRulesPageProps {
 export default function SupplierExtractionRulesPage({ embedded = false }: SupplierExtractionRulesPageProps) {
   const { t } = useTranslation();
   const { isSuperAdmin, loading: authLoading } = useSuperAdmin();
-
-  const [suppliers, setSuppliers] = useState<SupplierOverviewItem[]>([]);
-  const [loadingList, setLoadingList] = useState(true);
-  const [listError, setListError] = useState("");
 
   const [selectedSupplier, setSelectedSupplier] = useState<{ supplier_id: number; name: string } | null>(null);
   const [detail, setDetail] = useState<SupplierExtractionDetail | null>(null);
@@ -151,28 +145,19 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
   // 一覧取得
   // ---------------------------------------------------------------------------
 
-  const fetchList = useCallback(async () => {
-    setLoadingList(true);
-    setListError("");
-    try {
-      const data = await api.get<SupplierOverviewItem[]>(
-        "/super-admin/suppliers/extraction-overview"
-      );
-      // unit_ng_count 降順ソート（問題先出し）
-      const sorted = [...data].sort((a, b) => b.unit_ng_count - a.unit_ng_count);
-      setSuppliers(sorted);
-    } catch {
-      setListError(t("common.errorLoading"));
-    } finally {
-      setLoadingList(false);
-    }
-  }, [t]);
-
-  useEffect(() => {
-    if (!authLoading && isSuperAdmin) {
-      void fetchList();
-    }
-  }, [authLoading, isSuperAdmin, fetchList]);
+  const listQuery = useApiQuery<SupplierOverviewItem[]>("/super-admin/suppliers/extraction-overview", {
+    enabled: !authLoading && isSuperAdmin,
+  });
+  // unit_ng_count 降順ソート（問題先出し）
+  const suppliers = useMemo(
+    () => [...(listQuery.data ?? [])].sort((a, b) => b.unit_ng_count - a.unit_ng_count),
+    [listQuery.data]
+  );
+  const invalidate = useInvalidateApi();
+  // 「設定済み／未設定」に効く書き込みの後に呼ぶ（ADR-1054）
+  const refreshList = useCallback(() => {
+    void invalidate(["super-admin", "suppliers", "extraction-overview"]);
+  }, [invalidate]);
 
   // ---------------------------------------------------------------------------
   // 詳細取得
@@ -239,11 +224,12 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
   const handleDeleteKnowledgeLink = useCallback(async (supplierId: number, linkId: number) => {
     try {
       await api.delete(`/super-admin/suppliers/${supplierId}/knowledge-links/${linkId}`);
+      refreshList();
       setKnowledgeLinks((prev) => prev.filter((l) => l.id !== linkId));
     } catch {
       // silent: UI stays the same
     }
-  }, []);
+  }, [refreshList]);
 
   const handleAddKnowledgeLink = useCallback(async (supplierId: number, category: string) => {
     const ruleId = parseInt(knowledgeSelectValue[category], 10);
@@ -253,13 +239,14 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
         `/super-admin/suppliers/${supplierId}/knowledge-links`,
         { knowledge_rule_id: ruleId }
       );
+      refreshList();
       setKnowledgeLinks((prev) => [...prev, newLink]);
       setKnowledgeSelectValue((prev) => ({ ...prev, [category]: "" }));
       setKnowledgeAddMode((prev) => ({ ...prev, [category]: "none" }));
     } catch {
       // silent
     }
-  }, [knowledgeSelectValue]);
+  }, [knowledgeSelectValue, refreshList]);
 
   const handleCreateAndLinkKnowledgeRule = useCallback(async (supplierId: number, category: string) => {
     const pattern = knowledgeNewPattern[category].trim();
@@ -280,6 +267,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
         `/super-admin/suppliers/${supplierId}/knowledge-links`,
         { knowledge_rule_id: newRule.id }
       );
+      refreshList();
       setKnowledgeLinks((prev) => [...prev, newLink]);
       setKnowledgeNewPattern((prev) => ({ ...prev, [category]: "" }));
       setKnowledgeNewNormalizedTo((prev) => ({ ...prev, [category]: "" }));
@@ -287,7 +275,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
     } catch {
       // silent
     }
-  }, [knowledgeNewPattern, knowledgeNewNormalizedTo]);
+  }, [knowledgeNewPattern, knowledgeNewNormalizedTo, refreshList]);
 
   const handleSelectSupplier = useCallback(
     (row: SupplierOverviewItem) => {
@@ -425,11 +413,12 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
         `/super-admin/suppliers/${selectedSupplier.supplier_id}/extraction-rules`,
         payload
       );
+      refreshList();
       setSavedMessage(true);
     } finally {
       setSaving(false);
     }
-  }, [selectedSupplier, form, formatTokens]);
+  }, [selectedSupplier, form, formatTokens, refreshList]);
 
   // ---------------------------------------------------------------------------
   // 権限ガード
@@ -865,20 +854,6 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
                   fullWidth
                 />
 
-                <Select
-                  label={t("supplierExtractionRules.orderPattern")}
-                  value={form.extraction_order_pattern}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, extraction_order_pattern: e.target.value }))
-                  }
-                  options={[
-                    { value: "", label: t("supplierExtractionRules.orderUnset") },
-                    { value: "price_at_qty", label: t("supplierExtractionRules.orderPriceAtQty") },
-                    { value: "qty_at_price", label: t("supplierExtractionRules.orderQtyAtPrice") },
-                  ]}
-                  fullWidth
-                />
-
                 <TextField
                   label={t("supplierExtractionRules.defaultUnit")}
                   helperText={usageHelper("extraction_default_unit", t("supplierExtractionRules.defaultUnitHelper"))}
@@ -927,8 +902,9 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
 
   const listContent = (
     <div>
-      {listError && <p>{listError}</p>}
-      {loadingList ? (
+      {listQuery.isFetching && !listQuery.isPending && <Spinner size="sm" />}
+      {listQuery.isError && <p>{t("common.errorLoading")}</p>}
+      {listQuery.isPending ? (
         <LoadingBlock />
       ) : (
         <DataTable
