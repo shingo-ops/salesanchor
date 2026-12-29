@@ -3,7 +3,7 @@
  * 商品ごとに仕入元・数量・払いを決めて保存し、見込み利益を見て、仕入れを確定する。
  * 仕入元名と払いは画面に出すだけで、URL・記録・ブラウザーの保存場所には入れない。
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AsyncCombobox } from "../../components/AsyncCombobox";
 import { Badge } from "../../components/Badge";
@@ -24,6 +24,7 @@ import type { ItemCandidate } from "../quote-create/useItemCandidates";
 import {
   computeTotals,
   confirmProblem,
+  costInvalid,
   newRowQuantity,
   profitSign,
   rowsSavable,
@@ -52,6 +53,9 @@ export function OrderSourcingModal({ orderId, orderNumber, onClose }: Props) {
   const sourcing = useOrderSourcing(orderId, canViewCost);
   const { data, busy } = sourcing;
   const [closing, setClosing] = useState(false);
+  // 足す行の目印は、窓の中で一度も重ならない連番にする
+  const keySeq = useRef(0);
+  const nextKey = () => `new-${++keySeq.current}`;
 
   const editable = data !== null && canDecide && EDITABLE_STATUSES.includes(data.status);
   const items = data?.items ?? [];
@@ -63,6 +67,8 @@ export function OrderSourcingModal({ orderId, orderNumber, onClose }: Props) {
   const confirmable = items.length > 0 && !sourcing.hasDrafts && items.every((item) => problems.get(item.order_item_id) === null);
 
   const requestClose = () => {
+    // 送っている間は閉じない
+    if (busy) return;
     if (editable && sourcing.hasDrafts) setClosing(true);
     else onClose();
   };
@@ -71,11 +77,11 @@ export function OrderSourcingModal({ orderId, orderNumber, onClose }: Props) {
     <>
       <span role="alert">{t("orders.sourcing.unsavedClose")}</span>
       <Button type="button" variant="secondary" onClick={() => setClosing(false)}>{t("orders.sourcing.keepEditing")}</Button>
-      <Button type="button" variant="danger" onClick={onClose} data-testid="sourcing-discard">{t("orders.sourcing.discard")}</Button>
+      <Button type="button" variant="danger" disabled={busy} onClick={onClose} data-testid="sourcing-discard">{t("orders.sourcing.discard")}</Button>
     </>
   ) : (
     <>
-      <Button type="button" variant="secondary" onClick={requestClose}>{t("common.close")}</Button>
+      <Button type="button" variant="secondary" disabled={busy} onClick={requestClose}>{t("common.close")}</Button>
       {editable && (
         <Button
           type="button"
@@ -130,6 +136,7 @@ export function OrderSourcingModal({ orderId, orderNumber, onClose }: Props) {
             error={sourcing.itemErrors[item.order_item_id] ?? ""}
             problem={showConfirm ? problems.get(item.order_item_id) ?? null : null}
             onChange={(rows) => sourcing.setRows(item.order_item_id, rows)}
+            nextKey={nextKey}
           />
         ))}
         {canViewCost && items.length > 0 && <p className="order-sourcing__note">{t("orders.sourcing.profitNote")}</p>}
@@ -149,11 +156,12 @@ interface ItemBlockProps {
   error: string;
   problem: ReturnType<typeof confirmProblem>;
   onChange: (rows: DraftRow[]) => void;
+  nextKey: () => string;
 }
 
 type Picker = { mode: "add" } | { mode: "replace"; key: string } | { mode: "manual" } | null;
 
-function ItemBlock({ orderId, item, rows, dirty, editable, canViewCost, disabled, error, problem, onChange }: ItemBlockProps) {
+function ItemBlock({ orderId, item, rows, dirty, editable, canViewCost, disabled, error, problem, onChange, nextKey }: ItemBlockProps) {
   const { t } = useTranslation();
   const [picker, setPicker] = useState<Picker>(null);
   const totals = computeTotals(item.billed_jpy, rows);
@@ -171,7 +179,7 @@ function ItemBlock({ orderId, item, rows, dirty, editable, canViewCost, disabled
   const choose = (candidate: ItemCandidate) => {
     const replaced = picker?.mode === "replace" ? rows.find((row) => row.key === picker.key) : undefined;
     const next: DraftRow = {
-      key: replaced?.key ?? `row-${candidate.row_id}`,
+      key: replaced?.key ?? nextKey(),
       ref: { row_id: candidate.row_id },
       kind: candidate.source_kind,
       name: candidate.source_name,
@@ -179,7 +187,7 @@ function ItemBlock({ orderId, item, rows, dirty, editable, canViewCost, disabled
       ownInventoryId: candidate.own_inventory_id,
       feedRowId: candidate.source_kind === "B_feed" ? candidate.row_id : null,
       quantity: replaced?.quantity ?? newRowQuantity(item.quantity, rows, candidate.quantity),
-      cost: candidate.unit_price === null ? "" : String(candidate.unit_price),
+      cost: candidate.unit_price === null ? "" : String(Math.round(Number(candidate.unit_price))),
       costTouched: false,
       subtotal: null,
       reservedQty: 0,
@@ -224,6 +232,7 @@ function ItemBlock({ orderId, item, rows, dirty, editable, canViewCost, disabled
                 aria-label={t("orders.sourcing.unitCostOf", { name: nameOf(row) })}
                 data-testid={`sourcing-cost-${row.key}`}
                 value={row.cost}
+                error={costInvalid(row.cost) ? t("orders.sourcing.costInteger") : undefined}
                 disabled={disabled}
                 onChange={(e) => update(row.key, { cost: e.target.value, costTouched: true })}
               />
@@ -353,7 +362,7 @@ function ItemBlock({ orderId, item, rows, dirty, editable, canViewCost, disabled
             onChange([
               ...rows,
               {
-                key: `manual-${Date.now()}-${rows.length}`,
+                key: nextKey(),
                 ref: { manual: manual.supplierId === null ? { source_name: manual.name } : { supplier_id: manual.supplierId } },
                 kind: "C_manual",
                 name: manual.name,
@@ -506,6 +515,7 @@ function ManualSource({ itemId, canViewCost, onAdd, onCancel }: ManualSourceProp
           placeholder={t("orders.sourcing.unitCost")}
           data-testid="sourcing-manual-cost"
           value={cost}
+          error={costInvalid(cost) ? t("orders.sourcing.costInteger") : undefined}
           onChange={(e) => setCost(e.target.value)}
         />
       )}
@@ -513,7 +523,7 @@ function ManualSource({ itemId, canViewCost, onAdd, onCancel }: ManualSourceProp
         type="button"
         variant="secondary"
         size="sm"
-        disabled={source.name.trim() === ""}
+        disabled={source.name.trim() === "" || costInvalid(cost)}
         onClick={() => onAdd({ supplierId: source.supplierId, name: source.name.trim() }, cost)}
         data-testid="sourcing-manual-add"
       >

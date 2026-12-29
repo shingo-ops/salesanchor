@@ -38,11 +38,16 @@ export interface DraftRow {
   shortQty: number;
 }
 
-/** 入力欄の文字を払い（円の整数）にする。空・数でない・0 未満は null */
+/** 入力欄の文字を払い（円の整数）にする。空・数でない・0 未満・小数は null */
 export function costValue(text: string): number | null {
   if (text.trim() === "") return null;
   const n = Number(text);
-  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
+  return Number.isInteger(n) && n >= 0 ? n : null;
+}
+
+/** 払いの欄に入力があるのに、0 以上の整数でない */
+export function costInvalid(text: string): boolean {
+  return text.trim() !== "" && costValue(text) === null;
 }
 
 export function rowsFromItem(item: AllocationItem): DraftRow[] {
@@ -118,9 +123,9 @@ export function confirmProblem(
   return shortage === 0 && !costMissing ? null : { shortage, costMissing };
 }
 
-/** 保存できる行か（数が1以上） */
-export function rowsSavable(rows: Pick<DraftRow, "quantity">[]): boolean {
-  return rows.every((row) => row.quantity >= 1);
+/** 保存できる行か（数が1以上で、払いの欄に小数などが無い） */
+export function rowsSavable(rows: Pick<DraftRow, "quantity" | "cost">[]): boolean {
+  return rows.every((row) => row.quantity >= 1 && !costInvalid(row.cost));
 }
 
 /** 足した時に入る数: 足りない数（無ければ 1）。在庫の数が分かる時はそれを超えない */

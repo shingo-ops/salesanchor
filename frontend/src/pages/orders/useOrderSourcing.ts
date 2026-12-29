@@ -39,7 +39,9 @@ export function useSourceCandidates(orderId: number, orderItemId: number) {
   return { items, loading: query.isPending, error: query.error instanceof Error ? query.error.message : "" };
 }
 
-const isStatusChanged = (e: unknown) => e instanceof ApiError && e.responseDetail === "order_status_changed";
+/** ほかの人が先に確定・キャンセルした時に返る合言葉 */
+const STATUS_CHANGED_DETAILS: unknown[] = ["order_status_changed", "order_allocation_confirmed", "order_status_not_allowed"];
+const isStatusChanged = (e: unknown) => e instanceof ApiError && STATUS_CHANGED_DETAILS.includes(e.responseDetail);
 
 export function useOrderSourcing(orderId: number, canViewCost: boolean) {
   const { t } = useTranslation();
