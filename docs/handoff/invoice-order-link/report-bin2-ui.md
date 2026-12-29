@@ -4,7 +4,7 @@ mode: handoff
 
 # 報告 — 便2-UI（仕入れ中ページ・受注管理の画面）
 
-カード 便2-UI を受領。結果は **NEEDS_DECISION**（点検1件が、直してよい表の外の登録を要る）。
+カード 便2-UI を受領。結果は **DONE**（§0 の判断は便2-UI-b で文を直して解消した。末尾の節を参照）。
 
 ## 0. 判断が要ること
 
@@ -89,3 +89,22 @@ mode: handoff
 ## 6. push した commit
 
 コードと試験の最後の commit: `cfc53b2d90b84acd0d96a7d4314674d8758f64f6`（この報告は次の commit）。
+
+## 便2-UI-b（計算できない時の文の直し）
+
+カード 便2-UI-b を受領。結果は **DONE**。
+
+直したのは `frontend/src/locales/ja.json` と `en.json` の `orders.sourcing.cannotCalculate` の値だけ（カード §2 の文）。commit: `8635624fdaff6a4fb46a10253b00f95160ea8812`。
+
+| 命令 | exit | 中身 |
+|---|---|---|
+| executor-preflight.sh | 1 | GitHub API と gh の2項目が FAIL（クラウドの想定どおり）。git の名前と origin/main は OK |
+| npm ci | 0 | 版の変更なし |
+| npm run check:error-text-next-action | 0 | 違反 204 件・例外 0 件（基準どおり） |
+| npm run check:all | 0 | 28件が exit 0（lint の warning 58 件、error 0 件） |
+| npx tsc --noEmit（1回目） | 2 | 自動で作る `src/api/generated/schema.d.ts`（git の対象外）が無く、型の error 27 行 |
+| npm run generate:api-types | 0 | 上のファイルを作った。git の差分は出ない |
+| npx tsc --noEmit（2回目） | 0 | |
+| npm run test:unit -- src/pages/orders | 0 | 3 ファイル、passed 50、failed 0、skipped 0 |
+
+`npm run generate:api-types` はカード §3 に無い準備の命令（`build` の前に自動で走る物と同じ）。
