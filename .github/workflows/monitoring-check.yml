@@ -72,6 +72,7 @@ jobs:
           python3 monitoring/recovery-check/tests/test_recovery_check.py -v
           python3 monitoring/scripts/tests/test_promtail_apply.py -v
           python3 monitoring/log-archive/test_count_suspects.py -v
+          python3 monitoring/scripts/tests/test_promtail_redact.py -v
 
       - name: Prometheus ルール構文と単体試験（promtool）
         if: steps.changes.outputs.relevant == 'true'
