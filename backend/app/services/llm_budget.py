@@ -53,6 +53,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 # 1 token あたりの USD コスト。1M = 1_000_000 で割って単価化。
+# AI-MODEL-PRICING-BEGIN（名前ごとの単価。どの AI を使うかは担当表が決める。tests/test_no_hardcoded_ai_model.py が印を見る）
 LLM_PRICING: dict[str, dict[str, Decimal]] = {
     "gemini-2.5-flash": {
         # $0.075 / 1M input tokens
@@ -85,8 +86,7 @@ LLM_PRICING: dict[str, dict[str, Decimal]] = {
         "output_per_token": Decimal("2.50") / Decimal("1000000"),
     },
 }
-
-DEFAULT_MODEL = "gemini-3.5-flash-lite"
+# AI-MODEL-PRICING-END
 
 
 # ---------------------------------------------------------------------------
@@ -131,7 +131,7 @@ def _month_start_utc(now: datetime | None = None) -> datetime:
 
 
 def calculate_cost(
-    input_tokens: int, output_tokens: int, model: str = DEFAULT_MODEL
+    input_tokens: int, output_tokens: int, *, model: str
 ) -> Decimal:
     """token 数から USD コストを算出。
 
@@ -531,7 +531,7 @@ async def record_cost(
     input_tokens: int,
     output_tokens: int,
     *,
-    model: str = DEFAULT_MODEL,
+    model: str,
 ) -> Decimal:
     """LLM 呼び出し後にコストを加算。返り値はこの呼び出しのコスト（USD）。
 
@@ -610,7 +610,6 @@ __all__ = [
     "USAGE_BILLED_TO",
     "BudgetStatus",
     "BudgetSnapshot",
-    "DEFAULT_MODEL",
     "LLM_PRICING",
     "USAGE_PURPOSES",
     "USAGE_SDKS",

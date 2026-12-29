@@ -15,13 +15,14 @@ import { PageLayout } from "../../components/PageLayout";
 import { DataTable, type DataTableColumn } from "../../components/DataTable";
 import { Badge } from "../../components/Badge";
 import { TextField } from "../../components/TextField";
-import { Select, SelectControl } from "../../components/Select";
+import { SelectControl } from "../../components/Select";
 import { Textarea } from "../../components/Textarea";
 import { Button } from "../../components/Button";
 import { DashboardIcons, SCHEDULE_SETTINGS_ICONS } from "../../constants/icons";
 import { ICON } from "../../constants/iconSizes";
 import "./SupplierExtractionRulesPage.css";
-import { LoadingBlock } from "../../components/loading";
+import { LoadingBlock, Spinner } from "../../components/loading";
+import { useApiQuery, useInvalidateApi } from "../../lib/query/apiQuery";
 import type { components } from "../../api/generated/schema";
 
 // ---------------------------------------------------------------------------
@@ -30,20 +31,7 @@ import type { components } from "../../api/generated/schema";
 
 type SupplierOverviewItem = components["schemas"]["SupplierExtractionOverviewItem"];
 
-interface SupplierExtractionDetail {
-  supplier_id: number;
-  extraction_price_format: string | null;
-  extraction_qty_format: string | null;
-  extraction_order_pattern: string | null;
-  extraction_default_unit: string | null;
-  extraction_state_format: string | null;
-  extraction_notes: string | null;
-  extraction_example_text: string | null;
-  extraction_ship_format: string | null;
-  extraction_layout_rules: string | null;
-  extraction_hard_cases: string | null;
-  latest_raw_text: string | null;
-}
+type SupplierExtractionDetail = components["schemas"]["SupplierExtractionRulesResponse"];
 
 interface KnowledgeRule {
   id: number;
@@ -75,7 +63,6 @@ interface SupplierSourceMessage {
 type RulesFormState = {
   extraction_price_format: string;
   extraction_qty_format: string;
-  extraction_order_pattern: string;
   extraction_default_unit: string;
   extraction_state_format: string;
   extraction_notes: string;
@@ -88,7 +75,6 @@ type RulesFormState = {
 const emptyForm: RulesFormState = {
   extraction_price_format: "",
   extraction_qty_format: "",
-  extraction_order_pattern: "",
   extraction_default_unit: "",
   extraction_state_format: "",
   extraction_notes: "",
@@ -102,7 +88,6 @@ function detailToForm(detail: SupplierExtractionDetail): RulesFormState {
   return {
     extraction_price_format: detail.extraction_price_format ?? "",
     extraction_qty_format: detail.extraction_qty_format ?? "",
-    extraction_order_pattern: detail.extraction_order_pattern ?? "",
     extraction_default_unit: detail.extraction_default_unit ?? "",
     extraction_state_format: detail.extraction_state_format ?? "",
     extraction_notes: detail.extraction_notes ?? "",
@@ -125,10 +110,6 @@ interface SupplierExtractionRulesPageProps {
 export default function SupplierExtractionRulesPage({ embedded = false }: SupplierExtractionRulesPageProps) {
   const { t } = useTranslation();
   const { isSuperAdmin, loading: authLoading } = useSuperAdmin();
-
-  const [suppliers, setSuppliers] = useState<SupplierOverviewItem[]>([]);
-  const [loadingList, setLoadingList] = useState(true);
-  const [listError, setListError] = useState("");
 
   const [selectedSupplier, setSelectedSupplier] = useState<{ supplier_id: number; name: string } | null>(null);
   const [detail, setDetail] = useState<SupplierExtractionDetail | null>(null);
@@ -164,28 +145,19 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
   // 一覧取得
   // ---------------------------------------------------------------------------
 
-  const fetchList = useCallback(async () => {
-    setLoadingList(true);
-    setListError("");
-    try {
-      const data = await api.get<SupplierOverviewItem[]>(
-        "/super-admin/suppliers/extraction-overview"
-      );
-      // unit_ng_count 降順ソート（問題先出し）
-      const sorted = [...data].sort((a, b) => b.unit_ng_count - a.unit_ng_count);
-      setSuppliers(sorted);
-    } catch {
-      setListError(t("common.errorLoading"));
-    } finally {
-      setLoadingList(false);
-    }
-  }, [t]);
-
-  useEffect(() => {
-    if (!authLoading && isSuperAdmin) {
-      void fetchList();
-    }
-  }, [authLoading, isSuperAdmin, fetchList]);
+  const listQuery = useApiQuery<SupplierOverviewItem[]>("/super-admin/suppliers/extraction-overview", {
+    enabled: !authLoading && isSuperAdmin,
+  });
+  // unit_ng_count 降順ソート（問題先出し）
+  const suppliers = useMemo(
+    () => [...(listQuery.data ?? [])].sort((a, b) => b.unit_ng_count - a.unit_ng_count),
+    [listQuery.data]
+  );
+  const invalidate = useInvalidateApi();
+  // 「設定済み／未設定」に効く書き込みの後に呼ぶ（ADR-1054）
+  const refreshList = useCallback(() => {
+    void invalidate(["super-admin", "suppliers", "extraction-overview"]);
+  }, [invalidate]);
 
   // ---------------------------------------------------------------------------
   // 詳細取得
@@ -252,11 +224,12 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
   const handleDeleteKnowledgeLink = useCallback(async (supplierId: number, linkId: number) => {
     try {
       await api.delete(`/super-admin/suppliers/${supplierId}/knowledge-links/${linkId}`);
+      refreshList();
       setKnowledgeLinks((prev) => prev.filter((l) => l.id !== linkId));
     } catch {
       // silent: UI stays the same
     }
-  }, []);
+  }, [refreshList]);
 
   const handleAddKnowledgeLink = useCallback(async (supplierId: number, category: string) => {
     const ruleId = parseInt(knowledgeSelectValue[category], 10);
@@ -266,13 +239,14 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
         `/super-admin/suppliers/${supplierId}/knowledge-links`,
         { knowledge_rule_id: ruleId }
       );
+      refreshList();
       setKnowledgeLinks((prev) => [...prev, newLink]);
       setKnowledgeSelectValue((prev) => ({ ...prev, [category]: "" }));
       setKnowledgeAddMode((prev) => ({ ...prev, [category]: "none" }));
     } catch {
       // silent
     }
-  }, [knowledgeSelectValue]);
+  }, [knowledgeSelectValue, refreshList]);
 
   const handleCreateAndLinkKnowledgeRule = useCallback(async (supplierId: number, category: string) => {
     const pattern = knowledgeNewPattern[category].trim();
@@ -293,6 +267,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
         `/super-admin/suppliers/${supplierId}/knowledge-links`,
         { knowledge_rule_id: newRule.id }
       );
+      refreshList();
       setKnowledgeLinks((prev) => [...prev, newLink]);
       setKnowledgeNewPattern((prev) => ({ ...prev, [category]: "" }));
       setKnowledgeNewNormalizedTo((prev) => ({ ...prev, [category]: "" }));
@@ -300,7 +275,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
     } catch {
       // silent
     }
-  }, [knowledgeNewPattern, knowledgeNewNormalizedTo]);
+  }, [knowledgeNewPattern, knowledgeNewNormalizedTo, refreshList]);
 
   const handleSelectSupplier = useCallback(
     (row: SupplierOverviewItem) => {
@@ -438,11 +413,12 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
         `/super-admin/suppliers/${selectedSupplier.supplier_id}/extraction-rules`,
         payload
       );
+      refreshList();
       setSavedMessage(true);
     } finally {
       setSaving(false);
     }
-  }, [selectedSupplier, form, formatTokens]);
+  }, [selectedSupplier, form, formatTokens, refreshList]);
 
   // ---------------------------------------------------------------------------
   // 権限ガード
@@ -515,6 +491,16 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
   ];
 
   // ---------------------------------------------------------------------------
+  // 欄の説明: 今の解析での働き（API の rule_usage）を先頭に足す
+  // ---------------------------------------------------------------------------
+
+  const usageHelper = (ruleKey: string, baseHelper?: string): string | undefined => {
+    const usage = detail?.rule_usage?.[ruleKey];
+    const parts = [usage ? t(`supplierExtractionRules.usage.${usage}`) : "", baseHelper ?? ""].filter(Boolean);
+    return parts.length > 0 ? parts.join(" ") : undefined;
+  };
+
+  // ---------------------------------------------------------------------------
   // 詳細ビューのコンテンツ
   // ---------------------------------------------------------------------------
 
@@ -585,6 +571,9 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
               <label style={{ display: "block", fontSize: "var(--font-sm)", fontWeight: 600, marginBottom: "var(--space-2)" }}>
                 {t("supplierExtractionRules.formatBuilder")}
               </label>
+              <div style={{ fontSize: "var(--font-xs)", color: "var(--text-secondary)", marginBottom: "var(--space-2)" }}>
+                {usageHelper("extraction_order_pattern")}
+              </div>
 
               {/* トークン行 */}
               <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)", alignItems: "center", marginBottom: "var(--space-2)" }}>
@@ -656,7 +645,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
                       {t(`supplierExtractionRules.${labelKey}`)}
                     </div>
                     <div style={{ fontSize: "var(--font-xs)", color: "var(--text-secondary)", marginBottom: "var(--space-2)" }}>
-                      {t(`supplierExtractionRules.${helperKey}`)}
+                      {usageHelper(category, t(`supplierExtractionRules.${helperKey}`))}
                     </div>
 
                     {/* リンク済みバッジ */}
@@ -779,6 +768,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
 
             <Textarea
               label={t("supplierExtractionRules.extractionInstruction")}
+              helperText={usageHelper("extraction_notes")}
               value={form.extraction_notes}
               onChange={(e) =>
                 setForm((prev) => ({ ...prev, extraction_notes: e.target.value }))
@@ -790,6 +780,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
 
             <Textarea
               label={t("supplierExtractionRules.exampleText")}
+              helperText={usageHelper("extraction_example_text")}
               value={form.extraction_example_text}
               onChange={(e) =>
                 setForm((prev) => ({ ...prev, extraction_example_text: e.target.value }))
@@ -801,7 +792,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
 
             <Textarea
               label={t("supplierExtractionRules.shipFormat")}
-              helperText={t("supplierExtractionRules.shipFormatHelper")}
+              helperText={usageHelper("extraction_ship_format", t("supplierExtractionRules.shipFormatHelper"))}
               value={form.extraction_ship_format}
               onChange={(e) =>
                 setForm((prev) => ({ ...prev, extraction_ship_format: e.target.value }))
@@ -812,7 +803,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
 
             <Textarea
               label={t("supplierExtractionRules.layoutRules")}
-              helperText={t("supplierExtractionRules.layoutRulesHelper")}
+              helperText={usageHelper("extraction_layout_rules", t("supplierExtractionRules.layoutRulesHelper"))}
               value={form.extraction_layout_rules}
               onChange={(e) =>
                 setForm((prev) => ({ ...prev, extraction_layout_rules: e.target.value }))
@@ -823,7 +814,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
 
             <Textarea
               label={t("supplierExtractionRules.hardCases")}
-              helperText={t("supplierExtractionRules.hardCasesHelper")}
+              helperText={usageHelper("extraction_hard_cases", t("supplierExtractionRules.hardCasesHelper"))}
               value={form.extraction_hard_cases}
               onChange={(e) =>
                 setForm((prev) => ({ ...prev, extraction_hard_cases: e.target.value }))
@@ -845,7 +836,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
               <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)", paddingTop: "var(--space-3)" }}>
                 <TextField
                   label={t("supplierExtractionRules.priceFormat")}
-                  helperText={t("supplierExtractionRules.priceFormatHelper")}
+                  helperText={usageHelper("extraction_price_format", t("supplierExtractionRules.priceFormatHelper"))}
                   value={form.extraction_price_format}
                   onChange={(e) =>
                     setForm((prev) => ({ ...prev, extraction_price_format: e.target.value }))
@@ -855,7 +846,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
 
                 <TextField
                   label={t("supplierExtractionRules.qtyFormat")}
-                  helperText={t("supplierExtractionRules.qtyFormatHelper")}
+                  helperText={usageHelper("extraction_qty_format", t("supplierExtractionRules.qtyFormatHelper"))}
                   value={form.extraction_qty_format}
                   onChange={(e) =>
                     setForm((prev) => ({ ...prev, extraction_qty_format: e.target.value }))
@@ -863,23 +854,9 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
                   fullWidth
                 />
 
-                <Select
-                  label={t("supplierExtractionRules.orderPattern")}
-                  value={form.extraction_order_pattern}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, extraction_order_pattern: e.target.value }))
-                  }
-                  options={[
-                    { value: "", label: t("supplierExtractionRules.orderUnset") },
-                    { value: "price_at_qty", label: t("supplierExtractionRules.orderPriceAtQty") },
-                    { value: "qty_at_price", label: t("supplierExtractionRules.orderQtyAtPrice") },
-                  ]}
-                  fullWidth
-                />
-
                 <TextField
                   label={t("supplierExtractionRules.defaultUnit")}
-                  helperText={t("supplierExtractionRules.defaultUnitHelper")}
+                  helperText={usageHelper("extraction_default_unit", t("supplierExtractionRules.defaultUnitHelper"))}
                   value={form.extraction_default_unit}
                   onChange={(e) =>
                     setForm((prev) => ({ ...prev, extraction_default_unit: e.target.value }))
@@ -889,7 +866,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
 
                 <TextField
                   label={t("supplierExtractionRules.stateFormat")}
-                  helperText={t("supplierExtractionRules.stateFormatHelper")}
+                  helperText={usageHelper("extraction_state_format", t("supplierExtractionRules.stateFormatHelper"))}
                   value={form.extraction_state_format}
                   onChange={(e) =>
                     setForm((prev) => ({ ...prev, extraction_state_format: e.target.value }))
@@ -925,8 +902,9 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
 
   const listContent = (
     <div>
-      {listError && <p>{listError}</p>}
-      {loadingList ? (
+      {listQuery.isFetching && !listQuery.isPending && <Spinner size="sm" />}
+      {listQuery.isError && <p>{t("common.errorLoading")}</p>}
+      {listQuery.isPending ? (
         <LoadingBlock />
       ) : (
         <DataTable

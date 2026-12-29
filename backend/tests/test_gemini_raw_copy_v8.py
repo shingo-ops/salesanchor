@@ -215,7 +215,7 @@ def client(monkeypatch):
 
 def _call(**over):
     kw = dict(
-        prompt_text="PROMPT", supplier_context=_CTX, knowledge_links=_LINKS,
+        model="synthetic-model", prompt_text="PROMPT", supplier_context=_CTX, knowledge_links=_LINKS,
         thinking_level="LOW", include_thoughts=True, use_schema=True, temperature=None,
     )
     kw.update(over)
@@ -265,7 +265,7 @@ def test_call_v8_prompt_contains_note_without_default_unit_and_numbered_input(cl
     assert contents.startswith("PROMPT")
     assert "デフォルト単位" not in contents
     assert "[L0001] a" in contents and "[L0002] b" in contents
-    assert client.models.generate_content.call_args.kwargs["model"] == gem._GEMINI_MODEL
+    assert client.models.generate_content.call_args.kwargs["model"] == "synthetic-model"
 
 
 def test_call_v8_api_failure_raises_runtime_error(client):

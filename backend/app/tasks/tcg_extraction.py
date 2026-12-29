@@ -28,6 +28,7 @@ from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
+from app.services.ai_assignment import read_line_extraction_model
 from app.services.gemini_extraction_svc import extract_message
 from app.services.line_analysis_v102_svc import (
     ENGINE_V102,
@@ -496,7 +497,8 @@ def _run_v102_extraction(session, extraction_job_id, recorder) -> dict:
 def _run_recorded_extraction(session, extraction_job_id, raw_text, reference, recorder, *, supplier_context=None, knowledge_links=None, supplier_id=None):
     if get_engine() == ENGINE_V102:
         return _run_v102_extraction(session, extraction_job_id, recorder)
-    result = extract_message(raw_text, work_reference=reference, recorder=recorder, supplier_context=supplier_context, knowledge_links=knowledge_links)
+    model = read_line_extraction_model(session)  # 旧エンジン。v102 は run_v102_extraction が読む
+    result = extract_message(raw_text, model=model, work_reference=reference, recorder=recorder, supplier_context=supplier_context, knowledge_links=knowledge_links)
     if result["status"] == "error":
         raise RecordError(result.get("error_code", "INVALID_RESPONSE"))
     digest = reference_digest(reference)

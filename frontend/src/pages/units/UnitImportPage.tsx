@@ -8,6 +8,7 @@ import { PageLayout } from "../../components/PageLayout";
 import { ContentToolbar } from "../../components/ContentToolbar";
 import { HeaderButton } from "../../components/HeaderButton";
 import { TextField } from "../../components/TextField";
+import { sharedWordConflictMessage, sharedWordText, type SharedWordConflict } from "./unitSharedWord";
 
 interface PreviewResponse {
   digest: string;
@@ -15,12 +16,15 @@ interface PreviewResponse {
   inserts: number;
   updates: number;
   errors: string[];
+  conflicts: SharedWordConflict[];
+  skipped_shared: number;
 }
 
 interface CommitResponse {
   inserted: number;
   updated: number;
   errors: string[];
+  skipped_shared: number;
 }
 
 function UnitImportPanel({ onDone }: { onDone: () => void }) {
@@ -54,14 +58,17 @@ function UnitImportPanel({ onDone }: { onDone: () => void }) {
   }
 
   async function doCommit() {
-    if (!file || !preview || lock.current || result || preview.errors.length > 0) return;
+    if (!file || !preview || lock.current || result || preview.errors.length > 0 || preview.conflicts.length > 0) return;
     lock.current = true; setBusy(true); setError("");
     const form = new FormData(); form.append("file", file); form.append("digest", preview.digest);
     try {
       setResult(await api.postForm<CommitResponse>("/units/import/commit", form));
       setPreview(null);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
+      const sharedWord = sharedWordConflictMessage(e, t);
+      if (sharedWord) {
+        setPreview(null); setFile(null); setError(sharedWord);
+      } else if (e instanceof ApiError && e.status === 409) {
         setPreview(null); setFile(null); setError(t("unitCsv.digestMismatch"));
       } else {
         setError(t("unitCsv.commitFail"));
@@ -74,19 +81,23 @@ function UnitImportPanel({ onDone }: { onDone: () => void }) {
       <section aria-label={t("unitCsv.commitSuccess")}>
         <p role="status">{t("unitCsv.commitSuccess")}</p>
         <p>{t("unitCsv.inserts")}: {result.inserted} / {t("unitCsv.updates")}: {result.updated}</p>
+        {result.skipped_shared > 0 && <p>{t("unitSharedWord.skippedShared", { count: result.skipped_shared })}</p>}
         <ContentToolbar right={<HeaderButton variant="primary" onClick={onDone}>{t("unitCsv.backToList")}</HeaderButton>} />
       </section>
     );
   }
 
   if (preview) {
-    const hasErrors = preview.errors.length > 0;
+    const errorCount = preview.errors.length + preview.conflicts.length;
+    const hasErrors = errorCount > 0;
     return (
       <section aria-label={t("unitCsv.preview")}>
-        <p>{t("unitCsv.total")}: {preview.total} / {t("unitCsv.inserts")}: {preview.inserts} / {t("unitCsv.updates")}: {preview.updates} / {t("unitCsv.errors")}: {preview.errors.length}</p>
+        <p>{t("unitCsv.total")}: {preview.total} / {t("unitCsv.inserts")}: {preview.inserts} / {t("unitCsv.updates")}: {preview.updates} / {t("unitCsv.errors")}: {errorCount}</p>
+        {preview.skipped_shared > 0 && <p>{t("unitSharedWord.skippedShared", { count: preview.skipped_shared })}</p>}
         {hasErrors ? (
           <div role="alert">
             {preview.errors.map((msg, i) => <p key={i}>{msg}</p>)}
+            {preview.conflicts.map((c) => <p key={c.line}>{sharedWordText(c, t)}</p>)}
           </div>
         ) : (
           <p>{t("unitCsv.noErrors")}</p>

@@ -34,9 +34,9 @@ from google.genai import errors as genai_errors
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.services.ai_assignment import read_line_extraction_model
 from app.services.extraction_judgement_svc import order_from_pattern
 from app.services.gemini_extraction_svc import (
-    _GEMINI_MODEL,
     _build_supplier_context_note,
     _load_db_raw_copy_prompt,
     _safe_error_message,
@@ -223,10 +223,10 @@ def _stop_reason(calls: int, totals: LedgerTotals, max_cost_usd: Decimal) -> str
 # ---------------------------------------------------------------------------
 
 
-def _call_v7(ctx) -> dict:
+def _call_v7(ctx, *, model: str) -> dict:
     """本番 v7 の既存関数をそのまま呼ぶ（変更しない）。"""
     raw = call_gemini_raw_copy(
-        ctx.raw_text, supplier_context=ctx.supplier_context, knowledge_links=ctx.knowledge_links
+        ctx.raw_text, model=model, supplier_context=ctx.supplier_context, knowledge_links=ctx.knowledge_links
     )
     return {**raw, "thought_summaries": [], "usage_raw": asdict(raw["usage_counts"])}
 
@@ -513,6 +513,7 @@ def run_ab(
         _print_dry_run(summary, config, ctx, v8_prompt, omit_supplier_fields, rules, rules_sha256)
         return summary
 
+    model = read_line_extraction_model(session)  # 1回だけ読み、呼び出しと使用記録に使う
     masters = (  # dry-run では読まない
         _load_v10_masters(session, product_first=(config == "v102")) if config in ("v10", "v101", "v102") else None
     )
@@ -549,7 +550,7 @@ def run_ab(
                 while True:  # Gemini 呼び出し（v7・v8 系の if/else 全体）だけをやり直す
                     try:
                         if config == "v7":
-                            result = _call_v7(ctx)
+                            result = _call_v7(ctx, model=model)
                         else:
                             schemas = {
                                 "v9": V9_RESPONSE_SCHEMA, "v10": V10_RESPONSE_SCHEMA,
@@ -557,7 +558,7 @@ def run_ab(
                             }
                             extra = {"response_schema": schemas[config]} if config in schemas else {}
                             result = call_gemini_raw_copy_v8(
-                                ctx.raw_text, prompt_text=v8_prompt,
+                                ctx.raw_text, model=model, prompt_text=v8_prompt,
                                 supplier_context=supplier_context,
                                 new_system_rules=_effective_new_system_rules(ctx, rules, omit_supplier_fields),
                                 knowledge_links=ctx.knowledge_links, thinking_level=thinking_level,
@@ -598,7 +599,7 @@ def run_ab(
             })
             try:
                 record_usage_event_sync(
-                    session, purpose=_LEDGER_PURPOSE, model=_GEMINI_MODEL, sdk=_LEDGER_SDK,
+                    session, purpose=_LEDGER_PURPOSE, model=model, sdk=_LEDGER_SDK,
                     counts=result["usage_counts"], source_ref=source_ref,
                 )
                 session.commit()

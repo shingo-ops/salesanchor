@@ -13,6 +13,8 @@ import pytest
 
 from app.services.gemini_extraction_svc import _safe_error_message, extract_message
 
+MODEL = "gemini-3.1-flash-lite"  # 担当表の line_extraction の値の代わり
+
 
 class TestSafeErrorMessage:
     """_safe_error_message のユニットテスト。"""
@@ -86,7 +88,7 @@ class TestExtractMessageErrorRedact:
             "app.services.gemini_extraction_svc.call_gemini_extraction",
             side_effect=fake_exc,
         ):
-            result = extract_message("テスト商品 1個 100円")
+            result = extract_message("テスト商品 1個 100円", model=MODEL)
 
         assert result["status"] == "error"
         assert result["error_message"] is not None
@@ -102,7 +104,7 @@ class TestExtractMessageErrorRedact:
             "app.services.gemini_extraction_svc.call_gemini_extraction",
             side_effect=fake_exc,
         ):
-            result = extract_message("テスト")
+            result = extract_message("テスト", model=MODEL)
 
         assert result["status"] == "error"
         assert result["error_message"] == "レート制限超過 (HTTP 429)"
@@ -118,7 +120,7 @@ class TestExtractMessageErrorRedact:
             "app.services.gemini_extraction_svc.call_gemini_extraction",
             return_value=fake_response,
         ):
-            result = extract_message("テスト商品 1個 100円")
+            result = extract_message("テスト商品 1個 100円", model=MODEL)
 
         assert result["status"] == "done"
         assert result["error_message"] is None

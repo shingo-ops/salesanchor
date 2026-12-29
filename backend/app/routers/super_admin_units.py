@@ -3,6 +3,7 @@
 
 API:
   GET    /api/v1/super-admin/units
+  GET    /api/v1/super-admin/units/shared-word-conflicts
   POST   /api/v1/super-admin/units
   PATCH  /api/v1/super-admin/units/{id}
   DELETE /api/v1/super-admin/units/{id}          (soft delete)
@@ -20,6 +21,7 @@ import hashlib
 import io
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
+from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -135,6 +137,40 @@ async def list_units(
         params,
     )
     return [UnitResponse(**dict(row)) for row in result.mappings().all()]
+
+
+class SharedWordConflictResponse(BaseModel):
+    """全社共通の単位と同じ語になっている会社独自の単位（1行）。"""
+
+    tenant_id: int = Field(description="会社の番号")
+    tenant_name: str = Field(description="会社名")
+    unit_id: int = Field(description="会社独自の単位の番号")
+    code: str = Field(description="会社独自の単位のコード")
+    canonical: str = Field(description="会社独自の単位の名前")
+    word: str = Field(description="重なっている語")
+    shared_unit: str = Field(description="同じ語の全社共通の単位の表示名")
+
+
+@router.get(
+    "/super-admin/units/shared-word-conflicts",
+    response_model=list[SharedWordConflictResponse],
+    dependencies=[Depends(require_super_admin)],
+)
+async def list_shared_word_conflicts(db: AsyncSession = Depends(get_db)):
+    """有効な会社独自の単位のうち、全社共通の単位と同じ語のもの（読むだけ）。"""
+    result = await db.execute(
+        text(
+            "SELECT u.tenant_id, t.tenant_name, u.id AS unit_id, u.code, u.canonical, "
+            "m.word, m.shared_unit "
+            "FROM public.units u "
+            "JOIN public.tenants t ON t.id = u.tenant_id "
+            "CROSS JOIN LATERAL public.unit_shared_word_match("
+            "ARRAY[u.canonical::text, u.code::text]) AS m "
+            "WHERE u.is_active "
+            "ORDER BY u.tenant_id, u.id"
+        )
+    )
+    return [SharedWordConflictResponse(**dict(row)) for row in result.mappings().all()]
 
 
 @router.post(

@@ -6,6 +6,9 @@ import pytest
 
 from app.services import tcg_work_comparison_svc as comparison
 
+MODEL = "gemini-3.1-flash-lite"  # 担当表の line_extraction の値の代わり
+
+
 ONE = 1
 OTHER = 2
 ITEM = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -220,11 +223,11 @@ def test_client_fixture_detects_unretained_client(lifetime_client):
 def test_work_model_keeps_client_alive_until_text_read(lifetime_client, value):
     settings, states, _ = lifetime_client
     settings["text"] = value
-    assert comparison.call_work_model("synthetic prompt") == (value or "")
+    assert comparison.call_work_model("synthetic prompt", model=MODEL) == (value or "")
     assert len(states) == 1
     state = states[0]
     assert state["closed"] and state["events"] == ["generate", "text", "close"]
-    assert state["arguments"]["model"] == comparison.gemini._GEMINI_MODEL
+    assert state["arguments"]["model"] == MODEL
     assert state["arguments"]["contents"] == "synthetic prompt"
     assert state["arguments"]["config"].temperature == 0
 
@@ -234,7 +237,7 @@ def test_work_model_closes_client_and_propagates_errors(lifetime_client, stage):
     settings, states, _ = lifetime_client
     settings["fail_at"] = stage
     with pytest.raises(ValueError, match="synthetic failure"):
-        comparison.call_work_model("synthetic prompt")
+        comparison.call_work_model("synthetic prompt", model=MODEL)
     assert len(states) == 1 and states[0]["closed"]
     expected = ["generate", "close"] if stage == "generate" else ["generate", "text", "close"]
     assert states[0]["events"] == expected

@@ -6581,10 +6581,6 @@
     "priceFormatHelper": "e.g., @{price}円, ¥{price}, {price}×",
     "qtyFormat": "Quantity Format",
     "qtyFormatHelper": "e.g., 在庫数：{qty}, {qty}@, ×{qty}",
-    "orderPattern": "Price/Quantity Order",
-    "orderPriceAtQty": "Price@Quantity",
-    "orderQtyAtPrice": "Quantity@Price",
-    "orderUnset": "Not Set",
     "defaultUnit": "Default Unit",
     "defaultUnitHelper": "Default unit for suppliers who don't write units (e.g., BOX)",
     "stateFormat": "State Format",
@@ -6637,10 +6633,15 @@
     "noRulesLinked": "Not configured",
     "shipFormat": "Ship timing format",
     "shipFormatHelper": "How ship timing is written for pre-order items (e.g. N days before release)",
-    "layoutRules": "Layout rules (new pipeline only)",
-    "layoutRulesHelper": "Describe how each instruction step applies to this supplier. Not used by the current production extraction.",
-    "hardCases": "Hard cases (new pipeline only)",
-    "hardCasesHelper": "Original text and expected output for cases that were actually misread. Not used by the current production extraction."
+    "layoutRules": "Layout rules",
+    "layoutRulesHelper": "Describe how each instruction step applies to this supplier.",
+    "hardCases": "Hard cases",
+    "hardCasesHelper": "Original text and expected output for cases that were actually misread.",
+    "usage": {
+      "prompt": "Used as instructions for the AI in the current analysis.",
+      "check": "Not sent to the AI. Used to check that the extracted price and quantity match the original text. Works only when both price and quantity are included.",
+      "unused": "Not used in the current analysis."
+    }
   },
   "needsReview": {
     "title": "Needs Review",
@@ -7140,5 +7141,16 @@
       "bundle_size": "Set count: {{before}} when chosen → {{after}} now",
       "condition": "State: {{before}} when chosen → {{after}} now"
     }
+  },
+  "unitSharedWord": {
+    "conflict": "\"{{word}}\" is the same word as the shared unit \"{{shared}}\", so it cannot be registered. Use the shared unit, or contact the operator if you need a new one.",
+    "conflictLine": "Line {{line}}: \"{{word}}\" is the same word as the shared unit \"{{shared}}\", so it cannot be registered. Use the shared unit, or contact the operator if you need a new one.",
+    "adminTitle": "Some company units use the same word as a shared unit",
+    "adminBody": "Counts get split in analysis. Ask the company to move to the shared unit.",
+    "colTenant": "Company",
+    "colCode": "Code",
+    "colName": "Name",
+    "colShared": "Shared unit with the same word",
+    "skippedShared": "{{count}} shared unit rows will be skipped."
   }
 }

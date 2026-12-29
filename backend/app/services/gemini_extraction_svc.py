@@ -2,7 +2,7 @@
 MIG-04 Stage 2: Gemini 抽出サービス。
 
 RawExtractionV2.js (GAS) の RAW_EXTRACTION_V2_PROMPT_TEXT を Python に移植し、
-Gemini（モデルは _GEMINI_MODEL を参照）で LINE メッセージから商品明細を抽出する。
+Gemini（モデルは呼び手が担当表から読んで渡す）で LINE メッセージから商品明細を抽出する。
 
 設計:
   - google-genai SDK (新) を使用
@@ -12,7 +12,7 @@ Gemini（モデルは _GEMINI_MODEL を参照）で LINE メッセージから�
 
 既存APIとの互換:
   - プロンプト連結: PROMPT_TEXT + '\\n\\n原文:\\n' + input（v3では作品マスタ参照を追加）
-  - モデル: _GEMINI_MODEL / temperature=0
+  - モデル: 引数 model（担当表 public.ai_job_assignments の line_extraction） / temperature=0
 """
 from __future__ import annotations
 
@@ -254,9 +254,6 @@ def _get_genai_client():
 # コア: Gemini API 呼び出し
 # ---------------------------------------------------------------------------
 
-_GEMINI_MODEL = "gemini-3.1-flash-lite"
-
-
 def _build_supplier_context_note(supplier_context: dict, knowledge_links: list[dict] | None = None) -> str:
     """仕入元抽出ルール辞書をプロンプト注入用テキストに変換する。
 
@@ -338,6 +335,7 @@ def _build_supplier_context_note(supplier_context: dict, knowledge_links: list[d
 
 def call_gemini_extraction(
     raw_text: str, works: list[dict] | None = None, *,
+    model: str,
     work_reference: dict | None = None,
     recorder=None,
     supplier_context: dict | None = None,
@@ -346,7 +344,7 @@ def call_gemini_extraction(
     """
     Gemini API を呼び出し、抽出結果テキスト（パイプ区切り表）を返す。
 
-    モデル: _GEMINI_MODEL
+    モデル: 引数 model
     temperature: 0
     プロンプト連結: PROMPT_TEXT + '\\n\\n原文:\\n' + prompt_input（v3では作品マスタ参照を追加）
     同期 SDK (models.generate_content) を使用。
@@ -388,14 +386,14 @@ def call_gemini_extraction(
         full_prompt = (f"{db_work_id_prompt}{supplier_section}\n商品・作品マスタ（参照値）:"
                        f"{reference_json(work_reference)}\n\n原文:\n{prompt_input}")
 
-    payload: dict[str, Any] = {"model": _GEMINI_MODEL, "contents": full_prompt, "config": {"temperature": 0}}
+    payload: dict[str, Any] = {"model": model, "contents": full_prompt, "config": {"temperature": 0}}
     if recorder is not None:
         recorder.before_send(payload)
     client = _get_genai_client()
 
     logger.info(
         "[gemini_extraction] calling Gemini API, model=%s text_len=%d",
-        _GEMINI_MODEL,
+        model,
         len(raw_text),
     )
 
@@ -442,6 +440,7 @@ def call_gemini_extraction(
 
 def call_gemini_raw_copy(
     raw_text: str, *,
+    model: str,
     supplier_context: dict | None = None,
     knowledge_links: list[dict] | None = None,
 ) -> dict:
@@ -481,12 +480,12 @@ def call_gemini_raw_copy(
 
     full_prompt = f"{db_prompt}{supplier_section}\n原文:\n{prompt_input}"
 
-    payload: dict[str, Any] = {"model": _GEMINI_MODEL, "contents": full_prompt, "config": {"temperature": 0}}
+    payload: dict[str, Any] = {"model": model, "contents": full_prompt, "config": {"temperature": 0}}
     client = _get_genai_client()
 
     logger.info(
         "[gemini_extraction] calling Gemini raw_copy API, model=%s text_len=%d",
-        _GEMINI_MODEL,
+        model,
         len(raw_text),
     )
 
@@ -783,6 +782,7 @@ def parse_raw_copy_response(response_text: str, raw_text: str) -> tuple[list[dic
 
 def extract_message(
     raw_text: str, works: list[dict] | None = None, *,
+    model: str,
     work_reference: dict | None = None,
     recorder=None,
     supplier_context: dict | None = None,
@@ -793,6 +793,7 @@ def extract_message(
 
     Args:
         raw_text: 抽出対象の原文テキスト
+        model: 使う AI の名前（呼び手が担当表から読んで渡す）
         works: 作品リスト（オプション）
         work_reference: 作品参照（オプション、指定時 v5 形式を使用）
         recorder: AttemptRecorder（オプション）
@@ -817,7 +818,9 @@ def extract_message(
     response_text = ""
     error_code = "API_ERROR"
     try:
-        kwargs = {"recorder": recorder} if recorder is not None else {}
+        kwargs: dict[str, Any] = {"model": model}
+        if recorder is not None:
+            kwargs["recorder"] = recorder
         if supplier_context:
             kwargs["supplier_context"] = supplier_context
         if knowledge_links:
