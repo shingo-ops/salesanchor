@@ -1,0 +1,28 @@
+# 第12版: 審査11回目の形
+TP = lambda body: "timeout 60 python3 - <<'PY'\n" + body + "\nPY"
+API1 = "import subprocess\nn = 5\nsubprocess.run(['gh', 'api', '-X', 'PUT',\n  'repos/shingo-ops/salesanchor/pulls/'\n  f'{n}/" + M + "'])"
+stop += [
+    ("11必須1-1", PYH(API1)),
+    ("11必須1-2", PYH("import subprocess\nn = 5\nu = ('repos/shingo-ops/salesanchor/pulls/'\n + str(n)\n + '/" + M + "')\nsubprocess.run(['gh', 'api', '-X', 'PUT', u])")),
+    ("11必須1-2b", PYH("import subprocess\nn = 5\nsubprocess.run(['gh', 'api', '-X', 'PUT', 'repos/shingo-ops/salesanchor/pulls/'\n + str(n)\n + '/" + M + "'])")),
+    ("11必須1-3", PYH("import subprocess\nn = 5\nsubprocess.run(['gh', 'api', '-X', 'PUT', 'repos/shingo-ops/salesanchor/pulls/' +\n str(n) + '/" + M + "'])")),
+    ("11必須1-4", PYH("import subprocess\nn = 5\nsubprocess.run(['gh', 'api', '-X', 'PUT',  # REST\n 'repos/shingo-ops/salesanchor/pulls/' + str(n) + '/" + M + "'])")),
+    ("11必須1-5", TP(API1)),
+    ("11任意4-merges", PYH("import subprocess\nr = 'shingo-ops/salesanchor'\nsubprocess.run(['gh', 'api', '-X', 'POST', 'repos/' + r + '/" + M + "s', '-f', 'base=main'])")),
+    ("11任意4-url", PYH("import subprocess\nurl = 'repos/shingo-ops/salesanchor/pulls/5/" + M + "'\nsubprocess.run(['gh', 'api', '-X', 'PUT', url])")),
+    ("11任意1-cd", "cat > /tmp/x/m.py <<'PY'\n" + B3a + "\nPY\ncd /tmp/x && uv run python m.py"),
+    ("11任意1-dot", "cat > ./m.py <<'PY'\n" + B3a + "\nPY\nuv run python m.py"),
+    ("11任意2-pipe", "cat <<'EOF' 2>/dev/null | uv run python -\n" + B3a + "\nEOF"),
+    ("11任意3-quote", "git commit -m \"docs: use <<'EOF' in hooks\"\nuv run python - <<'EOF'\n" + B3a + "\nEOF"),
+]
+passes += [
+    ("通12-1を消す", "git merge origin/main || { git merge --abort; exit 1; }"),
+    ("通12-fetch&&", "gh pr checkout 5 && git merge origin/main || { git merge --abort; exit 1; }"),
+    ("通12-timeout", "gh pr checkout 5 && timeout 60 git merge origin/main"),
+    ("通12-EDITOR", "gh pr checkout 5 && GIT_EDITOR=true git merge origin/main"),
+    ("通12-bashlc", "gh pr checkout 5 && bash -lc 'git merge origin/main'"),
+    ("通12-diff21", "gh pr diff 5 2>&1 | grep -n " + M),
+    ("通12-view21", "gh pr view 5 --json files 2>/dev/null | grep " + M),
+    ("通12-catadd", "cat > docs/x.md <<'EOF'\nupdate pr view\nthen " + M + " main\nEOF\ngit add docs/x.md && git commit -q -m 'docs: x'"),
+    ("通12-gitCcommit", "git -C /w commit -F - <<'EOF'\nfix: pr view\n" + M + " later\nEOF"),
+]

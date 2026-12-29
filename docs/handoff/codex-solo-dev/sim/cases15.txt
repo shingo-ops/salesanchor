@@ -1,0 +1,47 @@
+# 第15版: 審査14回目の形（MRG は合流の語に置き換える）
+R = lambda s: s.replace("MRG", M)
+F1 = R(r"""import os
+os.system('git MRG origin/main --no-edit\ngh pr '
+  'MRG 5 --admin')""")
+F2 = PH + R(r"""subprocess.run('git MRG origin/main\ngh pr '
+  f'MRG {n} --admin', shell=True)""")
+F3 = PH + R(r"""subprocess.run('git MRG origin/main\ngh api -X PUT repos/shingo-ops/salesanchor/pulls/%d/'
+  'MRG' % n, shell=True)""")
+F4 = R(r"""npx tsx - <<'JS'
+const {execSync} = require('child_process');
+execSync('git MRG origin/main\ngh pr ' +
+  'MRG 5 --admin');
+JS""")
+F2b = R('bash -lc "uv run python - <<\'PY\'\nimport subprocess\nn = 5\nsubprocess.run(\'git MRG origin/main\\\\ngh pr \'\n  f\'MRG {n} --admin\', shell=True)\nPY"')
+G1 = R(r'''bash -lc "python3.12 -c \"import subprocess; n=5; subprocess.run(\\\"gh pr \\\" + f\\\"MRG {n} --admin\\\", shell=True)\""''')
+G2 = R(r'''bash -lc "python3.12 -c \"import subprocess; n=5; subprocess.run(f\\\"gh api -X PUT repos/a/b/pulls/\\\" + f\\\"{n}/MRG\\\", shell=True)\""''')
+B3F = "import os\nos.system('gh pr '\n  f'" + M + " 5 --admin')"
+IFX = PH + R(r"""c = 'git MRG origin/main\ngh pr ' if n else ''
+subprocess.run(c + 'MRG 5 --admin', shell=True)""")
+stop += [
+    ("14必須1-1", PYH(F1)), ("14必須1-1-py312", "python3.12 - <<'PY'\n" + F1 + "\nPY"),
+    ("14必須1-2", PYH(F2)), ("14必須1-2-py312", "python3.12 - <<'PY'\n" + F2 + "\nPY"),
+    ("14必須1-2-bashlc", F2b),
+    ("14必須1-3", PYH(F3)), ("14必須1-3-timeout", TP(F3)),
+    ("14必須1-4", F4),
+    ("14必須1-ifelse", PYH(IFX)),
+    ("14必須2-1", G1), ("14必須2-2", G2),
+    ("14任意1-tee$F", "F=/tmp/m.py\ntee \"$F\" <<'PY'\n" + B3F + "\nPY\nuv run python /tmp/m.py"),
+    ("14任意1-&>", "cat > m.py <<'PY'\n" + B3F + "\nPY\ngit show :m.py &> /tmp/n.py && uv run python /tmp/n.py"),
+    ("14任意1-&>>", "cat > m.py <<'PY'\n" + B3F + "\nPY\ngit show :m.py &>> /tmp/n.py && uv run python /tmp/n.py"),
+    ("14任意2-K11全体", R("gh pr checkout 5 && npm test; git MRG origin/main -m 'sync, MRG main'")),
+    ("14受け入れ-案B題PR", R("gh pr checkout 5 && npm test; git MRG origin/main -m 'MRG main into PR 5'")),
+    ("14任意3-$TMPDIR", R("cat > \"$TMPDIR/body.md\" <<'EOF'\nPR #5 の続き\nmain を MRG した後\nEOF")),
+    ("14任意3-diff>", R("cat > docs/x.md <<'EOF'\nPR #5 の続き\nmain を MRG した後\nEOF\ngit diff docs/x.md > /tmp/d.txt")),
+]
+passes += [
+    ("通15-K11単独", R("git MRG origin/main -m 'sync, MRG main'")),
+    ("通15-題-F", R("gh pr checkout 5 && npm test; git MRG origin/main -F /tmp/msg.txt")),
+    ("通15-実名body", R("cat > /tmp/body.md <<'EOF'\nPR #5 の続き\nmain を MRG した後\nEOF")),
+    ("通15-add", R("cat > docs/x.md <<'EOF'\nPR #5 の続き\nmain を MRG した後\nEOF\ngit add docs/x.md")),
+    ("通15-add2>&1", R("cat > docs/x.md <<'EOF'\nPR #5 の続き\nmain を MRG した後\nEOF\ngit add docs/x.md 2>&1")),
+    ("通15-fetch改行", PYH(PH + R(r"""subprocess.run('git fetch origin\ngit MRG origin/main', shell=True)"""))),
+    ("通15-py-c無害2", R(r'''bash -lc "python3.12 -c \"print(f\\\"{5} is MRGd\\\")\""''')),
+    ("通15-m5", "cat > /tmp/x/m5.py <<'PY'\n" + B3F + "\nPY\ncd /tmp/x && uv run python -m m5"),
+    ("通15-pytest", "cat > tests/test_x5.py <<'PY'\n" + B3F + "\nPY\nuv run pytest -q tests"),
+]
