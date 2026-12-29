@@ -9,6 +9,8 @@
 
 - `frontend/src/pages/super-admin/SupplierExtractionRulesPage.tsx`
 - `frontend/src/pages/super-admin/SupplierExtractionRulesPage.test.tsx`
+- `frontend/src/pages/super-admin/components/useSupplierKnowledgeRules.ts`（新規）
+- `frontend/src/pages/super-admin/components/SupplierKnowledgeRulesSection.tsx`（新規）
 - `frontend/src/locales/ja.json`・`frontend/src/locales/en.json`
 - `docs/handoff/supplier-rules-save-error/result.md`（新規）
 
@@ -32,7 +34,21 @@
 
 ### 2. 画面
 
-部品の外に型、部品の中に state と ref を足す。
+画面のファイルは1000行以下にする（検査がある）。そのため、ルールの節を2つの新しいファイルに分ける。例外は足さない。
+
+| 置き場 | 入れる物 |
+|---|---|
+| 画面 `SupplierExtractionRulesPage.tsx` | `writeErrors`・`openSupplierRef`・`clearWriteError`・`writeErrorText`・`reportWriteError`・`handleSave`・`save` と `left` の表示 |
+| `useSupplierKnowledgeRules.ts` | 型（`KnowledgeRule`・`KnowledgeLink`・`SelectedSupplier`・`WriteErrorPlace`・`KnowledgeCategory`）、ルールの state 全部と `knowledgeBusy`、読み込み2つ、読み直し2つ、`linkRule`、書き込み3つ |
+| `SupplierKnowledgeRulesSection.tsx` | 「Knowledge ルール セクション」の `<div>` 全体（見た目と文の表示） |
+
+- フックは画面の中で呼ぶ。引数は `openSupplierRef`・`refreshList`・`clearWriteError`・`writeErrorText`・`reportWriteError`。返す物に `openKnowledge(supplierId)` と `resetKnowledge()` を入れる。
+- `openKnowledge` は、今 `handleSelectSupplier` がしているルールの初期化2つと読み込み2つを同じ順で行う。`resetKnowledge` は、今 `handleBack` がしているルールの初期化2つを行う。
+- 節の部品の引数は、フックの返す物・`supplier`・`usageHelper`・`writeErrors`・`clearWriteError`。
+- 今ある行は、そのまま移す（名前・style・`t()` のキー・読み込みの順を変えない）。使わなくなった import は画面から消す。
+- 新しい2ファイルの import の道すじは1段深くなる（`../../../lib/api` など）。
+
+足す型・state・ref（置き場は上の表）。
 
 ```tsx
 type SelectedSupplier = { supplier_id: number; name: string };
@@ -106,12 +122,15 @@ const reloadKnowledgeRules = async (category): Promise<KnowledgeRule[] | null>  
 - `npx vitest run --config vitest.unit.config.ts --project unit src/pages/super-admin/SupplierExtractionRulesPage.test.tsx src/pages/super-admin/AnalysisRulesPage.test.tsx`
 - `npm run check:all`
 - `npm run prebuild` の後に `npx tsc -b`
-- `npx eslint src/pages/super-admin/SupplierExtractionRulesPage.tsx src/pages/super-admin/SupplierExtractionRulesPage.test.tsx`
+- `npx eslint src/pages/super-admin/SupplierExtractionRulesPage.tsx src/pages/super-admin/SupplierExtractionRulesPage.test.tsx src/pages/super-admin/components/useSupplierKnowledgeRules.ts src/pages/super-admin/components/SupplierKnowledgeRulesSection.tsx`
+- `wc -l src/pages/super-admin/SupplierExtractionRulesPage.tsx` が1000以下
 - `git diff --stat origin/main` に、上のファイルと `docs/handoff/supplier-rules-save-error/`・台帳のほかが無い
+
+E9 は commit の後に行い、終わったら `git checkout -- <画面のファイル>` で戻して `git status` が空なことを見る。
 
 ## 終わったら
 
-commit して同じ枝に push する。PR は作らない。結果（E1〜E9 と K10 の○×、流した命令の終わりの行）を `docs/handoff/supplier-rules-save-error/result.md` に書いて一緒に push する。commit の文の末尾は `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`。
+commit して同じ枝に push する。PR は作らない。結果（E1〜E9 と K10・K11 の○×、流した命令の終わりの行）を `docs/handoff/supplier-rules-save-error/result.md` に書いて一緒に push する。commit の文の末尾は `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`。
 
 ## 停止する時
 
