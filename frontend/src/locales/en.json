@@ -6631,6 +6631,17 @@
     "newRuleNormalizedTo": "Maps To",
     "ruleLinked": "Linked",
     "noRulesLinked": "Not configured",
+    "writeError": {
+      "saveRefused": "Could not save. Your input is still on the screen. Please press \"Save\" again. If this continues, please contact support.",
+      "saveUnconfirmed": "Could not confirm that your changes were saved. Your input is still on the screen. Please check your connection and press \"Save\" again.",
+      "addRefused": "Could not add the rule. Please press \"Add\" again. If this continues, please contact support.",
+      "addUnconfirmed": "Could not confirm that the rule was added. Please check your connection and press \"Add\" again.",
+      "deleteRefused": "Could not remove the rule. Please press the × next to the rule again. If this continues, please contact support.",
+      "deleteUnconfirmed": "Could not confirm that the rule was removed. Please check your connection and press the × next to the rule again.",
+      "createRefused": "Could not create the rule. Please press \"Create New\" again. If this continues, please contact support.",
+      "createUnconfirmed": "Could not confirm that the rule was created. Please check your connection and press \"Create New\" again.",
+      "left": "Could not confirm that the changes to \"{{name}}\" were saved. Please open this supplier again and check the settings."
+    },
     "shipFormat": "Ship timing format",
     "shipFormatHelper": "How ship timing is written for pre-order items (e.g. N days before release)",
     "layoutRules": "Layout rules",

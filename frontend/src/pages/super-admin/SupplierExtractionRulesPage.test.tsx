@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { api } from "../../lib/api";
+import { api, ApiError } from "../../lib/api";
+import { apiErrorReasonMessage } from "../../lib/apiErrorReason";
 import { useSuperAdmin } from "../../hooks/useSuperAdmin";
 import i18n from "../../i18n";
 import { queryClient } from "../../lib/query/apiQuery";
@@ -257,4 +258,247 @@ it("shows the error and keeps the list when the refetch fails (K6)", async () =>
   const errorText = i18n.t("common.errorLoading");
   expect(await screen.findByText(errorText)).toBeTruthy();
   expect(screen.getByText("supplier-b")).toBeTruthy();
+});
+
+// ---------------------------------------------------------------------------
+// 書き込みの失敗の知らせ（値はすべて架空）
+// ---------------------------------------------------------------------------
+
+const RULE_2 = { ...RULE, id: 6, pattern: "fx-rule-2" };
+const RAW = /raw-server-text|Failed to fetch|aborted/;
+
+const refusedError = (status: number) => new ApiError("raw-server-text", status, "raw-server-text");
+const networkError = () => new TypeError("Failed to fetch");
+
+const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
+const buttons = (name: string) => screen.getAllByRole("button", { name }) as HTMLButtonElement[];
+const deleteName = () => i18n.t("common.delete");
+const blockBox = () => screen.getByText(text("knowledgeBlockDelimiters")).parentElement as HTMLElement;
+const leftText = () => i18n.t("supplierExtractionRules.writeError.left", { name: "supplier-b" });
+
+function held() {
+  let resolve!: (value?: unknown) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<unknown>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+// 付いているルールとルール一覧の返事を、呼ぶたびに決められるサーバー
+function ruleServer({ links = () => [], rules = () => [] }: { links?: () => unknown[]; rules?: () => unknown[] }) {
+  vi.mocked(api.get).mockImplementation(async (path: string) => {
+    if (path.endsWith("/extraction-overview")) return SUPPLIERS;
+    if (path.endsWith("/extraction-rules")) return { supplier_id: 2, rule_usage: {} };
+    if (path.endsWith("/source-messages")) return { messages: [], total: 0 };
+    if (path.endsWith("/knowledge-links")) return links();
+    if (path.endsWith("?category=block_delimiter")) return rules();
+    return [];
+  });
+}
+
+// 1回目は first、2回目からは next
+function changing(first: unknown[], next: () => unknown[]) {
+  let calls = 0;
+  return () => {
+    calls += 1;
+    return calls === 1 ? first : next();
+  };
+}
+
+const readFailure = (): unknown[] => {
+  throw networkError();
+};
+
+async function chooseRule(ruleId: number) {
+  const open = () => buttons(`+ ${text("addRule")}`)[0];
+  await waitFor(() => expect(open().disabled).toBe(false));
+  fireEvent.click(open());
+  const select = within(blockBox()).getByRole("combobox") as HTMLSelectElement;
+  fireEvent.change(select, { target: { value: String(ruleId) } });
+}
+
+function typeNewRule() {
+  fireEvent.click(buttons(`+ ${text("createNewRule")}`)[0]);
+  fireEvent.change(screen.getByLabelText(text("newRulePattern")), { target: { value: "fx-rule" } });
+  fireEvent.click(button(text("createNewRule")));
+}
+
+it.each([
+  ["409", () => refusedError(409), "saveRefused"],
+  ["500", () => refusedError(500), "saveUnconfirmed"],
+  ["network", networkError, "saveUnconfirmed"],
+  ["abort", () => new DOMException("aborted", "AbortError"), "saveUnconfirmed"],
+])("shows what to do when saving fails and keeps the input: %s (E1)", async (_name, error, key) => {
+  ruleServer({});
+  vi.mocked(api.patch).mockRejectedValue(error());
+  await openSupplierB();
+  const notes = screen.getByLabelText(text("extractionInstruction")) as HTMLTextAreaElement;
+  fireEvent.change(notes, { target: { value: "fx-note" } });
+  clickSave();
+  expect((await screen.findByRole("alert")).textContent).toBe(text(`writeError.${key}`));
+  expect(notes.value).toBe("fx-note");
+  expect(screen.queryByText(text("saved"))).toBeNull();
+  expect(screen.queryByText(RAW)).toBeNull();
+});
+
+it("shows the reason message when the server gives a known reason (E1)", async () => {
+  ruleServer({});
+  vi.mocked(api.patch).mockRejectedValue(new ApiError("raw-server-text", 404, "not_found:supplier_master"));
+  await openSupplierB();
+  clickSave();
+  const reason = apiErrorReasonMessage("not_found:supplier_master") as string;
+  expect((await screen.findByRole("alert")).textContent).toBe(reason);
+  expect(screen.queryByText(RAW)).toBeNull();
+});
+
+it("clears the message when saving again succeeds (E2)", async () => {
+  ruleServer({});
+  vi.mocked(api.patch).mockRejectedValueOnce(refusedError(500)).mockResolvedValue({});
+  await openSupplierB();
+  clickSave();
+  await screen.findByRole("alert");
+  clickSave();
+  await screen.findByText(text("saved"));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it.each([
+  ["reread ok", false, "addRefused"],
+  ["reread fails", true, "addUnconfirmed"],
+])("shows the add failure in its box and keeps linked rules: %s (E3)", async (_name, fails, key) => {
+  ruleServer({
+    links: changing([LINK], fails ? readFailure : () => [LINK]),
+    rules: () => [RULE, RULE_2],
+  });
+  vi.mocked(api.post).mockRejectedValue(networkError());
+  await openSupplierB();
+  await chooseRule(RULE_2.id);
+  fireEvent.click(button(text("addRule")));
+  expect((await within(blockBox()).findByRole("alert")).textContent).toBe(text(`writeError.${key}`));
+  expect(within(blockBox()).getByRole("button", { name: deleteName() })).toBeTruthy();
+  expect(screen.queryByText(RAW)).toBeNull();
+});
+
+it.each([
+  ["reread ok", false, "deleteRefused"],
+  ["reread fails", true, "deleteUnconfirmed"],
+])("shows the remove failure in its box and keeps linked rules: %s (E3)", async (_name, fails, key) => {
+  ruleServer({ links: changing([LINK], fails ? readFailure : () => [LINK]) });
+  vi.mocked(api.delete).mockRejectedValue(networkError());
+  await openSupplierB();
+  fireEvent.click(await screen.findByRole("button", { name: deleteName() }));
+  expect((await within(blockBox()).findByRole("alert")).textContent).toBe(text(`writeError.${key}`));
+  expect(within(blockBox()).getByText("fx-rule")).toBeTruthy();
+  expect(screen.queryByText(RAW)).toBeNull();
+});
+
+it("shows no message when the add failed but the rule is linked (E4)", async () => {
+  ruleServer({ links: changing([], () => [LINK]), rules: () => [RULE] });
+  vi.mocked(api.post).mockRejectedValue(networkError());
+  await openSupplierB();
+  await chooseRule(RULE.id);
+  fireEvent.click(button(text("addRule")));
+  await screen.findByRole("button", { name: deleteName() });
+  await settle();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("shows no message when the remove failed but the rule is gone (E4)", async () => {
+  ruleServer({ links: changing([LINK], () => []) });
+  vi.mocked(api.delete).mockRejectedValue(networkError());
+  await openSupplierB();
+  fireEvent.click(await screen.findByRole("button", { name: deleteName() }));
+  await waitFor(() => expect(screen.queryByText("fx-rule")).toBeNull());
+  await settle();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("selects the created rule when linking fails, and links it without creating again (E5)", async () => {
+  ruleServer({});
+  let linkCalls = 0;
+  vi.mocked(api.post).mockImplementation(async (path: string) => {
+    if (path === "/super-admin/knowledge-rules") return RULE;
+    linkCalls += 1;
+    if (linkCalls === 1) throw networkError();
+    return LINK;
+  });
+  await openSupplierB();
+  typeNewRule();
+  expect((await within(blockBox()).findByRole("alert")).textContent).toBe(text("writeError.addRefused"));
+  const select = within(blockBox()).getByRole("combobox") as HTMLSelectElement;
+  expect(select.value).toBe(String(RULE.id));
+  await waitFor(() => expect(button(text("addRule")).disabled).toBe(false));
+  fireEvent.click(button(text("addRule")));
+  await screen.findByRole("button", { name: deleteName() });
+  const creates = vi.mocked(api.post).mock.calls.filter(([path]) => path === "/super-admin/knowledge-rules");
+  expect(creates.length).toBe(1);
+});
+
+it("links the existing rule instead of creating the same one (E6)", async () => {
+  ruleServer({ rules: () => [RULE] });
+  vi.mocked(api.post).mockImplementation(async (path: string) => (path === "/super-admin/knowledge-rules" ? RULE : LINK));
+  await openSupplierB();
+  typeNewRule();
+  await screen.findByRole("button", { name: deleteName() });
+  const paths = vi.mocked(api.post).mock.calls.map(([path]) => path);
+  expect(paths).toEqual(["/super-admin/suppliers/2/knowledge-links"]);
+});
+
+it.each([
+  ["list", async () => {}],
+  [
+    "another supplier",
+    async () => {
+      fireEvent.click(await rowOf("supplier-a"));
+      await screen.findByText(text("formatBuilder"));
+    },
+  ],
+  [
+    "same supplier reopened",
+    async () => {
+      fireEvent.click(await rowOf("supplier-b"));
+      await screen.findByText(text("formatBuilder"));
+    },
+  ],
+])("names the supplier at the top when saving fails after leaving: %s (E7)", async (_name, move) => {
+  ruleServer({});
+  const patch = held();
+  vi.mocked(api.patch).mockReturnValue(patch.promise);
+  await openSupplierB();
+  clickSave();
+  goBack();
+  await move();
+  await act(async () => patch.reject(refusedError(409)));
+  const alerts = await screen.findAllByRole("alert");
+  expect(alerts.map((a) => a.textContent)).toEqual([leftText()]);
+});
+
+it("disables the rule buttons while a rule is being written (E8)", async () => {
+  ruleServer({ links: () => [LINK], rules: () => [RULE, RULE_2] });
+  const first = held();
+  const second = held();
+  vi.mocked(api.delete)
+    .mockReturnValueOnce(first.promise as Promise<void>)
+    .mockReturnValue(second.promise as Promise<void>);
+  await openSupplierB();
+  await screen.findByRole("button", { name: deleteName() });
+  await waitFor(() => expect(buttons(`+ ${text("addRule")}`)[0].disabled).toBe(false));
+
+  fireEvent.click(button(deleteName()));
+  expect(button(deleteName()).disabled).toBe(true);
+  expect(buttons(`+ ${text("addRule")}`)[0].disabled).toBe(true);
+  buttons(`+ ${text("createNewRule")}`).forEach((b) => expect(b.disabled).toBe(true));
+  await act(async () => first.reject(refusedError(409)));
+  await waitFor(() => expect(button(deleteName()).disabled).toBe(false));
+
+  await chooseRule(RULE_2.id);
+  fireEvent.click(button(`+ ${text("createNewRule")}`));
+  fireEvent.change(screen.getByLabelText(text("newRulePattern")), { target: { value: "fx-new" } });
+  fireEvent.click(button(deleteName()));
+  expect(button(text("addRule")).disabled).toBe(true);
+  expect(button(text("createNewRule")).disabled).toBe(true);
+  buttons(i18n.t("common.cancel")).forEach((b) => expect(b.disabled).toBe(true));
+  await act(async () => second.resolve());
 });
