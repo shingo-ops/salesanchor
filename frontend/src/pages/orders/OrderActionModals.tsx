@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/Button";
+import { LoadingBlock } from "../../components/loading";
 import { Modal } from "../../components/Modal";
 import { Textarea } from "../../components/Textarea";
 import { TextField } from "../../components/TextField";
@@ -124,7 +125,7 @@ export function OrderActionModal({ action, onClose }: Props) {
           </div>
         )}
         {message && <p>{message}</p>}
-        {kind === "ship" && loading && <p role="status">{t("common.loading")}</p>}
+        {kind === "ship" && loading && <LoadingBlock label={t("common.loading")} />}
         {kind === "ship" && !loading && !loadFailed && (
           <TextField
             label={t("orders.actions.trackingNumber")}
