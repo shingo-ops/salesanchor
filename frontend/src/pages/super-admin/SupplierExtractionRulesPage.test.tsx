@@ -502,3 +502,188 @@ it("disables the rule buttons while a rule is being written (E8)", async () => {
   buttons(i18n.t("common.cancel")).forEach((b) => expect(b.disabled).toBe(true));
   await act(async () => second.resolve());
 });
+
+// ---------------------------------------------------------------------------
+// 読み込みの失敗の知らせ（値はすべて架空）
+// ---------------------------------------------------------------------------
+
+const MESSAGE = { id: "m-1", raw_text: "fx-message", created_at: "fx-date" };
+
+type Reads = {
+  detail?: () => unknown;
+  messages?: () => unknown;
+  links?: () => unknown;
+  rules?: () => unknown;
+};
+
+// 仕入元を開いた時の4つの読み込みを、呼ぶたびに決められるサーバー（rules は block_delimiter の一覧）
+function readServer({
+  detail = () => ({ supplier_id: 2, rule_usage: {} }),
+  messages = () => ({ messages: [], total: 0 }),
+  links = () => [],
+  rules = () => [],
+}: Reads) {
+  vi.mocked(api.get).mockImplementation(async (path: string) => {
+    if (path.endsWith("/extraction-overview")) return SUPPLIERS;
+    if (path.endsWith("/extraction-rules")) return detail();
+    if (path.endsWith("/source-messages")) return messages();
+    if (path.endsWith("/knowledge-links")) return links();
+    if (path.endsWith("?category=block_delimiter")) return rules();
+    return [];
+  });
+}
+
+// 1回目の呼び出しは first、2回目からは next
+function inTurn(first: () => unknown, next: () => unknown) {
+  let calls = 0;
+  return () => {
+    calls += 1;
+    return calls === 1 ? first() : next();
+  };
+}
+
+const alertTexts = () => screen.queryAllByRole("alert").map((a) => a.textContent);
+const sourceBox = () => document.querySelector(".supplier-rules-source") as HTMLElement;
+
+it.each([
+  ["500", () => refusedError(500)],
+  ["network", networkError],
+  ["abort", () => new DOMException("aborted", "AbortError")],
+])("says the linked rules could not be loaded and locks the rule buttons: %s (L1)", async (_name, error) => {
+  readServer({
+    links: () => {
+      throw error();
+    },
+    rules: () => [RULE],
+  });
+  await openSupplierB();
+  await settle();
+  expect(alertTexts()).toEqual([text("loadError.links"), text("loadError.links")]);
+  expect(screen.queryByText(text("noRulesLinked"))).toBeNull();
+  buttons(`+ ${text("addRule")}`).forEach((b) => expect(b.disabled).toBe(true));
+  buttons(`+ ${text("createNewRule")}`).forEach((b) => expect(b.disabled).toBe(true));
+  expect(screen.queryByText(RAW)).toBeNull();
+});
+
+it("says only in that box that the rule list could not be loaded, and clears it after creating (L2)", async () => {
+  readServer({ links: () => [LINK], rules: inTurn(readFailure, () => []) });
+  vi.mocked(api.post).mockImplementation(async (path: string) =>
+    path === "/super-admin/knowledge-rules"
+      ? { ...RULE_2, pattern: "fx-new" }
+      : { ...LINK, id: 10, knowledge_rule_id: RULE_2.id, pattern: "fx-new" },
+  );
+  await openSupplierB();
+  await settle();
+  expect(alertTexts()).toEqual([text("loadError.rules")]);
+  expect(within(blockBox()).getByRole("alert")).toBeTruthy();
+  expect(within(blockBox()).getByText("fx-rule")).toBeTruthy();
+  fireEvent.click(buttons(`+ ${text("createNewRule")}`)[0]);
+  fireEvent.change(screen.getByLabelText(text("newRulePattern")), { target: { value: "fx-new" } });
+  fireEvent.click(button(text("createNewRule")));
+  await within(blockBox()).findByText("fx-new");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("says the source messages could not be loaded (L3)", async () => {
+  readServer({
+    messages: () => {
+      throw networkError();
+    },
+  });
+  await openSupplierB();
+  await settle();
+  expect(alertTexts()).toEqual([text("loadError.messages")]);
+  expect(screen.queryByText(text("noMessages"))).toBeNull();
+});
+
+it("shows loading, not empty, while linked rules and messages are being read (L4)", async () => {
+  const links = held();
+  const messages = held();
+  readServer({ links: () => links.promise, messages: () => messages.promise });
+  await openSupplierB();
+  await settle();
+  expect(screen.queryByText(text("noRulesLinked"))).toBeNull();
+  expect(screen.queryByText(text("noMessages"))).toBeNull();
+  expect(within(blockBox()).getByRole("status")).toBeTruthy();
+  expect(within(sourceBox()).getByRole("status")).toBeTruthy();
+  await act(async () => {
+    links.resolve([LINK]);
+    messages.resolve({ messages: [MESSAGE], total: 1 });
+  });
+  expect(within(blockBox()).getByText("fx-rule")).toBeTruthy();
+  expect(screen.getByText("fx-message")).toBeTruthy();
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+it("keeps the empty texts when everything was read and there is nothing (L5)", async () => {
+  readServer({});
+  await openSupplierB();
+  await settle();
+  expect(screen.getAllByText(text("noRulesLinked")).length).toBe(2);
+  expect(screen.getByText(text("noMessages"))).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it.each([
+  ["success", false],
+  ["failure", true],
+])("ignores late answers of the supplier opened before: %s (L6)", async (_name, fails) => {
+  const late = { detail: held(), messages: held(), links: held(), rules: held() };
+  readServer({
+    detail: inTurn(
+      () => late.detail.promise,
+      () => ({ supplier_id: 2, rule_usage: {}, extraction_notes: "fx-b-note" }),
+    ),
+    messages: inTurn(
+      () => late.messages.promise,
+      () => ({ messages: [{ ...MESSAGE, raw_text: "fx-b-message" }], total: 1 }),
+    ),
+    links: inTurn(() => late.links.promise, () => [{ ...LINK, pattern: "fx-b-linked" }]),
+    rules: inTurn(() => late.rules.promise, () => [{ ...RULE_2, pattern: "fx-b-option" }]),
+  });
+  render(<SupplierExtractionRulesPage embedded />);
+  fireEvent.click(await rowOf("supplier-a"));
+  goBack();
+  fireEvent.click(await rowOf("supplier-b"));
+  await screen.findByText("fx-b-message");
+  await settle();
+
+  await act(async () => {
+    if (fails) {
+      Object.values(late).forEach((read) => read.reject(networkError()));
+      return;
+    }
+    late.detail.resolve({ supplier_id: 1, rule_usage: {}, extraction_notes: "fx-a-note" });
+    late.messages.resolve({ messages: [{ ...MESSAGE, raw_text: "fx-a-message" }], total: 1 });
+    late.links.resolve([{ ...LINK, pattern: "fx-a-linked" }]);
+    late.rules.resolve([{ ...RULE_2, pattern: "fx-a-option" }]);
+  });
+  await settle();
+
+  const notes = screen.getByLabelText(text("extractionInstruction")) as HTMLTextAreaElement;
+  expect(notes.value).toBe("fx-b-note");
+  // 設定の本体の失敗の段落は見出しの直後に出る。無ければ本体の枠が続く
+  expect(document.querySelector(".supplier-rules-header")?.nextElementSibling?.className).toBe("supplier-rules-split");
+  expect(screen.getByText("fx-b-message")).toBeTruthy();
+  expect(within(blockBox()).getByText("fx-b-linked")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.click(buttons(`+ ${text("addRule")}`)[0]);
+  expect(within(blockBox()).getByRole("option", { name: "fx-b-option" })).toBeTruthy();
+  expect(screen.queryByRole("option", { name: "fx-a-option" })).toBeNull();
+});
+
+it("reads again and drops the message when the supplier is reopened (L7)", async () => {
+  readServer({
+    links: inTurn(readFailure, () => [LINK]),
+    messages: inTurn(readFailure, () => ({ messages: [MESSAGE], total: 1 })),
+  });
+  await openSupplierB();
+  await settle();
+  expect(alertTexts()).toContain(text("loadError.links"));
+  expect(alertTexts()).toContain(text("loadError.messages"));
+  goBack();
+  fireEvent.click(await rowOf("supplier-b"));
+  await screen.findByText("fx-message");
+  await within(blockBox()).findByText("fx-rule");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
