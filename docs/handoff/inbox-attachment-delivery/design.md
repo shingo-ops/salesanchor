@@ -71,7 +71,7 @@ recon: docs/handoff/inbox-attachment-delivery/recon.md
 いま決め打ちする根拠が無い（**推測で先に重い工事をしない**）。
 
 #### 2-3 レート制限の扱い
-署名付きの配信パスを `backend/app/middleware/rate_limit.py:37` の `_SKIP_PATHS` に足す。
+署名付きの配信パスを `backend/app/middleware/rate_limit.py:40` の `_SKIP_PATHS` に足す。
 **勘定から外す代わりの防御は「署名＋短い期限」**（署名が無ければそもそも配信されない）。
 nginx 側の秒間制限（`nginx/nginx.conf:8` の 30r/s）は**外さない**＝大量取得の歯止めは残す。
 
@@ -101,6 +101,15 @@ nginx 側の秒間制限（`nginx/nginx.conf:8` の 30r/s）は**外さない**�
 - 住所を推測で組み立てても署名が合わない＝他社の画像は出ない
 - 削除済み・実体が無い添付は従来どおり 404（`backend/app/routers/leads.py:1553-1562` と同じ検査を通す）
 - `private` 固定なので、間に入るプロキシが他人に配ることはない
+- **【2026-12-29 独立審査2巡目・N4】署名口は `get_current_tenant`（≒認証の内側）を通らない
+  ため、テナントの有効性（`is_active`）検査が掛からない**。発行済みの住所は、
+  テナント停止後・`messaging.view` 剥奪後も、その住所の期限（最長2時間・§8 判断4）
+  いっぱいまで配信され続ける＝**権限・契約状態の変更が配信に反映されるまで最長2時間
+  遅れる**。寿命の最長が2時間であること自体は §8 判断4 に既に記録済みだが、
+  「権限の反映が遅れる」ことは安全に関わる取引なのでここに明記する。
+  即時停止が必要な事故対応は、本便の署名の仕組みでは対応できない
+  （鍵のローテーション＝`AUTH_JWT_SECRET` の入れ替えでも、`AUTH_JWT_SECRET_PREVIOUS`
+  が旧鍵を受け続けるため同様に即時には止まらない）。
 
 ## §5 検査
 
@@ -150,6 +159,7 @@ PO への頼み方: 本番反映後に「未読を続けて開く」「写真が
 | E1 | 2a（nginx が直接配る）へ進むかを、backend のワーカー占有の実測で判断する |
 | E2 | サムネイル（縮小版）の生成。通信量そのものを減らす |
 | E3 | 期限切れ画像の取り直し（`frontend/src/pages/inbox/InboxMessageThread.tsx:331-337`）を `frontend/src/lib/api.ts` 経由に統一した後、60回/分の枠に入る通信が他に無いか棚卸しする |
+| E4 | **【2026-12-29 独立審査2巡目・N5】自社配信画像の代替表示（プレースホルダ）が無くなった**。§8 判断3（H1 の直し）で自社配信の画像に `onError` を付けないようにした副作用で、読み込み失敗時のプレースホルダ表示の経路も一緒に無くなった。長時間（2時間超）開きっぱなしのタブでは住所の期限切れ後、ブラウザの壊れた画像アイコンが出る（タブを開き直せば新しい住所で復旧する）。本便では直さない（H1 の危険除去を優先）。次の便で、自社配信専用の軽い代替表示（`onError` で CDN 取り直しを呼ばない静的なプレースホルダ）を足す |
 
 ## §7 設計判断（2026-12-29 確定・Opus）
 
@@ -293,7 +303,20 @@ CI（PR #6044）で画面検査 `inbox-attachment-delivery-api-count.spec.ts` �
 **組み替え後の判定3（守るもの）**:
 1. **フロント側**: 同じスレッドを開き直しても、各添付の `<img src>`（署名付き住所）が
    1回目と2回目で**1バイトも変わらない**こと（`inbox-attachment-delivery-api-count.spec.ts`）。
-   これは §2-1「期限の丸め」が効いている証拠であり、**我々が作り込んだ部分**なので測る意味がある
+
+   **【2026-12-29 独立審査2巡目・N2】訂正**: この行に当初「これは §2-1『期限の丸め』が
+   効いている証拠であり、我々が作り込んだ部分なので測る意味がある」と書いたのは**設計担当
+   （Opus）の誤り**。消さずに訂正を残す。
+   実際には、画面検査のモック（`signedUrl()`、`inbox-attachment-delivery-api-count.spec.ts`）は
+   `expires=9999999999&sig=dummy-<id>` という**固定文字列**を返すだけで、
+   `_rounded_expiry()`（`_EXPIRY_ROUND_OFFSET` による丸め）を一切呼んでいない。
+   そのため `_EXPIRY_ROUND_OFFSET` を変えても、丸めそのものを無くしても、このフロント側の
+   検査結果は変わらず緑のまま（丸めのロジックとは無関係に判定している）。
+   この検査が実際に測れているのは「**フロントが `src` を書き換えない**
+   （`InboxMessageThread.tsx` が Blob 化・objectURL 化・キャッシュバスターの付与を
+   しない）」ことだけ。**丸めの安定性（同じ1時間枠内なら毎回同じ署名になること）自体は
+   backend の単体試験 `test_rounded_expiry_is_stable_within_the_hour`
+   （`backend/tests/test_inbox_attachment_url.py`）で担保する**。
 2. **backend側**: `Cache-Control: private, max-age=3600` が付き `public` が入らないことは
    既に `backend/tests/test_attachment_serve_signed.py::test_signed_success_returns_file`
    が担保している。画面側では**重複させない**（担保する場所は backend 側、と明記する）

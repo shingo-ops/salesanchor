@@ -398,10 +398,17 @@ CI では desktop/tablet/mobile の3幅すべてで赤のまま残す。設計�
 仰ぎたい選択肢:
 
 - (i) 判定3を「2回目のネットワーク回数が0件」という検証から、「2回目に使われる
-  `<img src>` が1回目と完全に同一（期限の丸めが効いて署名が変わらない）」＋
-  「mock が返す `Cache-Control` ヘッダの値そのものが正しい」という、
-  Playwright の制約を受けない代理指標に置き換える（design.md のキャッシュの
-  実地検証は本番監視・手動確認に委ねる）
+  `<img src>` が1回目と完全に同一」＋「mock が返す `Cache-Control` ヘッダの値そのものが
+  正しい」という、Playwright の制約を受けない代理指標に置き換える（design.md のキャッシュの
+  実地検証は本番監視・手動確認に委ねる）。
+
+  **【2026-12-29 独立審査2巡目・N2】訂正**: ここに当初「期限の丸めが効いて署名が
+  変わらない」と書いたのは誤り（消さずに訂正を残す）。画面検査の mock
+  （`signedUrl()`）は固定文字列（`expires=9999999999&sig=dummy-<id>`）を返すだけで
+  `_rounded_expiry()` を呼ばないため、この検査は丸めのロジックとは無関係に判定している。
+  実際に測れているのは「フロントが `src` を書き換えないこと」のみ。丸めの安定性は
+  backend の単体試験 `test_rounded_expiry_is_stable_within_the_hour` が担保する
+  （詳細: design.md §8 判断9 の訂正箇所）。
 - (ii) 署名付き配信口だけ `page.route()` を使わず、実際にレスポンスを返す
   軽量なローカル HTTP サーバーを別途立てて本物のブラウザキャッシュを検証する
   （実装コストは高いが、design.md の KGI をそのまま検証できる）
@@ -591,6 +598,84 @@ lead詳細・recipient-language のいずれも写真の枚数を見ていない
 早く当たる」構造だった（recon.md §2「1分に開ける件数」表）。直した後は
 **レート制限の勘定に入る回数が写真の枚数に依らず4で一定**（CI実測）になり、
 写真の取得（枚数ぶん増える部分）は署名付き配信としてレート制限の対象外
-（`backend/app/middleware/rate_limit.py:37` の `_SKIP_PATHS`）に外れたことで、
+（`backend/app/middleware/rate_limit.py:40` の `_SKIP_PATHS`）に外れたことで、
 「写真の多い未読スレッドを続けて30件開いても赤帯が出ない」（design.md 受け入れ
 基準）の土台が数字で裏付けられた。
+
+## §10 独立審査2巡目（2026-12-29）N1〜N6 対応
+
+前回の指摘（B1〜M3・9件）は全部塞がっていると確認を受けた（他社の画像が見える穴ゼロ）。
+今回は軽微5点の記録訂正と、試験1本の補強（N3）のみ。
+
+### N3: H2 の守り手が退行を捕まえられないことを現物で確認し、補強した
+
+指摘: `test_expiry_lifetime_is_between_one_and_two_hours`（境界ぴったり1点のみ測定）は、
+`_EXPIRY_ROUND_OFFSET` を 2→1 に戻しても赤くならない（境界ぴったりの寿命は
+offset=1 でも ちょうど `EXPIRY_SECONDS`＝3600秒になり、`EXPIRY_SECONDS <= lifetime`
+を満たしてしまうため）。
+
+まず現物で確認（推測しない）: `_EXPIRY_ROUND_OFFSET` を一時的に 2→1 に書き換えて
+既存テストだけ流すと、**既存テストは green のまま**だった（指摘のとおり、既存1点では
+検知できない）。その後、新設テスト
+`test_expiry_lifetime_worst_case_still_over_one_hour`（1時間の枠内で寿命が最短になる
+「次の境界の1秒前」を測る）を追加し、同じ手順でもう一度確認した。
+
+```
+# _EXPIRY_ROUND_OFFSET を 2→1 に一時的に戻した状態で:
+$ <venv312>/bin/python -m pytest tests/test_inbox_attachment_url.py -k expiry_lifetime -q --no-cov
+
+.F                                                                       [100%]
+=================================== FAILURES ===================================
+_____________ test_expiry_lifetime_worst_case_still_over_one_hour ______________
+    boundary = 10_000 * EXPIRY_SECONDS
+    worst_case_now = boundary + EXPIRY_SECONDS - 1  # 次の境界の1秒前
+    ...
+    lifetime = p["expires"] - worst_case_now
+>   assert EXPIRY_SECONDS <= lifetime <= 2 * EXPIRY_SECONDS
+E   assert 3600 <= 1
+
+tests/test_inbox_attachment_url.py:180: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_inbox_attachment_url.py::test_expiry_lifetime_worst_case_still_over_one_hour
+1 failed, 1 passed in 9.22s
+```
+
+`1 passed` は既存の境界ぴったりテスト（指摘どおり検知できない）、`1 failed` が
+新設テスト（確実に赤くなる＝退行を捕まえる）。`_EXPIRY_ROUND_OFFSET` を 2 に戻し、
+`git diff backend/app/services/inbox_attachment_url.py` が空であることを確認した
+（戻した状態をコミットしていない）。戻した状態で再実行:
+
+```
+$ <venv312>/bin/python -m pytest tests/test_inbox_attachment_url.py -q --no-cov
+..................                                                       [100%]
+18 passed in 7.10s
+```
+
+関連試験も合わせて確認:
+
+```
+$ <venv312>/bin/python -m pytest tests/test_inbox_attachment_url.py tests/test_attachment_serve_signed.py tests/test_viewer_isolation.py -q --no-cov
+...........................                                              [100%]
+27 passed, 2 warnings in 42.61s
+```
+
+### N1・N2・N4・N5・N6: 記録の訂正（コード変更なし）
+
+- **N1**: `docs/handoff/inbox-attachment-delivery/card.md` の「機械で確かめること」#1
+  （「画面検査で2回目の通信が0件であること」＝§8判断9と真逆・POが見るべき唯一の項目が
+  PO非対象に置かれていた）を「PO の作業」側に移し、機械側は「住所が2回とも変わらない・
+  `Cache-Control: private, max-age=3600` が付くこと」に書き換えた。「状態」行も
+  判断9まで反映・CI全緑の現状に直した
+- **N2**: design.md §8 判断9・measurement.md §7（案(i)の記述）の「判定3は§2-1の
+  期限の丸めが効いている証拠」という記述が誤りだったと判明（画面検査のモック
+  `signedUrl()` は `_rounded_expiry()` を呼ばない固定文字列のため、丸めの有無に
+  判定は左右されない）。**誤っていた原文は消さず**、直後に訂正を追記した
+  （「当初こう書いたが誤りだった」の方針）。正しい担保先は backend 単体試験
+  `test_rounded_expiry_is_stable_within_the_hour`
+- **N4**: design.md §4（崩してはいけない線）に、署名口が `get_current_tenant` を
+  通らないため**テナント停止・権限剥奪の反映が最長2時間遅れる**ことを明記した
+- **N5**: design.md の「継続」表に E4 として、自社配信画像の `onError` 除去
+  （H1 の直し）の副作用で代替表示（プレースホルダ）が無くなったことを記録した
+  （直さない。次の便に送る）
+- **N6**: measurement.md §9-6・design.md §2-3 の `rate_limit.py:37` を、現物の行番号
+  `:40`（`_SKIP_PATHS = (` の実際の位置。37行目はコメント）に訂正した

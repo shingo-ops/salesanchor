@@ -159,6 +159,27 @@ def test_expiry_lifetime_is_between_one_and_two_hours(monkeypatch):
     assert EXPIRY_SECONDS <= lifetime <= 2 * EXPIRY_SECONDS
 
 
+def test_expiry_lifetime_worst_case_still_over_one_hour(monkeypatch):
+    """独立審査2巡目の指摘 N3: 上のテスト（境界ぴったり＝ now が1時間の切れ目その
+    もの）だけでは `_EXPIRY_ROUND_OFFSET` を 2→1 に戻す退行を検知できない。
+    境界ぴったりの寿命は旧実装（offset=1）でも ((k+1)*3600) - k*3600 = 3600秒
+    ＝ちょうど `EXPIRY_SECONDS` になり、`EXPIRY_SECONDS <= lifetime` を満たして
+    しまうため（実測で確認済み。measurement.md に生の出力あり）。
+
+    1時間の枠の中で寿命が最も短くなるのは「次の境界の1秒前」に発行したとき
+    （= now // EXPIRY_SECONDS が据え置かれたまま、次の境界までの残りが最小になる）。
+    このケースなら、旧実装（offset=1）は寿命1秒まで落ちて確実に赤くなる。"""
+    import time
+
+    boundary = 10_000 * EXPIRY_SECONDS
+    worst_case_now = boundary + EXPIRY_SECONDS - 1  # 次の境界の1秒前
+    monkeypatch.setattr(time, "time", lambda: float(worst_case_now))
+    path = build_signed_attachment_path(tenant_id=1, lead_id=10, attachment_id=100)
+    p = _parse(path)
+    lifetime = p["expires"] - worst_case_now
+    assert EXPIRY_SECONDS <= lifetime <= 2 * EXPIRY_SECONDS
+
+
 def test_empty_current_secret_fails_closed_on_build(monkeypatch):
     """独立審査の指摘 M1（design.md §8 判断5）: AUTH_JWT_SECRET が空のまま
     発行しようとしたら、黙って空鍵で署名せず例外で止まる。"""
