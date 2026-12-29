@@ -50,6 +50,7 @@ class FakePayPal:
         self.hooks: dict[str, object] = {}
         self.fail: dict[str, list[dict]] = {}  # 操作 → 次に返す失敗の返事
         self.open_transactions: list[int] = []
+        self.captures = False  # True: 支払いのリンクの受け取りが通る
         self._lock = threading.Lock()
         self._count = 0
 
@@ -83,6 +84,7 @@ class FakePayPal:
     def create_invoice_draft(self, env, client_id, client_secret, *, recipient_email, **_):
         failed = self._enter("create", "")
         if failed is not None:
+            self._hook("create_failed", "")
             return {"ok": False, "paypal_invoice_id": None, "duplicate_number": False, **failed}
         with self._lock:
             self._count += 1
@@ -117,11 +119,15 @@ class FakePayPal:
             del self.invoices[number]
         else:
             invoice["status"] = after
+        self._hook(op, number)
         return {"ok": True, "status_code": 204, "message": "OK"}
 
     def capture_order(self, env, client_id, client_secret, number):
         self._enter("capture", number)
-        return {"ok": True, "captured": False, "fee": None, "status_code": 422, "message": "未承認"}
+        if not self.captures:
+            return {"ok": True, "captured": False, "fee": None, "status_code": 422, "message": "未承認"}
+        self._hook("capture", number)
+        return {"ok": True, "captured": True, "fee": None, "payment_date": None, "status_code": 201, "message": "OK"}
 
     def delete_invoice(self, env, client_id, client_secret, number):
         return self._remove("delete", number, ("DRAFT", "SCHEDULED"), None)
@@ -655,6 +661,80 @@ def test_h_return_does_not_capture_a_voided_invoice(env, paypal, webhook, monkey
     pay_return(env, invoice_id, "INV2-OLD", status=400)
     assert "capture" not in paypal.ops()
     together(env, invoice_id, own_id, "voided")
+
+
+# ---------------------------------------------------------------------------
+# (n)〜(q) 取り消し・送付・入金が重なった時（カード B の仕上げ）
+# ---------------------------------------------------------------------------
+
+
+def _once(paypal, op: str, action) -> None:
+    """op の呼び出しで1回だけ action を流す（中で呼ぶ受け口が同じ op を使っても繰り返さない）。"""
+    def _hook(number):
+        paypal.hooks.pop(op)
+        action(number)
+
+    paypal.hooks[op] = _hook
+
+
+@pytest.mark.parametrize("state,op", [("DRAFT", "delete"), ("SENT", "cancel")])
+def test_n_an_order_paid_while_cancelling_is_not_cancelled(env, paypal, state, op):
+    invoice_id, own_id = paypal_invoice(env, number="INV2-OLD")
+    paypal.add("INV2-OLD", state)
+    order_id = order_of(env, invoice_id)["id"]
+    paid = []
+    _once(paypal, op, lambda number: paid.append(api(env, "POST", f"/invoices/{invoice_id}/pay")))
+    answer = api(env, "POST", f"/orders/{order_id}/cancel", status=409)
+    assert answer["detail"] == "order_status_changed" and len(paid) == 1
+    together(env, invoice_id, own_id, "paid")
+
+
+def test_o_money_received_on_return_for_a_voided_invoice_tells_the_staff_once(env, paypal, webhook):
+    invoice_id, own_id = paypal_invoice(env, number="INV2-OLD")
+    paypal.add("INV2-OLD", "SENT")
+    paypal.captures = True
+    _once(paypal, "capture", lambda number: void_invoice(env, invoice_id))
+    pay_return(env, invoice_id, "INV2-OLD", status=200)
+    assert kinds(env) == ["paypal_paid_after_void"]
+    together(env, invoice_id, own_id, "voided")
+    pay_return(env, invoice_id, "INV2-OLD", status=400)
+    assert kinds(env) == ["paypal_paid_after_void"]
+    assert paypal.ops().count("capture") == 1
+
+
+@pytest.mark.parametrize("entrance", ["resend", "void", "order"])
+def test_p_a_paid_status_for_a_just_voided_invoice_tells_the_staff(env, paypal, entrance):
+    invoice_id, own_id = paypal_invoice(env, number="INV2-OLD")
+    paypal.add("INV2-OLD", "SENT")
+
+    def _voided_then_paid(number):
+        void_invoice(env, invoice_id)
+        paypal.invoices[number]["status"] = "PAID"
+
+    order_id = order_of(env, invoice_id)["id"]
+    _once(paypal, "status", _voided_then_paid)
+    if entrance == "resend":
+        answer = send_link(env, invoice_id, 409)
+    elif entrance == "void":
+        answer = void_invoice(env, invoice_id, 409)
+    else:
+        answer = api(env, "POST", f"/orders/{order_id}/cancel", status=409)
+    assert answer["detail"] == "paypal_invoice_changed"
+    assert kinds(env) == ["paypal_paid_after_void"]
+    together(env, invoice_id, own_id, "voided")
+
+
+@pytest.mark.parametrize("changed", [True, False])
+def test_q_a_duplicate_number_after_another_send_is_reported_as_changed(env, paypal, changed):
+    invoice_id, own_id = paypal_invoice(env)
+    paypal.fail["create"] = [{"status_code": 422, "message": "架空", "duplicate_number": True}]
+    if changed:
+        _once(paypal, "create_failed", lambda number: _sql(
+            env, f"UPDATE {S}.invoices SET paypal_order_id = 'INV2-OTHER' WHERE id = %s", (invoice_id,)))
+    code = "paypal_invoice_changed" if changed else "paypal_invoice_number_conflict"
+    assert send_link(env, invoice_id, 409)["detail"] == code
+    assert saved(env, invoice_id)[1] == ("INV2-OTHER" if changed else None)
+    together(env, invoice_id, own_id, "issued")
 
 
 # ---------------------------------------------------------------------------

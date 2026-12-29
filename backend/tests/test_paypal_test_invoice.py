@@ -57,7 +57,7 @@ async def test_test_invoice_success_and_dedup(client, monkeypatch):
                          "invoicer_view_url": None, "status_code": 200, "message": "OK"},
     )
 
-    r1= await client.post("/api/v1/integrations/paypal/test-invoice", json={})
+    r1 = await client.post("/api/v1/integrations/paypal/test-invoice", json={})
     assert r1.status_code == 200, r1.text
     b1 = r1.json()
     assert b1["approval_url"] == "https://sandbox.paypal/x"

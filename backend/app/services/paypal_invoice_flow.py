@@ -135,6 +135,14 @@ async def _settle_paid(
         # 受け口は断って返るので、合図はここから送る
         await publish_change(TOPIC_OWN_INVENTORY, SCOPE_TENANT, tenant_id)
         await invalidate_dashboard_cache(tenant_id)
+    else:
+        status = (await db.execute(
+            text("SELECT status FROM invoices WHERE id = :id"), {"id": invoice_id},
+        )).scalar_one_or_none()
+        if status == "voided":
+            # 確認している間に取り消された。お金は PayPal にあるので担当者へ知らせる
+            await notify(db, tenant_id, user_notices.KIND_PAYPAL_PAID_AFTER_VOID, invoice_id, once=True)
+            raise order_flow.OrderFlowError("paypal_invoice_changed")
     raise order_flow.OrderFlowError("paypal_already_paid")
 
 
@@ -318,6 +326,12 @@ async def send(
         )
         if not created.get("ok"):
             if created.get("duplicate_number"):
+                current = (await db.execute(
+                    text("SELECT paypal_order_id FROM invoices WHERE id = :id"), {"id": invoice_id},
+                )).scalar_one_or_none()
+                if (current or None) != known_number:
+                    # ほかの送付が先に番号を保存した
+                    raise order_flow.OrderFlowError("paypal_invoice_changed")
                 raise order_flow.OrderFlowError("paypal_invoice_number_conflict")
             raise order_flow.OrderFlowError(
                 "paypal_create_failed", 502, detail=created.get("message", "PayPal 請求書の発行に失敗しました"),

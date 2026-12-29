@@ -685,12 +685,14 @@ async def cancel_order(
                 db, tenant_id, void_target["id"], actor_user_id=user_id, audit=record_audit_log
             )
             void_target = await _lock()
-            if void_target is not None:
-                current = (await db.execute(
-                    text("SELECT paypal_order_id FROM invoices WHERE id = :id"), {"id": void_target["id"]},
-                )).scalar_one_or_none()
-                if (current or None) != paypal_number:
-                    raise order_flow.OrderFlowError("paypal_invoice_changed")
+            if void_target is None:
+                # PayPal と話している間に入金などで状態が変わった。支払い待ちのつもりのキャンセルは通さない
+                raise order_flow.OrderFlowError("order_status_changed")
+            current = (await db.execute(
+                text("SELECT paypal_order_id FROM invoices WHERE id = :id"), {"id": void_target["id"]},
+            )).scalar_one_or_none()
+            if (current or None) != paypal_number:
+                raise order_flow.OrderFlowError("paypal_invoice_changed")
         await order_flow.cancel_order(db, tenant_id, order_id, actor_user_id=user_id, audit=record_audit_log)
         if void_target is not None:
             await order_flow.void_invoice_row(db, void_target["id"], void_target["invoice_number"], "注文のキャンセル")

@@ -806,6 +806,16 @@ async def paypal_return(
             payment_fee=result.get("fee"), payment_method="paypal",
         )
         await db.commit()
+        if not paid:
+            # お金は受け取った。受け取る間に取り消されていたら、担当者へ知らせる（請求書と注文は変えない）
+            await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
+            now = (await db.execute(
+                text("SELECT status FROM invoices WHERE id = :id"), {"id": invoice_id},
+            )).scalar_one_or_none()
+            if now == "voided":
+                await paypal_invoice_flow.notify(
+                    db, tenant_id, user_notices.KIND_PAYPAL_PAID_AFTER_VOID, invoice_id, once=True
+                )
     except Exception as e:  # noqa: BLE001
         await db.rollback()
         logger.error("[paypal] return capture 失敗: %s", e)
