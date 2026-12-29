@@ -2048,7 +2048,7 @@ CREATE TABLE IF NOT EXISTS {schema}.message_translations (
     message_id text NOT NULL,
     target_language character varying(10) NOT NULL,
     translated_text text NOT NULL,
-    engine character varying(50) DEFAULT 'gemini-2.5-flash'::character varying NOT NULL,
+    engine character varying(50) DEFAULT 'gemini-2.5-flash'::character varying NOT NULL, -- AI-MODEL-COLUMN-DEFAULT（過去の行の記録用。使う AI は決めない）
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     tenant_id integer,
     confidence real,

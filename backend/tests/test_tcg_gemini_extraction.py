@@ -27,6 +27,15 @@ from app.services.gemini_extraction_svc import (
 )
 from app.tcg_config import TCG_SCHEMA as _TCG_SCHEMA
 
+MODEL = "gemini-3.1-flash-lite"  # 担当表の line_extraction の値の代わり
+
+
+@pytest.fixture(autouse=True)
+def _line_model(monkeypatch):
+    """偽の session では担当表を読めないので、読み取りを差し替える。"""
+    monkeypatch.setattr("app.tasks.tcg_extraction.read_line_extraction_model", lambda _s: MODEL)
+
+
 _STUB_BASE_PROMPT = "RAW_PRODUCT_NAME｜RAW_QUANTITY｜RAW_PRICE｜RAW_UNIT｜RAW_STATE｜RAW_MEMO｜RAW_SOURCE_LINE_SPAN｜RAW_WORK_NAME｜RAW_WORK_SOURCE_LINE_SPAN (stub)"
 _STUB_WORK_ID_PROMPT = "RAW_PRODUCT_NAME｜RESOLVED_WORK_ID｜RESOLVED_PRODUCT_CODE (stub)"
 
@@ -202,7 +211,7 @@ def test_extract_message_done(monkeypatch):
         "app.services.gemini_extraction_svc.call_gemini_extraction",
         lambda raw_text, **kwargs: _v3_response(_VALID_RESPONSE),
     )
-    result = extract_message("行A\n行B\n行C")
+    result = extract_message("行A\n行B\n行C", model=MODEL)
     assert result["status"] == "done"
     assert len(result["items"]) == 2
     assert result["error_message"] is None
@@ -214,7 +223,7 @@ def test_extract_message_empty(monkeypatch):
         "app.services.gemini_extraction_svc.call_gemini_extraction",
         lambda raw_text, **kwargs: _V3_HEADER + "\n",
     )
-    result = extract_message("行A")
+    result = extract_message("行A", model=MODEL)
     assert result["status"] == "empty"
     assert result["items"] == []
 
@@ -228,7 +237,7 @@ def test_extract_message_error_on_api_failure(monkeypatch):
         "app.services.gemini_extraction_svc.call_gemini_extraction",
         raise_error,
     )
-    result = extract_message("行A")
+    result = extract_message("行A", model=MODEL)
     assert result["status"] == "error"
     assert "API timeout" in result["error_message"]
     assert result["items"] == []
@@ -460,7 +469,7 @@ def test_v3_format_failure_saves_no_partial_items(monkeypatch, response):
     """ヘッダー欠落 / 列数不一致行のみの場合は status='error' かつ items=[]。"""
     monkeypatch.setattr("app.services.gemini_extraction_svc.call_gemini_extraction",
                         lambda *args, **kwargs: response)
-    result = extract_message("商品A")
+    result = extract_message("商品A", model=MODEL)
     assert result["status"] == "error"
     assert result["items"] == []
 
@@ -470,7 +479,7 @@ def test_v3_partial_save_when_valid_and_invalid_lines_mixed(monkeypatch):
     mixed = _V3_HEADER + "\n商品A｜1｜100｜BOX｜｜｜L0001｜｜\n壊れた｜行"
     monkeypatch.setattr("app.services.gemini_extraction_svc.call_gemini_extraction",
                         lambda *args, **kwargs: mixed)
-    result = extract_message("商品A")
+    result = extract_message("商品A", model=MODEL)
     assert result["status"] == "done"
     assert len(result["items"]) == 1
     assert result["items"][0]["raw_product_name"] == "商品A"
@@ -506,7 +515,7 @@ def test_work_master_reaches_prompt_without_database_ids(monkeypatch):
     svc.call_gemini_extraction("ガンダム EB01", works=[
         dict(id="secret-database-id", display_name="GUNDAM", alt_name="ガンダム"),
         dict(id="inactive-id", display_name="inactive-work", is_active=False),
-    ])
+    ], model=MODEL)
     prompt = client.models.generate_content.call_args.kwargs["contents"]
     assert '"display_name": "GUNDAM"' in prompt and '[L0001] ガンダム EB01' in prompt
     assert "secret-database-id" not in prompt and "inactive-work" not in prompt
@@ -620,7 +629,7 @@ class TestCallGeminiRawCopy:
             {"category": "status_keyword", "pattern": "サーチ済", "normalized_to": "searched"},
         ]
         # Act
-        result = svc.call_gemini_raw_copy("行A", knowledge_links=knowledge_links)
+        result = svc.call_gemini_raw_copy("行A", knowledge_links=knowledge_links, model=MODEL)
         # Assert
         prompt = client.models.generate_content.call_args.kwargs["contents"]
         assert "raw copy prompt (stub)" in prompt
@@ -638,7 +647,7 @@ class TestCallGeminiRawCopy:
         monkeypatch.setattr(svc, "_load_db_raw_copy_prompt", _raise)
         # Act / Assert
         with pytest.raises(RuntimeError):
-            svc.call_gemini_raw_copy("行A")
+            svc.call_gemini_raw_copy("行A", model=MODEL)
 
     def test_ship_format_included_in_v7_prompt_when_provided(self, monkeypatch):
         """extraction_ship_format は v7 専用注入。supplier_context にあればプロンプトに入る。"""
@@ -651,8 +660,7 @@ class TestCallGeminiRawCopy:
         monkeypatch.setattr(svc, "_get_genai_client", lambda: client)
         # Act
         svc.call_gemini_raw_copy(
-            "行A", supplier_context={"extraction_ship_format": "発売N日前発送 の形式"},
-        )
+            "行A", supplier_context={"extraction_ship_format": "発売N日前発送 の形式"}, model=MODEL)
         # Assert
         prompt = client.models.generate_content.call_args.kwargs["contents"]
         assert "発送日フォーマット: 発売N日前発送 の形式" in prompt
@@ -666,7 +674,7 @@ class TestCallGeminiRawCopy:
         client.models.generate_content.return_value.usage_metadata = None
         monkeypatch.setattr(svc, "_get_genai_client", lambda: client)
         # Act
-        svc.call_gemini_raw_copy("行A", supplier_context={"extraction_price_format": "100円"})
+        svc.call_gemini_raw_copy("行A", supplier_context={"extraction_price_format": "100円"}, model=MODEL)
         # Assert
         prompt = client.models.generate_content.call_args.kwargs["contents"]
         assert "発送日フォーマット" not in prompt
@@ -695,7 +703,7 @@ class TestUsageMetadataTokenReading:
         monkeypatch.setattr(svc, "_get_genai_client", lambda: client)
         recorder = MagicMock()
         # Act
-        svc.call_gemini_extraction("行A", recorder=recorder)
+        svc.call_gemini_extraction("行A", recorder=recorder, model=MODEL)
         # Assert: recorder.on_response に正しい input/output tokens が渡る
         recorder.on_response.assert_called_once()
         _args, kwargs = recorder.on_response.call_args
@@ -713,7 +721,7 @@ class TestUsageMetadataTokenReading:
         )
         monkeypatch.setattr(svc, "_get_genai_client", lambda: client)
         # Act
-        result = svc.call_gemini_raw_copy("行A")
+        result = svc.call_gemini_raw_copy("行A", model=MODEL)
         # Assert
         assert result["input_tokens"] == 50
         assert result["output_tokens"] == 77
@@ -747,7 +755,7 @@ class TestErrorReasonRecorded:
         recorder = MagicMock()
         try:
             with pytest.raises(RecordError):
-                svc.call_gemini_extraction("行A", recorder=recorder)
+                svc.call_gemini_extraction("行A", recorder=recorder, model=MODEL)
         finally:
             gemini_route.reset_state()
         recorder.record_error_detail.assert_called_once()
@@ -806,7 +814,7 @@ class TestBuildSupplierContextNoteV6Unaffected:
         client.models.generate_content.return_value.text = _V3_HEADER
         monkeypatch.setattr(svc, "_get_genai_client", lambda: client)
 
-        svc.call_gemini_extraction("行A", supplier_context=None)
+        svc.call_gemini_extraction("行A", supplier_context=None, model=MODEL)
         prompt_without_context = client.models.generate_content.call_args.kwargs["contents"]
 
         ship_only = {
@@ -819,7 +827,7 @@ class TestBuildSupplierContextNoteV6Unaffected:
             "extraction_example_text": None,
             "extraction_ship_format": "発売N日前発送",
         }
-        svc.call_gemini_extraction("行A", supplier_context=ship_only)
+        svc.call_gemini_extraction("行A", supplier_context=ship_only, model=MODEL)
         prompt_with_ship_only = client.models.generate_content.call_args.kwargs["contents"]
 
         assert prompt_without_context == prompt_with_ship_only

@@ -477,7 +477,7 @@ def run_message(connection, engine, monkeypatch, raw, records, *, work_id_mode=F
     response = header + "\n" + "\n".join("｜".join(row) for row in records)
     if not work_id_mode:
         # Keep legacy 9-column end-to-end regressions while new jobs use v4.
-        monkeypatch.setattr(extraction, "extract_message", lambda raw, **kw: gemini.extract_message(raw, recorder=kw["recorder"]))
+        monkeypatch.setattr(extraction, "extract_message", lambda raw, **kw: gemini.extract_message(raw, model=kw["model"], recorder=kw["recorder"]))
     else:
         monkeypatch.setattr(extraction, "extract_message", gemini.extract_message)
     client = SimpleNamespace(models=SimpleNamespace(generate_content=lambda **kwargs: SimpleNamespace(text=response)))

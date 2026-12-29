@@ -333,6 +333,7 @@ def test_default_engine_takes_the_v6_path(monkeypatch):
     monkeypatch.delenv(svc.ENGINE_ENV, raising=False)
     v102 = MagicMock()
     monkeypatch.setattr(task, "run_v102_extraction", v102)
+    monkeypatch.setattr(task, "read_line_extraction_model", lambda _s: "synthetic-model")
     monkeypatch.setattr(task, "extract_message", MagicMock(side_effect=RuntimeError("v6 path")))
     with pytest.raises(RuntimeError, match="v6 path"):
         task._run_recorded_extraction(MagicMock(), "job", "raw", {}, MagicMock())
@@ -808,8 +809,9 @@ def _run_extraction_with_result(monkeypatch, result: dict) -> MagicMock:
     recorder.prepare_items.return_value = []
     monkeypatch.setattr(task, "load_extraction_context", lambda _s, _j: _CTX)
     monkeypatch.setattr(svc, "load_prompt_from_db", lambda _s, _k: "prompt")
-    monkeypatch.setattr(svc, "_call_gemini", lambda *_a: result)
-    monkeypatch.setattr(svc, "_record_usage", lambda *_a: None)
+    monkeypatch.setattr(svc, "read_line_extraction_model", lambda _s: "synthetic-model")
+    monkeypatch.setattr(svc, "_call_gemini", lambda *_a, **_k: result)
+    monkeypatch.setattr(svc, "_record_usage", lambda *_a, **_k: None)
 
     svc.run_v102_extraction(session, "job1", recorder=recorder)
 
