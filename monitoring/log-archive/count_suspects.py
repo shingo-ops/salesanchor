@@ -104,7 +104,38 @@ def _classes(value: str) -> str:
     return result
 
 
-def scan_line(line: str) -> list[tuple[str, str, int, str]]:
+# design.md §2-2 第 8.1 版「受付の記録の頼まれた道の中の当たり」: nginx と uvicorn の受付の記録だけを見る
+_ACCESS_LINES = [
+    re.compile(r'^[^\t\n\f\r ]+ [^\t\n\f\r ]+ [^\t\n\f\r ]+ \[[^\]]*\] "((?:[^"\x5c]|\x5c.)*)" (\d{3}) ', re.ASCII),
+    re.compile(r'^INFO: +[^\t\n\f\r ]+ - "((?:[^"\x5c]|\x5c.)*)" (\d{3}) ', re.ASCII),
+]
+_REQUEST = re.compile(r"^[A-Z]+ /[^ ]* HTTP/\d(?:\.\d)?$", re.ASCII)
+_REQUEST_LINE_RULES = ("C3", "C8")
+
+
+def _in_request_line(line: str, rule: str, start: int) -> bool:
+    # 外すのは C3・C8 だけ。値の始まりが頼まれた道の中で、断った・回した返事か、壊れた頼みか、`?` より前のとき
+    if rule not in _REQUEST_LINE_RULES:
+        return False
+    for access in _ACCESS_LINES:
+        match = access.match(line)
+        if match:
+            break
+    else:
+        return False
+    begin, end = match.span(1)
+    if not begin <= start < end:
+        return False
+    request = match.group(1)
+    if 300 <= int(match.group(2)) <= 499:
+        return True
+    if not _REQUEST.match(request):
+        return True
+    question = request.find("?")
+    return question < 0 or start < begin + question
+
+
+def classify_line(line: str) -> list[tuple[str, str, int, str, bool]]:
     folded = rx.fold(line)
     found = []
     for rule, pattern in _COMPILED:
@@ -113,9 +144,19 @@ def scan_line(line: str) -> list[tuple[str, str, int, str]]:
             found.append((rule, match.start(group), match.end(group), match.group(group)))
     spans = [(start, end) for _, start, end, _ in found]
     return [
-        (rule, _mask_prefix(line[:start], spans), len(value), _classes(value))
+        (
+            rule,
+            _mask_prefix(line[:start], spans),
+            len(value),
+            _classes(value),
+            _in_request_line(line, rule, start),
+        )
         for rule, start, _, value in found
     ]
+
+
+def scan_line(line: str) -> list[tuple[str, str, int, str]]:
+    return [hit[:4] for hit in classify_line(line)]
 
 
 def load_allowlist(path) -> set[tuple[str, str, int]]:
@@ -149,15 +190,22 @@ def main(argv=None) -> int:
 
     allowed = load_allowlist(args.allowlist)
     counts = collections.Counter()
+    request_line_counts = collections.Counter()
     lines = 0
     for raw in _read_lines(args.files):
         line = raw.removesuffix("\n").removesuffix("\r")
         lines += 1
-        counts.update(scan_line(line))
+        for hit in classify_line(line):
+            if hit[4]:
+                request_line_counts[hit[0]] += 1
+            else:
+                counts[hit[:4]] += 1
 
     sys.stdout.reconfigure(encoding="utf-8")
     order = {rule: index for index, (rule, _) in enumerate(RULES)}
     per_rule = dict.fromkeys(order, 0)
+    for rule, count in request_line_counts.items():
+        per_rule[rule] += count
     not_allowlisted = 0
     print("rule\tprefix_mask\tvalue_len\tclasses\tcount\tallowlisted")
     for key, count in sorted(counts.items(), key=lambda item: (order[item[0][0]], -item[1], item[0])):
@@ -169,6 +217,7 @@ def main(argv=None) -> int:
         print(f"{rule}\t{prefix}\t{value_len}\t{classes}\t{count}\t{int(is_allowed)}")
     print(f"# lines={lines}")
     print("# hits " + " ".join(f"{rule}={count}" for rule, count in per_rule.items()))
+    print(f"# request_line_hits={sum(request_line_counts.values())}")
     print(f"# not_allowlisted={not_allowlisted}")
     return 0
 
