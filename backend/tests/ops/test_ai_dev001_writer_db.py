@@ -22,6 +22,7 @@ import pytest
 
 from app.ops.readonly_query import DENY_COLUMN_RE
 from tests.rls_bootstrap import bootstrap_tenant_schema
+from tests.role_catalog_lock import role_catalog_lock
 
 ADMIN_PG_URL = os.getenv("RLS_ADMIN_DATABASE_URL") or os.getenv("TEST_PG_URL")
 
@@ -71,7 +72,8 @@ def pg():
         asyncio.run(_bootstrap())
         conn = psycopg2.connect(_psycopg_url(ADMIN_PG_URL, name))
         conn.autocommit = True
-        conn.cursor().execute(_MIGRATION.read_text("utf-8"))
+        with role_catalog_lock():
+            conn.cursor().execute(_MIGRATION.read_text("utf-8"))
         yield conn
     finally:
         if conn is not None:
@@ -358,7 +360,8 @@ def _acl_snapshot(pg):
 
 def test_migration_is_idempotent(pg):
     before = _acl_snapshot(pg)
-    pg.cursor().execute(_MIGRATION.read_text("utf-8"))
+    with role_catalog_lock():
+        pg.cursor().execute(_MIGRATION.read_text("utf-8"))
     assert _acl_snapshot(pg) == before
 
 
@@ -372,7 +375,8 @@ def test_migration_skips_when_tenant_001_is_absent():
     try:
         conn = psycopg2.connect(_psycopg_url(ADMIN_PG_URL, name))
         conn.autocommit = True
-        conn.cursor().execute(_MIGRATION.read_text("utf-8"))
+        with role_catalog_lock():
+            conn.cursor().execute(_MIGRATION.read_text("utf-8"))
         conn.close()
     finally:
         control.cursor().execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
@@ -382,10 +386,11 @@ def test_migration_skips_when_tenant_001_is_absent():
 def test_migration_stops_when_role_has_unexpected_attributes(pg):
     import psycopg2
 
-    pg.cursor().execute(f"ALTER ROLE {_ROLE} CREATEDB")
-    try:
-        with pytest.raises(psycopg2.Error) as ei:
-            pg.cursor().execute(_MIGRATION.read_text("utf-8"))
-        assert "unexpected attributes" in str(ei.value)
-    finally:
-        pg.cursor().execute(f"ALTER ROLE {_ROLE} NOCREATEDB")
+    with role_catalog_lock():
+        pg.cursor().execute(f"ALTER ROLE {_ROLE} CREATEDB")
+        try:
+            with pytest.raises(psycopg2.Error) as ei:
+                pg.cursor().execute(_MIGRATION.read_text("utf-8"))
+            assert "unexpected attributes" in str(ei.value)
+        finally:
+            pg.cursor().execute(f"ALTER ROLE {_ROLE} NOCREATEDB")

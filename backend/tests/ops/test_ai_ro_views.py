@@ -17,6 +17,7 @@ from urllib.parse import urlsplit, urlunsplit
 import pytest
 
 from app.ops.readonly_query import DENY_COLUMN_RE
+from tests.role_catalog_lock import role_catalog_lock
 
 ADMIN_PG_URL = os.getenv("RLS_ADMIN_DATABASE_URL") or os.getenv("TEST_PG_URL")
 
@@ -87,8 +88,9 @@ def pg():
         c.execute("INSERT INTO tenant_001.guarded VALUES (1, 1), (2, 2)")
         c.execute("ALTER TABLE tenant_001.guarded ENABLE ROW LEVEL SECURITY")
         c.execute("CREATE POLICY only_one ON tenant_001.guarded USING (tenant_id = 1)")
-        for fname in (_ROLE_SQL, _VIEWS_SQL):
-            c.execute((_MIGRATIONS_DIR / fname).read_text("utf-8"))
+        with role_catalog_lock():
+            for fname in (_ROLE_SQL, _VIEWS_SQL):
+                c.execute((_MIGRATIONS_DIR / fname).read_text("utf-8"))
         yield conn
     finally:
         conn.close()
@@ -176,8 +178,9 @@ def test_new_table_unreadable_until_views_are_rebuilt(pg):
 
 def test_ai_reader_role_migration_is_idempotent(pg):
     c = pg.cursor()
-    c.execute((_MIGRATIONS_DIR / _ROLE_SQL).read_text("utf-8"))
-    c.execute((_MIGRATIONS_DIR / _ROLE_SQL).read_text("utf-8"))
+    with role_catalog_lock():
+        c.execute((_MIGRATIONS_DIR / _ROLE_SQL).read_text("utf-8"))
+        c.execute((_MIGRATIONS_DIR / _ROLE_SQL).read_text("utf-8"))
     cfg = _rows(
         pg,
         "SELECT unnest(rolconfig) FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole WHERE r.rolname = 'ai_reader' AND s.setdatabase = 0",

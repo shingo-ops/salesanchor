@@ -125,6 +125,7 @@ async def env(monkeypatch):
 
     from app.database import get_db
     from app.main import app
+    from tests.role_catalog_lock import role_catalog_lock
 
     control = psycopg2.connect(_psycopg_url())
     control.autocommit = True
@@ -134,14 +135,15 @@ async def env(monkeypatch):
     admin_conn = psycopg2.connect(_psycopg_url(dbname))
     admin_conn.autocommit = True
     a = admin_conn.cursor()
-    a.execute("SELECT 1 FROM pg_roles WHERE rolname = 'salesanchor_app'")
-    if a.fetchone() is None:
-        a.execute("CREATE ROLE salesanchor_app NOLOGIN NOSUPERUSER NOBYPASSRLS")
-    a.execute("SELECT 1 FROM pg_roles WHERE rolname = 'aic_owner'")
-    if a.fetchone() is None:
-        a.execute("CREATE ROLE aic_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
-    a.execute(_read("20261017_130000_create_ai_reader_role.sql"))
-    a.execute(_read("20261024_100100_create_ai_reader_cloud_role.sql"))
+    with role_catalog_lock():
+        a.execute("SELECT 1 FROM pg_roles WHERE rolname = 'salesanchor_app'")
+        if a.fetchone() is None:
+            a.execute("CREATE ROLE salesanchor_app NOLOGIN NOSUPERUSER NOBYPASSRLS")
+        a.execute("SELECT 1 FROM pg_roles WHERE rolname = 'aic_owner'")
+        if a.fetchone() is None:
+            a.execute("CREATE ROLE aic_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
+        a.execute(_read("20261017_130000_create_ai_reader_role.sql"))
+        a.execute(_read("20261024_100100_create_ai_reader_cloud_role.sql"))
     a.execute(_read("20261016_100000_create_ops_incident_tables.sql"))
     a.execute(f'GRANT CREATE ON DATABASE "{dbname}" TO aic_owner')
     a.execute("ALTER SCHEMA public OWNER TO aic_owner")
@@ -156,7 +158,8 @@ async def env(monkeypatch):
     a.execute(_read("20261024_100000_create_ai_cloud_meta.sql"))
     a.execute(_read("20261024_100300_create_ai_cloud_views.sql"))
     a.execute("RESET ROLE")
-    a.execute(_read("20261031_210000_create_ops_case.sql"))
+    with role_catalog_lock():
+        a.execute(_read("20261031_210000_create_ops_case.sql"))
     a.execute(_read("20261113_200000_add_ops_case_report_kind.sql"))
     a.execute(_read("20261115_110000_drop_ops_case_report_single_unique.sql"))
 

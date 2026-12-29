@@ -125,14 +125,17 @@ class _Base:
 
 def _apply_through_case_migrations(a, dbname: str) -> None:
     """使い捨ての DB に、守衛の migration の前までを流す（本番と同じ順）。"""
-    a.execute("SELECT 1 FROM pg_roles WHERE rolname = 'salesanchor_app'")
-    if a.fetchone() is None:
-        a.execute("CREATE ROLE salesanchor_app NOLOGIN NOSUPERUSER NOBYPASSRLS")
-    a.execute("SELECT 1 FROM pg_roles WHERE rolname = 'aic_owner'")
-    if a.fetchone() is None:
-        a.execute("CREATE ROLE aic_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
-    a.execute(_read("20261017_130000_create_ai_reader_role.sql"))
-    a.execute(_read("20261024_100100_create_ai_reader_cloud_role.sql"))
+    from tests.role_catalog_lock import role_catalog_lock
+
+    with role_catalog_lock():
+        a.execute("SELECT 1 FROM pg_roles WHERE rolname = 'salesanchor_app'")
+        if a.fetchone() is None:
+            a.execute("CREATE ROLE salesanchor_app NOLOGIN NOSUPERUSER NOBYPASSRLS")
+        a.execute("SELECT 1 FROM pg_roles WHERE rolname = 'aic_owner'")
+        if a.fetchone() is None:
+            a.execute("CREATE ROLE aic_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
+        a.execute(_read("20261017_130000_create_ai_reader_role.sql"))
+        a.execute(_read("20261024_100100_create_ai_reader_cloud_role.sql"))
     a.execute(_read("20261016_100000_create_ops_incident_tables.sql"))
     a.execute(f'GRANT CREATE ON DATABASE "{dbname}" TO aic_owner')
     a.execute("ALTER SCHEMA public OWNER TO aic_owner")
@@ -147,7 +150,8 @@ def _apply_through_case_migrations(a, dbname: str) -> None:
     a.execute(_read("20261024_100000_create_ai_cloud_meta.sql"))
     a.execute(_read("20261024_100300_create_ai_cloud_views.sql"))
     a.execute("RESET ROLE")
-    a.execute(_read("20261031_210000_create_ops_case.sql"))
+    with role_catalog_lock():
+        a.execute(_read("20261031_210000_create_ops_case.sql"))
     a.execute(_read("20261113_200000_add_ops_case_report_kind.sql"))
     a.execute(_read("20261115_110000_drop_ops_case_report_single_unique.sql"))
 

@@ -72,6 +72,7 @@ def _database(bootstrap_tenant: int, extra_tenants: tuple[int, ...] = ()):
     from sqlalchemy.ext.asyncio import create_async_engine
 
     from tests.rls_bootstrap import bootstrap_tenant_schema
+    from tests.role_catalog_lock import role_catalog_lock
 
     name = f"openai_choices_{uuid.uuid4().hex[:12]}"
     control = psycopg2.connect(_url())
@@ -81,8 +82,9 @@ def _database(bootstrap_tenant: int, extra_tenants: tuple[int, ...] = ()):
     try:
         conn = psycopg2.connect(_url(name))
         conn.autocommit = True
-        for fname in _BEFORE_BOOTSTRAP:
-            _run(conn, fname)
+        with role_catalog_lock():
+            for fname in _BEFORE_BOOTSTRAP:
+                _run(conn, fname)
 
         async def build():
             engine = create_async_engine(_url(name, driver="postgresql+asyncpg"))
