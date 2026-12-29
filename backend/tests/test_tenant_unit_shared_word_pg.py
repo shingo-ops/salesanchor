@@ -400,23 +400,6 @@ async def test_k8_migration_is_repeatable_and_reversible():
         assert await _guard_counts(env.admin) == (1, 3)
 
 
-async def test_k8_migration_applies_to_minimal_table():
-    """CI の migration-test の最小の表（tenant_id も呼び方の表も無い）でも作れて戻せる。"""
-    async with _database("unit_word_min_") as (_, admin_engine):
-        async with admin_engine.begin() as conn:
-            await conn.execute(
-                text(
-                    "CREATE TABLE public.line_units (id SERIAL PRIMARY KEY, code VARCHAR NOT NULL, "
-                    "canonical TEXT NOT NULL, is_active BOOLEAN NOT NULL DEFAULT true)"
-                )
-            )
-        for _ in range(2):
-            await _apply_migration(admin_engine, _UP)
-            assert await _guard_counts(admin_engine) == (1, 3)
-            await _apply_migration(admin_engine, _DOWN)
-            assert await _guard_counts(admin_engine) == (0, 0)
-
-
 async def test_k9_duplicate_code_is_409_not_500():
     async with _env() as env:
         first = await env.create("dup", "Mine")

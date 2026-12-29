@@ -1548,6 +1548,7 @@ run_sql migrations/20261229_110000_add_order_item_allocations.sql
 run_sql migrations/20261229_120000_add_orders_trouble_reason.sql
 # 会社独自の単位で、全社共通の単位と同じ語を断る守り（ADR-1099。関数と trigger だけ・冪等）
 run_sql migrations/20261229_130000_add_tenant_unit_shared_word_guard.sql
+# 上のロールバック用（手動実行のみ・本番デプロイでは実行しない）: migrations/20261229_130001_add_tenant_unit_shared_word_guard_down.sql
 
 # 実行済みの記録の集計（段5 5-3）。新しい手順は、この集計の行より上（上の run_ の並びの末尾）に足す。
 mr_report_summary
