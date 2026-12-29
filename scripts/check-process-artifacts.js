@@ -42,7 +42,8 @@ const TARGET_GH_REPO = 'github.com/shingo-ops/salesanchor';
 // ─── GO権限（PO単独。ADR-1003 により例外を除き Claude Opus 設計担当へ常時委譲）──
 const PO_GO_ISSUERS = ['shingo-ops', 'Shingo'];
 const DELEGATED_GO_ISSUER = 'POの委任に基づくClaude Opus発行';
-const AUTHORIZED_GO_ISSUERS = [...PO_GO_ISSUERS, DELEGATED_GO_ISSUER];
+const CODEX_DELEGATED_GO_ISSUER = 'POの委任に基づくCodex設計担当発行';
+const AUTHORIZED_GO_ISSUERS = [...PO_GO_ISSUERS, DELEGATED_GO_ISSUER, CODEX_DELEGATED_GO_ISSUER];
 // 委任名義の語が入っていれば、PO の名前が混ざっていても本人扱いにしない
 const DELEGATION_WORDS = /委任|opus|代理/i;
 
