@@ -457,7 +457,13 @@ export function useInboxState(): UseInboxStateReturn {
         const msg = e instanceof ApiError ? e.message : t("inbox.fetchError");
         setMsgError(msg);
       }
-      setMsgFailedId(leadId);
+      // 429（読み込み上限）のときだけ本文を消さない（design.md §2）。理由（msgError）は
+      // 上で必ず出している。カウンタ（msgTransientErrorCountRef）には触らない＝
+      // selectLead がスレッド切替のたびに0へ戻すため、3回まで見逃す方式は429に使えない
+      // （recon §2）。502・503 の経路はここまで一切変えていない。
+      if (!(e instanceof ApiError && e.status === 429)) {
+        setMsgFailedId(leadId);
+      }
     } finally {
       setMsgLoading(false);
     }
