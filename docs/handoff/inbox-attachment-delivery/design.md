@@ -191,20 +191,20 @@ PO への頼み方: 本番反映後に「未読を続けて開く」「写真が
 | B1 | 新設の署名口は**認証の内側**にある。`<img src>` は Bearer を付けないので必ず 401 | `backend/app/main.py:441-443` の `dependencies=[Depends(get_current_tenant)]` は**その router の全ルートに掛かる** |
 | B2 | CI の「生 `SET search_path` 検出」に抵触 | `grep -rn "execute.*SET search_path" backend/app/ \| grep -v dependencies.py` → `backend/app/routers/leads.py:1655`（追補前の行番号）の1件がヒット |
 | B3 | API 契約の検査が落ちる | `grep -c "attachments/signed" frontend/api-contract/openapi.json` → 0 |
-| H1 | 期限切れの取り直しが **DB の添付の目印を壊す**（表示不能が永続化） | `InboxMessageThread.tsx` で全画像に `onError` が付いた（旧コードでは自社保管の枝に `onError` は無かった）→ `leads.py` の `get_message_attachment_url` が `attachment_url` を Discord CDN の URL で UPDATE する |
-| H2 | 期限は「切り上げ」なので最短1秒になり得る | `inbox_attachment_url.py` の `((now//3600)+1)*3600` |
+| H1 | 期限切れの取り直しが **DB の添付の目印を壊す**（表示不能が永続化） | `frontend/src/pages/inbox/InboxMessageThread.tsx` で全画像に `onError` が付いた（旧コードでは自社保管の枝に `onError` は無かった）→ `backend/app/routers/leads.py` の `get_message_attachment_url` が `attachment_url` を Discord CDN の URL で UPDATE する |
+| H2 | 期限は「切り上げ」なので最短1秒になり得る | `backend/app/services/inbox_attachment_url.py` の `((now//3600)+1)*3600` |
 | M1 | `AUTH_JWT_SECRET` が空なら誰でも偽造できる | `verify_signed_attachment_request` で空を弾いているのは previous だけだった |
 | M2 | 非ASCII の `sig` を渡すと `hmac.compare_digest` が `TypeError` を投げ、500 になり得る | 実装を読んで確認 |
 | M3 | フロントの守り手が、旧コード（Blob 取得）に戻しても緑のまま（＝実質ガードになっていない） | テストの入力が常に新形式の URL のみだった |
-| B4 | 試験のURLが二重 prefix（`build_signed_attachment_path` が既に `/api/v1` を含むのに、試験側で `f"/api/v1{path}"` と足していた） | `test_attachment_serve_signed.py` を読んで確認 |
-| B5 | 画面検査 `inbox-attachment-delivery-api-count.spec.ts` の `isJsonApiCall` が `pathname.startsWith("/attachments/signed/")` を見ていたが、実際の pathname は `/api/v1/attachments/signed/...`。常に不一致＝判定1・2は必ず赤、判定3は中身を見ずに常に真 | spec を読んで確認 |
+| B4 | 試験のURLが二重 prefix（`build_signed_attachment_path` が既に `/api/v1` を含むのに、試験側で `f"/api/v1{path}"` と足していた） | `backend/tests/test_attachment_serve_signed.py` を読んで確認 |
+| B5 | 画面検査 `frontend/tests-e2e/visual-language/inbox-attachment-delivery-api-count.spec.ts` の `isJsonApiCall` が `pathname.startsWith("/attachments/signed/")` を見ていたが、実際の pathname は `/api/v1/attachments/signed/...`。常に不一致＝判定1・2は必ず赤、判定3は中身を見ずに常に真 | spec を読んで確認 |
 
 ### 判断1（B1）: 署名口は**認証なしの別 router に切り出す**
 
-社内に前例がある: `app/main.py` の `registration_tokens.public_router`・`public_staff_avatars.public_router`
+社内に前例がある: `backend/app/main.py` の `registration_tokens.public_router`・`public_staff_avatars.public_router`
 （どちらも `prefix="/api/..."`・認証 dependencies なしで include）。これに倣い、署名口だけを
 **独立した router**（`backend/app/routers/attachments_signed.py`・`public_router`）に移し、
-`main.py` で**認証依存を付けずに** include する。`leads.router` には残さない。
+`backend/app/main.py` で**認証依存を付けずに** include する。`leads.router` には残さない。
 
 - 移したあと、**未認証で 200 が返ることを必ず検査で確かめる**。既存の `client` フィクスチャは
   `get_current_user`/`get_current_tenant` を override しているため、override を効かせない
@@ -256,12 +256,12 @@ DB の目印（`meta_messages.attachment_url`）を壊す経路ができてい�
   （python3.12 + 全依存が要る）でしか正しく再生成できない。この端末の環境制約
   （measurement.md §3 と同根）によりこの便の作業時点では再生成できていない。
   CI（`API Contract Check`）が赤を出すので、その diff を取得して反映する
-- **B4**: `test_attachment_serve_signed.py` の `f"/api/v1{path}"` をやめ、
+- **B4**: `backend/tests/test_attachment_serve_signed.py` の `f"/api/v1{path}"` をやめ、
   `build_signed_attachment_path` が返す絶対パスをそのまま使う
 - **B5**: 画面検査の `isJsonApiCall` を実際の pathname（`/api/v1/attachments/signed/...`）に合わせる
 - **M3**: フロントの守り手に、旧形式（`/leads/...`）の `attachment_url` を与えても
   `api.getBlob` が呼ばれないことを確かめる本数を足す（旧コードに戻したら赤くなることの裏取り）
 
-### 判断8: 受け入れカード（`card.md`）を揃える
+### 判断8: 受け入れカード（`docs/handoff/inbox-attachment-delivery/card.md`）を揃える
 
 他便（`docs/handoff/supplier-rules-page-fixes/`）に倣い、PO の作業が2つまで・声でできる形で書く。
