@@ -21,6 +21,10 @@ from app.realtime.topics import TOPIC_NOTICES
 logger = logging.getLogger(__name__)
 
 KIND_OUTSIDE_TICKET_POST = "discord_outside_ticket_post"
+# PayPal の請求と請求書がそろわなくなった時の知らせ（invoice-order-link 便2-API の B）。channel_name に請求書番号を入れる
+KIND_PAYPAL_PAID_AFTER_VOID = "paypal_paid_after_void"
+KIND_PAYPAL_CANCEL_FAILED = "paypal_cancel_failed"
+KIND_PAYPAL_STATUS_UNUSUAL = "paypal_status_unusual"
 MAX_MENTIONS = 50  # Discord の allowed_mentions.users 上限 100 と本文 2000 文字に対する余裕
 
 

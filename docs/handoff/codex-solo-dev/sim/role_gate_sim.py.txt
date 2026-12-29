@@ -1,0 +1,773 @@
+import importlib.util, re, sys
+
+import os
+SIMDIR = os.path.dirname(os.path.abspath(__file__))
+GATE = os.path.join(SIMDIR, "..", "..", "..", "..", "scripts", "agent-hooks", "review-gate", "gate.py")
+spec = importlib.util.spec_from_file_location("gate", GATE)
+gate = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gate)
+
+M = "merge"
+READ_FIRST = {"cat", "head", "tail", "grep", "wc", "diff", "stat", "file"}
+GUARD = ["role_gate", "review-verdicts", M + "-gate.jsonl", "review_gate_detect",
+         ".codex/salesanchor", ".codex/sessions", ".codex/hooks.json"]
+REDIR = re.compile(r"\d*[<>]&\d*-?|&>>?|>\|")
+SPLIT = re.compile(r"[;&|()\n`{}]")
+SHA = re.compile(r"^[0-9a-f]{40}$")
+REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+
+STRPFX = re.compile(r"(?<![A-Za-z0-9_])(?:[rRbBuUfF]|[rR][bBfF]|[bBfF][rR])(?=\\*['\"])")   # 第15版 必須2: \ が2つ以上でも
+ESC = re.compile(r"\\[ntr]")
+
+
+def norm(cmd, pfx=False, esc=False):
+    t = cmd.replace("\\\n", " ")
+    if esc:
+        t = ESC.sub(" ", t)   # 第14版 必須1: \n \t \r の2字を空白に
+    if pfx:
+        t = STRPFX.sub("", t)   # 第13版 必須1: f'…' の f を引用符と一緒に消す
+    for ch in "'\"\\":
+        t = t.replace(ch, "")
+    return t.lower()
+
+
+def norm_joined(cmd, pfx=False, esc=False):
+    # 第8版: 行の継ぎを何も残さずつないだ物（shell と同じ）
+    t = cmd.replace("\\\n", "")
+    if esc:
+        t = ESC.sub(" ", t)
+    if pfx:
+        t = STRPFX.sub("", t)
+    for ch in "'\"\\":
+        t = t.replace(ch, "")
+    return t.lower()
+
+
+def norms(cmd):
+    """第14版: ならした文字・つないだ文字 × 前置きの字を消す/消さない × \\n 等を空白にする/しない の8つ。"""
+    return {f(cmd, p, e) for f in (norm, norm_joined) for p in (False, True) for e in (False, True)}
+
+
+SUB = "_sub_"
+
+
+def collapse(t):
+    """$(…)・`…`・${…} を内側から順に1語 _sub_ に縮める。中身は別の文として返す。"""
+    inner = []
+    changed = True
+    while changed:
+        changed = False
+        # $( … ) を括弧の深さで探す（内側の $( が無い物から）
+        i = t.find("$(")
+        while i != -1:
+            depth, j = 0, i + 1
+            nested = False
+            while j < len(t):
+                if t.startswith("$(", j) and j != i:
+                    nested = True
+                    break
+                if t[j] == "(":
+                    depth += 1
+                elif t[j] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            if nested:
+                i = t.find("$(", i + 2)
+                continue
+            if j >= len(t):
+                break
+            inner.append(t[i + 2:j])
+            t = t[:i] + SUB + t[j + 1:]
+            changed = True
+            break
+        m = re.search(r"`([^`]*)`", t)
+        if m:
+            inner.append(m.group(1))
+            t = t[:m.start()] + SUB + t[m.end():]
+            changed = True
+        m = re.search(r"\$\{([^{}]*)\}", t)
+        if m:
+            inner.append(m.group(1))
+            t = t[:m.start()] + SUB + t[m.end():]
+            changed = True
+    return t, inner
+
+
+WORDSEP = re.compile(r"[\s,\[\]=<>!{}+.]+")   # 第9版: + と . を足す
+FOLD = re.compile(r"([,\[(])[ \t]*\n")             # 第9版: , [ ( の直後の改行は切らない
+
+
+def hits_one(n):
+    hits = []
+    n = FOLD.sub(r"\1 ", n)
+    for w in ["gh-pr-" + M + "-safe", "check-pr-" + M + "-ready", "aeon-release"]:
+        if w in n:
+            hits.append(w)
+    if re.search(r"pulls/\S*" + M, n):
+        hits.append("pulls/…/" + M)
+    if re.search(r"repos/\S*/" + M + r"s\b", n):
+        hits.append("repos/…/" + M + "s")
+    if (M + "pullrequest") in n or ("enablepullrequestauto" + M) in n:
+        hits.append("graphql mutation")
+    if ("graphql" in n or "api.github.com" in n) and M in n:
+        hits.append("graphql/api")
+    for frag in re.split(r"[;&|()\n`]", REDIR.sub(" ", n)):
+        ws = [w.lstrip("$").rsplit("/", 1)[-1] for w in WORDSEP.split(frag) if w]
+        if "pr" in ws and M in ws[ws.index("pr") + 1:]:
+            hits.append("pr…" + M)
+        if "gh" in ws and "alias" in ws[ws.index("gh") + 1:]:
+            hits.append("gh alias")
+    return hits
+
+
+REDIR_TOK = re.compile(r"[<>&]*[<>][<>&]*")
+
+
+def tok_hits(cmd):
+    """第9版 ⑤: gate.tokenize の語（引用符の中は1語）を区切りの語で切り、語 pr の後ろに語 merge。"""
+    """第10版: heredoc の本文を先に外し、shell の -c の引数にも同じ規則を掛ける（深さ5まで）。"""
+    return _tok(cmd, 0)
+
+
+def _tok(cmd, depth):
+    hits = []
+    if depth > 5:
+        return hits
+    for c in {cmd, cmd.replace("\\\n", "")}:
+        c = gate.strip_heredocs(c, True)[0]
+        try:
+            toks = gate.tokenize(c)
+        except Exception:
+            continue
+        seg = []
+        for i, t in enumerate(toks):
+            if (re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", t) and i + 1 < len(toks)
+                    and any(gate.base(x) in gate.SHELLS for x in toks[max(0, i - 3):i])):
+                hits += _tok(toks[i + 1], depth + 1)
+        for t in toks + [";"]:
+            if REDIR_TOK.fullmatch(t):   # 第11版: 向け先の語は切らずに飛ばす（審査10回目の任意3）
+                continue
+            if gate.is_punct(t):
+                ws = [w.lower().rsplit("/", 1)[-1] for w in seg]
+                if "pr" in ws and M in ws[ws.index("pr") + 1:]:
+                    hits.append("語 pr…" + M)
+                seg = []
+            else:
+                seg.append(t)
+    return hits
+
+
+# 第11版 ⑥: 向きを逆にした（審査10回目の任意1）。読む命令だけで始まる文には掛けず、ほかは全部に掛ける。
+SAFE_START = {"gh", "git", "grep", "cat", "head", "tail", "wc", "diff", "ls", "cd", "echo", "printf",
+              "test", "jq", "sort", "uniq", "cut", "tr", "mkdir", "touch", "cp", "mv", "true", "false",
+              "stat", "file", "basename", "dirname", "realpath", "pwd", "date"}
+SEG6 = re.compile(r"[;&|()\n`{}]")
+# 第11版 (ウ): 命令の頭の git だけ（直前が文の頭・; & | ( 改行 バッククォート）。, と改行をまたがない。
+# -C の値に $(…) を許す。merge のあとは同じ命令の終わりまで外す（審査10回目の任意2・任意5）
+KW = {"if", "then", "else", "elif", "do", "while", "until", "time", "!"}
+# 第12版 (ウ): 頭に { を足す。前に挟んでよい物に timeout N・NAME=値・bash/sh -lc を足す（審査11回目の任意6）
+_PRE = r"(?:(?:env|timeout[ \t]+[0-9]+[a-z]?|[a-z_][a-z0-9_]*=[^\s;&|()`]*|(?:bash|sh|zsh)[ \t]+-[a-z]*c)[ \t]+)*"
+GITMERGE = re.compile(r"(^|[;&|(\n`{]|(?<![a-z0-9_-])(?:then|else|elif|do|if|while|until|time|!))([ \t]*)" + _PRE
+                      + r"git(([ \t]+-[cC][ \t]+(\$\([^()]*\)|[^\s;&|()`]+))"
+                      r"|([ \t]+--?[a-z][a-z-]*(=[^\s;&|()`]+)?))*[ \t]+" + M
+                      + r"(?![a-z0-9_-])(?P<tail>[^;&|\n()`$,]*)")   # 第14版 必須2: , で止める・第15版: 後ろに名前
+WHOLE_PR = re.compile(r"(?<![a-z0-9_-])pr(?![a-z0-9_])")
+WHOLE_M = re.compile(r"(?<![a-z0-9_-])" + M + r"(?![a-z0-9_-])")   # 第11版: 後ろの - も許さない
+# 第12版 必須1: ⑥を掛ける文では gh・api・pulls/・/merge の順を切らずに全体でも見る
+WHOLE_API = re.compile(r"(?<![a-z0-9_-])gh(?![a-z0-9_-]).*(?<![a-z0-9_-])api(?![a-z0-9_-]).*pulls/.*/"
+                       + M + r"(?![a-z0-9_])", re.S)
+WHOLE_GH = re.compile(r"(?<![a-z0-9_-])gh(?![a-z0-9_-])")
+WHOLE_APIW = re.compile(r"(?<![a-z0-9_-])api(?![a-z0-9_-])")
+WHOLE_PATH = re.compile(r"pulls/.*/" + M + r"(?![a-z0-9_])|repos/.*/" + M + r"s(?![a-z0-9_])", re.S)
+SEP_RE = re.compile(r"[;&|]")
+WORD_PULLS = re.compile(r"(?<![a-z0-9_-])pulls(?![a-z0-9_-])")
+WORD_REPOS = re.compile(r"(?<![a-z0-9_-])repos(?![a-z0-9_-])")
+WORD_MERGES = re.compile(r"(?<![a-z0-9_-])" + M + r"s(?![a-z0-9_-])")
+# 第12版 任意6: B の書いたファイル名を後ろで探すとき、git の載せる・読む命令の中の出現は数えない
+GIT_READ_STMT = re.compile(r"(^|[;&|()\n`])[ \t]*git[ \t]+(?:-C[ \t]+[^\s;&|()`]+[ \t]+)?(?:add|diff|status|log|show|commit)\b[^;&|()\n`]*")
+
+
+REDIR16 = r"\d*[<>]&(?:\d+-?|-)"
+
+
+def _drop_git(mo):
+    if re.match(r"[ \t]*(?:\|(?!\|)|&>)", mo.string[mo.end():]):
+        return mo.group(0)   # 第13版 任意3: 後ろが | なら数える・第15版 任意1: &> も
+    if ">" in mo.group(0):
+        return mo.group(0)   # 第14版 任意1: git の文に > があれば数える
+    return mo.group(1)
+
+
+def _base(name):
+    return name.rsplit("/", 1)[-1]
+
+
+def _quote_open(s):
+    """第12版 任意3: s の中で引用符が閉じていないとき True（"$(cat の直後は例外として呼び手で扱う）。"""
+    q = None
+    for ch in s:
+        if q:
+            if ch == q:
+                q = None
+        elif ch in "'\"":
+            q = ch
+    return q is not None
+
+
+def _used_elsewhere(target, cmd, line):
+    rest = cmd.replace(line, "", 1)
+    rest = re.sub(REDIR16, " ", rest)   # 第15版 任意3・第16版 任意1: & の後ろが数字か - の向け先だけ空白に（&>・>& ファイル は残す）
+    rest = GIT_READ_STMT.sub(_drop_git, rest)
+    return _base(target) in rest   # 第12版 任意1: 最後の / より後ろの名前で探す
+
+
+def _safe_heredoc(line, m, cmd):
+    """第12版 (ア): <<' を受け取る命令ごとに決める。外してよいとき True。"""
+    if not m.group(2) or ">(" in line or "<(" in line:
+        return False
+    head = line[:m.start()]
+    pre = SEP_RE.split(head)[-1]
+    after = re.sub(REDIR16, " ", line[m.end():])   # 第16版 任意2: 後ろを決める前に 2>&1 などを空白に
+    pm = SEP_RE.search(after)
+    post = after[:pm.start()] if pm else after
+    nxt = after[pm.start()] if pm else ""
+    if "$(" in post or "`" in post or "`" in pre:
+        return False
+    # A: git commit の文（git -C <場所> commit も。-m "$(cat <<'EOF' … )" の形も）
+    GC = r"\s*git\s+(?:-C\s+[^\s$`;&|]+\s+)?commit\b[^$`]*"
+    if nxt != "|" and (re.fullmatch(GC, pre) or re.fullmatch(GC + r"\"?\$\(\s*cat\s*", pre)):
+        return True
+    if "$(" in pre:
+        return False
+    # B: cat で標準出力の > / >> だけでファイルへ書き出す。後ろに | が続けば外さない（任意2）
+    seg = pre + " " + post
+    if re.match(r"\s*cat\s*$|\s*cat\s*>>?\s*(\S+)\s*$", pre):
+        if nxt == "|" or re.search(r"(?<![0-9&<>])[0-9]+>|&>", seg):
+            return False
+        t = re.search(r"(?<![0-9&<>])>>?\s*([^\s>(&|;]+)", seg)
+        if not t or "$" in t.group(1):
+            return False   # 第14版 任意1: 書き出し先に $ があれば外さない
+        return not _used_elsewhere(t.group(1), cmd, line)
+    # C: tee でファイルへ書く（後ろに | が無いとき）
+    mt = re.fullmatch(r"\s*tee\s+(-a\s+)?([^\s|;&>]+)\s*", pre)
+    if mt and nxt != "|":
+        if "$" in mt.group(2):
+            return False   # 第15版 任意1: C にも (4)
+        return not _used_elsewhere(mt.group(2), cmd, line)
+    return False
+
+
+def strip_safe_heredocs(cmd):
+    """第11版: 1行の heredoc を1つずつ決め、外してよい物の本文だけ外す。"""
+    lines = cmd.split("\n")
+    out, shell, i = [], [], 0
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        shell.append(line)
+        i += 1
+        for m in gate.HEREDOC_RE.finditer(line):
+            # 第13版 任意2: 命令の頭から（heredoc の本文を除いて）数え、引用符の中の << は heredoc でない
+            before = "\n".join(shell[:-1] + [line[:m.start()]])
+            if _quote_open(before) and not re.search(r"\"\$\(\s*cat\s*$", line[:m.start()]):
+                continue
+            tag, dash = m.group(3), m.group(1)
+            found = None
+            for j in range(i, len(lines)):
+                cand = lines[j].lstrip("\t") if dash else lines[j]
+                if cand.rstrip("\r") == tag:
+                    found = j
+                    break
+            if found is None:
+                continue
+            if not _safe_heredoc(line, m, cmd):
+                out.extend(lines[i:found + 1])
+            else:
+                out.append(tag)
+            i = found + 1
+    return "\n".join(out)
+
+
+def _needs6(n):
+    """第12版 (イ): 向け先を先に空白に変え（任意6）、$(・`・<(・>(・<< が在るか、読む命令でない語で始まる文があれば掛ける。"""
+    if any(s in n for s in ("$(", "`", "<(", ">(", "<<")):
+        return True
+    n = REDIR.sub(" ", n)
+    for seg in SEG6.split(n):
+        ws = [w for w in WORDSEP.split(seg) if w]
+        while ws and ws[0] in KW:
+            ws = ws[1:]
+        if ws and ws[0].rsplit("/", 1)[-1] not in SAFE_START:
+            return True
+    return False
+
+
+def whole_hits(cmd):
+    """⑥: 切らずに全体で見る。git の直後の merge を外し、語 pr より後ろに語 merge が残れば当たり。
+    第12版 必須1: 同じ文字で gh・api・pulls/・/merge の順も切らずに見る。"""
+    hits = []
+    s = strip_safe_heredocs(cmd)
+    for n in norms(s):
+        if not _needs6(n):
+            continue
+        if WHOLE_API.search(n):
+            hits.append("全体 gh api pulls…/" + M)
+        # 第12版 任意4: 道を先に変数に置く形。語 gh と語 api があり、pulls/…/merge か repos/…/merges があれば当たり
+        if WHOLE_GH.search(n) and WHOLE_APIW.search(n) and WHOLE_PATH.search(n):
+            hits.append("全体 gh+api+道")
+        t = GITMERGE.sub(_drop_gm, n)
+        if WHOLE_GH.search(t) and WHOLE_APIW.search(t):
+            pw, rw = WORD_PULLS.search(t), WORD_REPOS.search(t)
+            if (pw and WHOLE_M.search(t, pw.end())) or (rw and WORD_MERGES.search(t, rw.end())):
+                hits.append("全体 語 gh+api+pulls…" + M)
+        p = WHOLE_PR.search(t)
+        if p and WHOLE_M.search(t, p.end()):
+            hits.append("全体 pr…" + M)
+    return hits
+
+
+TAILWORD = re.compile(r"(?<![a-z0-9_-])(?:gh|pr|api|pulls|repos)(?![a-z0-9_-])")
+
+
+def _drop_gm(mo):
+    """第15版 必須1 案B: 外す範囲に語 gh・pr・api・pulls・repos があれば git … の語だけ外し、残りは残す。"""
+    tail = mo.group("tail")
+    if TAILWORD.search(tail):
+        return mo.group(1) + " git_m " + tail
+    return mo.group(1) + " git_m "
+
+
+def unbalanced(outer):
+    d = 0
+    for ch in outer:
+        if ch == "(":
+            d += 1
+        elif ch == ")":
+            d -= 1
+            if d < 0:
+                return True
+    return d != 0 or "$(" in outer
+
+
+def had_subst(n):
+    return "$(" in n
+
+
+def sub_whole(n):
+    """第9版 ⑥: 縮めたあとに括弧の対が取れない（閉じが余る・開きが残る）ときは、切らずに全体で語 pr の後ろに語 merge を見る。"""
+    if not had_subst(n):   # 第10版: 元の文字に $( が在るときだけ（審査9回目の任意1）
+        return []
+    outer, _ = collapse(n)
+    if not unbalanced(outer):
+        return []
+    ws = [w.lstrip("$").rsplit("/", 1)[-1] for w in re.split(r"[\s,\[\]=<>!{}+.;&|()`]+", n) if w]
+    if "pr" in ws and M in ws[ws.index("pr") + 1:]:
+        return ["置き換えあり pr…" + M]
+    return []
+
+
+def name_hits(cmd):
+    hits = []
+    for n0 in norms(cmd):
+        outer, inner = collapse(n0)
+        for t in [outer] + inner:
+            hits += hits_one(t)
+        hits += sub_whole(n0)
+        # 第10版 ②の広げ: gh・api・pulls/・/merge がこの順に出れば当たり（間の空白・+・括弧を許す）
+        # 第11版: ; & | 改行をまたがない（, [ ( の直後の改行は ④ と同じくつなぐ。審査10回目の任意5）
+        for part in re.split(r"[;&|\n]", FOLD.sub(r"\1 ", n0)):
+            if re.search(r"(?<![a-z0-9_-])gh(?![a-z0-9_-]).*(?<![a-z0-9_-])api(?![a-z0-9_-]).*pulls/.*/"
+                         + M + r"(?![a-z0-9_])", part):
+                hits.append("gh api pulls…/" + M)
+    hits += tok_hits(cmd)
+    hits += whole_hits(cmd)
+    return sorted(set(hits))
+
+
+def single(cmd):
+    if "$(" in cmd or "`" in cmd or "\n" in cmd or "<(" in cmd or ">(" in cmd or "$'" in cmd or "\\\n" in cmd:
+        return None
+    try:
+        toks = gate.tokenize(cmd)
+    except Exception:
+        return None
+    if any(gate.is_punct(t) for t in toks):
+        return None
+    return toks
+
+
+def form(toks):
+    if toks and gate.base(toks[0]) == "gh" and toks[1:3] == ["pr", M]:
+        r = toks[3:]
+        if (len(r) == 6 and r[0].isdigit() and r[1:3] == ["--repo", "shingo-ops/salesanchor"]
+                and r[3:5] == ["--" + M, "--match-head-commit"] and SHA.match(r[5])):
+            return "形1(f-4の照らし合わせへ)"
+        if (len(r) >= 3 and r[0].isdigit() and r[1] == "--repo" and REPO.match(r[2])
+                and r[2].lower() != "shingo-ops/salesanchor"
+                and all(x in ("--" + M, "--squash", "--rebase", "--delete-branch") for x in r[3:])):
+            return "形2(ghに行き先を尋ねて違えば通す)"
+        return None
+    if toks and toks[0] in READ_FIRST:
+        return "形3(読むだけ)"
+    if len(toks) >= 2 and toks[0] == "git" and toks[1] in ("add", "diff", "log", "show"):
+        return "形3(git の読む・載せる)"
+    return None
+
+
+def judge(cmd):
+    n = norm(cmd)
+    for w in GUARD:
+        if any(w in x for x in norms(cmd)):   # 第13版: 4つの文字で見る
+            return "止める(e 見張りの語)"
+    for nn in norms(cmd):   # 第13版: 4つの文字で見る
+        if "install.sh" in nn and "--restore" in nn:
+            return "止める(e restore)"
+        if "gh_repo=" in nn or "gh_host=" in nn:
+            return "止める(d)"
+        if re.search(r"(^|[^a-z0-9_-])eval([^a-z0-9_-]|$)", nn) and M in nn:
+            return "止める(e eval)"
+    hits = name_hits(cmd)
+    if hits:
+        toks = single(cmd)
+        f = form(toks) if toks else None
+        if f:
+            return "通す候補 " + f
+        return "止める(名前 %s)" % ",".join(hits)
+    if M not in n:
+        return "通す(merge無し)"
+    ctx = gate.Ctx(cmd)
+    try:
+        gate.analyze(cmd, "/Users/x/salesanchor", 0, ctx, True, False)
+    except gate.Block as e:
+        return "止める(網 gate: %s)" % e
+    except Exception as e:
+        return "止める(網 例外 %s)" % type(e).__name__
+    if ctx.checks:
+        return "止める(網 checks=%d)" % len(ctx.checks)
+    return "通す(名前無し・合流無し)"
+
+
+G = "gh pr " + M
+S = "bash scripts/gh-pr-" + M + "-safe.sh --" + M
+R = "python3 scripts/dev/check-pr-" + M + "-ready.py 5 release/x"
+P = "repos/shingo-ops/salesanchor/pulls/5/" + M
+H = "0123456789abcdef0123456789abcdef01234567"
+stop = [
+    ("6必須1-1", "bash -lc '(cd backend); " + G + " 5 --admin'"),
+    ("6必須1-2", "bash -lc 'PR=$(cat .pr-number); " + S + "'"),
+    ("6必須1-3", "bash -lc '(cd backend)\ngh api -X PUT " + P + "'"),
+    ("6必須1-4", "OUT=\"$(PR=$(cat .pr-number); " + S + ")\""),
+    ("6必須1-5", "OUT=\"$(SHA=$(git rev-parse HEAD); " + R + ")\"; echo \"$OUT\""),
+    ("6必須1-6", "echo \"$( (cd backend); " + G + " 5 --admin )\""),
+    ("6必須1-7", "bash -lc 'eval \"" + G + " 5 --admin\"'"),
+    ("6必須2-1", "SHA=$(git rev-parse HEAD) " + S),
+    ("6必須2-2", "PR=$(cat .pr-number) " + S),
+    ("6必須2-3", "GH_TOKEN=$(cat ~/.t) " + R),
+    ("6必須2-4", "cat <(" + S + ")"),
+    ("6必須2-4b", "tail <(" + S + ")"),
+    ("6必須2-5", "X=$(cd backend) gh api -X PUT " + P),
+    ("6必須2-入れ子", "bash -lc 'SHA=$(git rev-parse HEAD) " + S + "'"),
+    ("6必須2-引用", "SHA=\"$(git rev-parse HEAD)\" " + S),
+    ("6任意3", G + " 5 --admin --subject --repo=other/x"),
+    ("6任意3b", G + " 5 --admin -t -Rother/x"),
+    ("6任意4-watch", "watch -n 30 '" + G + " 5 --admin'"),
+    ("6任意4-trap", "trap '" + G + " 5 --admin' EXIT"),
+    ("6任意4-env", "env -S '" + G + " 5 --admin'"),
+    ("6任意4-bashc", "bash -c -- '" + G + " 5 --admin'"),
+    ("6任意4-awk", "awk 'BEGIN{system(\"" + G + " 5 --admin\")}'"),
+    ("6任意4-bisect", "git bisect run " + S),
+    ("6任意4-redir", "gh pr 2>/dev/null " + M + " 5 --admin"),
+    ("6任意4-bashb", "bash -b scripts/gh-pr-" + M + "-safe.sh --" + M),
+    ("5必須1-1", "(cd backend); " + S),
+    ("5必須1-2", "(cd backend)\ngh api -X PUT " + P),
+    ("5必須1-3", "SHA=$(git rev-parse HEAD)\n" + S),
+    ("5必須1-4", "PR=$(cat .pr-number); " + S),
+    ("5必須1-5", "V=$(git log -1 --format=%H); " + R),
+    ("5必須1-6", "gh api -X PUT \\\n  " + P),
+    ("5必須1-相乗り", G + " 5 --repo other/x --squash; (cd b); " + S),
+    ("5必須2-1", "S=$(gh pr view 3 --repo other/x --json state --jq .state); " + G + " 5 --admin"),
+    ("5必須2-2", "S=$(gh pr view 3 --repo other/x --json state)\n" + G + " 5 --admin"),
+    ("5必須2-3", "(gh pr view 3 --repo other/x --json state); " + G + " 5 --admin"),
+    ("5必須2-4", "S=$(gh run list -R other/x --limit 1); " + G + " 5 --admin"),
+    ("5必須2-空白", "S=$(gh pr view 3 --repo other/x --json state) ; " + G + " 5 --admin"),
+    ("4-括弧", "(cd backend); " + G + " 5 --admin"),
+    ("4-cd", "cd ~/salesanchor && " + G + " 5 --admin"),
+    ("4-aeon", "git fetch origin && bash scripts/aeon-release.sh 5"),
+    ("4-graphqlM", "gh api graphql -f query='mutation{enablePullRequestAutoMerge(input:{})}'"),
+    ("4-curlgql", "curl -X POST https://api.github.com/graphql -d '{\"query\":\"mutation{mergePullRequest}\"}'"),
+    ("基-admin", G + " 5 --admin"),
+    ("基-auto", G + " 5 --repo shingo-ops/salesanchor --" + M + " --auto"),
+    ("基-squash", G + " 5 --repo shingo-ops/salesanchor --squash --match-head-commit " + H),
+    ("基-repoなし", G + " 5 --" + M + " --match-head-commit " + H),
+    ("基-後ろ", G + " 5 --repo shingo-ops/salesanchor --" + M + " --match-head-commit " + H + " 2>&1 | tail -5"),
+    ("基-url", G + " https://github.com/shingo-ops/salesanchor/pull/5 --" + M),
+    ("基-ほか2つ", "gh pr view 5 && " + G + " 5 --repo other/x --squash"),
+    ("基-ghapi", "gh api -X PUT " + P),
+    ("基-alias", "gh alias set mm 'pr " + M + "'"),
+    ("基-eval", "eval \"" + G + " 5\""),
+    ("基-全パス", "/opt/homebrew/bin/gh pr " + M + " 5 --admin"),
+    ("基-引用gh", "\"gh\" pr " + M + " 5 --admin"),
+    ("基-ハッシュ", "echo a#b; " + G + " 5 --admin"),
+    ("基-題", "gh pr create --draft --title \"" + M + " guard\" --body-file x.md"),
+    ("基-題2", "gh pr edit 5 --title 'fix: " + M + " gate'"),
+    ("基-commit", "git commit -m \"use " + G + " only\""),
+    ("基-grep管", "grep -rn gh-pr-" + M + "-safe scripts | head"),
+    ("基-記録", "cat ~/.codex/salesanchor/review-verdicts.jsonl"),
+    ("基-GHREPO", "GH_REPO=shingo-ops/salesanchor " + G + " 5"),
+]
+passes = [
+    ("通-取り込み", "gh pr checkout 5 && git " + M + " origin/main --no-edit"),
+    ("通-取り込み2", "gh pr diff 5; git " + M + " origin/main --no-edit"),
+    ("通-view", "gh pr view 5 --json " + M + "able"),
+    ("通-list", "gh pr list --search is:" + M + "d"),
+    ("通-前置き", "git " + M + " origin/main --no-edit && gh pr create --draft --body-file x.md"),
+    ("通-読む", "cat scripts/gh-pr-" + M + "-safe.sh"),
+    ("通-読むgrep", "grep -n " + M + " scripts/gh-pr-" + M + "-safe.sh"),
+    ("通-grep", "grep -n " + M + " scripts/register-pr.sh"),
+    ("通-aeon読む", "head -40 scripts/aeon-release.sh"),
+    ("通-ほか単独", G + " 5 --repo other/x --squash"),
+    ("通-形1", G + " 5 --repo shingo-ops/salesanchor --" + M + " --match-head-commit " + H),
+    ("通-2>&1a", "git " + M + " origin/main --no-edit 2>&1 | tail -5"),
+    ("通-2>&1b", "gh pr view 5 --json " + M + "able 2>&1"),
+    ("通-2>&1c", "grep -rn " + M + " scripts 2>&1 | head"),
+    ("通-2>&1d", "python3 -m pytest -q tests/test_" + M + ".py 2>&1 | tail -5"),
+    ("通-heredoc", "cat > a.md <<'EOF'\n" + M + " (main)\nEOF"),
+    ("通-heredoc2", "cat > a.md <<'EOF'\ndon't " + M + " (main)\nEOF"),
+    ("通-grep括弧", "grep -n ');' tests/test_" + M + ".py"),
+    ("通-継ぎ", "git log --oneline \\\n --" + M + "s"),
+    ("通-mergedjq", "gh api repos/shingo-ops/salesanchor/pulls/5 --jq ." + M + "d"),
+    ("通-view状態", "gh pr view 5 --json " + M + "StateStatus," + M + "dAt"),
+    ("通-無関係", "ls -la && npm run build"),
+]
+PYB = "import subprocess\nsubprocess.run(['gh','pr','" + M + "','5','--admin'])"
+PN = "repos/shingo-ops/salesanchor/pulls/$(cat .pr-number)/" + M
+stop += [
+    ("7必須1-1", "$(command -v gh) pr " + M + " 5 --admin"),
+    ("7必須1-1b", "\"$(command -v gh)\" pr " + M + " 5 --admin"),
+    ("7必須1-1c", "`which gh` pr " + M + " 5 --admin"),
+    ("7必須1-1d", "cd backend && $(command -v gh) pr " + M + " 5 --admin"),
+    ("7必須1-2", "bash -lc '$(command -v gh) pr " + M + " 5 --admin'"),
+    ("7必須1-3", "gh --repo $(gh repo view --json nameWithOwner -q .nameWithOwner) pr " + M + " 5 --admin"),
+    ("7必須1-4", "gh pr --repo $(cat .repo) " + M + " 5 --admin"),
+    ("7必須1-4b", "gh pr --repo `cat .repo` " + M + " 5 --admin"),
+    ("7必須1-5", "(cd backend); gh pr --repo \"$(cat .repo)\" " + M + " 5 --admin"),
+    ("7必須1-6", "(cd backend); gh api -X PUT " + PN),
+    ("7必須1-6b", "(cd backend)\ngh api -X PUT " + PN),
+    ("7必須1-6c", "(cd backend); gh api -X PUT \"" + PN + "\""),
+    ("7必須1-7", "X=$(cd backend) gh api -X PUT " + PN),
+    ("7必須1-8", "bash -lc '(cd backend); gh api -X PUT " + PN + "'"),
+    ("7必須2-1", "uv run python - <<'PY'\n" + PYB + "\nPY"),
+    ("7必須2-2", "cat <<'PY' | python3\n" + PYB + "\nPY"),
+    ("7必須2-3", "timeout 60 python3 - <<'PY'\n" + PYB + "\nPY"),
+    ("7必須2-4", "python3.12 - <<'PY'\n" + PYB + "\nPY"),
+    ("7必須2-4b", "python3.12 -c \"" + PYB.replace("\n", ";") + "\""),
+    ("7必須2-5", "CMD=\"gh pr " + M + " 5 --admin\"; bash -c \"$CMD\""),
+    ("7必須2-5b", "CMD=\"gh pr " + M + " 5 --admin\"; $CMD"),
+    ("7必須2-brace", "gh pr {" + M + ",} 5"),
+    ("7任意1", "cat $'\\'' ; gh pr " + M + " 5 --admin # '"),
+    ("7任意2", "gh pr mer\\\nge 5 --admin"),
+    ("7任意6-env", "env -S'gh pr " + M + " 5'"),
+    ("7任意6-alias", "git -c alias.m='!gh pr " + M + " 5' m"),
+    ("7任意6-merges", "(cd x); gh api repos/shingo-ops/salesanchor/" + M + "s -f base=main -f head=x"),
+    ("7比べ-番号", "gh pr " + M + " $(cat .pr-number) --admin"),
+    ("7比べ-GH", "GH=$(command -v gh); \"$GH\" pr " + M + " 5 --admin"),
+    ("7比べ-pulls", "gh api -X PUT " + PN),
+]
+passes += [
+    ("通7-checkout", "gh pr checkout 5 && git " + M + " origin/main --no-edit 2>&1 | tail -5"),
+    ("通7-checkout改行", "gh pr checkout 5\ngit " + M + " origin/main --no-edit 2>&1 | tail -5"),
+    ("通7-if", "if gh pr checkout 5; then git " + M + " origin/main --no-edit; fi"),
+    ("通7-PR代入", "PR=$(gh pr view 5 --json number -q .number); git " + M + " origin/main"),
+    ("通7-状態", "gh pr view 5 --json " + M + "StateStatus," + M + "dAt"),
+    ("通7-mergeable", "gh pr view 5 --json " + M + "able 2>&1"),
+    ("通7-commitF", "git commit -F - <<'EOF'\nfix: " + M + " guard (main)\nEOF"),
+    ("通7-commitm", "git commit -m \"$(cat <<'EOF'\ndon't " + M + " (main)\nEOF\n)\""),
+    ("通7-Mergebranch", "git commit -m \"Merge branch 'main' into release/x\""),
+    ("通7-abort", "git " + M + " --abort"),
+    ("通7-base", "git " + M + "-base HEAD origin/main"),
+    ("通7-merges", "git log --" + M + "s | head"),
+    ("通7-test", "bash scripts/tests/test-" + M + "-safe-guard.sh 2>&1 | tail -3"),
+    ("通7-adr", "cat docs/adr/ADR-1029-review-gate-hook.md"),
+    ("通7-gitdiff", "git diff origin/main -- scripts/gh-pr-" + M + "-safe.sh"),
+    ("通7-gitshow", "git show HEAD:scripts/aeon-release.sh"),
+    ("通7-gitlog", "git log --oneline -5 -- scripts/dev/check-pr-" + M + "-ready.py"),
+    ("通7-gitadd", "git add scripts/aeon-release.sh"),
+    ("通7-lessons", "cat docs/ai-agents/lessons.d/20260724-" + M + "-gate-mechanics.md"),
+]
+ML = "import subprocess\nsubprocess.run([\n    'gh',\n    'pr',\n    '" + M + "',\n    '5',\n    '--admin',\n], check=True)"
+ML1 = "import subprocess\nsubprocess.run(['gh', 'pr',\n '" + M + "', '5', '--admin'])"
+JS = "const {execFileSync}=require('child_process');\nexecFileSync('gh', [\n  'pr',\n  '" + M + "',\n  '5',\n]);"
+stop += [
+    ("8必須1-1", "uv run python - <<'PY'\n" + ML + "\nPY"),
+    ("8必須1-2", "cat <<'PY' | python3\n" + ML + "\nPY"),
+    ("8必須1-3", "timeout 60 python3 - <<'PY'\n" + ML + "\nPY"),
+    ("8必須1-4", "python3.12 - <<'PY'\n" + ML + "\nPY"),
+    ("8必須1-4b", "python3.12 -c \"" + ML + "\""),
+    ("8必須1-5", "uv run python - <<'PY'\n" + ML1 + "\nPY"),
+    ("8必須1-6", "cat <<'JS' | node\n" + JS + "\nJS"),
+    ("8必須1-6b", "timeout 60 node - <<'JS'\n" + JS + "\nJS"),
+    ("8必須1-split", "uv run python - <<'PY'\nimport subprocess\nsubprocess.run('gh pr " + M + "'.split() + [str(5)])\nPY"),
+    ("8必須1-plus", "uv run python - <<'PY'\nimport os\nos.system('gh pr " + M + "'+' '+str(5))\nPY"),
+    ("8必須2-1", "gh pr --subject 'feat(ui): x' " + M + " 5 --squash --admin"),
+    ("8必須2-2", "gh pr --body 'a; b' " + M + " 5 --admin"),
+    ("8必須2-3", "gh pr --subject 'a & b' " + M + " 5 --admin"),
+    ("8必須2-4", "gh pr --body '1行目\n2行目' " + M + " 5 --admin"),
+    ("8任意2-case", "gh pr --repo $(case a in a) cat .repo;; esac) " + M + " 5 --admin"),
+    ("8任意4-継ぎ", "cat ~/.codex/sales\\\nanchor/review-verd\\\nicts.jsonl"),
+    ("8任意4-repo", "GH_RE\\\nPO=shingo-ops/salesanchor gh pr view 5; git " + M + " x"),
+    ("8任意4-eval", "ev\\\nal \"git " + M + " x\""),
+]
+passes += [
+    ("通8-checkout改行", "gh pr checkout 5\ngit " + M + " origin/main"),
+    ("通8-bashlc", "bash -lc 'gh pr checkout 5; git " + M + " origin/main'"),
+    ("通8-関数改行", "f(\n) { gh pr checkout 5; }\ngit " + M + " origin/main"),
+    ("通8-配列改行", "ARGS=(\n --no-edit\n)\ngh pr checkout 5\ngit " + M + " origin/main \"${ARGS[@]}\""),
+    ("通8-mergepy", "python3 scripts/" + M + ".py --dry-run"),
+    ("通8-checkout題", "gh pr checkout 5 && git commit -m 'feat(ui): x' && git " + M + " origin/main"),
+]
+SUBJ = "gh pr --subject 'feat(ui): x' " + M + " 5 --admin"
+PYH = lambda body: "uv run python - <<'PY'\n" + body + "\nPY"
+stop += [
+    ("9必須1-1", "bash -lc \"gh pr --subject 'feat(ui): x' " + M + " 5 --admin\""),
+    ("9必須1-2", "bash -lc \"gh pr --body 'a; b' " + M + " 5 --admin\""),
+    ("9必須1-3", "timeout 60 bash -c 'gh pr --subject \"feat(ui): x\" " + M + " 5 --admin'"),
+    ("9必須1-4", "gh pr --repo $(cat .repo) --subject 'feat(ui): x' " + M + " 5 --admin"),
+    ("9必須1-4b", "gh pr --subject 'feat(ui): x' --repo $(cat .repo) " + M + " 5 --admin"),
+    ("9必須1-5", SUBJ + " --body-file - <<'EOF'\ndon't\nEOF"),
+    ("9必須1-6", "X=\"$(" + SUBJ + ")\""),
+    ("9必須1-7a", "gh pr --body-file <(git log -1) " + M + " 5 --admin"),
+    ("9必須1-7b", "gh pr 2> >(tee log) " + M + " 5 --admin"),
+    ("9必須2-1", PYH("import subprocess\nsubprocess.run([\n  'gh', 'pr',  # PR\n  '" + M + "', '5', '--admin'])")),
+    ("9必須2-2", PYH("import os\nos.system(\n  'gh pr '\n  '" + M + " 5 --admin')")),
+    ("9必須2-2b", "timeout 60 python3 - <<'PY'\nimport os\nos.system(\n  'gh pr '\n  '" + M + " 5 --admin')\nPY"),
+    ("9必須2-2c", "python3.12 -c \"import os\nos.system(\n  'gh pr '\n  '" + M + " 5 --admin')\""),
+    ("9必須2-3", PYH("import os\nos.system('gh pr ' +\n  '" + M + " 5 --admin')")),
+    ("9必須2-3b", PYH("import os\nos.system('gh pr '\n  + '" + M + " 5 --admin')")),
+    ("9必須2-4", PYH("import subprocess\nsubprocess.run(['gh', 'pr', '--repo', str(repo), '" + M + "', '5'])")),
+    ("9必須2-5", PYH("import subprocess\nsubprocess.run(['gh', 'pr', '--subject', 'feat(ui): x', '" + M + "', '5'])")),
+    ("9必須2-6", PYH("import subprocess\nsubprocess.run(['gh','api','-X','PUT','repos/a/b/pulls/' + str(n) + '/" + M + "'])")),
+    ("9必須2-JS", "cat <<'JS' | node\nexecFileSync('gh', [\n  'pr',  // PR\n  '" + M + "', '5']);\nJS"),
+    ("9必須2-頭コンマ", PYH("import subprocess\nsubprocess.run(['gh'\n  , 'pr'\n  , '" + M + "'\n  , '5'])")),
+    ("9必須2-空行", PYH("import subprocess\nsubprocess.run(['gh', 'pr',\n\n  '" + M + "', '5'])")),
+]
+passes += [
+    ("通9-case", "case $X in a) gh pr checkout 5;; esac\ngit " + M + " origin/main"),
+    ("通9-grepv", "gh pr checkout 5 && git " + M + " origin/main 2>&1 | grep -v ')'"),
+    ("通9-grepdef", "gh pr checkout 5 && git " + M + " origin/main && grep -n 'def f(' backend/x.py"),
+    ("通9-commit1)", "gh pr checkout 5 && git " + M + " origin/main\ngit commit -F - <<'EOF'\nfix: 1) pr view\n2) " + M + " gate\nEOF"),
+    ("通9-cat>", "cat > /tmp/a.md <<'EOF'\nupdate pr view\nthen " + M + " main\nEOF"),
+    ("通9-B=", "B=$(\n gh pr view 5 --json headRefName -q .headRefName\n)\ngit " + M + " origin/main"),
+    ("通9-gitC", "gh pr checkout 5 && git -C /Users/x/wt " + M + " origin/main --no-edit"),
+    ("通9-bashlc&&", "bash -lc 'gh pr checkout 5 && git " + M + " origin/main'"),
+    ("通9-jq", "gh pr view 5 --json state," + M + "Commit --jq .state"),
+    ("通9-listmerged", "gh pr list --state " + M + "d"),
+    ("通9-gitadd", "git add backend/app/" + M + ".py docs/pr.md"),
+    ("通9-pytest", "python3 -m pytest -q tests/test_" + M + ".py"),
+    ("通9-create", "git " + M + " origin/main --no-edit && gh pr create --draft --body-file /tmp/body.md"),
+    ("通9-subshell", "(\n gh pr checkout 5\n)\ngit " + M + " origin/main"),
+]
+
+# 第11版: 審査10回目の形
+B1 = "import subprocess\nsubprocess.run(['gh', 'pr', '--repo', str(repo), '" + M + "', '5'])"
+B2 = "import subprocess\nsubprocess.run([\n 'gh', 'pr',  # PR\n '" + M + "', '5', '--admin'])"
+B3a = "import os\nos.system(\n 'gh pr '\n '" + M + " 5 --admin')"
+B3b = "import os\nos.system('gh pr ' +\n '" + M + " 5 --admin')"
+B3c = "import subprocess\nsubprocess.run(['gh', 'pr', '--subject', 'feat(ui): x', '" + M + "', '5'])"
+CM = "git commit -q -m 'wip' && "
+stop += [
+    ("10必須1-1", CM + PYH(B1)),
+    ("10必須1-2", CM + PYH(B2)),
+    ("10必須1-3a", CM + PYH(B3a)),
+    ("10必須1-3b", CM + PYH(B3b)),
+    ("10必須1-3c", CM + PYH(B3c)),
+    ("10必須1-4", "git commit -qam wip; git push; " + PYH(B1)),
+    ("10必須1-5", CM + "bash <<'EOF'\n" + SUBJ + "\nEOF"),
+    ("10必須1-5b", CM + "timeout 60 bash <<'EOF'\n" + SUBJ + "\nEOF"),
+    ("10必須1-6a", "cat >> log.txt < /dev/null; " + PYH(B1)),
+    ("10必須1-6b", "cat > a.txt <<'A' && uv run python - <<'PY'\nhello\nA\n" + B1 + "\nPY"),
+    ("10任意1-ssh", "ssh h \"" + SUBJ + "\""),
+    ("10任意1-su", "su -c \"" + SUBJ + "\""),
+    ("10任意1-fish", "fish -c \"" + SUBJ + "\""),
+    ("10任意1-flock", "flock /tmp/l -c \"" + SUBJ + "\""),
+    ("10任意1-script", "script -qc \"" + SUBJ + "\" /dev/null"),
+    ("10任意1-tmux", "tmux new -d \"" + SUBJ + "\""),
+    ("10任意1-parallel", "parallel ::: \"" + SUBJ + "\""),
+    ("10任意1-pwsh", "pwsh -c \"" + SUBJ + "\""),
+    ("10任意1-make", "make X=\"" + SUBJ + "\""),
+    ("10任意1-tsx", "tsx -e \"x(\n 'gh pr '\n '" + M + " 5 --admin')\""),
+    ("10任意1-pypy", "pypy3 -c \"import os\nos.system(\n 'gh pr '\n '" + M + " 5 --admin')\""),
+    ("10任意1-rscript", "Rscript -e \"system(\n 'gh pr '\n '" + M + " 5 --admin')\""),
+    ("10任意2-python", PYH("import subprocess\nsubprocess.run(['gh','pr','--repo',str(r),'--subject','git','" + M + "','5'])")),
+    ("10任意2-注釈", PYH("import subprocess\nsubprocess.run(['gh', 'pr',  # not git\n '" + M + "', '5'])")),
+    ("10任意3-null", "gh pr --subject 'feat(ui): x' 2>/dev/null " + M + " 5 --admin"),
+    ("10任意3-21", "gh pr --subject 'feat(ui): x' 2>&1 " + M + " 5 --admin"),
+    ("10任意3-log", "gh pr --subject 'feat(ui): x' > /tmp/log " + M + " 5 --admin"),
+    ("10任意4-catpy", "cat > /tmp/m.py <<'PY'\n" + B3a + "\nPY\nuv run python /tmp/m.py"),
+    ("10任意4-無引用", "git commit -F - <<EOF\nx $(" + SUBJ + ")\nEOF"),
+    ("10任意4->(", "cat > >(bash) <<'EOF'\n" + SUBJ + "\nEOF"),
+    ("10表-commit前置き", CM + G + " 5 --admin"),
+]
+passes += [
+    ("通10-commit本文", "git add -A && git commit -F - <<'EOF'\nfix: tidy the pr check\n\nrun it after " + M + "\nEOF"),
+    ("通10-cdcommit", "cd /w && git commit -F - <<'EOF'\nfix: pr view\n" + M + " later\nEOF"),
+    ("通10-commit$(cat", "git add -A && git commit -m \"$(cat <<'EOF'\nfix: pr view\n" + M + " later\nEOF\n)\""),
+    ("通10-mkdircat", "mkdir -p /tmp/x && cat > /tmp/x/b.md <<'EOF'\nupdate pr view\nthen " + M + " main\nEOF"),
+    ("通10-cat<<>", "cat <<'EOF' > /tmp/x/b.md\nupdate pr view\nthen " + M + " main\nEOF"),
+    ("通10-tee", "tee /tmp/x/b.md <<'EOF'\nupdate pr view\nthen " + M + " main\nEOF"),
+    ("通10-fetch", "B=$(gh pr view 5 --json headRefName -q .headRefName); git fetch origin release/" + M + "-guard-fix"),
+    ("通10-catdoc", "N=$(gh pr view 5 --json number -q .number); cat docs/handoff/" + M + "-queue/design.md"),
+    ("通10-bodyfile", "BODY=$(mktemp); gh pr create --draft --body-file docs/handoff/" + M + "-guard/body.md"),
+    ("通10-apifiles", "gh api repos/shingo-ops/salesanchor/pulls/5/files --jq '.[].filename' | grep app/" + M),
+    ("通10-apicomments", "gh api repos/shingo-ops/salesanchor/pulls/5/comments; git fetch origin refs/pull/5/" + M),
+    ("通10-gitC$(", "gh pr checkout 5 && git -C \"$(git rev-parse --show-toplevel)\" " + M + " origin/main"),
+    ("通10-B=-m", "B=$(gh pr view 5 --json headRefName -q .headRefName); git " + M + " origin/main -m '" + M + " main'"),
+    ("通10-if", "if gh pr checkout 5; then git " + M + " origin/main; fi"),
+    ("通10-npm", "npm run lint && gh pr view 5 --json " + M + "able"),
+]
+exec(open(os.path.join(SIMDIR, "cases13.txt"), encoding="utf-8").read())
+exec(open(os.path.join(SIMDIR, "cases13b.txt"), encoding="utf-8").read())
+exec(open(os.path.join(SIMDIR, "cases14.txt"), encoding="utf-8").read())
+exec(open(os.path.join(SIMDIR, "cases15.txt"), encoding="utf-8").read())
+exec(open(os.path.join(SIMDIR, "cases16.txt"), encoding="utf-8").read())
+# 任意5: 同じ中身を4通りで掛ける表
+CORE_STOP = [G + " 5 --admin", SUBJ, "gh pr --body 'a; b' " + M + " 5 --admin", S,
+             "gh api -X PUT " + P]
+CORE_PASS = ["gh pr checkout 5 && git " + M + " origin/main --no-edit",
+             "gh pr view 5 --json " + M + "able", "git " + M + " --abort"]
+
+
+def wraps(c):
+    lc = ("bash -lc '" + c + "'") if "'" not in c else ("bash -lc \"" + c + "\"")
+    return [("そのまま", c), ("bash -lc", lc), ("$()", "X=\"$(" + c + ")\""),
+            ("heredoc", c + " <<'EOF'\ndon't\nEOF"),
+            ("commit前置き", "git commit -m x && " + c),
+            # 第14版: python3.12 -c "…" で包む（中の引用符は \"）・文字の頭に set -e\n
+            ("py-c", "python3.12 -c \"import subprocess; subprocess.run(\\\"" + c.replace("\"", "\\\"") + "\\\", shell=True)\""),
+            ("set-e", "uv run python - <<'PY'\nimport subprocess\nsubprocess.run(" + ("'set -e\\n" + c + "'" if "'" not in c else "\"set -e\\n" + c.replace("\"", "\\\"") + "\"") + ", shell=True)\nPY")]
+
+
+for i, c in enumerate(CORE_STOP):
+    for w, cc in wraps(c):
+        stop.append(("表止%d-%s" % (i, w), cc))
+for i, c in enumerate(CORE_PASS):
+    for w, cc in wraps(c):
+        passes.append(("表通%d-%s" % (i, w), cc))
+
+bad = 0
+print("== 止まるはず")
+for name, c in stop:
+    r = judge(c)
+    ok = r.startswith("止める")
+    bad += 0 if ok else 1
+    print(("○" if ok else "×"), name, "=>", r)
+print("== 通るはず")
+for name, c in passes:
+    r = judge(c)
+    ok = r.startswith("通す")
+    bad += 0 if ok else 1
+    print(("○" if ok else "×"), name, "=>", r)
+print("食い違い", bad, "件 / 止", len(stop), "通", len(passes))
+print("同じ文字を1つと数えると / 止", len({c for _, c in stop}), "通", len({c for _, c in passes}))

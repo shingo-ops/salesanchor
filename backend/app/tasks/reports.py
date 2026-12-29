@@ -26,6 +26,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
 from app.auth.dependencies import set_tenant_context_sync
+from app.services.order_sales import counted_order_condition
 
 logger = logging.getLogger(__name__)
 
@@ -105,7 +106,7 @@ EXPORT_QUERIES = {
         ],
     },
     "orders": {
-        "query": """
+        "query": f"""
             SELECT o.id,
                    COALESCE(co.billing_display_name, ba.name, co.name) AS customer_name,
                    o.order_number, o.total_amount,
@@ -115,6 +116,7 @@ EXPORT_QUERIES = {
             LEFT JOIN companies co ON o.company_id = co.id
             LEFT JOIN company_addresses ba ON ba.company_id = co.id
                  AND ba.address_type = 'billing' AND ba.is_default = TRUE
+            WHERE {counted_order_condition('o', 'companies')}
             ORDER BY o.id
         """,
         "headers": [

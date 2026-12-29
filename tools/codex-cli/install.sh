@@ -20,7 +20,7 @@ esac
 
 run_py() {
   SRC_DIR="$SRC_DIR" MODE="$1" RESTORE_NAME="$RESTORE_NAME" BACKUP_DIR="${2:-}" SOURCE_COMMIT="${3:-}" python3 - <<'PY'
-import difflib, os, shutil, sys, tempfile
+import difflib, os, re, shutil, sys, tempfile
 from pathlib import Path
 
 HOME = Path.home()
@@ -35,16 +35,51 @@ TABLE = [
     ("pre_tool_use_guard.py", HOME / "salesanchor/.codex/hooks/pre_tool_use_guard.py", False, None),
     ("hooks.global.json", HOME / ".codex/hooks.json", True, None),
     ("hooks.repo.json", HOME / "salesanchor/.codex/hooks.json", True, None),
-    ("cxsa.zsh", HOME / ".codex/shell/cxsa.zsh", False, None),
-    ("cxastrago.zsh", HOME / ".codex/shell/cxastrago.zsh", False, None),
+    ("cxsa.zsh", HOME / ".codex/shell/cxsa.zsh", True, None),
+    ("cxastrago.zsh", HOME / ".codex/shell/cxastrago.zsh", True, None),
     ("salesanchor-sol.md", HOME / ".codex/prompts/salesanchor-sol.md", False, None),
     ("claim_handover.py", HOME / ".codex/salesanchor/claim_handover.py", False, 0o755),
     ("salesanchor.rules", HOME / ".codex/rules/salesanchor.rules", False, None),
+    ("role_gate.py", HOME / ".codex/salesanchor/role_gate.py", False, 0o755),
+    # リポジトリの Claude 側の見張り（合流の命令を見つける部分の正本）。表の元は SRC / 名前 で読むのでこの書き方で届く
+    ("../../scripts/agent-hooks/review-gate/gate.py", HOME / ".codex/salesanchor/review_gate_detect.py", False, 0o644),
+    ("salesanchor-lead.md", HOME / ".codex/prompts/salesanchor-lead.md", True, None),
+    ("agents/generator.toml", HOME / ".codex/agents/generator.toml", True, None),
+    ("agents/reviewer.toml", HOME / ".codex/agents/reviewer.toml", True, None),
 ]
+
+# models.env の書式は KEY=値 の3行だけ。値は ^[a-z0-9.-]+$。それ以外の行があれば止まる。
+MODEL_KEYS = ("LEAD_MODEL", "WORKER_MODEL", "REVIEWER_MODEL")
+
+def load_models():
+    path = SRC / "models.env"
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError as error:
+        print(f"install.sh: models.env を読めません: {error}", file=sys.stderr)
+        sys.exit(2)
+    found = {}
+    for line in lines:
+        match = re.fullmatch(r"([A-Z_]+)=([a-z0-9.-]+)", line)
+        if not match or match.group(1) not in MODEL_KEYS or match.group(1) in found:
+            print(f"install.sh: models.env に読めない行があります: {line!r}", file=sys.stderr)
+            sys.exit(2)
+        found[match.group(1)] = match.group(2)
+    if set(found) != set(MODEL_KEYS):
+        print("install.sh: models.env に LEAD_MODEL・WORKER_MODEL・REVIEWER_MODEL の3つが揃っていません。", file=sys.stderr)
+        sys.exit(2)
+    return found
+
+MODELS = None
 
 def converted(name, transform):
     data = (SRC / name).read_text(encoding="utf-8")
-    return data.replace("__HOME__", str(HOME)) if transform else data
+    if not transform:
+        return data
+    data = data.replace("__HOME__", str(HOME))
+    for key in MODEL_KEYS:
+        data = data.replace(f"__{key}__", MODELS[key])
+    return data
 
 def check():
     differences = 0
@@ -59,6 +94,9 @@ def check():
         diff = [l for l in difflib.unified_diff(have, want, lineterm="", n=0) if l[:1] in "+-" and l[:3] not in ("+++", "---")]
         if "__HOME__" in have_text:
             print(f"違い: {name} → {dest}（__HOME__ が残っている）")
+            differences += 1
+        elif re.search(r"__[A-Z]+_MODEL__", have_text):
+            print(f"違い: {name} → {dest}（モデルの印が残っている）")
             differences += 1
         elif diff:
             print(f"違い: {name} → {dest}（{len(diff)}行）")
@@ -128,10 +166,15 @@ def restore():
     return 0
 
 if MODE == "check":
+    MODELS = load_models()
     sys.exit(check())
+elif MODE == "models":
+    load_models()
+    print("models.env: OK")
 elif MODE == "backup":
     backup(os.environ["BACKUP_DIR"])
 elif MODE == "install":
+    MODELS = load_models()
     install()
 elif MODE == "restore":
     sys.exit(restore())
@@ -144,10 +187,13 @@ if [[ "$MODE" == "restore" ]]; then run_py restore; exit $?; fi
 cd "$REPO_ROOT"
 # 手順0: 手元の写しが本番の元（origin/main）と同じことを確かめる
 git fetch origin main
-if [[ -n "$(git status --porcelain -- tools/codex-cli/)" ]] || ! git diff --quiet origin/main -- tools/codex-cli/; then
+GATE_SRC="scripts/agent-hooks/review-gate/gate.py"
+if [[ -n "$(git status --porcelain -- tools/codex-cli/ "$GATE_SRC")" ]] || ! git diff --quiet origin/main -- tools/codex-cli/ "$GATE_SRC"; then
   echo "install.sh: 手元の写しが origin/main と違うため、何も入れずに止まります。" >&2
   exit 1
 fi
+# 手順0b: models.env を退避フォルダを作る前に読んで確かめる（読めない・3つ揃わないときは何も書かずに exit 2）
+run_py models
 # 注記: 試験はここでは流さない。クラウドで入れる commit と同じ中身に流し、通った記録を PR に残す（設計 4-7）。
 # 手順1: 退避
 BACKUP_DIR="$HOME/.codex/backups/codex-cli-$(date +%Y%m%d-%H%M%S)"

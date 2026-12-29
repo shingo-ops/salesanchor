@@ -20,6 +20,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
 from app.auth.dependencies import set_tenant_context_sync
+from app.services.order_sales import order_totals_query
 
 logger = logging.getLogger(__name__)
 
@@ -64,13 +65,7 @@ def _compute_kpis(session, tenant_id: int) -> dict:
     lead_row = r.mappings().first() or {"total": 0, "open_count": 0}
 
     # 注文集計
-    r = session.execute(text("""
-        SELECT
-            COUNT(*) AS total,
-            COUNT(*) FILTER (WHERE status = 'pending') AS pending_count,
-            COALESCE(SUM(total_amount), 0) AS total_amount
-        FROM orders
-    """))
+    r = session.execute(text(order_totals_query()))
     order_row = r.mappings().first()
 
     # チーム数

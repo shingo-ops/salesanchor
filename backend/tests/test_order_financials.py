@@ -11,9 +11,20 @@
 operating_profit_with_tax_refund）と、月次集計の整合性も併せて検証する。
 """
 
+from datetime import datetime, timezone
 from decimal import Decimal
 
-from tests.helpers_txn import create_company, create_lead
+import pytest
+from sqlalchemy import text
+
+from tests import conftest as shared
+from tests.helpers_txn import _resolve_db_session, create_company, create_lead, delete_order_row, insert_order
+
+
+@pytest.fixture(autouse=True)
+def _with_view_cost(monkeypatch):
+    """払いと利益の受け口は orders.view_cost も要る（便2-API C）。模擬の権限に足す。"""
+    monkeypatch.setattr(shared, "ALL_TEST_PERMISSIONS", shared.ALL_TEST_PERMISSIONS | {"orders.view_cost"})
 
 
 async def _create_order(client, order_number="ORD-FIN-1"):
@@ -24,13 +35,44 @@ async def _create_order(client, order_number="ORD-FIN-1"):
         "display_name": f"Co-{order_number}の担当",
     })
     assert ct.status_code == 201, ct.text
-    res = await client.post("/api/v1/orders", json={
+    res = await insert_order(client, json={
         "company_id": company_id,
         "contact_id": ct.json()["id"],
         "order_number": order_number,
     })
     assert res.status_code == 201, res.text
     return res.json()["id"]
+
+
+async def _ship_with_invoice(client, order_id: int, *, amount: int, cost: int, shipped_at: datetime) -> None:
+    """集計の元（便2-API C）をそろえる: 入金済みの請求書・商品行・割り当て・発送を記録した日。"""
+    db = await _resolve_db_session(client)
+    invoice_id = (await db.execute(
+        text(
+            "INSERT INTO invoices (tenant_id, company_id, currency, total_amount, amount_jpy, status, paid_at) "
+            "SELECT 999, company_id, 'JPY', :amount, :amount, 'paid', :at FROM orders WHERE id = :oid RETURNING id"
+        ),
+        {"amount": amount, "at": shipped_at, "oid": order_id},
+    )).scalar_one()
+    await db.execute(
+        text("UPDATE orders SET invoice_id = :iid, shipped_at = :at WHERE id = :oid"),
+        {"iid": invoice_id, "at": shipped_at, "oid": order_id},
+    )
+    item_id = (await db.execute(
+        text(
+            "INSERT INTO order_items (tenant_id, order_id, product_name, quantity, unit_price, subtotal) "
+            "VALUES (999, :oid, '架空の商品', 1, :amount, :amount) RETURNING id"
+        ),
+        {"oid": order_id, "amount": amount},
+    )).scalar_one()
+    await db.execute(
+        text(
+            "INSERT INTO order_item_allocations (order_item_id, source_kind, source_name, quantity, unit_cost) "
+            "VALUES (:item, 'C_manual', '架空の相手', 1, :cost)"
+        ),
+        {"item": item_id, "cost": cost},
+    )
+    await db.commit()
 
 
 class TestCreateFinancial:
@@ -209,8 +251,7 @@ class TestDeleteFinancial:
         """受注本体を消すと売上情報も CASCADE で消える"""
         order_id = await _create_order(client, "ORD-FIN-CASC")
         await client.post(f"/api/v1/orders/{order_id}/financial", json={"revenue_amount": 1000})
-        del_order = await client.delete(f"/api/v1/orders/{order_id}")
-        assert del_order.status_code == 204
+        await delete_order_row(client, order_id)
         res = await client.get(f"/api/v1/orders/{order_id}/financial")
         assert res.status_code == 404
 
@@ -220,12 +261,11 @@ class TestMonthlySummary:
 
     async def test_monthly_summary_basic(self, client):
         """売上 2 件作って合計が合う"""
-        # SQLite テストでは created_at は CURRENT_TIMESTAMP（naive UTC）で設定される。
-        # 月次境界は JST 基準（_jst_month_range_utc）なので、JST の現在月でクエリする。
-        # UTC.month を使うと月末 JST0:00〜UTC0:00 の9時間で月境界がずれるため JST で取得。
-        from datetime import datetime
+        # 月次境界は JST 基準（_jst_month_range_utc）。集計は発送を記録した日で足すので、
+        # 今の時刻で発送を記録して、JST の現在月でクエリする。
         from zoneinfo import ZoneInfo
         now_jst = datetime.now(ZoneInfo("Asia/Tokyo"))
+        now = datetime.now(timezone.utc)
 
         order1 = await _create_order(client, "ORD-FIN-MONTH-1")
         order2 = await _create_order(client, "ORD-FIN-MONTH-2")
@@ -237,6 +277,8 @@ class TestMonthlySummary:
             f"/api/v1/orders/{order2}/financial",
             json={"revenue_amount": 200000, "purchase_cost": 80000, "wise_fee": 3000},
         )
+        await _ship_with_invoice(client, order1, amount=100000, cost=30000, shipped_at=now)
+        await _ship_with_invoice(client, order2, amount=200000, cost=80000, shipped_at=now)
         res = await client.get(
             "/api/v1/financials/monthly",
             params={"year": now_jst.year, "month": now_jst.month},
@@ -246,12 +288,13 @@ class TestMonthlySummary:
         assert body["count"] == 2
         # revenue_total = 100000 + 200000 = 300000
         assert float(body["revenue_total"]) == 300000.0
-        # cost_total = 30000+5000 + 80000+3000 = 118000
-        assert float(body["cost_total"]) == 118000.0
-        # gross_profit_total = 300000 - 118000 = 182000
-        assert float(body["gross_profit_total"]) == 182000.0
-        # gross_profit_rate = 182000/300000 ≈ 0.6066...
-        assert abs(float(body["gross_profit_rate"]) - 182000 / 300000) < 1e-6
+        # cost_total = 割り当ての小計 30000 + 80000（送料と手数料は引かない）
+        assert float(body["cost_total"]) == 110000.0
+        # gross_profit_total = 商品の請求の円 300000 - 110000 = 190000
+        assert float(body["gross_profit_total"]) == 190000.0
+        # gross_profit_rate = 190000/300000 ≈ 0.6333...
+        assert abs(float(body["gross_profit_rate"]) - 190000 / 300000) < 1e-6
+        assert body["uncosted_orders"] == 0
 
     async def test_monthly_summary_empty_period(self, client):
         """該当なしの期間なら count=0 / 各 sum=0 / rate=null"""
@@ -291,43 +334,21 @@ class TestMonthlySummary:
 class TestMonthlyJstBoundary:
     """ADR-021 J2 fix (2026-05-13): /financials/monthly の JST 暦月境界。
 
-    `created_at` を SQL で直接 UPDATE して境界を作る。
+    発送を記録した日（`orders.shipped_at`）を直接そろえて境界を作る。
     JST 月末 23:59:59 までを当該月にカウントし、JST 翌月 00:00 は翌月。
     """
 
-    async def _set_financial_created_at(self, order_id: int, created_at_utc):
-        """order_financials.created_at を aware UTC datetime に直接 UPDATE する。
-
-        SQLAlchemy が SQLite に向けて文字列化する形式と router 側の bind
-        値（datetime オブジェクト）が一致するよう、両方 datetime を渡す。
-        """
-        from sqlalchemy import text
-
-        from app.database import get_db
-        from app.main import app
-
-        override = app.dependency_overrides.get(get_db)
-        if override is None:
-            raise RuntimeError("client fixture が DB セッションを登録していません")
-        agen = override()
-        db = await agen.__anext__()
-        await db.execute(
-            text("UPDATE order_financials SET created_at = :cat WHERE order_id = :oid"),
-            {"cat": created_at_utc, "oid": order_id},
-        )
-        await db.commit()
-
     async def test_monthly_financials_includes_jst_late_night(self, client):
-        """JST 2026-05-31 23:59:59 の created_at は month=5 集計に含まれる"""
-        from datetime import datetime, timezone
+        """JST 2026-05-31 23:59:59 の発送は month=5 集計に含まれる"""
         order_id = await _create_order(client, "ORD-FIN-JST-LATE")
         await client.post(
             f"/api/v1/orders/{order_id}/financial",
             json={"revenue_amount": 100000, "purchase_cost": 60000},
         )
         # UTC 2026-05-31 14:59:59 = JST 2026-05-31 23:59:59
-        await self._set_financial_created_at(
-            order_id, datetime(2026, 5, 31, 14, 59, 59, tzinfo=timezone.utc),
+        await _ship_with_invoice(
+            client, order_id, amount=100000, cost=60000,
+            shipped_at=datetime(2026, 5, 31, 14, 59, 59, tzinfo=timezone.utc),
         )
 
         res_may = await client.get(
@@ -349,7 +370,6 @@ class TestMonthlyJstBoundary:
 
     async def test_monthly_financials_excludes_jst_month_start(self, client):
         """JST 2026-04-30 23:59:59 は 5 月集計に入らず、JST 2026-05-01 00:00:00 は入る"""
-        from datetime import datetime, timezone
         order_a = await _create_order(client, "ORD-FIN-JST-APR-END")
         order_b = await _create_order(client, "ORD-FIN-JST-MAY-START")
         await client.post(
@@ -361,12 +381,14 @@ class TestMonthlyJstBoundary:
             json={"revenue_amount": 67890},
         )
         # UTC 2026-04-30 14:59:59 = JST 2026-04-30 23:59:59（4 月最終秒）
-        await self._set_financial_created_at(
-            order_a, datetime(2026, 4, 30, 14, 59, 59, tzinfo=timezone.utc),
+        await _ship_with_invoice(
+            client, order_a, amount=12345, cost=0,
+            shipped_at=datetime(2026, 4, 30, 14, 59, 59, tzinfo=timezone.utc),
         )
         # UTC 2026-04-30 15:00:00 = JST 2026-05-01 00:00:00（5 月初秒）
-        await self._set_financial_created_at(
-            order_b, datetime(2026, 4, 30, 15, 0, 0, tzinfo=timezone.utc),
+        await _ship_with_invoice(
+            client, order_b, amount=67890, cost=0,
+            shipped_at=datetime(2026, 4, 30, 15, 0, 0, tzinfo=timezone.utc),
         )
 
         res_may = await client.get(
@@ -391,7 +413,6 @@ class TestMonthlyJstBoundary:
 
     async def test_monthly_financials_december_jst_year_rollover(self, client):
         """12 月境界: JST 2026-12-31 23:59:59 は month=12、2027-01-01 00:00:00 は 2027/1"""
-        from datetime import datetime, timezone
         order_dec = await _create_order(client, "ORD-FIN-JST-DEC-END")
         order_jan = await _create_order(client, "ORD-FIN-JST-JAN-START")
         await client.post(
@@ -403,12 +424,14 @@ class TestMonthlyJstBoundary:
             json={"revenue_amount": 22222},
         )
         # JST 2026-12-31 23:59:59 = UTC 2026-12-31 14:59:59
-        await self._set_financial_created_at(
-            order_dec, datetime(2026, 12, 31, 14, 59, 59, tzinfo=timezone.utc),
+        await _ship_with_invoice(
+            client, order_dec, amount=11111, cost=0,
+            shipped_at=datetime(2026, 12, 31, 14, 59, 59, tzinfo=timezone.utc),
         )
         # JST 2027-01-01 00:00:00 = UTC 2026-12-31 15:00:00
-        await self._set_financial_created_at(
-            order_jan, datetime(2026, 12, 31, 15, 0, 0, tzinfo=timezone.utc),
+        await _ship_with_invoice(
+            client, order_jan, amount=22222, cost=0,
+            shipped_at=datetime(2026, 12, 31, 15, 0, 0, tzinfo=timezone.utc),
         )
 
         res_dec = await client.get(

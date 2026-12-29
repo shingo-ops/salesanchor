@@ -830,16 +830,17 @@ async def merge_companies(
         text("UPDATE deals SET company_id = :master WHERE company_id = :merge"),
         {"master": master_id, "merge": merge_id},
     )).rowcount or 0
+    # 行の鍵の順（請求書→注文）を、入金・取り消しとそろえる
+    reassigned_invoices = (await db.execute(
+        text("UPDATE invoices SET company_id = :master WHERE company_id = :merge"),
+        {"master": master_id, "merge": merge_id},
+    )).rowcount or 0
     reassigned_orders = (await db.execute(
         text("UPDATE orders SET company_id = :master WHERE company_id = :merge"),
         {"master": master_id, "merge": merge_id},
     )).rowcount or 0
     reassigned_quotes = (await db.execute(
         text("UPDATE quotes SET company_id = :master WHERE company_id = :merge"),
-        {"master": master_id, "merge": merge_id},
-    )).rowcount or 0
-    reassigned_invoices = (await db.execute(
-        text("UPDATE invoices SET company_id = :master WHERE company_id = :merge"),
         {"master": master_id, "merge": merge_id},
     )).rowcount or 0
 

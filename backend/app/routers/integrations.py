@@ -41,12 +41,14 @@ from app.auth.dependencies import (
 )
 from app.database import get_db
 from app.models import User
+from app.realtime.publisher import publish_change
+from app.realtime.topics import SCOPE_TENANT, TOPIC_OWN_INVENTORY
+from app.schemas.lead import LeadStatus
 from app.services import carrier_credentials as carriers
 from app.services import google_drive_oauth as drive_svc
-from app.services import paypal_payments
+from app.services import item_sources, order_flow, paypal_invoice_flow, paypal_payments, user_notices
 from app.services.audit import record_audit_log
-from app.services.customer_conversion import promote_lead_if_customer
-from app.services.payment_dates import PAID_AT_SQL, paypal_paid_at
+from app.services.payment_dates import paypal_paid_at
 from app.services.test_pdf import render_test_pdf
 
 logger = logging.getLogger(__name__)
@@ -628,8 +630,8 @@ async def paypal_test_invoice(
 ) -> PaypalTestInvoiceResponse:
     """決済テスト用: sandbox 限定でテスト請求書を作成し PayPal 請求書を送付する。admin 専用。
 
-    専用「PayPalテスト」会社/担当者を find-or-create し、¥100 のテスト請求書(issued)を作成→
-    PayPal Invoicing で請求書を送付する（ADR-101 改訂 2026-06-12）。webhook自動/手動 の確認用。
+    専用「PayPalテスト」会社/担当者を find-or-create し、¥100 のテスト請求書(issued)と注文を作って commit→
+    PayPal Invoicing で請求書を送付する（ADR-101 改訂 2026-06-12・D19・D55）。送付に失敗しても請求書と注文は残る。
     """
     creds = await paypal_payments.get_credentials(db, tenant_id)
     if not creds:
@@ -650,10 +652,20 @@ async def paypal_test_invoice(
     if comp_row:
         company_id = comp_row[0]
     else:
+        # D62: 会社はリードが必須。動作試験用のリード（対象外）を1件だけ使う
+        lead_id = (await db.execute(
+            text("SELECT id FROM leads WHERE lead_code = 'PAYPAL-TEST'")
+        )).scalar()
+        if lead_id is None:
+            lead_id = (await db.execute(
+                text("INSERT INTO leads (tenant_id, lead_code, customer_name, status) "
+                     "VALUES (:tid, 'PAYPAL-TEST', 'PayPal決済テスト', :status) RETURNING id"),
+                {"tid": tenant_id, "status": LeadStatus.out_of_scope.value},
+            )).scalar_one()
         company_id = (await db.execute(
-            text("INSERT INTO companies (tenant_id, company_code, name) "
-                 "VALUES (:tid, 'PAYPAL-TEST', 'PayPal決済テスト') RETURNING id"),
-            {"tid": tenant_id},
+            text("INSERT INTO companies (tenant_id, company_code, lead_id, name) "
+                 "VALUES (:tid, 'PAYPAL-TEST', :lead_id, 'PayPal決済テスト') RETURNING id"),
+            {"tid": tenant_id, "lead_id": lead_id},
         )).scalar_one()
 
     # 2. テスト担当者 find-or-create（contact_code で一意）。Invoicing は email 必須なので placeholder を設定。
@@ -684,51 +696,46 @@ async def paypal_test_invoice(
         text("""
             INSERT INTO invoices (
                 tenant_id, invoice_number, company_id, contact_id, currency,
-                subtotal, shipping_fee, tax_amount, total_amount,
+                subtotal, shipping_fee, tax_amount, total_amount, exchange_rate_jpy, amount_jpy,
                 payment_method, status, branch_number, erp_key, issued_at, created_by
             ) VALUES (
                 :tid, :num, :cid, :coid, 'JPY',
-                100, 500, 0, 600,
+                100, 500, 0, 600, 1, 600,
                 'paypal', 'issued', 1, :erp, NOW(), :uid
             ) RETURNING id
         """),
         {"tid": tenant_id, "num": invoice_number, "cid": company_id,
          "coid": contact_id, "erp": erp_key, "uid": user.id},
     )).scalar_one()
-    await db.execute(
+    item_id = (await db.execute(
         text("INSERT INTO invoice_items "
              "(invoice_id, product_name, quantity, unit_price, subtotal, sort_order) "
-             "VALUES (:iid, 'PayPal Test Invoice', 1, 100, 100, 0)"),
+             "VALUES (:iid, 'PayPal Test Invoice', 1, 100, 100, 0) RETURNING id"),
         {"iid": invoice_id},
-    )
-
-    # 4. PayPal 請求書を送付（本番 issue_paypal_link と同じ Invoicing フローを使用）
-    result = await run_in_threadpool(
-        paypal_payments.create_and_send_invoice,
-        creds["environment"], creds["client_id"], creds["client_secret"],
-        invoice_number=invoice_number,
-        currency="JPY",
-        amount=100,
-        recipient_email=test_email,
-        reference=f"{tenant_id}:{invoice_id}",
-        shipping_fee=500,
-    )
-    if not result.get("ok"):
-        await db.rollback()  # 請求書を中途半端に残さない（atomic）
-        await reset_tenant_context(db, tenant_id)
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=result.get("message", "PayPal 請求書の発行に失敗しました"),
-        )
-
-    await db.execute(
-        text("UPDATE invoices SET paypal_order_id = :oid, paypal_approval_url = :url, "
-             "paypal_invoicer_view_url = :ivu, updated_at = NOW() WHERE id = :id"),
-        {"id": invoice_id, "oid": result["paypal_invoice_id"], "url": result["recipient_view_url"],
-         "ivu": result.get("invoicer_view_url")},
-    )
+    )).scalar_one()
+    # D50: 手入力・払い0円の仕入元を1つ付ける（仕入れの確定まで進めるため）
+    await item_sources.insert_sources(db, "invoice", item_id, [{
+        "source_kind": item_sources.SOURCE_KIND_MANUAL, "source_name": "PayPal決済テスト",
+        "quantity": 1, "unit_cost": 0,
+    }])
+    # D19: 動作試験の請求書も同じ部品で注文を作る
+    user_id = user.id
+    try:
+        await order_flow.create_order_from_invoice(db, tenant_id, invoice_id, actor_user_id=user_id, audit=record_audit_log)
+    except order_flow.OrderFlowError as exc:
+        raise exc.as_http() from exc
     await db.commit()
     await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
+
+    # 4. PayPal 請求書を送付（本番 issue_paypal_link と同じ部品）
+    try:
+        result = await paypal_invoice_flow.send(
+            db, tenant_id, invoice_id, creds,
+            known_number=None, invoice_number=invoice_number, currency="JPY", amount=100,
+            recipient_email=test_email, shipping_fee=500, actor_user_id=user_id, audit=record_audit_log,
+        )
+    except order_flow.OrderFlowError as exc:
+        raise exc.as_http() from exc
     return PaypalTestInvoiceResponse(
         invoice_id=invoice_id, invoice_number=invoice_number,
         amount=600, currency="JPY", approval_url=result["recipient_view_url"],
@@ -787,32 +794,39 @@ async def paypal_return(
         if not creds:
             return _paypal_html("決済設定が見つかりません", "Payment configuration not found", status_code=400)
 
+        # 取り消し済みの請求書のお金は受け取らない。呼ぶ直前に状態を読み直し、通信の間は取引を持たない（D42）
+        latest = (await db.execute(
+            text("SELECT status FROM invoices WHERE id = :id"), {"id": invoice_id},
+        )).scalar_one_or_none()
+        if latest not in ("issued", "overdue"):
+            return _paypal_html("この請求書は支払い対象外です", "This invoice is not payable", status_code=400)
+        await db.commit()
+
         result = await run_in_threadpool(
             paypal_payments.capture_order,
             creds["environment"], creds["client_id"], creds["client_secret"],
             row["paypal_order_id"],
         )
+        await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
         if not result.get("captured"):
             return _paypal_html("お支払いを確認できませんでした", "Payment could not be confirmed", status_code=409)
 
-        paid_at_value = paypal_paid_at(result.get("payment_date"))
-        await db.execute(
-            text(f"UPDATE invoices SET status='paid', paid_at={PAID_AT_SQL}, payment_fee=:fee, "
-                 "payment_method='paypal', updated_at=NOW() "
-                 "WHERE id=:id AND status IN ('issued','overdue')"),
-            {"id": invoice_id, "fee": result.get("fee"), "paid_at": paid_at_value},
-        )
-        # ADR-104: 紐づく受注を 支払い待ち→仕入れ中 へ自動遷移（awaiting_payment のみ）
-        await db.execute(
-            text(f"UPDATE orders SET status='sourcing', paid_at={PAID_AT_SQL}, updated_at=NOW() "
-                 "WHERE invoice_id=:iid AND status='awaiting_payment'"),
-            {"iid": invoice_id, "paid_at": paid_at_value},
-        )
-        await promote_lead_if_customer(
-            db, tenant_id, None, invoice_id=invoice_id,
-            actor_user_id=None, via="paypal_return",
+        paid = await order_flow.mark_invoice_paid(
+            db, tenant_id, invoice_id, actor_user_id=None, via="paypal_return",
+            paid_at=paypal_paid_at(result.get("payment_date")),
+            payment_fee=result.get("fee"), payment_method="paypal",
         )
         await db.commit()
+        if not paid:
+            # お金は受け取った。受け取る間に取り消されていたら、担当者へ知らせる（請求書と注文は変えない）
+            await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
+            now = (await db.execute(
+                text("SELECT status FROM invoices WHERE id = :id"), {"id": invoice_id},
+            )).scalar_one_or_none()
+            if now == "voided":
+                await paypal_invoice_flow.notify(
+                    db, tenant_id, user_notices.KIND_PAYPAL_PAID_AFTER_VOID, invoice_id, once=True
+                )
     except Exception as e:  # noqa: BLE001
         await db.rollback()
         logger.error("[paypal] return capture 失敗: %s", e)
@@ -820,6 +834,9 @@ async def paypal_return(
     finally:
         await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
 
+    if paid:
+        # 裏から届く入金は受け口の登録表に載らないので、合図を直接送る
+        await publish_change(TOPIC_OWN_INVENTORY, SCOPE_TENANT, tenant_id)
     return _paypal_html("お支払いありがとうございました", "Thank you, your payment was received")
 
 
@@ -928,6 +945,12 @@ async def _handle_invoice_paid(request: Request, db: AsyncSession, event: dict) 
     if v == "invalid":
         return Response(status_code=400)  # 不正署名
 
+    async def _notify_paid_after_void() -> None:
+        # 請求書と注文は変えず、担当者へ知らせる（請求書1件につき1つ）
+        await paypal_invoice_flow.notify(
+            db, tenant_id, user_notices.KIND_PAYPAL_PAID_AFTER_VOID, invoice_id, once=True
+        )
+
     await set_tenant_context(db, tenant_id)
     try:
         inv = await db.execute(
@@ -935,37 +958,39 @@ async def _handle_invoice_paid(request: Request, db: AsyncSession, event: dict) 
             {"id": invoice_id},
         )
         row = inv.mappings().first()
-        if not row or row["paypal_order_id"] != pp_invoice_id:
-            return Response(status_code=200)  # 不一致は無視
+        if not row:
+            return Response(status_code=200)
+        if row["status"] == "voided" or row["paypal_order_id"] != pp_invoice_id:
+            await _notify_paid_after_void()
+            return Response(status_code=200)
         if row["status"] == "paid":
             return Response(status_code=200)  # 冪等（既に確定）
         if row["status"] not in ("issued", "overdue"):
             return Response(status_code=200)
 
         # webhook body だけを信用せず、PayPal に status を再確認（防御）。PAID のみ確定。
+        await db.commit()  # 通信の間は取引を持たない
         result = await run_in_threadpool(
             paypal_payments.get_invoice_status,
             creds["environment"], creds["client_id"], creds["client_secret"], pp_invoice_id,
         )
+        await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
+        paid = False
         if result.get("paid"):
-            paid_at_value = paypal_paid_at(result.get("payment_date"))
-            await db.execute(
-                text(f"UPDATE invoices SET status='paid', paid_at={PAID_AT_SQL}, payment_fee=:fee, "
-                     "payment_method='paypal', updated_at=NOW() "
-                     "WHERE id=:id AND status IN ('issued','overdue')"),
-                {"id": invoice_id, "fee": result.get("fee"), "paid_at": paid_at_value},
-            )
-            # ADR-104: 紐づく受注を 支払い待ち→仕入れ中 へ自動遷移
-            await db.execute(
-                text(f"UPDATE orders SET status='sourcing', paid_at={PAID_AT_SQL}, updated_at=NOW() "
-                     "WHERE invoice_id=:iid AND status='awaiting_payment'"),
-                {"iid": invoice_id, "paid_at": paid_at_value},
-            )
-            await promote_lead_if_customer(
-                db, tenant_id, None, invoice_id=invoice_id,
-                actor_user_id=None, via="paypal_webhook",
+            paid = await order_flow.mark_invoice_paid(
+                db, tenant_id, invoice_id, actor_user_id=None, via="paypal_webhook",
+                paid_at=paypal_paid_at(result.get("payment_date")),
+                payment_fee=result.get("fee"), payment_method="paypal",
             )
             await db.commit()
+            if not paid:
+                # 確認している間に取り消された
+                await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
+                now = (await db.execute(
+                    text("SELECT status FROM invoices WHERE id = :id"), {"id": invoice_id},
+                )).scalar_one_or_none()
+                if now == "voided":
+                    await _notify_paid_after_void()
     except Exception as e:  # noqa: BLE001
         await db.rollback()
         logger.error("[paypal] webhook 処理失敗: %s", e)
@@ -973,6 +998,8 @@ async def _handle_invoice_paid(request: Request, db: AsyncSession, event: dict) 
     finally:
         await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
 
+    if paid:
+        await publish_change(TOPIC_OWN_INVENTORY, SCOPE_TENANT, tenant_id)
     return Response(status_code=200)
 
 

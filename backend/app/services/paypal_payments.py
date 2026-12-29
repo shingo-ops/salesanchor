@@ -384,7 +384,10 @@ __all__ = [
     "verify_webhook",
     "get_webhook_id",
     "save_webhook_id",
-    "create_and_send_invoice",
+    "create_invoice_draft",
+    "send_invoice",
+    "delete_invoice",
+    "cancel_sent_invoice",
     "get_invoice_status",
 ]
 
@@ -562,7 +565,32 @@ def _fetch_view_urls(base: str, headers: dict, pp_invoice_id: str, send_resp) ->
     return {"recipient_view_url": recipient, "invoicer_view_url": invoicer}
 
 
-def create_and_send_invoice(
+def _error_details(resp) -> tuple[str, bool]:
+    """PayPal の失敗の返事から、画面に出す説明と「請求書番号の重なりか」を取り出す（本文は記録しない）。"""
+    try:
+        body = resp.json()
+        details = body.get("details") or [{}]
+        description = details[0].get("description") or body.get("message") or ""
+        duplicate = any(
+            d.get("issue") == "DUPLICATE_INVOICE_NUMBER"
+            or ("duplicate" in str(d.get("description", "")).lower() and "number" in str(d.get("description", "")).lower())
+            for d in details
+        )
+    except Exception:  # noqa: BLE001
+        return "", False
+    return str(description)[:300], duplicate
+
+
+def _auth_headers(env: str, client_id: str, client_secret: str) -> Optional[tuple[str, dict]]:
+    """(接続先, ヘッダー)。トークンが取れなければ None。"""
+    base = _BASE_URLS[_norm_env(env)]
+    token = _get_token(env, client_id, client_secret)
+    if not token:
+        return None
+    return base, {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+
+
+def create_invoice_draft(
     env: str,
     client_id: str,
     client_secret: str,
@@ -575,17 +603,20 @@ def create_and_send_invoice(
     item_name: str = "Sales Anchor Invoice",
     shipping_fee: int = 0,
 ) -> dict:
-    """PayPal Invoice を作成・送付し、顧客が支払うホストURL(recipient_view_url)を返す。
+    """PayPal Invoice の下書きを作る（送らない。送るのは send_invoice）。
 
     invoicer は接続済アカウントの事業者情報が使われるため省略。
-    Returns: {"ok", "paypal_invoice_id", "recipient_view_url", "status_code", "message"}
+    Returns: {"ok", "paypal_invoice_id", "status_code", "message", "duplicate_number"}
     """
-    base = _BASE_URLS[_norm_env(env)]
-    token = _get_token(env, client_id, client_secret)
-    if not token:
-        return {"ok": False, "paypal_invoice_id": None, "recipient_view_url": None,
-                "status_code": 401, "message": "PayPal 認証に失敗しました（認証情報を確認）"}
-    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    def _fail(status_code, message, duplicate: bool = False) -> dict:
+        return {"ok": False, "paypal_invoice_id": None, "status_code": status_code, "message": message,
+                "duplicate_number": duplicate}
+
+    auth = _auth_headers(env, client_id, client_secret)
+    if auth is None:
+        return _fail(401, "PayPal 認証に失敗しました（認証情報を確認）")
+    base, headers = auth
+    token = headers["Authorization"].removeprefix("Bearer ")
     ccy = (currency or "JPY").upper()
     # invoicer: sandbox では merchant profile が未設定でも動作するよう email を明示する。
     # /v1/identity/oauth2/userinfo で merchant email を取得できない場合は省略（PayPal 側 profile に委ねる）。
@@ -619,25 +650,16 @@ def create_and_send_invoice(
     }
     if invoicer:
         body["invoicer"] = invoicer
-    # 1. 作成（draft）
     try:
         resp = httpx.post(f"{base}/v2/invoicing/invoices", json=body, headers=headers, timeout=_TIMEOUT)
     except httpx.HTTPError as e:
-        logger.warning("[paypal] invoice 作成通信エラー: %s", e)
-        return {"ok": False, "paypal_invoice_id": None, "recipient_view_url": None,
-                "status_code": None, "message": "通信エラー（ネットワーク/URL を確認）"}
+        logger.warning("[paypal] invoice 作成通信エラー: %s", type(e).__name__)
+        return _fail(None, "通信エラー（ネットワーク/URL を確認）")
     if resp.status_code not in (200, 201):
-        try:
-            err_body = resp.json()
-            err_detail = err_body.get("details", [{}])[0].get("description") \
-                or err_body.get("message") \
-                or resp.text[:300]
-        except Exception:  # noqa: BLE001
-            err_detail = resp.text[:300]
-        logger.warning("[paypal] invoice 作成失敗 HTTP %s: %s", resp.status_code, err_detail)
-        return {"ok": False, "paypal_invoice_id": None, "recipient_view_url": None,
-                "status_code": resp.status_code,
-                "message": f"PayPal 請求書作成に失敗（HTTP {resp.status_code}）: {err_detail}"}
+        description, duplicate = _error_details(resp)
+        logger.warning("[paypal] invoice 作成失敗 HTTP %s", resp.status_code)
+        return _fail(resp.status_code,
+                     f"PayPal 請求書作成に失敗（HTTP {resp.status_code}）: {description}", duplicate)
     try:
         resp_json = resp.json()
         pp_invoice_id = resp_json.get("id")
@@ -656,44 +678,80 @@ def create_and_send_invoice(
         if loc:
             pp_invoice_id = loc.rstrip("/").split("/")[-1] or None
     if not pp_invoice_id:
-        logger.warning("[paypal] invoice 作成 HTTP %s body=%s", resp.status_code, resp.text[:500])
-        return {"ok": False, "paypal_invoice_id": None, "recipient_view_url": None,
-                "status_code": resp.status_code, "message": "PayPal 請求書 ID を取得できませんでした"}
+        logger.warning("[paypal] invoice 作成 HTTP %s: ID なし", resp.status_code)
+        return _fail(resp.status_code, "PayPal 請求書 ID を取得できませんでした")
+    return {"ok": True, "paypal_invoice_id": pp_invoice_id, "status_code": resp.status_code,
+            "message": "PayPal 請求書の下書きを作りました", "duplicate_number": False}
 
-    # 2. 送付（顧客にメール＋決済リンク）
+
+def send_invoice(env: str, client_id: str, client_secret: str, paypal_invoice_id: str) -> dict:
+    """下書き（予約を含む）の PayPal Invoice を顧客へ送る。
+
+    Returns: {"ok", "recipient_view_url", "invoicer_view_url", "status_code", "message"}
+    """
+    def _fail(status_code, message) -> dict:
+        return {"ok": False, "recipient_view_url": None, "invoicer_view_url": None,
+                "status_code": status_code, "message": message}
+
+    auth = _auth_headers(env, client_id, client_secret)
+    if auth is None:
+        return _fail(401, "PayPal 認証に失敗しました（認証情報を確認）")
+    base, headers = auth
     try:
         send_resp = httpx.post(
-            f"{base}/v2/invoicing/invoices/{pp_invoice_id}/send",
+            f"{base}/v2/invoicing/invoices/{paypal_invoice_id}/send",
             json={"send_to_recipient": True},
             headers=headers, timeout=_TIMEOUT,
         )
     except httpx.HTTPError as e:
-        logger.warning("[paypal] invoice 送付通信エラー: %s", e)
-        return {"ok": False, "paypal_invoice_id": pp_invoice_id, "recipient_view_url": None,
-                "status_code": None, "message": "通信エラー（送付）"}
+        logger.warning("[paypal] invoice 送付通信エラー: %s", type(e).__name__)
+        return _fail(None, "通信エラー（送付）")
     if send_resp.status_code not in (200, 201, 202):
-        try:
-            send_err = send_resp.json()
-            send_detail = send_err.get("details", [{}])[0].get("description") \
-                or send_err.get("message") or send_resp.text[:300]
-        except Exception:  # noqa: BLE001
-            send_detail = send_resp.text[:300]
-        logger.warning("[paypal] invoice 送付失敗 HTTP %s: %s", send_resp.status_code, send_detail)
-        return {"ok": False, "paypal_invoice_id": pp_invoice_id, "recipient_view_url": None,
-                "status_code": send_resp.status_code,
-                "message": f"PayPal 請求書送付に失敗（HTTP {send_resp.status_code}）: {send_detail}"}
+        description, _ = _error_details(send_resp)
+        logger.warning("[paypal] invoice 送付失敗 HTTP %s", send_resp.status_code)
+        return _fail(send_resp.status_code,
+                     f"PayPal 請求書送付に失敗（HTTP {send_resp.status_code}）: {description}")
 
-    views = _fetch_view_urls(base, headers, pp_invoice_id, send_resp)
-    return {"ok": True, "paypal_invoice_id": pp_invoice_id,
-            "recipient_view_url": views["recipient_view_url"],
+    views = _fetch_view_urls(base, headers, paypal_invoice_id, send_resp)
+    return {"ok": True, "recipient_view_url": views["recipient_view_url"],
             "invoicer_view_url": views["invoicer_view_url"],
             "status_code": send_resp.status_code, "message": "PayPal 請求書を送付しました"}
+
+
+def _invoice_action(env: str, client_id: str, client_secret: str, method: str, path: str, body: dict | None) -> dict:
+    """消す・取り下げるの共通部分。成功は 2xx（本文は読まない）。Returns: {"ok", "status_code", "message"}"""
+    auth = _auth_headers(env, client_id, client_secret)
+    if auth is None:
+        return {"ok": False, "status_code": 401, "message": "PayPal 認証に失敗しました"}
+    base, headers = auth
+    try:
+        resp = httpx.request(method, f"{base}{path}", json=body, headers=headers, timeout=_TIMEOUT)
+    except httpx.HTTPError as e:
+        logger.warning("[paypal] invoice %s 通信エラー: %s", method, type(e).__name__)
+        return {"ok": False, "status_code": None, "message": "通信エラー"}
+    if 200 <= resp.status_code < 300:
+        return {"ok": True, "status_code": resp.status_code, "message": "OK"}
+    logger.warning("[paypal] invoice %s 失敗 HTTP %s", method, resp.status_code)
+    return {"ok": False, "status_code": resp.status_code, "message": f"HTTP {resp.status_code}"}
+
+
+def delete_invoice(env: str, client_id: str, client_secret: str, paypal_invoice_id: str) -> dict:
+    """下書き・予約の PayPal Invoice を消す（DELETE /v2/invoicing/invoices/{id}・本文なし）。"""
+    return _invoice_action(env, client_id, client_secret, "DELETE",
+                           f"/v2/invoicing/invoices/{paypal_invoice_id}", None)
+
+
+def cancel_sent_invoice(env: str, client_id: str, client_secret: str, paypal_invoice_id: str) -> dict:
+    """送付済みの PayPal Invoice を取り下げ、お客様へも知らせる（POST .../cancel）。"""
+    return _invoice_action(env, client_id, client_secret, "POST",
+                           f"/v2/invoicing/invoices/{paypal_invoice_id}/cancel", {"send_to_recipient": True})
 
 
 def get_invoice_status(env: str, client_id: str, client_secret: str, paypal_invoice_id: str) -> dict:
     """PayPal Invoice のステータスを取得（PAID なら paid=True）。
 
     Returns: {"ok", "status", "paid", "fee", "status_code", "message"}
+    成功の時は recipient_email・recipient_view_url・invoicer_view_url も返す（無ければ None）。
     """
     base = _BASE_URLS[_norm_env(env)]
     token = _get_token(env, client_id, client_secret)
@@ -731,6 +789,14 @@ def get_invoice_status(env: str, client_id: str, client_secret: str, paypal_invo
     except (KeyError, IndexError, TypeError):
         fee = None
         payment_date = None
+    try:
+        recipient_email = data["primary_recipients"][0]["billing_info"]["email_address"]
+    except (KeyError, IndexError, TypeError):
+        recipient_email = None
+    meta = (data.get("detail") or {}).get("metadata") or {}
     return {"ok": True, "status": st, "paid": st == "PAID", "fee": fee,
             "payment_date": payment_date,
+            "recipient_email": recipient_email,
+            "recipient_view_url": meta.get("recipient_view_url"),
+            "invoicer_view_url": meta.get("invoicer_view_url"),
             "status_code": 200, "message": "OK"}

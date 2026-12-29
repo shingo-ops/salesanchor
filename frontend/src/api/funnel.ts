@@ -44,7 +44,7 @@ export interface RevenueSummaryResponse {
   split: { new: number; repeat: number };
   new_customers: { target: number; actual: number };
   active_existing_customers: number;
-  gross_margin: { amount: number; uncosted_orders: number };
+  gross_margin: { amount: number | null; uncosted_orders: number | null };
 }
 
 export interface FollowUpItem {
@@ -68,7 +68,7 @@ export interface ChannelRow {
   conversion_rate: number;
   win_rate: number;
   avg_order_value: number;
-  gross_margin: number;
+  gross_margin: number | null;
 }
 
 export interface ChannelsResponse {

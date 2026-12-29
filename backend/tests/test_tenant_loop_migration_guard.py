@@ -238,7 +238,11 @@ _REVIEWED: dict[str, tuple[str, str, frozenset[str]]] = {
     "test_item_candidates_pg.py": (
         "own_database",
         "試験ごとに使い捨ての DB を作り、その中の tenant_961 / 962 にだけ流れる（test_item_sources_pg.py も同じ土台を使う）",
-        frozenset({"20261229_100000_add_quote_invoice_item_sources.sql"}),
+        frozenset({
+            "20261229_100000_add_quote_invoice_item_sources.sql",
+            "20261229_110000_add_order_item_allocations.sql",
+            "20261229_120000_add_orders_trouble_reason.sql",
+        }),
     ),
     "test_item_sources_migration_pg.py": (
         "own_database",

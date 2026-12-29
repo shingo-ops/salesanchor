@@ -21,29 +21,36 @@ export interface OrderFinancialDto {
   id: number;
   order_id: number;
   tenant_id: number;
-  revenue_amount: number;
-  purchase_cost: number;
-  purchase_shipping: number;
-  paypal_fee: number;
-  wise_fee: number;
-  exchange_fee: number;
-  outsource_fee: number;
-  packing_fee: number;
-  ad_cost: number;
-  return_fee: number;
-  refund_amount: number;
-  commission_base_amount: number;
-  tax_refund: number;
+  // null は「まだ無い」か「見る権限が無い」。画面は「-」で出す
+  revenue_amount: number | null;
+  purchase_cost: number | null;
+  purchase_shipping: number | null;
+  paypal_fee: number | null;
+  wise_fee: number | null;
+  exchange_fee: number | null;
+  outsource_fee: number | null;
+  packing_fee: number | null;
+  ad_cost: number | null;
+  return_fee: number | null;
+  refund_amount: number | null;
+  commission_base_amount: number | null;
+  tax_refund: number | null;
   notes: string | null;
-  cost_total: number;
-  gross_profit: number;
+  cost_total: number | null;
+  gross_profit: number | null;
   gross_profit_rate: number | null;
-  operating_profit_with_tax_refund: number;
+  operating_profit_with_tax_refund: number | null;
+  // 請求書から作った注文。売上と仕入れの金額は手で書けない
+  amounts_from_invoice?: boolean;
 }
+
+const INVOICE_LOCKED_FIELDS: (keyof OrderFinancialDto)[] = ["revenue_amount", "purchase_cost"];
 
 interface Props {
   orderId: number;
   orderNumber: string;
+  /** 売上情報がまだ無い注文のための値（あれば取得した値が先） */
+  amountsFromInvoice?: boolean;
   onClose: () => void;
   onSaved?: (financial: OrderFinancialDto) => void;
 }
@@ -89,11 +96,13 @@ const fmtRate = (n: number | null | undefined): string => {
 export default function OrderFinancialPanel({
   orderId,
   orderNumber,
+  amountsFromInvoice = false,
   onClose,
   onSaved,
 }: Props) {
   const { t } = useTranslation();
   const [existing, setExisting] = useState<OrderFinancialDto | null>(null);
+  const fromInvoice = existing?.amounts_from_invoice ?? amountsFromInvoice;
   const [form, setForm] = useState<FormState>(emptyForm);
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(true);
@@ -147,6 +156,7 @@ export default function OrderFinancialPanel({
   const buildPayload = (): Record<string, number | string | null> => {
     const payload: Record<string, number | string | null> = {};
     for (const f of INPUT_FIELDS) {
+      if (fromInvoice && INVOICE_LOCKED_FIELDS.includes(f.key)) continue;
       const raw = form[f.key].trim();
       payload[f.key] = raw === "" ? 0 : Number(raw);
     }
@@ -205,6 +215,10 @@ export default function OrderFinancialPanel({
     return { cost, gross, rate, op };
   }, [form]);
 
+  // 空で届いた値から作る欄は「-」
+  const costEmpty = existing !== null && existing.purchase_cost === null;
+  const profitEmpty = costEmpty || (existing !== null && existing.revenue_amount === null);
+
   return (
     <Modal open={true} onClose={onClose} title={`${t("orders.financial")} — ${orderNumber}`} size="lg">
         {loading ? (
@@ -228,6 +242,7 @@ export default function OrderFinancialPanel({
                     step="1"
                     inputMode="numeric"
                     value={form[f.key]}
+                    readOnly={fromInvoice && INVOICE_LOCKED_FIELDS.includes(f.key)}
                     onChange={(ev) =>
                       setForm({ ...form, [f.key]: ev.target.value })
                     }
@@ -260,20 +275,20 @@ export default function OrderFinancialPanel({
               data-testid="fin-preview"
             >
               <span>{t("financial.costTotal")}</span>
-              <span data-testid="fin-cost-total">{fmtJPY(preview.cost)}</span>
+              <span data-testid="fin-cost-total">{fmtJPY(costEmpty ? null : preview.cost)}</span>
               <span>
                 <strong>{t("financial.grossProfit")}</strong>
               </span>
               <span data-testid="fin-gross-profit">
-                <strong>{fmtJPY(preview.gross)}</strong>
+                <strong>{fmtJPY(profitEmpty ? null : preview.gross)}</strong>
               </span>
               <span>{t("financial.grossProfitRate")}</span>
               <span data-testid="fin-gross-profit-rate">
-                {fmtRate(preview.rate)}
+                {fmtRate(profitEmpty ? null : preview.rate)}
               </span>
               <span>{t("financial.operatingProfit")}</span>
               <span data-testid="fin-operating-profit">
-                {fmtJPY(preview.op)}
+                {fmtJPY(profitEmpty ? null : preview.op)}
               </span>
             </div>
             <div className="form-actions" style={{ marginTop: "var(--space-4)" }}>

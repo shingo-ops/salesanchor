@@ -130,11 +130,11 @@ export default function FunnelRevenuePage() {
         <div className="frp-card">
           <h3 className="frp-card-title">{t("funnel.grossMargin")}</h3>
           <div className="frp-stat-main">
-            <span className="frp-stat-value frp-gross-value">{fmtMoney(gross_margin.amount)}</span>
+            <span className="frp-stat-value frp-gross-value">{gross_margin.amount === null ? "-" : fmtMoney(gross_margin.amount)}</span>
           </div>
-          {gross_margin.uncosted_orders > 0 && (
+          {(gross_margin.uncosted_orders ?? 0) > 0 && (
             <div className="frp-uncosted-note">
-              ※{t("funnel.uncostedNote", { count: gross_margin.uncosted_orders })}
+              ※{t("funnel.uncostedNote", { count: gross_margin.uncosted_orders ?? 0 })}
             </div>
           )}
         </div>

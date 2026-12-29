@@ -83,6 +83,13 @@
             "command": "python3 __HOME__/.codex/salesanchor/adapter.py --worktree-only-guard __HOME__/.claude/scripts/worktree-only-guard.sh --worktree-access-guard __HOME__/.claude/scripts/worktree-access-guard.sh --cw-guard __HOME__/salesanchor/.codex/hooks/pre_tool_use_guard.py --events-log __HOME__/.claude/logs/agent-events.jsonl --state-dir __HOME__/.codex/salesanchor/session-locks --claude-home __HOME__/.claude --notify-script __HOME__/.claude/scripts/notify.sh",
             "timeout": 10,
             "statusMessage": "Checking Sales Anchor Codex command context"
+          },
+          {
+            "type": "command",
+            "command": "python3 __HOME__/.codex/salesanchor/role_gate.py --state-dir __HOME__/.codex/salesanchor",
+            "timeout": 150,
+            "onFailure": "block",
+            "statusMessage": "Checking Sales Anchor merge gate"
           }
         ]
       },
@@ -94,6 +101,27 @@
             "command": "python3 __HOME__/.codex/salesanchor/adapter.py --worktree-only-guard __HOME__/.claude/scripts/worktree-only-guard.sh --worktree-access-guard __HOME__/.claude/scripts/worktree-access-guard.sh --cw-guard __HOME__/salesanchor/.codex/hooks/pre_tool_use_guard.py --events-log __HOME__/.claude/logs/agent-events.jsonl --state-dir __HOME__/.codex/salesanchor/session-locks --claude-home __HOME__/.claude --notify-script __HOME__/.claude/scripts/notify.sh",
             "timeout": 10,
             "statusMessage": "Checking every Sales Anchor patch target"
+          },
+          {
+            "type": "command",
+            "command": "python3 __HOME__/.codex/salesanchor/role_gate.py --state-dir __HOME__/.codex/salesanchor",
+            "timeout": 30,
+            "onFailure": "block",
+            "statusMessage": "Checking Sales Anchor role write boundary"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": "reviewer",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 __HOME__/.codex/salesanchor/role_gate.py --state-dir __HOME__/.codex/salesanchor",
+            "timeout": 30,
+            "onFailure": "block",
+            "statusMessage": "Recording Sales Anchor reviewer verdict"
           }
         ]
       }

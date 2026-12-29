@@ -92,8 +92,27 @@ DELETE FROM public.meta_page_routing
 DELETE FROM tenant_006.tenant_meta_config
     WHERE page_id LIKE 'QA-%' OR instagram_business_account_id LIKE 'QA-%';
 
-DELETE FROM tenant_006.orders        WHERE order_number  LIKE 'QA-%';
-DELETE FROM tenant_006.contacts      WHERE contact_code  LIKE 'QA-%';
+-- 見本の取引は 返品 → 割り当て → 注文 → 請求書 → 見積 → 在庫 の順（注文と請求書は外部キーで結ばれる）
+CREATE TEMP TABLE qa_orders ON COMMIT DROP AS
+    SELECT id FROM tenant_006.orders
+    WHERE order_number LIKE 'QA-%'
+       OR company_id IN (SELECT id FROM tenant_006.companies WHERE company_code LIKE 'QA-%');
+DELETE FROM tenant_006.order_item_returns
+    WHERE allocation_id IN (
+        SELECT a.id FROM tenant_006.order_item_allocations a
+        JOIN tenant_006.order_items i ON i.id = a.order_item_id
+        WHERE i.order_id IN (SELECT id FROM qa_orders));
+DELETE FROM tenant_006.order_item_allocations
+    WHERE order_item_id IN (SELECT id FROM tenant_006.order_items WHERE order_id IN (SELECT id FROM qa_orders));
+DELETE FROM tenant_006.order_items WHERE order_id IN (SELECT id FROM qa_orders);
+DELETE FROM tenant_006.orders      WHERE id IN (SELECT id FROM qa_orders);
+DELETE FROM tenant_006.invoices
+    WHERE company_id IN (SELECT id FROM tenant_006.companies WHERE company_code LIKE 'QA-%');
+DELETE FROM tenant_006.quotes
+    WHERE company_id IN (SELECT id FROM tenant_006.companies WHERE company_code LIKE 'QA-%');
+DELETE FROM tenant_006.own_inventory
+    WHERE product_id IN (SELECT id FROM tenant_006.products WHERE product_code LIKE 'QA-%');
+DELETE FROM tenant_006.contacts     WHERE contact_code  LIKE 'QA-%';
 DELETE FROM tenant_006.companies     WHERE company_code  LIKE 'QA-%';
 DELETE FROM tenant_006.leads         WHERE lead_code     LIKE 'QA-%';
 DELETE FROM tenant_006.products      WHERE product_code  LIKE 'QA-%';

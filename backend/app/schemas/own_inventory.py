@@ -95,6 +95,8 @@ class OwnInventoryResponse(BaseModel):
     updated_at: datetime = Field(description="更新日時")
     unit: str | None = Field(description="単位の名前")
     bundle_size: int | None = Field(description="セットの数（null は1つ売り）")
+    order_reserved_qty: int = Field(default=0, description="引当済みのうち、注文が取り置いている数")
+    manual_reserved_qty: int = Field(default=0, description="引当済みのうち、手での数")
 
     model_config = {"from_attributes": True}
 

@@ -32,11 +32,20 @@ from tests.rls_bootstrap import (
     provision_packagings_sync,
 )
 from tests.seed_data import customer_statuses_seed_sql
-from tests.test_inventory_distribution_rows_pg import _add_job, _add_row, _set_supplier
-from tests.test_inventory_distribution_rows_pg import ids as ids  # noqa: F401  fixture
-from tests.test_line_analysis_v102_pg import v102 as v102  # noqa: F401  fixture
-from tests.test_tcg_work_matching_integration import SCHEMA  # noqa: F401  fixture
-from tests.test_tcg_work_matching_integration import pg as pg
+from tests.test_inventory_distribution_rows_pg import _add_job, _add_row, _set_supplier, prepare_ids
+from tests.test_line_analysis_v102_pg import patch_v102, write_v102
+from tests.test_tcg_work_matching_integration import (
+    SCHEMA,
+    close_pg,
+    connect_database,
+    create_database,
+    disposable_server,
+    drop_database,
+    open_pg,
+    patch_pg,
+    seed_products,
+    write_pg,
+)
 
 pytestmark = pytest.mark.skipif(os.getenv("GITHUB_ACTIONS") != "true", reason="Disposable CI PostgreSQL service required")
 
@@ -52,6 +61,8 @@ _PUBLIC_MIGRATIONS = (
     "20261003_100000_create_app_fx_rate_history.sql",
     "20261002_160000_create_payment_fee_settings.sql",
     "20261229_100000_add_quote_invoice_item_sources.sql",
+    "20261229_110000_add_order_item_allocations.sql",
+    "20261229_120000_add_orders_trouble_reason.sql",
 )
 SALES_PERMS = frozenset({
     "products.view", "quotes.view", "quotes.create", "quotes.update", "quotes.approve", "quotes.delete",
@@ -91,8 +102,9 @@ def _company(env, tenant_id: int) -> tuple[int, int]:
     return company, contact
 
 
-@pytest.fixture
-def world(pg, ids):
+def _prepare_world(pg, ids) -> tuple[int, int]:
+    """world の準備のうち、DB に書く部分。会社と担当者の番号を返す。"""
+
     async def _prepare():
         engine = create_async_engine(pg[2])
         try:
@@ -107,7 +119,7 @@ def world(pg, ids):
                 await conn.execute(text("SELECT set_config('app.is_operator', 'true', true)"))
                 await conn.exec_driver_sql(customer_statuses_seed_sql())
                 await conn.execute(text("SELECT set_config('app.is_operator', '', true)"))
-                for name in _PUBLIC_MIGRATIONS[:-1]:
+                for name in _PUBLIC_MIGRATIONS[:-3]:
                     await _apply_migration_on_conn(conn, name)
                 for tenant_id in (TID, OTHER):
                     await conn.execute(
@@ -116,7 +128,8 @@ def world(pg, ids):
                         {"id": tenant_id, "code": f"tenant_{tenant_id}"},
                     )
                     await create_tenant_schema(conn, tenant_id, admin_db=conn)
-            await _apply_migration(engine, _PUBLIC_MIGRATIONS[-1])
+            for name in _PUBLIC_MIGRATIONS[-3:]:
+                await _apply_migration(engine, name)
             await bootstrap_inventory_aggregation_rules(engine)
         finally:
             await engine.dispose()
@@ -131,8 +144,102 @@ def world(pg, ids):
     _sql(env, "UPDATE public.products SET release_date = '2026-03-01' WHERE id = %s", (ids.p2,))
     _sql(env, "INSERT INTO public.tax_rates (rate_percent, effective_from) VALUES (10, DATE '2020-01-01') "
               "ON CONFLICT DO NOTHING")
-    env.company, env.contact = _company(env, TID)
-    return env
+    return _company(env, TID)
+
+
+@pytest.fixture(scope="module")
+def world_template():
+    """world のひな形 DB を、このファイル（module）ごとに1回だけ準備する。
+
+    準備が終わったら接続は全部閉じる（接続があると CREATE DATABASE ... TEMPLATE が断られる）。
+    """
+    url = disposable_server()
+    name = create_database(url)
+    try:
+        opened = open_pg(url, name)
+        try:
+            with pytest.MonkeyPatch.context() as mp:
+                write_pg(opened)
+                patch_pg(mp)
+                masters, unit_id = write_v102(opened)
+                patch_v102(mp, masters, unit_id)
+                seed_products(opened[0])
+                ids = prepare_ids(opened)
+                company, contact = _prepare_world(opened, ids)
+        finally:
+            close_pg(opened)
+        yield SimpleNamespace(name=name, masters=masters, unit_id=unit_id, ids=ids, company=company, contact=contact)
+    finally:
+        drop_database(url, name)
+
+
+@pytest.fixture
+def world(world_template, monkeypatch):
+    """ひな形の複製を試験ごとに1つ作って渡し、終わりに消す。"""
+    url = disposable_server()
+    name = create_database(url, template=world_template.name)
+    try:
+        opened = open_pg(url, name)
+        try:
+            patch_pg(monkeypatch)
+            patch_v102(monkeypatch, world_template.masters, world_template.unit_id)
+            yield SimpleNamespace(pg=opened, ids=SimpleNamespace(**vars(world_template.ids)),
+                                  company=world_template.company, contact=world_template.contact)
+        finally:
+            close_pg(opened)
+    finally:
+        drop_database(url, name)
+
+
+def _add_to_empty_own_inventory(env) -> None:
+    count = f"SELECT count(*) FROM tenant_{TID}.own_inventory"
+    assert _scalar(env, count) == 0
+    own(env, env.ids.p1)
+    assert _scalar(env, count) == 1
+
+
+# world の複製: 2本のどちらが先でも、始めは0件
+def test_t_a_copy_starts_empty_first(world):
+    _add_to_empty_own_inventory(world)
+
+
+def test_t_a_copy_starts_empty_second(world):
+    _add_to_empty_own_inventory(world)
+
+
+def _room_tables(connection) -> list[tuple]:
+    """会社の部屋ごとの (部屋, 表の数, RLS が付いた表の数)。"""
+    with connection.cursor() as cur:
+        cur.execute(
+            "SELECT n.nspname, count(*), count(*) FILTER (WHERE c.relrowsecurity) FROM pg_class c "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p') AND n.nspname IN (%s, %s) "
+            "GROUP BY n.nspname ORDER BY n.nspname",
+            (f"tenant_{TID}", f"tenant_{OTHER}"),
+        )
+        return cur.fetchall()
+
+
+def _database_level_settings(connection) -> tuple:
+    """DB 単位の許可（datacl）と設定の数。どちらも複製されない。"""
+    with connection.cursor() as cur:
+        cur.execute(
+            "SELECT d.datacl, (SELECT count(*) FROM pg_db_role_setting s WHERE s.setdatabase = d.oid) "
+            "FROM pg_database d WHERE d.datname = current_database()"
+        )
+        return cur.fetchone()
+
+
+def test_t_b_copy_keeps_the_tables_and_rls_of_the_template(world, world_template):
+    template = connect_database(disposable_server(), world_template.name)
+    try:
+        expected, settings = _room_tables(template), _database_level_settings(template)
+    finally:
+        template.close()
+    assert [row[0] for row in expected] == [f"tenant_{TID}", f"tenant_{OTHER}"]
+    assert all(tables > 0 and protected > 0 for _room, tables, protected in expected), expected
+    assert _room_tables(world.pg[0]) == expected
+    # ひな形に DB 単位の許可・設定があれば、複製にも付ける直しが要る
+    assert settings == (None, 0)
 
 
 def own(env, product_id: int, *, condition: str = "Sealed box", physical: int = 10, price: int | None = 700,
