@@ -96,6 +96,32 @@ KEPT = [
     ("Bearer\u00a0x9y8z7w6v5", {"C2"}),
 ]
 
+LONG = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEf"
+
+REQUEST_LINE_EXCLUDED = [
+    f'1.2.3.4 - - [21/Dec/2026:00:00:00 +0000] "GET /{LONG} HTTP/1.1" 404 146 "-" "x"',
+    f'1.2.3.4 - - [21/Dec/2026:00:00:00 +0000] "GET /x?q={LONG} HTTP/1.1" 301 162 "-" "x"',
+    f'1.2.3.4 - - [21/Dec/2026:00:00:00 +0000] "GET /a/{LONG} HTTP/1.1" 200 1342 "-" "x"',
+    f'1.2.3.4 - - [21/Dec/2026:00:00:00 +0000] "\\x16\\x03{LONG}" 400 150 "-" "-"',
+    '1.2.3.4 - - [21/Dec/2026:00:00:00 +0000] "GET /a1b2c3/pass HTTP/1.1" 404 146 "-" "x"',
+    f'INFO:     10.0.0.5:41234 - "GET /api/v1/x/{LONG} HTTP/1.1" 404 Not Found',
+]
+
+# 上の 6 行それぞれで当たって外れる式（design.md K20 (a)。`/pass` の行だけ C8）
+REQUEST_LINE_EXCLUDED_RULES = [{"C3"}, {"C3"}, {"C3"}, {"C3"}, {"C8"}, {"C3"}]
+
+REQUEST_LINE_COUNTED = [
+    (f'1.2.3.4 - - [21/Dec/2026:00:00:00 +0000] "GET /cb?state={LONG} HTTP/1.1" 200 1342 "-" "x"', {"C3"}),
+    (f'INFO:     10.0.0.5:41234 - "GET /api/v1/x?state={LONG} HTTP/1.1" 500 Internal Server Error', {"C3"}),
+    (f"2026-12-21 00:00:00 INFO app: sheet {LONG}", {"C3"}),
+    ('1.2.3.4 - - [21/Dec/2026:00:00:00 +0000] "GET /cb?token=9f8e7d6c5b4a HTTP/1.1" 404 146 "-" "x"', {"C2", "C5"}),
+    (f'1.2.3.4 - - [21/Dec/2026:00:00:00 +0000] "GET /x HTTP/1.1" 404 146 "{LONG}" "x"', {"C3"}),
+]
+
+REQUEST_LINE_COUNTED_TOTAL = 6
+
+DESIGN_MD = os.path.join(HERE, "..", "..", "docs", "handoff", "log-retention-archive", "design.md")
+
 FAKE_VALUES = [
     "Hunter2xyz", "s3cr3tValue", "Zq9xLmN0pQ", "AbCd1234EfGh", "9f8e7d6c5b4a",
     "a1b2c3d4e5f6", "abc123def456ghi", "x9y8z7w6v5", "0123456789abcdef0123",
@@ -155,13 +181,81 @@ class CountSuspectsTest(unittest.TestCase):
         ]
         self.assertFalse(leaked, f"出力に含まれる FAKE_VALUES の番号: {leaked}")
         self.assertEqual(
-            result.stdout.splitlines()[-3:],
+            result.stdout.splitlines()[-4:],
             [
                 "# lines=25",
                 "# hits C1=8 C2=8 C3=2 C4=1 C5=1 C6=2 C7=2 C8=1 C9=1",
+                "# request_line_hits=0",
                 "# not_allowlisted=26",
             ],
         )
+
+    def test_request_line_excluded(self):
+        # design.md §2-2 第 8.1 版: 受付の記録の頼まれた道の中の C3・C8 は外して別に数える
+        bad = []
+        for index, line in enumerate(REQUEST_LINE_EXCLUDED):
+            hits = count_suspects.classify_line(line)
+            if {hit[0] for hit in hits} != REQUEST_LINE_EXCLUDED_RULES[index] or not all(hit[4] for hit in hits):
+                bad.append(f"excluded[{index}] {[(hit[0], hit[4]) for hit in hits]}")
+        for index, (line, expected) in enumerate(REQUEST_LINE_COUNTED):
+            hits = count_suspects.classify_line(line)
+            counted = {hit[0] for hit in hits if not hit[4]}
+            if counted != expected:
+                bad.append(f"counted[{index}] expected={sorted(expected)} actual={sorted(counted)}")
+        self.assertFalse(bad, "; ".join(bad))
+
+    def test_cli_request_line_hits(self):
+        lines = REQUEST_LINE_EXCLUDED + [line for line, _ in REQUEST_LINE_COUNTED]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "allow.tsv")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("# rule\tprefix_mask\tvalue_len\treason\n")
+            result = subprocess.run(
+                [sys.executable, COUNT_PY, "--allowlist", path],
+                input="\n".join(lines),
+                capture_output=True,
+                text=True,
+            )
+        self.assertEqual(result.returncode, 0)
+        # 外した当たりも `# hits` の式ごとの数には入れる（design.md §2-2・K20 (d)）
+        tail = result.stdout.splitlines()[-4:]
+        self.assertEqual(
+            tail,
+            [
+                f"# lines={len(lines)}",
+                "# hits C1=0 C2=1 C3=9 C4=0 C5=1 C6=0 C7=0 C8=1 C9=0",
+                f"# request_line_hits={len(REQUEST_LINE_EXCLUDED)}",
+                f"# not_allowlisted={REQUEST_LINE_COUNTED_TOTAL}",
+            ],
+        )
+
+    def test_allowlist_matches_design(self):
+        # allowlist.tsv の中身は design.md §2-2「許可一覧に載せる形」の表と 1 文字ずつ同じ
+        with open(DESIGN_MD, encoding="utf-8") as handle:
+            text = handle.read()
+        header = "| 式 | 前の部分を伏せた形 | 長さ | 鍵ではない理由 |"
+        self.assertEqual(text.count(header), 1)
+        expected = []
+        for row in text.split(header, 1)[1].splitlines()[2:]:
+            if not row.startswith("|"):
+                break
+            cells = row.split(" | ")
+            mask = cells[1]
+            self.assertTrue(mask.startswith("`") and mask.endswith("`"), f"design row {len(expected)}")
+            expected.append((cells[0].removeprefix("| "), mask[1:-1], int(cells[2])))
+        actual = []
+        with open(os.path.join(HERE, "allowlist.tsv"), encoding="utf-8") as handle:
+            for index, raw in enumerate(handle):
+                row = raw.rstrip("\r\n")
+                if not row or row.startswith("#"):
+                    continue
+                columns = row.split("\t")
+                self.assertEqual(len(columns), 4, f"allowlist row {index}")
+                self.assertTrue(columns[3], f"allowlist row {index} reason")
+                actual.append((columns[0], columns[1], int(columns[2])))
+        self.assertEqual(len(expected), 6)
+        self.assertEqual(actual, expected)
+        self.assertEqual(count_suspects.load_allowlist(os.path.join(HERE, "allowlist.tsv")), set(expected))
 
     def test_allowlist_marks_row(self):
         line = ALLOWED[0][0]

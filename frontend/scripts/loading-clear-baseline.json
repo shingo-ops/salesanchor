@@ -40,7 +40,7 @@
   "pages/products/ProductEditPage.tsx": 1,
   "pages/quote-detail/QuoteDetailPage.tsx": 1,
   "pages/super-admin/ExtractionPromptConfigTab.tsx": 1,
-  "pages/super-admin/SupplierExtractionRulesPage.tsx": 2,
+  "pages/super-admin/SupplierExtractionRulesPage.tsx": 1,
   "pages/super-admin/TcgLineImportPage.tsx": 2,
   "pages/super-admin/components/AiJobsSection.tsx": 1,
   "pages/super-admin/components/AnalysisDashboardPanel.tsx": 6,
