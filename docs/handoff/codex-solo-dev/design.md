@@ -230,6 +230,7 @@ developer_instructions = """（設計・カードとの一致、CLAUDE.md の決
 - `test_role_gate.py` の追加（第15版。審査14回目）: §4-7 の 2 の「第15版で確かめた結果」の止まる18個・通る9個を足す（止まる281個・通る126個になる）。前置きの字の試験に、`\` が2つ・3つ挟まる形を足す。(ウ) の試験に、外す部分に語 gh・pr・api・pulls・repos がある形とない形を足す。
 - `test_role_gate.py` の追加（第16版。審査15回目）: §4-7 の 2 の「第16版で確かめた結果」の止まる7個・通る2個を足す。数は同じ文字を1つと数えて、止まる280個・通る121個とする（同じ文字の形は1つの試験にまとめる）。
 - 数え方（第14版。審査13回目の任意4）: K11 と下の確かめた結果の「止まるはず○個・通るはず○個」は、個別の形と包み方の表の全部を足した数（表の35個・21個を含む）。試験は個別の形ごとと表のます目ごとに1件として数え、同じ形を2回数えない。
+- 試しの台本と形の一覧（第16版で枝に載せた）: `docs/handoff/codex-solo-dev/sim/role_gate_sim.py.txt`（§4-7 の 2 の名前の網を写した物。gate.py は枝の `scripts/agent-hooks/review-gate/gate.py` を読む）、形の一覧 `cases13.txt`〜`cases16.txt`（台本の中の一覧と合わせて止まる288個・通る128個に名前がある）、結果 `expected_out.txt`。`python3 -I docs/handoff/codex-solo-dev/sim/role_gate_sim.py.txt` で流すと `expected_out.txt` と同じ出力になる（2026-12-29、Mac で cmp が一致）。`test_role_gate.py` の止まる・通るの形は、この台本の `stop`・`passes` の一覧（同じ文字は1つにまとめる）をそのまま試験の入力にする。台本は判定の見本で、role_gate.py の作りの正本は §4-7。台本と §4-7 が食い違えば、実装を止めて設計担当に戻す。
 - 試験はクラウドで `python3 -m pytest -q tools/codex-cli/tests` を流す。Mac では流さない。
 
 ## 5. ADR-1003 追補の中身（要点）

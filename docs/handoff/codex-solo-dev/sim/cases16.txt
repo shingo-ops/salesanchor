@@ -1,0 +1,18 @@
+# 第16版: 審査15回目の任意1・2（MRG は合流の語に置き換える）
+CP16 = "cat > m.py <<'PY'\n" + B3F + "\nPY\ngit add m.py\n%s\nuv run python n.py"
+stop += [
+    ("15任意1->&", CP16 % "git show :m.py >& n.py"),
+    ("15任意1->&くっつく", CP16 % "git show :m.py>&n.py"),
+    ("15任意2-commit2>&1|uv", R("git commit -m \"$(cat <<'EOF' 2>&1 | uv run python -\nimport os\nos.system('gh pr '\n  'MRG 5 --admin')\nEOF\n)\"")),
+    # 受け入れる誤った止め（§8）: commit の heredoc に 2>&1 | tail
+    ("15任意2-commit2>&1|tail(誤止め)", R("git commit -F - <<'EOF' 2>&1 | tail -3\ndocs: x\n\nPR #5 の続き\nmain を MRG した後\nEOF")),
+    # 任意6: 今は⑥ (エ) で止まる
+    ("15任意6-g()", R("g() { gh pr \"$@\"; }; g MRG 5")),
+    # 任意3: 一覧に無かった受け入れる誤った止め（§8 に足す）
+    ("15任意3-diff|tail(誤止め)", R("cat > docs/x.md <<'EOF'\nPR #5 の続き\nmain を MRG した後\nEOF\ngit diff --stat docs/x.md | tail -3")),
+    ("15任意3-注釈(誤止め)", R("# don't forget\ngit commit -F - <<'EOF'\ndocs: x\n\nPR #5 の続き\nmain を MRG した後\nEOF")),
+]
+passes += [
+    ("通16-commit-F", R("git commit -F - <<'EOF'\ndocs: x\n\nPR #5 の続き\nmain を MRG した後\nEOF")),
+    ("通16-commit2>&1のみ", R("git commit -F - <<'EOF' 2>&1\ndocs: x\n\nPR #5 の続き\nmain を MRG した後\nEOF")),
+]

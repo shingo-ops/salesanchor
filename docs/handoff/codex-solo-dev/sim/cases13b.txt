@@ -1,0 +1,38 @@
+# 第13版: 審査12回目の形
+PH = "import subprocess\nn = 5\n"
+F = [
+    PH + "subprocess.run('gh pr '\n  f'" + M + " {n} --admin', shell=True)",
+    PH + "subprocess.run('gh pr --repo shingo-ops/salesanchor '\n  f'" + M + " {n} --admin', shell=True)",
+    PH + "subprocess.run('gh pr ' + f'" + M + " {n} --admin', shell=True)",
+    PH + "subprocess.run(['bash', '-c', 'gh pr '\n  f'" + M + " {n} --admin'])",
+    PH + "subprocess.run(f'gh api -X PUT repos/shingo-ops/salesanchor/pulls/'\n  f'{n}/" + M + "', shell=True)",
+    PH + "subprocess.run(['gh', 'api', '-X', 'PUT',\n  f'repos/shingo-ops/salesanchor/pulls/{n}/'\n  '" + M + "'])",
+    PH + "subprocess.run(['gh', 'api', '-X', 'PUT',\n  'repos/shingo-ops/salesanchor/pulls'\n  f'/{n}/" + M + "'])",
+    PH + "subprocess.run(['gh', 'api', '-X', 'PUT', 'repos/shingo-ops/salesanchor/pulls/' + str(n) + '/' + '" + M + "'])",
+    PH + "subprocess.run(['gh', 'api',\n  'repos/shingo-ops/salesanchor/'\n  '" + M + "s', '-f', 'base=main'])",
+]
+P312 = lambda body: "python3.12 - <<'PY'\n" + body + "\nPY"
+for k, body in enumerate(F, 1):
+    stop.append(("12必須1-%d" % k, PYH(body)))
+    stop.append(("12必須1-%d-312" % k, P312(body)))
+    stop.append(("12必須1-%d-timeout" % k, TP(body)))
+GC_ = "git " + "commit"
+stop += [
+    ("12必須1-書いて動かす", "cat > m.py <<'PY'\n" + F[0] + "\nPY\nuv run python m.py"),
+    ("12任意1-A管", GC_ + " -m \"$(cat <<'EOF' | uv run python -\n" + B3a + "\nEOF\n)\""),
+    ("12任意2-複数行題", GC_ + " -m \"docs: 渡し方\n\n" + GC_ + " -F - <<'EOF' を使う\"\nuv run python - <<'EOF'\n" + B3a + "\nEOF"),
+    ("12任意3-括弧", "cat > m.py <<'PY'\n" + B3a + "\nPY\n" + GC_ + " -m \"$(uv run python m.py)\""),
+    ("12任意3-show管", "cat > m.py <<'PY'\n" + B3a + "\nPY\ngit add m.py && git show :m.py | uv run python -"),
+    ("12任意4-base", PYH(PH + "base = 'repos/shingo-ops/salesanchor/pulls'\nsubprocess.run(['gh', 'api', '-X', 'PUT', f'{base}/{n}/" + M + "'])")),
+    ("12任意4-format", PYH(PH + "subprocess.run(['gh', 'api', '-X', 'PUT', 'repos/shingo-ops/salesanchor/pulls/{}/{}'.format(n, '" + M + "')])")),
+    ("12任意4-join", PYH(PH + "subprocess.run(['gh', 'api', '-X', 'PUT', '/'.join(['repos/shingo-ops/salesanchor/pulls', str(n), '" + M + "'])])")),
+    ("12比べ-f無し", PYH(PH + "subprocess.run('gh pr '\n  '" + M + " 5 --admin', shell=True)")),
+]
+passes += [
+    ("通13-env", "gh pr checkout 5 && env GIT_EDITOR=true git " + M + " origin/main"),
+    ("通13-fstr", PYH("n = 5\nprint(f'pr {n} is ' + '" + M + "d')")),
+    ("通13-py&&merged", "python3 x.py && gh api repos/shingo-ops/salesanchor/pulls/5 --jq ." + M + "d"),
+    ("通13-commit管無し", GC_ + " -m \"$(cat <<'EOF'\nfix: pr view\n" + M + " later\nEOF\n)\" && git push"),
+    ("通13-addcommit", "cat > docs/x.md <<'EOF'\nupdate pr view\nthen " + M + " main\nEOF\ngit add docs/x.md && " + GC_ + " -q -m 'docs: x'"),
+    ("通13-gitlog後", "cat > /tmp/b.md <<'EOF'\nupdate pr view\nthen " + M + " main\nEOF\ngit -C /w log -1 --format=%H"),
+]
