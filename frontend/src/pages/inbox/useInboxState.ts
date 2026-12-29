@@ -495,10 +495,17 @@ export function useInboxState(): UseInboxStateReturn {
       if (request !== leadRequestRef.current) return;
       setLeadFailedId(null);
       if (data) setCardForm(formFrom(data));
-    } catch {
+    } catch (e) {
       if (request !== leadRequestRef.current) return;
-      setLeadFailedId(leadId);
-      setCardForm({});
+      // 429（読み込み上限）のときだけカルテを壊さない（design.md §7 判断1・判断2）。
+      // 本文側（loadMessages）と同じ条件・同じ書き方。leadFailedId を立てない＝
+      // leadDetail が null に倒れず（:392）、ぐるぐるのままにしない。カルテを残すなら
+      // 入力欄だけ空にするのも嘘になるので、setCardForm({}) も呼ばない。
+      // 429以外（502・503等）の振る舞いは一切変えない。
+      if (!(e instanceof ApiError && e.status === 429)) {
+        setLeadFailedId(leadId);
+        setCardForm({});
+      }
     }
   }, [cache]);
 

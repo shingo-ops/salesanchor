@@ -1,5 +1,6 @@
 /**
- * design.md §4 の5本（429 で本文を消さない・応急）。
+ * design.md §4 の5本（429 で本文を消さない・応急）＋ §7（独立審査の指摘を受けた追補）の
+ * #6・#7・カルテの502/503 回帰。
  * 直す前（起点）と直した後の両方でこのファイルをそのまま流し、生の出力を
  * docs/handoff/inbox-429-keep-content/measurement.md に記録する。
  *
@@ -8,6 +9,9 @@
  * #3 新しいスレッドで429 → 文言が出るか（直す前後どちらも緑＝劣化なしの確認）
  * #4 スレッドを切り替えた直後の429 → 文言が出るか（3回まで見逃す方式にしていないことの守り手）
  * #5 502 が1回 → 本文が消えず文言も出ない（既存の3回まで見逃す方式の回帰）
+ * #6 読み込み済みのカルテで429 → leadDetail が消えないか（直す前は赤・直した後は緑。design.md §7 判断1）
+ * #7 #6と同じ429 → cardForm が空にされないか（直す前は赤・直した後は緑。design.md §7 判断2）
+ * #8 カルテで502が1回 → 従来どおり倒れる（leadDetail が消え cardForm が空になる。429だけの特別扱いであることの回帰）
  *
  * モックは lib/api と lib/messages だけ差し替える（429/502 の判定は useInboxState の
  * 実コードをそのまま通す。ほかの vi.mock は useInboxState 系の既存試験と同じ、
@@ -22,6 +26,7 @@ const listConversationsMock = vi.fn();
 const getMessagesMock = vi.fn();
 const markReadMock = vi.fn((_leadId: number, _opened?: boolean) => Promise.resolve({ marked_count: 0 }));
 const apiGetMock = vi.fn();
+const apiPatchMock = vi.fn();
 // useInboxSSE({ onUpdate }) に渡された onUpdate を捕まえ、直接呼んで「すでに開いているスレッドの
 // 裏での再取得」を起こす（recon §1 のとおり、本文を壊す経路は catch の中だけなので、
 // どの引き金（SSE・30秒ポーリング）でも通る catch そのものを試験する）。
@@ -48,7 +53,7 @@ vi.mock("../../lib/api", () => ({
   api: {
     get: (...args: unknown[]) => apiGetMock(...args),
     post: vi.fn(() => Promise.resolve({})),
-    patch: vi.fn(() => Promise.resolve({})),
+    patch: (...args: unknown[]) => apiPatchMock(...args),
     delete: vi.fn(() => Promise.resolve({})),
   },
   // 実物の ApiError（frontend/src/lib/api.ts）と同じ形。status を実際に持たせないと
@@ -99,6 +104,8 @@ const conv = (leadId: number, name: string) => ({
 });
 const CONVS = { conversations: [conv(1, "Alice"), conv(2, "Bob")], next_cursor: null };
 const MESSAGES_1 = { lead: { id: 1, platform: "messenger" }, messages: [{ id: 10, text: "hello-1" }] };
+// カルテ側（design.md §7）の固定の中身。customer_name を目印にする
+const LEAD_1 = { id: 1, lead_code: "LD-00001", customer_name: "Alice", status: "negotiating" };
 
 const rateLimitError = () => new ApiError("rate limited (429)", 429, { detail: "rate limited" });
 const badGatewayError = () => new ApiError("bad gateway (502)", 502, "raw");
@@ -113,6 +120,7 @@ describe("useInboxState - 429 keeps message body (design.md §4)", () => {
     getMessagesMock.mockReset();
     markReadMock.mockClear();
     apiGetMock.mockReset().mockImplementation((path: string) => Promise.reject(new Error(`not used: ${path}`)));
+    apiPatchMock.mockReset().mockResolvedValue({ status: "existing_customer" });
   });
 
   it("#1 keeps the message body when an already-loaded thread hits 429", async () => {
@@ -168,6 +176,9 @@ describe("useInboxState - 429 keeps message body (design.md §4)", () => {
     });
     await waitFor(() => expect(view.result.current.selectedLeadId).toBe(2));
     await waitFor(() => expect(view.result.current.msgError).toBe("rate limited (429)"));
+    // 2番のスレッドは一度も読み込めていないので、本文は null のまま（将来 keepPrevious が
+    // 付いたときに「別の会話の本文が混ざる」退行を捕まえる守り手。design.md §7 判断4・F4）
+    expect(view.result.current.messagesData).toBeNull();
     view.unmount();
   });
 
@@ -185,6 +196,74 @@ describe("useInboxState - 429 keeps message body (design.md §4)", () => {
     // 1回目の502は「3回まで見逃す」方式でまだ数えている途中なので、本文も文言も変わらない
     expect(view.result.current.msgError).toBe("");
     expect(view.result.current.messagesData?.messages).toHaveLength(1);
+    view.unmount();
+  });
+
+  // #6・#7: design.md §7（独立審査の指摘を受けた追補）。
+  // loadLeadDetail は SSE・30秒ポーリングのどちらからも呼ばれない（recon §7 で確認済み）ので、
+  // 本文側（#1〜#5）のように sseOnUpdate で2回目の取得を起こせない。代わりに handleRestore が
+  // 同じ lead を選んだまま loadLeadDetail を呼び直す経路を使い、その呼び出しだけ429にする。
+  it("#6 keeps leadDetail when an already-loaded card hits 429", async () => {
+    getMessagesMock.mockResolvedValue(MESSAGES_1);
+    apiGetMock.mockReset().mockImplementation((path: string) =>
+      path === "/leads/1" ? Promise.resolve(LEAD_1) : Promise.reject(new Error(`not used: ${path}`)),
+    );
+    const view = renderHook(() => useInboxState());
+    await waitFor(() => expect(view.result.current.leadDetail?.id).toBe(1));
+
+    // 2回目の /leads/1 だけ429にする（本文側の2回目相当）
+    apiGetMock.mockReset().mockImplementation((path: string) =>
+      path === "/leads/1" ? Promise.reject(rateLimitError()) : Promise.reject(new Error(`not used: ${path}`)),
+    );
+    await act(async () => {
+      await view.result.current.handleRestore(1);
+    });
+
+    expect(view.result.current.leadDetail?.id).toBe(1);
+    view.unmount();
+  });
+
+  it("#7 keeps cardForm when an already-loaded card hits 429", async () => {
+    getMessagesMock.mockResolvedValue(MESSAGES_1);
+    apiGetMock.mockReset().mockImplementation((path: string) =>
+      path === "/leads/1" ? Promise.resolve(LEAD_1) : Promise.reject(new Error(`not used: ${path}`)),
+    );
+    const view = renderHook(() => useInboxState());
+    await waitFor(() => expect(view.result.current.leadDetail?.id).toBe(1));
+    expect(view.result.current.cardForm.customer_name).toBe("Alice");
+
+    apiGetMock.mockReset().mockImplementation((path: string) =>
+      path === "/leads/1" ? Promise.reject(rateLimitError()) : Promise.reject(new Error(`not used: ${path}`)),
+    );
+    await act(async () => {
+      await view.result.current.handleRestore(1);
+    });
+
+    // 中身が在るのに空の欄を見せる（利用者への嘘）を作らない（design.md §7 判断2）
+    expect(view.result.current.cardForm.customer_name).toBe("Alice");
+    view.unmount();
+  });
+
+  it("#8 a single 502 still clears the card (429 only is special-cased)", async () => {
+    getMessagesMock.mockResolvedValue(MESSAGES_1);
+    apiGetMock.mockReset().mockImplementation((path: string) =>
+      path === "/leads/1" ? Promise.resolve(LEAD_1) : Promise.reject(new Error(`not used: ${path}`)),
+    );
+    const view = renderHook(() => useInboxState());
+    await waitFor(() => expect(view.result.current.leadDetail?.id).toBe(1));
+    expect(view.result.current.cardForm.customer_name).toBe("Alice");
+
+    apiGetMock.mockReset().mockImplementation((path: string) =>
+      path === "/leads/1" ? Promise.reject(badGatewayError()) : Promise.reject(new Error(`not used: ${path}`)),
+    );
+    await act(async () => {
+      await view.result.current.handleRestore(1);
+    });
+
+    // カルテの catch には本文側のような「3回まで見逃す」仕組みが無い（recon §2）ので、
+    // 429以外は1回目から従来どおり倒れる（leadDetail が null・cardForm が空）
+    expect(view.result.current.leadDetail).toBeNull();
+    expect(view.result.current.cardForm.customer_name).toBeUndefined();
     view.unmount();
   });
 });

@@ -363,3 +363,116 @@ AssertionError: Target cannot be null or undefined.
 （`PriorityScoreBadge.test.tsx`・`i18n.ts`・`api.no-double-prefix.test.ts`・`funnelFixtures.ts`・
 `OAuthCallbackPage.tsx`）に対するもので、`check:all` は warning では exit code 0 のまま終わる仕様。
 エラーは0件。28項目すべて `exited with code 0`。
+
+## 追補（独立審査 F1 対応）
+
+PR #6040 の独立審査が **REQUEST_CHANGES**。F1（カルテ＝右パネルの `leadFailedId` も
+同じ429で倒れ、しかも理由が出ない・自力で直らない・入力欄も消える）を現物で確かめて事実と
+認め、design.md §7 で範囲を広げた。やることの 1（直す前に測る）と 5（検査）の生の出力を残す。
+
+### 1. 直す前に測る: #6・#7 が赤であることの実測
+
+コマンド: `cd frontend && npx vitest run --config vitest.unit.config.ts --project unit src/pages/inbox/useInboxState.rateLimit429.test.tsx`
+（`frontend/src/pages/inbox/useInboxState.ts` の `loadLeadDetail` はまだ直す前＝起点のまま。
+`git checkout -- src/pages/inbox/useInboxState.ts` で直し前の状態に一旦戻して実測）。
+
+想定（design.md §7 判断4）: #6・#7 が赤・#1〜#5・#8 が緑。**実測も一致**。
+
+```
+ RUN  v4.1.7 /root/worktrees/salesanchor/release-inbox-429-keep-content/frontend
+
+ ❯ |unit| src/pages/inbox/useInboxState.rateLimit429.test.tsx (8 tests | 2 failed) 666ms
+     × #6 keeps leadDetail when an already-loaded card hits 429 69ms
+     × #7 keeps cardForm when an already-loaded card hits 429 59ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  |unit| src/pages/inbox/useInboxState.rateLimit429.test.tsx > useInboxState - 429 keeps message body (design.md §4) > #6 keeps leadDetail when an already-loaded card hits 429
+AssertionError: expected undefined to be 1 // Object.is equality
+
+- Expected:
+1
+
++ Received:
+undefined
+
+ ❯ src/pages/inbox/useInboxState.rateLimit429.test.tsx:222:48
+    220|     });
+    221|
+    222|     expect(view.result.current.leadDetail?.id).toBe(1);
+       |                                                ^
+    223|     view.unmount();
+    224|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  |unit| src/pages/inbox/useInboxState.rateLimit429.test.tsx > useInboxState - 429 keeps message body (design.md §4) > #7 keeps cardForm when an already-loaded card hits 429
+AssertionError: expected undefined to be 'Alice' // Object.is equality
+
+- Expected:
+"Alice"
+
++ Received:
+undefined
+
+ ❯ src/pages/inbox/useInboxState.rateLimit429.test.tsx:243:56
+    241|
+    242|     // 中身が在るのに空の欄を見せる（利用者への嘘）を作らない（design.md §7 判断2）
+    243|     expect(view.result.current.cardForm.customer_name).toBe("Alice");
+       |                                                        ^
+    244|     view.unmount();
+    245|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 6 passed (8)
+   Start at  19:41:59
+   Duration  9.36s (transform 371ms, setup 121ms, import 1.38s, tests 666ms, environment 6.68s)
+```
+
+直し（`git apply` で元の差分を戻す）を適用後、同じコマンドを再実行:
+
+```
+ RUN  v4.1.7 /root/worktrees/salesanchor/release-inbox-429-keep-content/frontend
+
+
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+   Start at  19:42:23
+   Duration  6.74s (transform 240ms, setup 95ms, import 1.48s, tests 671ms, environment 4.04s)
+```
+
+### 5. 検査（全部やる。省かない）の生の出力
+
+#### 受信箱配下の単体テスト全部
+
+コマンド: `cd frontend && npx vitest run --config vitest.unit.config.ts --project unit src/pages/inbox/`
+
+```
+ RUN  v4.1.7 /root/worktrees/salesanchor/release-inbox-429-keep-content/frontend
+
+
+ Test Files  24 passed (24)
+      Tests  174 passed (174)
+   Start at  19:42:35
+   Duration  66.37s (transform 78.07s, setup 12.24s, import 204.31s, tests 7.91s, environment 181.15s)
+```
+
+24 ファイル全部緑・174 件全部緑（169本の既存＋本便の守り手 `useInboxState.rateLimit429.test.tsx` の8本。
+内訳: design.md §4 の #1〜#5 ＋ §7 判断4 の #6・#7・#8）。
+
+#### `npx tsc --noEmit`
+
+```
+（標準出力・標準エラーともに空。終了コード 0）
+```
+
+0件。
+
+#### `npm run check:all`
+
+全28項目 `exited with code 0`。`grep -c "exited with code 0"` で数えた行数も **28**
+（`grep "exited with code" | grep -v "code 0"` は0行）。警告58件（i18n リテラル等・前回と同じ
+既存ファイルへの警告のみ・本便の変更ファイルとは無関係）・エラー0件。Bash の `$?` も `0`。

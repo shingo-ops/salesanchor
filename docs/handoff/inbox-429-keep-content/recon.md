@@ -8,7 +8,15 @@
 > この recon は一度書き直している。初版は「会話一覧も本文も消える」と書いたが、**誤りだった**。
 > 下は全部、起点 f43fd0243 の現物を行番号で確かめ直した内容（`git show f43fd0243:<path>` で確認）。
 
-## §1 壊れるのは「本文」だけ。会話一覧は壊れない
+## §1 壊れるのは「本文」と「カルテ」。会話一覧だけは壊れない（訂正）
+
+> **この見出しは一度書き直している。** 初版は「壊れるのは『本文』だけ」と書いたが、
+> **誤りだった**。本文（`msgFailedId`）と同型の兄弟 `leadFailedId`（顧客カルテ＝右パネル）が
+> 在り、同じ429で倒れる。しかもこちらの方が症状が悪い（理由が1文字も出ない・自力で直らない・
+> 入力欄も消える）。独立審査（PR #6040）の指摘で判明し、現物で確かめて事実と認めた
+> （design.md §7）。**「全数 grep で列挙してから設計する」（§6）と自分で宣言しておきながら、
+> `msgFailedId` の全数は洗い出した一方で、その兄弟 `leadFailedId` の全数を洗い出していなかった**。
+> 言い訳せずに事実として書く。
 
 ### 本文（右）＝壊れる
 `frontend/src/pages/inbox/useInboxState.ts`（起点の行番号）:
@@ -30,6 +38,28 @@
 - 帯の文言は `t("inbox.fetchError")`＝**辞書から**。`convError` の中身は表示に使われていない（長さ>0 の判定だけ）
 - 帯には**「再読み込み」ボタン**が付いている（`:50-57`）
 
+### カルテ（右）＝兄弟の状態 `leadFailedId` も壊れる（全数・訂正後）
+
+`frontend/src/pages/inbox/useInboxState.ts`（起点の行番号。独立審査 F1 対応で全数を記録する）:
+
+| 行 | 内容 |
+|---|---|
+| :276 | 宣言 `const [leadFailedId, setLeadFailedId] = useState<number \| null>(null);` |
+| :392 | 読み手 `const leadDetail = selectedLeadId === null \|\| leadFailedId === selectedLeadId ? null : leadDetailQuery.data ?? null;`（`:390` の本文側と同型） |
+| :496 | `loadLeadDetail` 成功時に `setLeadFailedId(null)` |
+| :498-501 | `loadLeadDetail` の catch。**エラーの種類を一切見ていない**裸の `catch {` → `:500` `setLeadFailedId(leadId)` ＋ `:501` `setCardForm({})`（入力欄も消える） |
+| :582 | `handleCardFieldBlur` の保存成功時に `setLeadFailedId(null)` |
+| :569 | `handleCardFieldBlur` の `if (!leadDetail) return;`（カルテが倒れていると保存できない） |
+
+表示側 `frontend/src/pages/inbox/InboxKartePanel.tsx:333-336` は `leadDetail` が null のとき
+`LoadingBlock`（ぐるぐる回る印）だけを出す。**誤りの文言は存在しない**
+（`right-panel-empty` は `:143` と `:334` の2か所のみで、どちらも空表示か読み込み中の印であって
+理由の文言ではない）。
+
+**自力で直らない**: 30秒の自動更新（`:634-637`）が呼ぶのは `loadConversations` と `loadMessages`
+**だけ**。`loadLeadDetail` はここからは呼ばれない（本文側は自動更新で復帰するが、カルテ側は
+復帰しない＝本文より症状が悪い）。
+
 ## §2 「一時的な不調は3回まで見逃す」仕組みと、その穴
 
 両方の関数に同じ形がある。
@@ -46,12 +76,23 @@
 よって「未読を次々に開く」＝今回の操作では、**3回方式は成立しない**。
 429 をこの仕組みに足す設計は、この操作で「本文が空なのに理由も出ない」状態を作る＝**今より分かりにくくなる**。
 
-## §3 放っておくと直るか → 直る（最長でも約60秒）
+## §3 放っておくと直るか（本文のみ）→ 直る（最長で**約90秒**・訂正）
+
+> この数字は一度「最長でも約60秒」と書いたが、**誤りだった**。独立審査の指摘を現物で
+> 確かめ直した（F3）。
 
 `frontend/src/pages/inbox/useInboxState.ts:620-649` の自動更新が30秒ごとに `loadMessages` を呼び、
 成功すれば `:435` の `setMsgError("")` と `:439` の `setMsgFailedId(prev => prev === leadId ? null : prev)` で元に戻る。
 `loadMessages` は例外を投げ直さないので間隔は延びない（確認済み）。
-サーバー側の窓は60秒（`backend/app/middleware/rate_limit.py:31`）。
+
+サーバー側の窓は `backend/app/middleware/rate_limit.py:64` の
+`minute_bucket = int(time.time()) // window_sec`（`window_sec=60`）＝**固定バケット**で、
+経過時間に関わらず一定間隔で巻き戻るスライディングウィンドウではない。上限に当たった瞬間が
+バケットの始まったばかりのタイミングだと、バケットが切り替わる（＝送信数が0に戻る）までに
+**最大60秒**かかる。そのバケット切り替わりの直後にすぐ送り直すわけではなく、**30秒間隔の
+自動更新**が次に `loadMessages` を呼ぶまで待つ必要があるため、最悪ケースは
+**バケット切り替わりの最大60秒 ＋ 自動更新の最大30秒 ≒ 約90秒**。
+（本便のカルテ側は §1 のとおり自動更新で復帰しないため、この90秒という数字は本文にのみ当てはまる。）
 
 ## §4 429 は「上限」以外の意味でも使われている
 
