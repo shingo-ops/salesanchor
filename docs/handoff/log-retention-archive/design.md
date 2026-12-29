@@ -7,7 +7,7 @@
 **recon**: `docs/handoff/log-retention-archive/recon.md`  
 **外部事例**: `docs/handoff/log-retention-archive/research.md`（成功 6・失敗 18、数値つき 16）  
 **設計審査**: `docs/handoff/log-retention-archive/architect-review.md`（1 回目 REVISE・重大 5／中 8／軽 6 → 第 2 版で反映）、`docs/handoff/log-retention-archive/architect-review-2.md`（2 回目 REVISE・重大 5／中 2／軽 3 → 第 3 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-3.md`（3 回目 REVISE・重大 3／中 6／軽 2 → 第 4 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-4.md`（4 回目 REVISE・重大 4／中 5／軽 3 → 第 5 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-5.md`（5 回目 REVISE・重大 2／中 4／軽 1 → 第 6 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-6.md`（6 回目 REVISE・重大 1／中 3／軽 5 → 第 7 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-7.md`（7 回目 **APPROVE**・軽 4 → 第 7.1 版で反映。§10）  
-**日付**: 2026-12-29（第 8.1 版。§2-1 に R19、§2-2 に受付の記録の頼まれた道の中の当たりの扱いと許可一覧の 6 形を足した。PO 2026-12-29「1」）／2026-12-28（第 8 版。§2-2 の前の部分の伏せ方は第 7.3 版。設計審査 7 回目 APPROVE の後、prod1 の実物で控えの数え方を 1 点だけ直した。§1-3）  
+**日付**: 2026-12-29（第 8.2 版。R8 の名前に `code_verifier` を足し、便1b のカード `docs/handoff/log-retention-archive/card-bin1b.md` を書いた。§10 低2）／2026-12-29（第 8.1 版。§2-1 に R19、§2-2 に受付の記録の頼まれた道の中の当たりの扱いと許可一覧の 6 形を足した。PO 2026-12-29「1」）／2026-12-28（第 8 版。§2-2 の前の部分の伏せ方は第 7.3 版。設計審査 7 回目 APPROVE の後、prod1 の実物で控えの数え方を 1 点だけ直した。§1-3）  
 **担当**: Planner（Opus）。状態: 設計審査済み（7 回目で通過）・PO の実装の了承済み（2026-12-28「1」）・便0と便0.5を実装中
 
 ---
@@ -283,10 +283,10 @@ R7: `pwd` の値（`/` で始まる値は場所なので伏せない。sudo の 
 (?i)\bpwd\x5c?["\']?\s*[:=]\s*([^\s"\'\x5c*/][^\s"\'\x5c]*)
 ```
 
-R8: URL の札（`?`・`&`・`;`・`%3F`・`%26` に続く。`=`・`%3D` の両方。値の中の `%3F`・`%3D` 以外の `%xx` は続ける）
+R8: URL の札（`?`・`&`・`;`・`%3F`・`%26` に続く。`=`・`%3D` の両方。値の中の `%3F`・`%3D` 以外の `%xx` は続ける。第 8.2 版で `code_verifier` を足した。§10 低2）
 
 ```
-(?i)(?:[?&;]|%3f|%26)(?:[a-z_]*token|key|code|signature|sig|secret|password|pass)(?:=|%3d)((?:[^&\s"\'%]|%(?:[013-9a-f][0-9a-f]|2[0-57-9a-f]))+)
+(?i)(?:[?&;]|%3f|%26)(?:[a-z_]*token|key|code_verifier|code|signature|sig|secret|password|pass)(?:=|%3d)((?:[^&\s"\'%]|%(?:[013-9a-f][0-9a-f]|2[0-57-9a-f]))+)
 ```
 
 R9: URL のパスワード欄（ホストに `_`、後ろに `"`・`.`・`,` が続く形も）
@@ -915,7 +915,7 @@ limits_config:
 | 指摘 | 扱い |
 |---|---|
 | 中1 K20 (d)「外した当たりも `# hits` に入れる」を確かめる試験が無い（足す 2 行を消しても 17 件 ok） | 試験で出力の最後の 4 行を比べ、`# hits` の行を期待値に入れる。足す 2 行を消した写しで試験が落ちることを Opus が確かめた。カード `docs/handoff/log-retention-archive/card-count-fix4.md` |
-| 低2 許可一覧の C3・C5 のログインの形（長さ 43）は `code_challenge` と `code_verifier` を区別できない。`code_verifier` が URL の問いに載ると R8 で伏せられず、許可一覧で通る | このアプリのコードには `code_verifier` を URL に載せる道が無い（審査役の確認。`backend/app/services/google_calendar.py:157`・`backend/app/services/google_drive_oauth.py:187`）。便1b で R8 の名前に `code_verifier` を足し、K1 の見本に入れる（便1b のカードに書く） |
+| 低2 許可一覧の C3・C5 のログインの形（長さ 43）は `code_challenge` と `code_verifier` を区別できない。`code_verifier` が URL の問いに載ると R8 で伏せられず、許可一覧で通る | このアプリのコードには `code_verifier` を URL に載せる道が無い（審査役の確認。`backend/app/services/google_calendar.py:157`・`backend/app/services/google_drive_oauth.py:187`）。第 8.2 版で R8 の名前に `code_verifier` を足した（`code` より前に置く）。K1 の見本に入れることは `docs/handoff/log-retention-archive/card-bin1b.md` に書いた |
 | 低3 受付の記録と同じ形のアプリの行も外れる | §2-2 の式どおり。直さない |
 | 低4 外す見本の試験が式の番号まで見ない | 中1 と同じカードで、6 行それぞれの式の番号（`/pass` の行は C8、ほかは C3）を比べる |
 

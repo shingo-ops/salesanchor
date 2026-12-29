@@ -20,6 +20,65 @@ scrape_configs:
         labels:
           job: docker
           __path__: /var/log/docker/*log
+    pipeline_stages:
+      # 伏せ字（ADR-1097。docs/handoff/log-retention-archive/design.md §2-1 の R1〜R19 をこの順で。4 つの係で同じ並びにする）
+      - replace:
+          expression: '(?i)discord(?:app)?\.com(?:/|%2f)api(?:/|%2f)(?:v\d+(?:/|%2f))?webhooks(?:/|%2f)\d+(?:/|%2f)([A-Za-z0-9_-]+)'
+          replace: '***'
+      - replace:
+          expression: '(?i)\b(?:(?:[a-z0-9]+[_-])*(?:pass(?:word|wd)?|secret|api[_-]?key|access[_-]?key|private[_-]?key|credentials?|cookie)|(?:[a-z0-9]+[_-])*(?:token|refresh)|pwd)\x5c?["\'']?\s*[:=]\s*\x5c?"([^"]*[^"\x5c])\x5c?"'
+          replace: '***'
+      - replace:
+          expression: '(?i)\b(?:(?:[a-z0-9]+[_-])*(?:pass(?:word|wd)?|secret|api[_-]?key|access[_-]?key|private[_-]?key|credentials?|cookie)|(?:[a-z0-9]+[_-])*(?:token|refresh)|pwd)\x5c?["\'']?\s*[:=]\s*\x5c?''([^'']*[^''\x5c])\x5c?'''
+          replace: '***'
+      - replace:
+          expression: '(?i)\b(?:[a-z0-9]+[_-])*(?:pass(?:word|wd)?|secret|api[_-]?key|access[_-]?key|private[_-]?key|credentials?|cookie)\x5c?["\'']?\s*[:=]\s*([^\s"\''\x5c*][^\s"\''\x5c]*)'
+          replace: '***'
+      - replace:
+          expression: '(?i)\b(?:[a-z0-9]+[_-])*(?:token|refresh)\x5c?["\'']?\s*=\s*([^\s"\''\x5c*&][^\s"\''\x5c&]*)'
+          replace: '***'
+      - replace:
+          expression: '(?i)\b(?:[a-z0-9]+[_-])*(?:token|refresh)\x5c?["\'']?\s*:\s*([A-Za-z0-9._~+/=-]{16,})'
+          replace: '***'
+      - replace:
+          expression: '(?i)\bpwd\x5c?["\'']?\s*[:=]\s*([^\s"\''\x5c*/][^\s"\''\x5c]*)'
+          replace: '***'
+      - replace:
+          expression: '(?i)(?:[?&;]|%3f|%26)(?:[a-z_]*token|key|code_verifier|code|signature|sig|secret|password|pass)(?:=|%3d)((?:[^&\s"\''%]|%(?:[013-9a-f][0-9a-f]|2[0-57-9a-f]))+)'
+          replace: '***'
+      - replace:
+          expression: '(?i)[a-z][a-z0-9+.-]*://[^:/\s@"\'']*:([0-9]+|[0-9]*[^\s"\''?#,/0-9][^\s"\''?#,]*)@[A-Za-z0-9._-]+'
+          replace: '***'
+      - replace:
+          expression: '(?i)authorization\x5c?["\'']?\s*[:=]\s*\x5c?["\'']?(?:bearer|basic|bot|token|digest)\s+([A-Za-z0-9._~+/-]+=*)'
+          replace: '***'
+      - replace:
+          expression: '(?i)authorization\x5c?["\'']?\s*[:=]\s*\x5c?["\'']?([A-Za-z0-9._~+/-]{16,}=*)'
+          replace: '***'
+      - replace:
+          expression: '(?i)bearer\s+([A-Za-z0-9._~+/-]{16,}=*)'
+          replace: '***'
+      - replace:
+          expression: '(eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)'
+          replace: '***'
+      - replace:
+          expression: '\b(sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{20,}|EAA[A-Za-z0-9]{20,})'
+          replace: '***'
+      - replace:
+          expression: '(?i)(?:redis-cli\b[^\n]*?\s-a\s+|--(?:require)?pass(?:word)?[ =])([^\s"\'']+)'
+          replace: '***'
+      - replace:
+          expression: '(?i)(?:set-)?cookie["\'']?\s*:\s*["\'']?([^\n"\'']+)'
+          replace: '***'
+      - replace:
+          expression: '(?i)b["\''](?:set-)?cookie["\''],\s*b["\'']([^"\'']+)'
+          replace: '***'
+      - replace:
+          expression: '(?i)signature(?:-256)?\x5c?["\'']?\s*[:=]\s*\x5c?["\'']?(?:sha(?:1|256)=)?([A-Fa-f0-9]{16,})'
+          replace: '***'
+      - replace:
+          expression: '(?i)\bspreadsheet_?id\b[^\n]{0,30}?([A-Za-z0-9_-]{25,})'
+          replace: '***'
 
   # Nginxエラーログ収集（502/504等の上流エラーを Loki で検索可能にする）
   - job_name: nginx_error
@@ -35,6 +94,64 @@ scrape_configs:
           expression: '(?P<level>emerg|alert|crit|error|warn|notice|info|debug)'
       - labels:
           level:
+      # 伏せ字（ADR-1097。docs/handoff/log-retention-archive/design.md §2-1 の R1〜R19 をこの順で。4 つの係で同じ並びにする）
+      - replace:
+          expression: '(?i)discord(?:app)?\.com(?:/|%2f)api(?:/|%2f)(?:v\d+(?:/|%2f))?webhooks(?:/|%2f)\d+(?:/|%2f)([A-Za-z0-9_-]+)'
+          replace: '***'
+      - replace:
+          expression: '(?i)\b(?:(?:[a-z0-9]+[_-])*(?:pass(?:word|wd)?|secret|api[_-]?key|access[_-]?key|private[_-]?key|credentials?|cookie)|(?:[a-z0-9]+[_-])*(?:token|refresh)|pwd)\x5c?["\'']?\s*[:=]\s*\x5c?"([^"]*[^"\x5c])\x5c?"'
+          replace: '***'
+      - replace:
+          expression: '(?i)\b(?:(?:[a-z0-9]+[_-])*(?:pass(?:word|wd)?|secret|api[_-]?key|access[_-]?key|private[_-]?key|credentials?|cookie)|(?:[a-z0-9]+[_-])*(?:token|refresh)|pwd)\x5c?["\'']?\s*[:=]\s*\x5c?''([^'']*[^''\x5c])\x5c?'''
+          replace: '***'
+      - replace:
+          expression: '(?i)\b(?:[a-z0-9]+[_-])*(?:pass(?:word|wd)?|secret|api[_-]?key|access[_-]?key|private[_-]?key|credentials?|cookie)\x5c?["\'']?\s*[:=]\s*([^\s"\''\x5c*][^\s"\''\x5c]*)'
+          replace: '***'
+      - replace:
+          expression: '(?i)\b(?:[a-z0-9]+[_-])*(?:token|refresh)\x5c?["\'']?\s*=\s*([^\s"\''\x5c*&][^\s"\''\x5c&]*)'
+          replace: '***'
+      - replace:
+          expression: '(?i)\b(?:[a-z0-9]+[_-])*(?:token|refresh)\x5c?["\'']?\s*:\s*([A-Za-z0-9._~+/=-]{16,})'
+          replace: '***'
+      - replace:
+          expression: '(?i)\bpwd\x5c?["\'']?\s*[:=]\s*([^\s"\''\x5c*/][^\s"\''\x5c]*)'
+          replace: '***'
+      - replace:
+          expression: '(?i)(?:[?&;]|%3f|%26)(?:[a-z_]*token|key|code_verifier|code|signature|sig|secret|password|pass)(?:=|%3d)((?:[^&\s"\''%]|%(?:[013-9a-f][0-9a-f]|2[0-57-9a-f]))+)'
+          replace: '***'
+      - replace:
+          expression: '(?i)[a-z][a-z0-9+.-]*://[^:/\s@"\'']*:([0-9]+|[0-9]*[^\s"\''?#,/0-9][^\s"\''?#,]*)@[A-Za-z0-9._-]+'
+          replace: '***'
+      - replace:
+          expression: '(?i)authorization\x5c?["\'']?\s*[:=]\s*\x5c?["\'']?(?:bearer|basic|bot|token|digest)\s+([A-Za-z0-9._~+/-]+=*)'
+          replace: '***'
+      - replace:
+          expression: '(?i)authorization\x5c?["\'']?\s*[:=]\s*\x5c?["\'']?([A-Za-z0-9._~+/-]{16,}=*)'
+          replace: '***'
+      - replace:
+          expression: '(?i)bearer\s+([A-Za-z0-9._~+/-]{16,}=*)'
+          replace: '***'
+      - replace:
+          expression: '(eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)'
+          replace: '***'
+      - replace:
+          expression: '\b(sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{20,}|EAA[A-Za-z0-9]{20,})'
+          replace: '***'
+      - replace:
+          expression: '(?i)(?:redis-cli\b[^\n]*?\s-a\s+|--(?:require)?pass(?:word)?[ =])([^\s"\'']+)'
+          replace: '***'
+      - replace:
+          expression: '(?i)(?:set-)?cookie["\'']?\s*:\s*["\'']?([^\n"\'']+)'
+          replace: '***'
+      - replace:
+          expression: '(?i)b["\''](?:set-)?cookie["\''],\s*b["\'']([^"\'']+)'
+          replace: '***'
+      - replace:
+          expression: '(?i)signature(?:-256)?\x5c?["\'']?\s*[:=]\s*\x5c?["\'']?(?:sha(?:1|256)=)?([A-Fa-f0-9]{16,})'
+          replace: '***'
+      - replace:
+          expression: '(?i)\bspreadsheet_?id\b[^\n]{0,30}?([A-Za-z0-9_-]{25,})'
+          replace: '***'
 
   # SSH 接続ログ（ADR-079: Claude Code 監視アクセスの監査ログ）
   # /var/log はdocker-compose.yml で :ro マウント済み
@@ -51,6 +168,64 @@ scrape_configs:
           expression: '(?P<level>error|warning|info|Failed|Accepted|Invalid)'
       - labels:
           level:
+      # 伏せ字（ADR-1097。docs/handoff/log-retention-archive/design.md §2-1 の R1〜R19 をこの順で。4 つの係で同じ並びにする）
+      - replace:
+          expression: '(?i)discord(?:app)?\.com(?:/|%2f)api(?:/|%2f)(?:v\d+(?:/|%2f))?webhooks(?:/|%2f)\d+(?:/|%2f)([A-Za-z0-9_-]+)'
+          replace: '***'
+      - replace:
+          expression: '(?i)\b(?:(?:[a-z0-9]+[_-])*(?:pass(?:word|wd)?|secret|api[_-]?key|access[_-]?key|private[_-]?key|credentials?|cookie)|(?:[a-z0-9]+[_-])*(?:token|refresh)|pwd)\x5c?["\'']?\s*[:=]\s*\x5c?"([^"]*[^"\x5c])\x5c?"'
+          replace: '***'
+      - replace:
+          expression: '(?i)\b(?:(?:[a-z0-9]+[_-])*(?:pass(?:word|wd)?|secret|api[_-]?key|access[_-]?key|private[_-]?key|credentials?|cookie)|(?:[a-z0-9]+[_-])*(?:token|refresh)|pwd)\x5c?["\'']?\s*[:=]\s*\x5c?''([^'']*[^''\x5c])\x5c?'''
+          replace: '***'
+      - replace:
+          expression: '(?i)\b(?:[a-z0-9]+[_-])*(?:pass(?:word|wd)?|secret|api[_-]?key|access[_-]?key|private[_-]?key|credentials?|cookie)\x5c?["\'']?\s*[:=]\s*([^\s"\''\x5c*][^\s"\''\x5c]*)'
+          replace: '***'
+      - replace:
+          expression: '(?i)\b(?:[a-z0-9]+[_-])*(?:token|refresh)\x5c?["\'']?\s*=\s*([^\s"\''\x5c*&][^\s"\''\x5c&]*)'
+          replace: '***'
+      - replace:
+          expression: '(?i)\b(?:[a-z0-9]+[_-])*(?:token|refresh)\x5c?["\'']?\s*:\s*([A-Za-z0-9._~+/=-]{16,})'
+          replace: '***'
+      - replace:
+          expression: '(?i)\bpwd\x5c?["\'']?\s*[:=]\s*([^\s"\''\x5c*/][^\s"\''\x5c]*)'
+          replace: '***'
+      - replace:
+          expression: '(?i)(?:[?&;]|%3f|%26)(?:[a-z_]*token|key|code_verifier|code|signature|sig|secret|password|pass)(?:=|%3d)((?:[^&\s"\''%]|%(?:[013-9a-f][0-9a-f]|2[0-57-9a-f]))+)'
+          replace: '***'
+      - replace:
+          expression: '(?i)[a-z][a-z0-9+.-]*://[^:/\s@"\'']*:([0-9]+|[0-9]*[^\s"\''?#,/0-9][^\s"\''?#,]*)@[A-Za-z0-9._-]+'
+          replace: '***'
+      - replace:
+          expression: '(?i)authorization\x5c?["\'']?\s*[:=]\s*\x5c?["\'']?(?:bearer|basic|bot|token|digest)\s+([A-Za-z0-9._~+/-]+=*)'
+          replace: '***'
+      - replace:
+          expression: '(?i)authorization\x5c?["\'']?\s*[:=]\s*\x5c?["\'']?([A-Za-z0-9._~+/-]{16,}=*)'
+          replace: '***'
+      - replace:
+          expression: '(?i)bearer\s+([A-Za-z0-9._~+/-]{16,}=*)'
+          replace: '***'
+      - replace:
+          expression: '(eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)'
+          replace: '***'
+      - replace:
+          expression: '\b(sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{20,}|EAA[A-Za-z0-9]{20,})'
+          replace: '***'
+      - replace:
+          expression: '(?i)(?:redis-cli\b[^\n]*?\s-a\s+|--(?:require)?pass(?:word)?[ =])([^\s"\'']+)'
+          replace: '***'
+      - replace:
+          expression: '(?i)(?:set-)?cookie["\'']?\s*:\s*["\'']?([^\n"\'']+)'
+          replace: '***'
+      - replace:
+          expression: '(?i)b["\''](?:set-)?cookie["\''],\s*b["\'']([^"\'']+)'
+          replace: '***'
+      - replace:
+          expression: '(?i)signature(?:-256)?\x5c?["\'']?\s*[:=]\s*\x5c?["\'']?(?:sha(?:1|256)=)?([A-Fa-f0-9]{16,})'
+          replace: '***'
+      - replace:
+          expression: '(?i)\bspreadsheet_?id\b[^\n]{0,30}?([A-Za-z0-9_-]{25,})'
+          replace: '***'
 
   # docker compose のコンテナラベルからログを取得
   - job_name: containers
@@ -85,3 +260,61 @@ scrape_configs:
                 service: discord-gateway
       - output:
           source: output
+      # 伏せ字（ADR-1097。docs/handoff/log-retention-archive/design.md §2-1 の R1〜R19 をこの順で。4 つの係で同じ並びにする）
+      - replace:
+          expression: '(?i)discord(?:app)?\.com(?:/|%2f)api(?:/|%2f)(?:v\d+(?:/|%2f))?webhooks(?:/|%2f)\d+(?:/|%2f)([A-Za-z0-9_-]+)'
+          replace: '***'
+      - replace:
+          expression: '(?i)\b(?:(?:[a-z0-9]+[_-])*(?:pass(?:word|wd)?|secret|api[_-]?key|access[_-]?key|private[_-]?key|credentials?|cookie)|(?:[a-z0-9]+[_-])*(?:token|refresh)|pwd)\x5c?["\'']?\s*[:=]\s*\x5c?"([^"]*[^"\x5c])\x5c?"'
+          replace: '***'
+      - replace:
+          expression: '(?i)\b(?:(?:[a-z0-9]+[_-])*(?:pass(?:word|wd)?|secret|api[_-]?key|access[_-]?key|private[_-]?key|credentials?|cookie)|(?:[a-z0-9]+[_-])*(?:token|refresh)|pwd)\x5c?["\'']?\s*[:=]\s*\x5c?''([^'']*[^''\x5c])\x5c?'''
+          replace: '***'
+      - replace:
+          expression: '(?i)\b(?:[a-z0-9]+[_-])*(?:pass(?:word|wd)?|secret|api[_-]?key|access[_-]?key|private[_-]?key|credentials?|cookie)\x5c?["\'']?\s*[:=]\s*([^\s"\''\x5c*][^\s"\''\x5c]*)'
+          replace: '***'
+      - replace:
+          expression: '(?i)\b(?:[a-z0-9]+[_-])*(?:token|refresh)\x5c?["\'']?\s*=\s*([^\s"\''\x5c*&][^\s"\''\x5c&]*)'
+          replace: '***'
+      - replace:
+          expression: '(?i)\b(?:[a-z0-9]+[_-])*(?:token|refresh)\x5c?["\'']?\s*:\s*([A-Za-z0-9._~+/=-]{16,})'
+          replace: '***'
+      - replace:
+          expression: '(?i)\bpwd\x5c?["\'']?\s*[:=]\s*([^\s"\''\x5c*/][^\s"\''\x5c]*)'
+          replace: '***'
+      - replace:
+          expression: '(?i)(?:[?&;]|%3f|%26)(?:[a-z_]*token|key|code_verifier|code|signature|sig|secret|password|pass)(?:=|%3d)((?:[^&\s"\''%]|%(?:[013-9a-f][0-9a-f]|2[0-57-9a-f]))+)'
+          replace: '***'
+      - replace:
+          expression: '(?i)[a-z][a-z0-9+.-]*://[^:/\s@"\'']*:([0-9]+|[0-9]*[^\s"\''?#,/0-9][^\s"\''?#,]*)@[A-Za-z0-9._-]+'
+          replace: '***'
+      - replace:
+          expression: '(?i)authorization\x5c?["\'']?\s*[:=]\s*\x5c?["\'']?(?:bearer|basic|bot|token|digest)\s+([A-Za-z0-9._~+/-]+=*)'
+          replace: '***'
+      - replace:
+          expression: '(?i)authorization\x5c?["\'']?\s*[:=]\s*\x5c?["\'']?([A-Za-z0-9._~+/-]{16,}=*)'
+          replace: '***'
+      - replace:
+          expression: '(?i)bearer\s+([A-Za-z0-9._~+/-]{16,}=*)'
+          replace: '***'
+      - replace:
+          expression: '(eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)'
+          replace: '***'
+      - replace:
+          expression: '\b(sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{20,}|EAA[A-Za-z0-9]{20,})'
+          replace: '***'
+      - replace:
+          expression: '(?i)(?:redis-cli\b[^\n]*?\s-a\s+|--(?:require)?pass(?:word)?[ =])([^\s"\'']+)'
+          replace: '***'
+      - replace:
+          expression: '(?i)(?:set-)?cookie["\'']?\s*:\s*["\'']?([^\n"\'']+)'
+          replace: '***'
+      - replace:
+          expression: '(?i)b["\''](?:set-)?cookie["\''],\s*b["\'']([^"\'']+)'
+          replace: '***'
+      - replace:
+          expression: '(?i)signature(?:-256)?\x5c?["\'']?\s*[:=]\s*\x5c?["\'']?(?:sha(?:1|256)=)?([A-Fa-f0-9]{16,})'
+          replace: '***'
+      - replace:
+          expression: '(?i)\bspreadsheet_?id\b[^\n]{0,30}?([A-Za-z0-9_-]{25,})'
+          replace: '***'
