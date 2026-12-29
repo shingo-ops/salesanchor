@@ -7,7 +7,7 @@
 **recon**: `docs/handoff/log-retention-archive/recon.md`  
 **外部事例**: `docs/handoff/log-retention-archive/research.md`（成功 6・失敗 18、数値つき 16）  
 **設計審査**: `docs/handoff/log-retention-archive/architect-review.md`（1 回目 REVISE・重大 5／中 8／軽 6 → 第 2 版で反映）、`docs/handoff/log-retention-archive/architect-review-2.md`（2 回目 REVISE・重大 5／中 2／軽 3 → 第 3 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-3.md`（3 回目 REVISE・重大 3／中 6／軽 2 → 第 4 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-4.md`（4 回目 REVISE・重大 4／中 5／軽 3 → 第 5 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-5.md`（5 回目 REVISE・重大 2／中 4／軽 1 → 第 6 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-6.md`（6 回目 REVISE・重大 1／中 3／軽 5 → 第 7 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-7.md`（7 回目 **APPROVE**・軽 4 → 第 7.1 版で反映。§10）  
-**日付**: 2026-12-28（第 8 版。§2-2 の前の部分の伏せ方は第 7.3 版。設計審査 7 回目 APPROVE の後、prod1 の実物で控えの数え方を 1 点だけ直した。§1-3）  
+**日付**: 2026-12-29（第 8.1 版。§2-1 に R19、§2-2 に受付の記録の頼まれた道の中の当たりの扱いと許可一覧の 6 形を足した。PO 2026-12-29「1」）／2026-12-28（第 8 版。§2-2 の前の部分の伏せ方は第 7.3 版。設計審査 7 回目 APPROVE の後、prod1 の実物で控えの数え方を 1 点だけ直した。§1-3）  
 **担当**: Planner（Opus）。状態: 設計審査済み（7 回目で通過）・PO の実装の了承済み（2026-12-28「1」）・便0と便0.5を実装中
 
 ---
@@ -56,7 +56,7 @@ PO の願い（2026-12-28 の会話の要約）は次の 4 点。
 | 部品 | 今（recon） | 変更後 |
 |---|---|---|
 | Promtail の読んだ位置の控え | 入れ物の中の /tmp/positions.yaml（`monitoring/promtail/promtail.yml:8-9`）。作り直すと消え、記録ファイルを最初から読み直して全部を「今の時刻」で送り直す（審査 H2） | 名前付きの置き場（docker の volume）に移す。移すのは 1 回だけ。今の控えを引き継いでから作り直す（便1a） |
-| Promtail の伏せ字 | 無い（`monitoring/promtail/promtail.yml`） | 4 つの係すべての最後に `replace` の段（§2-1 の 18 本）。送る前に伏せる（便1b） |
+| Promtail の伏せ字 | 無い（`monitoring/promtail/promtail.yml`） | 4 つの係すべての最後に `replace` の段（§2-1 の 19 本）。送る前に伏せる（便1b） |
 | Promtail の反映 | `.github/workflows/deploy.yml:570` は `up -d` だけ。設定ファイルが変わっても作り直さない | `.github/workflows/deploy.yml:570` から promtail を外し、promtail 専用の段を足す（§1-3）: 本番と同じ指定で `-stdin -dry-run` → 控えの引っ越し（1 回目だけ）→ 作り直し → 起きているか確認。戻しの段（`.github/workflows/deploy.yml:1366`）からも外す（便1a） |
 | Loki のメモリの測り方 | 無い（cAdvisor は無効。`monitoring/prometheus/prometheus.yml:74-77`。Loki は収集の対象外） | Prometheus に `loki` の収集を足す（`process_resident_memory_bytes`・`process_start_time_seconds`）（便0.5） |
 | 古い記録 | Loki に入ったまま | 1 日 1 ファイルに書き出す → もう一度伏せる → 数える式で数える（当たっても止めず、件数を残して知らせる）→ 圧縮 → **PO の公開鍵で暗号化** → prod2 の別の置き場へ |
@@ -239,7 +239,7 @@ PO の願い（2026-12-28 の会話の要約）は次の 4 点。
   - `pwd`。
   - どの名前も前に `\b`（語の切れ目）を置く。`compass`・`passed`・`author` には当たらない。
 
-**式（R1〜R18。この順番で固定）**
+**式（R1〜R19。この順番で固定）**
 
 R1: Discord の送り先の鍵（`/` が `%2F` の形も）
 
@@ -349,12 +349,21 @@ R18: `signature`・`X-Hub-Signature-256` の 16 進の値（`sha256=` の後ろ�
 (?i)signature(?:-256)?\x5c?["\']?\s*[:=]\s*\x5c?["\']?(?:sha(?:1|256)=)?([A-Fa-f0-9]{16,})
 ```
 
-- 順番は R1 → R18 で固定する。引用符つき（R2・R3）を引用符なし（R4〜R7）より先に置く。引用符なしの式は、値の 1 文字目に `*` を許さない。そのため、伏せ済みの `***` を二重に伏せない。
-- 置く場所: `containers` の係は、今の最後の `output` 段（`monitoring/promtail/promtail.yml:86-87`）の**後ろ**に置く。`source` を付けない `replace` は、出力された行そのものに効く（審査 #1 で 3.6.11 の実物と `-config.expand-env=true` で確認）。`docker`・`nginx_error`・`ssh_auth` の係も、最後に同じ 18 本を置く。
-- 4 つの係の 18 本は同じ文字の並びにする。違いが出たら試験で落とす（K3）。
-- 式の正本は `monitoring/promtail/promtail.yml` の 1 か所だけ。書き出しの道具（§3）は、Python でそのファイルを読み、同じ 18 本で伏せ直す。**式を 2 か所に書かない**（データと配線の正本は 1 か所の決まり）。
-- Python で同じ式を使うときの決まり（審査 3 回目 重大3）: Go の `\b`・`\s` は英数字（ASCII）だけで判断するが、Python の `re` は日本語も語の文字として扱う。そのため `設定password=値` のように日本語のすぐ後ろの名前を Python だけが見落とす。全角の空白・NBSP も Python だけが空白として扱う。そこで Python では、式を読んだ後に次の 2 つを機械で行ってから使う。(1) `re.ASCII` を付けて組み立てる。(2) 式の中の `\s` を Go と同じ `[\t\n\f\r ]`（角かっこの中では `\t\n\f\r `）に置き換える（`re.ASCII` の `\s` は `\x0b` も含み、Go は含まないため）。18 本は `\S` を使わない（試験で確かめる）。(3) 当てる前に、行の写しの長い s（U+017F）を `s`、ケルビン記号（U+212A）を `k` に置き換えて当て、当たった位置で元の行を伏せる（1 文字対 1 文字なので位置はずれない。Go の `(?i)` はこの 2 文字を s・k と同じに扱い、Python の `re.ASCII` は扱わないため。審査 4 回目 軽1）。この決まりは書き出しの道具（§3）・数える道具（§2-2）・試験の 3 か所で同じ関数を使う（monitoring/log-archive/rx.py（新規）の 1 か所）。
-- Go（Promtail）と Python で結果が同じことを、試験で確かめる（K18）。見本の全部の行を両方に流し、1 文字でも違えば落とす。18 本は「〜を除く」先読みを使わないので、両方で同じ意味になる（審査 2 回目の提案）。
+R19: Google の表の番号（`spreadsheetId 検証 OK: 値`・`spreadsheet_id=値`。第 8.1 版で追加）
+
+```
+(?i)\bspreadsheet_?id\b[^\n]{0,30}?([A-Za-z0-9_-]{25,})
+```
+
+- R19 を足した理由（第 8.1 版、2026-12-29 Opus 実測）: 本番の直近 7 日で、数える式 C3 の当たり（名前の無い 40 文字以上）のうち 5,294 件が、表の番号（44 文字）を書いた記録の行だった。書いている所は `backend/app/services/tcg_distribution_svc.py:126`・`backend/app/services/tcg_distribution_svc.py:150`・`backend/app/tasks/tcg_mirror.py:95`・`backend/app/tasks/tcg_mirror.py:319`。表の番号は鍵ではないが、表が「リンクを知っている人は見られる」設定かどうかを確かめていない。そこで許可一覧に載せず、伏せる側に入れる（§2-1 の「迷ったら伏せ過ぎを選ぶ」）。アプリのコードは変えない（記録の文は今のまま。伏せるのは Promtail の段）。
+- R19 は「〜を除く」先読みを使わない。前の `[^\n]{0,30}?` は最短で当て、その後の 25 文字以上の並びの頭から伏せる（Go と Python で同じ意味。K18 で確かめる）。
+
+- 順番は R1 → R19 で固定する。引用符つき（R2・R3）を引用符なし（R4〜R7）より先に置く。引用符なしの式は、値の 1 文字目に `*` を許さない。そのため、伏せ済みの `***` を二重に伏せない。
+- 置く場所: `containers` の係は、今の最後の `output` 段（`monitoring/promtail/promtail.yml:86-87`）の**後ろ**に置く。`source` を付けない `replace` は、出力された行そのものに効く（審査 #1 で 3.6.11 の実物と `-config.expand-env=true` で確認）。`docker`・`nginx_error`・`ssh_auth` の係も、最後に同じ 19 本を置く。
+- 4 つの係の 19 本は同じ文字の並びにする。違いが出たら試験で落とす（K3）。
+- 式の正本は `monitoring/promtail/promtail.yml` の 1 か所だけ。書き出しの道具（§3）は、Python でそのファイルを読み、同じ 19 本で伏せ直す。**式を 2 か所に書かない**（データと配線の正本は 1 か所の決まり）。
+- Python で同じ式を使うときの決まり（審査 3 回目 重大3）: Go の `\b`・`\s` は英数字（ASCII）だけで判断するが、Python の `re` は日本語も語の文字として扱う。そのため `設定password=値` のように日本語のすぐ後ろの名前を Python だけが見落とす。全角の空白・NBSP も Python だけが空白として扱う。そこで Python では、式を読んだ後に次の 2 つを機械で行ってから使う。(1) `re.ASCII` を付けて組み立てる。(2) 式の中の `\s` を Go と同じ `[\t\n\f\r ]`（角かっこの中では `\t\n\f\r `）に置き換える（`re.ASCII` の `\s` は `\x0b` も含み、Go は含まないため）。19 本は `\S` を使わない（試験で確かめる）。(3) 当てる前に、行の写しの長い s（U+017F）を `s`、ケルビン記号（U+212A）を `k` に置き換えて当て、当たった位置で元の行を伏せる（1 文字対 1 文字なので位置はずれない。Go の `(?i)` はこの 2 文字を s・k と同じに扱い、Python の `re.ASCII` は扱わないため。審査 4 回目 軽1）。この決まりは書き出しの道具（§3）・数える道具（§2-2）・試験の 3 か所で同じ関数を使う（monitoring/log-archive/rx.py（新規）の 1 か所）。
+- Go（Promtail）と Python で結果が同じことを、試験で確かめる（K18）。見本の全部の行を両方に流し、1 文字でも違えば落とす。19 本は「〜を除く」先読みを使わないので、両方で同じ意味になる（審査 2 回目の提案）。
 - 手元の試し（第 4 版、2026-12-28、Python の re に上の決まりを当てた 18 本）: 偽の鍵の見本 38 形は全部 `***` になった（第 3 版の 32 形に、`設定password=値`・`変更token=値`・`認証pwd=値`・値の後ろに全角の空白・NBSP・`\x0b` が続く形を足した）。普通の行 23 形は 1 文字も変わらなかった（下の 18 形に、`task-celery-worker-heartbeat-check`・`disk-usage-collector-…`・`risk-assessment-…`・`\x0b` を含む行・日本語だけの行を足した）。
 - 手元の試し（第 3 版、2026-12-28、Python の re で 18 本）: 偽の鍵の見本 32 形は全部 `***` になった。普通の行 18 形は 1 文字も変わらなかった。普通の行には、sudo の `PWD=/home/...`、sshd の `SHA256:...` と `Failed password for`、メールアドレス入りの URL、`csrf token: missing`、`Invalid token: expired`、`token_refresh: success`、`authorization: required`、`max_tokens=4096`、`missing bearer token`、`author:`、`passed=`、`compass:` を入れた。審査 3 回目で本物の Promtail 3.6.11 に流し、Go と Python の結果は 48 行中 0 行の違いだった（日本語の形を除く。第 4 版で直した）。
 
@@ -447,7 +456,37 @@ C9:
 - 手元の試し（第 7.2 版、2026-12-28、Python）: 試験の見本の全部と 1 行に値が 2 つある行 5 形で、前の部分を伏せた形 42 個に偽の値は 0 個だった。当たる式の番号は前の版と全部同じだった。
 - 手元の試し（第 7.3 版、2026-12-28、Python。手元の写し）: 既存の試験 13 件は変えずに ok。2 回目の審査の 19 形（漏れた 7 形を含む）と足した 8 形（`x=abc==`・`a=b=c`・`key: 'q1'`・`name=Bob&pw=x1`・`[q1, w2]`・`Authorization: Basic ab12`・`user:pw1@host`・`v='q 1'`）の 27 形で、前の部分に値が出た行は 0 行。試験の見本と合わせた 110 行で、当たる式の番号は第 7.2 版と全部同じだった。
 - 当たりのうち「鍵ではない」と決めたものは、式の番号と前の部分を伏せた形と長さの組で monitoring/log-archive の許可一覧（allowlist.tsv（新規））に書く。
-- 便1b の**前に**、C1〜C9 で本番の直近 7 日を数えて基準値を取る（中身は出さない。審査 H4）。
+- 便1b の**前に**、C1〜C9 で本番の直近 7 日を数えて基準値を取る（中身は出さない。審査 H4）。結果は §11。
+
+**受付の記録の「頼まれた道」の中の当たり（第 8.1 版。PO 2026-12-29「1」: 外からの攻撃の送りつけは知らせの数に入れない）**
+
+- 対象の行（受付の記録）: 次のどちらかの形の行だけ。式は `re.ASCII` で組み立てる。
+  - nginx の受付の記録: `^[^\t\n\f\r ]+ [^\t\n\f\r ]+ [^\t\n\f\r ]+ \[[^\]]*\] "((?:[^"\x5c]|\x5c.)*)" (\d{3}) `
+  - uvicorn の受付の記録: `^INFO: +[^\t\n\f\r ]+ - "((?:[^"\x5c]|\x5c.)*)" (\d{3}) `
+  - 1 つ目のかっこが「頼まれた道」（引用符の中。`GET /道?問い HTTP/1.1` の形）、2 つ目が返事の番号。
+- 外す当たり: 式が **C3 か C8** で、当たった値の始まりが「頼まれた道」の中にあり、次のどれかに当たるもの。
+  1. 返事の番号が 300〜499（よそへ回した・断った）。
+  2. 「頼まれた道」が `^[A-Z]+ /[^ ]* HTTP/\d(?:\.\d)?$` の形でない（壊れた頼み）。
+  3. 当たった値が `?` より前（道の部分）にある。§2-3 で「道の中の札は伏せない」と決めた形。
+- 外した当たりは `not_allowlisted` に入れず、別の数 `# request_line_hits=N` として出す。知らせ（Discord）は送らない。毎週の数え（便4）で件数を見る。
+- 外さない当たり: C1・C2・C4〜C7・C9 は、頼まれた道の中でも外さない（問いの中の `password=`・`token=`・`?code=` などは今までどおり数える）。返事が 200 番台・500 番台の「問い」（`?` より後ろ）の C3・C8 も外さない。
+- 根拠（2026-12-29 Opus 実測。§11）:
+  - 本番の直近 7 日（伏せる前）で、受付の記録の C3 の当たりは 1,248 件。返事は、よそへ回した 347・断った 62・無い 252・アプリの表紙だけ 587（中身の無い同じ表紙。大きさ 1,342 か 2,444 バイト。`frontend/nginx.conf:53` の `try_files $uri $uri/ /index.html;` で、無い道にも表紙を返す）。中身を渡した返事は 0 件。§2-1 の 19 本で伏せた後に当てると、この節で外れるのは C3 1,213 件・C8 9 件の計 1,222 件。
+  - アプリの画面の道の札は `:id`・`:key`・`:carrier` だけで、鍵を道に入れる画面は無い。サーバー側にも、道に札を入れる受け口は無い。
+- 弊害: 将来、道に鍵を入れる受け口を作ると、K4 の知らせが鳴らない。→ 対策: そういう受け口は作らない（§2-3）。作るときは、この節と R に名前つきの式を足す設計を先に通す。`request_line_hits` が週に 2,000 件を超えたら（基準値は 7 日で 1,222）、Opus が形を読む。
+
+**許可一覧に載せる形（第 8.1 版。どれも鍵ではないと実物で確かめた）**
+
+| 式 | 前の部分を伏せた形 | 長さ | 鍵ではない理由 |
+|---|---|---|---|
+| C3 | `#:#:#,#: #] # Request: # https:#[#]=#&#[` | 43 | 買取価格の取り込みの問いの名前（`backend/app/services/buyback_scraper/homura.py:96-97` の `product_sub_category_product_category_id_eq`） |
+| C5 | `erge_same_post=#&fresh_only=#&work_code=` | 19 | 作品の番号（`frontend/src/pages/inventory/inventoryRowsQuery.ts:37` の `work_code`。画面の言葉は「作品」） |
+| C3 | `&client_id=#&#_uri=#&scope=#&#=#&code_#=` | 43 | ログインの受け渡しの照合用の値（code_challenge。仕組み上、公開してよい値） |
+| C5 | `&client_id=#&#_uri=#&scope=#&#=#&code_#=` | 43 | 同上 |
+| C6 | `#]: # # # # # # #: # # # # # # # offer: ` | 22 | sshd が書く鍵の方式の名前（`sk-ssh-ed25519…` の `sk-` が頭の決まった鍵と同じ形） |
+| C8 | `#:#:#:# # #[#]: # # # # # # ` | 14 | sshd が書く相手の番地（`invalid user password` の後ろ） |
+
+- 書く所は monitoring/log-archive/allowlist.tsv（1 行 1 形。4 列目に上の理由を短く書く）。表の文字は試験で allowlist.tsv と 1 文字ずつ比べる（K20）。
 
 **当たりが出たときの扱い（第 3 版で変えた。審査 2 回目 重大4）**
 
@@ -457,7 +496,7 @@ C9:
 
 ### 2-3. 伏せないと決めた形
 
-- URL の道の中に札が入る形（例: `/register/<札>`、`/bot<番号>:<札>/`）。道の中の長い文字の並びは、入れ物の番号やハッシュと見分けられない。伏せると、障害の調べに要る番号まで消える。→ C3 で数え、毎週の数え（便4）で見張る。新しい形が出たら、名前つきの式を R に足す。
+- URL の道の中に札が入る形（例: `/register/<札>`、`/bot<番号>:<札>/`）。道の中の長い文字の並びは、入れ物の番号やハッシュと見分けられない。伏せると、障害の調べに要る番号まで消える。→ C3 で数え、毎週の数え（便4）で見張る。新しい形が出たら、名前つきの式を R に足す。受付の記録の頼まれた道の中の C3・C8 の当たりは、K4 の知らせの数から外して別に数える（第 8.1 版。§2-2）。
 - `password 値` のように、名前と値の間が空白だけの形。sshd の `Failed password for invalid user` のような普通の文と見分けられない。→ C8 で数える。
 - 名前の無い、値だけの鍵（引用符の中に鍵だけがある形）。→ R14 で頭の決まった鍵だけ伏せる。それ以外は C3 で数える。
 - 16 文字より短い単独の `Bearer 値`（審査 3 回目 中6）。`missing bearer token` のような普通の文と見分けるため、R12 は 16 文字以上だけを伏せる。→ C2 で数える（数字を含む 8 文字以上）。
@@ -478,7 +517,7 @@ C9:
   1. 期待の行数を数える。`sum(count_over_time({job=~".+"}[1d]))` を、時刻を「翌日 0 時の 1 ナノ秒前」にして数える（logcli は `[開始, 終了)` で読むので、それに合わせる。審査 M1）。
   2. logcli で書き出す。指定は `query '{job=~".+"}' --from=<その日 0 時> --to=<翌日 0 時> --limit=0 --batch=5000 --forward --timezone=UTC --include-common-labels -o jsonl` とする（審査 M1。既定の 30 行打ち切り・同じ時刻 1,000 行超えの失敗・ラベル落ちを防ぐ）。1 時間ずつ順番に流し、同時に流すのは 1 本だけ。logcli の終わりの番号（rc）が 0 でなければ失敗で止める。
   3. 行数を数える。1. と一致しなければ失敗で止める。
-  4. §2-1 の 18 本で伏せ直す。式は `monitoring/promtail/promtail.yml` を Python で読み、monitoring/log-archive/rx.py（新規）で `re.ASCII` と `\s` の置き換えを当ててから使う（§2-1 の決まり。K18 で Promtail と同じ結果を確かめた式）。
+  4. §2-1 の 19 本で伏せ直す。式は `monitoring/promtail/promtail.yml` を Python で読み、monitoring/log-archive/rx.py（新規）で `re.ASCII` と `\s` の置き換えを当ててから使う（§2-1 の決まり。K18 で Promtail と同じ結果を確かめた式）。
   5. 伏せた後の行を §2-2 の数える式で数える。**当たりがあっても止めない**（審査 2 回目 重大4）。件数を一覧に残し、許可一覧に無い当たりがあれば知らせる（§2-2）。
   6. 圧縮し、age で公開鍵 2 本（主・控え）あてに暗号化する。
   7. 置き場 `/var/lib/salesanchor-log-archive/YYYY/MM/YYYY-MM-DD.jsonl.gz.age` に置く（置き場の場所は便0で確定）。平文の一時ファイルは消す。
@@ -576,10 +615,10 @@ limits_config:
 | 基準 | 検証方法 |
 |------|---------|
 | K0 便1a の前後で、Promtail が送る行の 1 時間あたりの数が、前の 2 倍以内。位置の控えが名前付きの置き場にあり、行の数が前の控えと同じ | Grafana 経由の `sum(count_over_time({job=~".+"}[1h]))` を、反映の前 3 時間と後 3 時間で比べる。控えの行の数は、deploy の作業の記録に出す件数で比べる |
-| K1 伏せる式 18 本が、偽の鍵の見本を全部 `***` にする。見本は、式ごとに 5 行以上と、審査 H4 で漏れた 11 の形・審査 2 回目 重大3 の形・審査 3 回目 重大3 の形（日本語のすぐ後ろの名前 `設定password=`・`変更token=`・`認証pwd=`、値の後ろの全角の空白・NBSP・`\x0b`）を各 1 行以上 | CI: monitoring/scripts/tests/test_promtail_redact.py（新規）。本物の Promtail の入れ物 `grafana/promtail:3.6.11` に、**係ごとに 1 係だけの設定を作って** `-stdin -dry-run -config.expand-env=true` で流し、伏せた結果を照合する（`-stdin` は最初の係しか使わない。審査 M8）。照合は画面の出力ではなく、試験の中で立てた受け取り口（Loki の push を受ける小さな受け口）に送らせた行の本文で、時刻の順に比べる（画面の出力は `\x0b` がタブになり、行の頭と終わりの空白が消えるため。審査 4 回目 中3）。`-check-syntax` の合格だけでは○にしない（審査 2 回目 重大1） |
+| K1 伏せる式 19 本が、偽の鍵の見本を全部 `***` にする。見本は、式ごとに 5 行以上と、審査 H4 で漏れた 11 の形・審査 2 回目 重大3 の形・審査 3 回目 重大3 の形（日本語のすぐ後ろの名前 `設定password=`・`変更token=`・`認証pwd=`、値の後ろの全角の空白・NBSP・`\x0b`）を各 1 行以上 | CI: monitoring/scripts/tests/test_promtail_redact.py（新規）。本物の Promtail の入れ物 `grafana/promtail:3.6.11` に、**係ごとに 1 係だけの設定を作って** `-stdin -dry-run -config.expand-env=true` で流し、伏せた結果を照合する（`-stdin` は最初の係しか使わない。審査 M8）。照合は画面の出力ではなく、試験の中で立てた受け取り口（Loki の push を受ける小さな受け口）に送らせた行の本文で、時刻の順に比べる（画面の出力は `\x0b` がタブになり、行の頭と終わりの空白が消えるため。審査 4 回目 中3）。`-check-syntax` の合格だけでは○にしない（審査 2 回目 重大1） |
 | K2 普通の行の見本 200 行（今の本番の行の形を偽の値で作る。審査 2 回目 重大5 の 9 形、審査 3 回目 中2 の `task-…`・`disk-…`・`risk-…` の 3 形、日本語と全角の空白を含む行を含む）は 1 文字も変わらない。ただし §2-1 の「変わってよい行」は、その通りに変わる | 同上 |
 | K3 4 つの係の伏せ字の段が同じ並び | 同上（YAML を読んで比べる） |
-| K4 便1b の本番反映後 24 時間、新しく入った行で、数える式 C1〜C9 の当たりのうち許可一覧に無いものが 0 件 | monitoring/log-archive/count_suspects.py（新規）を Grafana 経由で 1 時間ずつ 24 回。出すのは件数と式の番号・名前・長さ・文字の種類だけ |
+| K4 便1b の本番反映後 24 時間、新しく入った行で、数える式 C1〜C9 の当たりのうち許可一覧に無いものが 0 件（§2-2 の「受付の記録の頼まれた道の中の当たり」は `request_line_hits` として別に数え、0 件の対象に入れない） | monitoring/log-archive/count_suspects.py（新規）を Grafana 経由で 1 時間ずつ 24 回。出すのは件数と式の番号・名前・長さ・文字の種類だけ |
 | K5 書き出しの試し 1 日分の間、Loki のメモリ（`process_resident_memory_bytes{job="loki"}` の最大）が 214,748,364 バイト（上限 268,435,456 バイトの 80%）以下。Loki の再起動 0 回。便0.5 の後 3 日の基準値がすでに 214,748,364 バイト以上なら、試しをせずに設計へ戻す（審査 2 回目 軽3） | Prometheus で、試しの間の `max_over_time(process_resident_memory_bytes{job="loki"}[<試しの時間>])` と、`process_start_time_seconds{job="loki"}` が前後で同じこと（便0.5 で収集を足してから測る。審査 H5） |
 | K6 古い分の全部の日で、書き出した行数 = 期待の行数 | `manifest.tsv` の 2 つの数の差が 0 の日数 = 全日数 |
 | K7 別保管のファイルを、秘密鍵なしでは開けない | prod2 で `age -d` を秘密鍵なしで試し、失敗すること。prod2 の置き場・作業係の家・リポジトリで、鍵の形の式 `AGE-SECRET-KEY-1[0-9A-Z]{50,}` に当たる文字列が 0 件（審査 M6） |
@@ -593,9 +632,9 @@ limits_config:
 | K15 compactor を入れた後 8 日、Loki のメモリが 214,748,364 バイト以下で、再起動 0 回（測る日数は 8 日、書き出しが止まったときに戻すのは 7 日止まったら、に設計書と ADR-1097 をそろえた。審査 2 回目 軽2） | Prometheus の `max_over_time(process_resident_memory_bytes{job="loki"}[8d])` と、`process_start_time_seconds{job="loki"}` の変化の回数（Prometheus の保管は 30 日なので、8 日分はそこに残る） |
 | K16 作業の定義に、中身を出す形が無い | CI: monitoring/scripts/tests/test_log_archive_workflow.py（新規）（§3-1 の禁止の形が 0 件） |
 | K17 別保管の置き場の区画が、空き容量の警報の対象に入っている | 便0で、今の空き容量の警報の式（`monitoring/prometheus/alert_rules.yml`）が置き場の区画を見ているかを読む。見ていなければ便2aで足す（審査 L6） |
-| K18 伏せる式 18 本を、Promtail（Go）と書き出しの道具（Python。§2-1 の `re.ASCII` と `\s` の置き換えの決まりを monitoring/log-archive/rx.py（新規）で当てたもの）に同じ見本で流すと、全部の行で出力が 1 文字も違わない。見本に日本語・全角の空白・NBSP・`\x0b` を含む行を入れる | CI: monitoring/scripts/tests/test_promtail_redact.py（新規）で、K1・K2 の見本を両方に流して比べる（Promtail 側は K1 と同じ受け取り口で受けた本文。長い s・ケルビン記号を含む行も入れる。審査 4 回目 中3・軽1） |
+| K18 伏せる式 19 本を、Promtail（Go）と書き出しの道具（Python。§2-1 の `re.ASCII` と `\s` の置き換えの決まりを monitoring/log-archive/rx.py（新規）で当てたもの）に同じ見本で流すと、全部の行で出力が 1 文字も違わない。見本に日本語・全角の空白・NBSP・`\x0b` を含む行を入れる | CI: monitoring/scripts/tests/test_promtail_redact.py（新規）で、K1・K2 の見本を両方に流して比べる（Promtail 側は K1 と同じ受け取り口で受けた本文。長い s・ケルビン記号を含む行も入れる。審査 4 回目 中3・軽1） |
 | K19 便1a の段（§1-3 の 5.）: 確かめ (a)(b) で失敗する設定なら作り直さない。引っ越しに失敗・打ち切りなら今の promtail を起こし直す。**設定のファイルだけが変わったときも作り直す**。何も変わらなければ作り直さない。作り直した後 60 秒で、再起動 0 回・起きた時刻が新しい・入れ物の中の設定の sha256 が手元と同じ・新しい入れ物の起きた後の行が Loki に届く。作り直さない回は、60 秒で再起動の回数が増えず・直近 60 分の行が Loki に届く（起きた時刻が 60 日前でも聞く範囲は 60 分）。promtail の段が失敗しても DB の移行・smoke・Finalize・Verify は動き、`/design/` の緊急遮断と失敗の知らせの段は動かず、最後の段が `::warning::` と Discord の知らせを出し、実行全体は成功のまま。`up` の失敗では、引っ越し済みの回でも今ある入れ物を起こしにいく（起こせなくても後片付けを終え「止まったまま」を記録に出す）。compose の定義だけの変更（`config-hash` の札の違い）でも作り直す。状態は `.State.Status` で見る（再起動を繰り返す入れ物は動いていないと見る）。行の数の空の答えは 0 行とし、作り直した回は聞き直す。控えの伏せ字の段が係ごとに今より少なければ戻さない。起きない・再起動を繰り返すときだけ確かめに通った控えの設定へ戻し、Loki に届かないだけなら戻さない | CI: monitoring/scripts/tests/test_promtail_apply.py（新規）（偽の docker で、§1-3 の 6. の場合の呼ばれた順番と引数を照合。止まった入れ物・字下げのある控え・Loki に届かないときは戻さない・控えの場所が `/tmp` なら戻さない、を含む）。同じファイルで本物の像 `grafana/promtail:3.6.11` を使い、確かめ (a)(b) を台本と同じ引数で流す。CI: `.github/workflows/deploy.yml` を YAML で読み、promtail の段が Finalize の後・`continue-on-error: true`・`command_timeout` あり・`timeout 8m` で台本を呼ぶ、「Notify promtail apply failed」の段が job の最後の段で `exit 1` を含まない、ことを確かめる試験（同じ試験のファイル）。`.github/workflows/monitoring-check.yml` にこの試験の行と、変更の検出の式の \.github/workflows/deploy\.yml があることも同じ試験で確かめる（test_count_suspects.py の行は便1b の前に足すので、便1a の試験では求めない）。本番: 便1a と便1b の反映の作業の記録に出る数（再起動の回数・sha256 の一致・起きた後の行の数） |
-| K20 数える式 C1〜C9 が、偽の鍵の見本（伏せる前。日本語のすぐ後ろの名前・全角の空白・NBSP・単独の短い `Bearer`・`/` を含む URL のパスワードを含む）に全部当たり、伏せた後・普通の行の見本（`task-…` などを含む）には 0 件（§2-3 の伏せない形と、§2-3 の「数える式が当たる普通の行」3 形を除く。3 形は当たることを別に確かめる） | CI: monitoring/log-archive/test_count_suspects.py（新規） |
+| K20 数える式 C1〜C9 が、偽の鍵の見本（伏せる前。日本語のすぐ後ろの名前・全角の空白・NBSP・単独の短い `Bearer`・`/` を含む URL のパスワードを含む）に全部当たり、伏せた後・普通の行の見本（`task-…` などを含む）には 0 件（§2-3 の伏せない形と、§2-3 の「数える式が当たる普通の行」3 形を除く。3 形は当たることを別に確かめる）。第 8.1 版で次も足す: (a) 受付の記録で返事 404 の道の中の 40 文字以上の並び・返事 200 の道の部分の並び・壊れた頼みの中の並び・`/pass HTTP/1.1"` の C8 は `request_line_hits` に入り `not_allowlisted` に入らない (b) 返事 200 の問いの部分（`?` より後ろ）の 40 文字以上の並び・受付の記録でない行（アプリの記録）の並び・頼まれた道の中の `?token=値`（C2・C5）は `not_allowlisted` に入る (c) monitoring/log-archive/allowlist.tsv が §2-2 の許可一覧の表の 6 形と 1 文字ずつ同じで、どの行も 4 列 (d) R19 が `[dist] spreadsheetId 検証 OK: <44 文字> / title=x`・`spreadsheet_id=<44 文字> owners=x` の番号を `***` にし、`spreadsheet` だけの行と 24 文字以下の値は変えない（K1・K2・K18 の見本にも入れる） | CI: monitoring/log-archive/test_count_suspects.py（新規） |
 | K22 別保管の消し方: 1095 日より古い形の合ったファイルだけを消し、1095 日以内・形の違うファイル・一覧は残す。対象が 4 個以上なら 1 個も消さずに止まって知らせる。消した日は一覧に時刻が残る | CI: monitoring/scripts/tests/test_log_archive_prune.py（新規）で、偽の置き場（日付を変えたファイル）に流す。本番では 2029-07-25 以降の最初の回に、消えた個数 1・一覧の時刻を読む（2026-07-25 の 1095 日後が 2029-07-24 で、規則は「1095 日前より前」なので 1 日後の回に消える。審査の指摘で直した） |
 | K21 本番の Loki で、直近 7 日の 30 分ごとの区切りの行の数（`{job=~".+"}`）に 0 の区切りが無い（§1-3 の 5. の 9. の「どの 60 分にも行がある」の前提。30 分の区切りが全部 1 行以上なら、どの 60 分にも区切りが 1 つ丸ごと入る。0 の区切りがあれば便1a に進まず設計へ戻す） | 便1a の前に Grafana 経由で `sum(count_over_time({job=~".+"}[30m])) or vector(0)` を step 30 分で 1 日ずつ 7 回聞き（開始はその日の 00:30、終わりは翌日 00:00（UTC）。0 時〜翌 0 時で聞くと 49 点になるため。審査 7 回目 軽1。1 回 48 点。1 週を 1 回で聞くと時間切れになるため。recon §3）、**点が 336 個そろい、最小が 1 以上**で○（`or vector(0)` が無いと行が 0 の区切りに点が返らず、0 を見落とす。審査 6 回目に Loki 3.7.2 の実物で確認。点が 336 個に足りなければ×として調べる） |
 
@@ -634,7 +673,7 @@ limits_config:
   - 止まりの警報（36 時間成功が無ければ知らせる。作業そのものが止まると欠けの見張りも黙るため。審査 M4）。
   - 7 日止まったら、`retention_enabled: false` に戻す（§8）。
 - 秘密鍵を 2 本ともなくすと、別保管は二度と開けない（F6）。→ 対策: 3 か月ごとに開ける練習をする（K8 を繰り返す）。
-- Promtail は保守終了（recon §7）。→ 対策: Alloy への移行は別テーマ。そのときは、同じ 18 本の式と試験の見本を移す。
+- Promtail は保守終了（recon §7）。→ 対策: Alloy への移行は別テーマ。そのときは、同じ 19 本の式と試験の見本を移す。
 - 書き出しのとき数える式に当たっても止めないので、本物の鍵が暗号化した別保管に入ることがある。→ 対策: 別保管は PO の鍵でしか開けない（S6）。当たりは当日知らせ、10 日以内に式を足して書き出し直す（§2-2）。
 - promtail の反映の失敗で実行全体を失敗にしない（審査 5 回目 中1）。GitHub の画面では緑のままになる。→ 対策: 最後の段が `::warning::` と、PO の Discord に決まった文を送る。伏せ字の無い設定が動き続ける回（便1b の反映の失敗）も、この知らせで気づく。
 - prod2 の root になられると、別保管を消される。→ 対策なし（§1-2）。§9 で PO に選んでもらう。
@@ -652,7 +691,7 @@ limits_config:
 | 便1a | 位置の控えの引っ越し: `docker-compose.exporters.yml` で控えを名前付きの置き場に移し、`monitoring/promtail/promtail.yml` の `positions.filename` をその置き場に向ける。`.github/workflows/deploy.yml:570` と戻しの段（`.github/workflows/deploy.yml:1366`）から promtail を外し、§1-3 の専用の段（Finalize の後・`continue-on-error: true`・最後の「Notify promtail apply failed」の段つき）と台本 monitoring/scripts/promtail_apply.sh（新規）を足す。段の試験 monitoring/scripts/tests/test_promtail_apply.py（新規）も作り、`.github/workflows/monitoring-check.yml` に試験の行と変更の検出の式を足す（§1-3）。前に K21 を数える。**伏せ字は入れない**（1 つずつ変えるため）。危険な道のため GO 手順 | クラウドの Sonnet |
 | 便1a 測定 | K21（便1a の前）・K0・K19 | Opus |
 | 便1b の前 | 数える道具と試験（K20）を先に作り、C1〜C9 で本番の直近 7 日の基準値を数える（§2-2）。このとき `.github/workflows/monitoring-check.yml` に `python3 monitoring/log-archive/test_count_suspects.py -v` の行を足す（審査 6 回目 中3） | Opus |
-| 便1b | 伏せ字: `monitoring/promtail/promtail.yml` に §2-1 の 18 本 × 4 係を足す。試験 monitoring/scripts/tests/test_promtail_redact.py（新規。K1・K2・K3・K18）を作る。`.github/workflows/monitoring-check.yml` に試験の行を足す（足さないと CI で走らない。審査 M8）。反映は便1a の段で行う | クラウドの Sonnet |
+| 便1b | 伏せ字: `monitoring/promtail/promtail.yml` に §2-1 の 19 本 × 4 係を足す。試験 monitoring/scripts/tests/test_promtail_redact.py（新規。K1・K2・K3・K18）を作る。`.github/workflows/monitoring-check.yml` に試験の行を足す（足さないと CI で走らない。審査 M8）。反映は便1a の段で行う | クラウドの Sonnet |
 | 便1b 測定 | K1〜K3・K18（CI）、K4（反映後 24 時間） | Opus |
 | 便P | PO が `!` で age の鍵を 2 本作り、公開鍵 2 本だけをチャットに貼る。AI が monitoring/log-archive/recipients.txt（新規）に置く | PO・Opus |
 | 便2a | 書き出しの道具（monitoring/log-archive/export_day.sh（新規））と、手で流す作業（日付の範囲を指定）を作る。§3-1 の決まりと K16 の試験も作る。まず 1 日だけ流して K5・K7 を測り、出力の形（ラベル）を確かめる。合格したら古い分を 1 日ずつ全部流す | クラウドの Sonnet → Opus が流す |
@@ -676,7 +715,7 @@ limits_config:
   - 毎週の数える式の数え（許可一覧に無い当たりが 0 でなければ Discord）。
   - 3 か月ごとの開ける練習（PO の `!`）。
 - 次フェーズへの引き継ぎ:
-  - Promtail → Alloy の移行（18 本の式・数える式・試験を持っていく）。
+  - Promtail → Alloy の移行（19 本の式・数える式・試験を持っていく）。
   - 別保管を消されない守り（外の置き場）は、§9 の PO の選択次第。
   - prod1 の 13100 の口に外から届くかの確認（recon §8d）。
 
@@ -870,6 +909,11 @@ limits_config:
   - Notify の段・Discord への到達 → 便1a の反映で確かめる。
   - §4-1 の消す LogQL・prod2 の作業係・実際の削除・書き出しのメモリ・age → 便0・K5・K10・K8。
 
+- 第 8.1 版の自己審査（2026-12-29、Opus。同じ AI の自己審査で、別の人の審査ではない。マージ前の審査役が PR で見る）: **APPROVE**。確かめたこと: (1) 外す当たりは C3・C8 だけで、問いの中の名前つきの鍵（C1・C2・C5）は外さない (2) 外す範囲は §2-3 で前から伏せないと決めた「道の中の札」と、断った・回した返事・壊れた頼みだけ (3) 7 日の実物で、伏せた後の `not_allowlisted` が毎日 0 (4) R19 は先読みを使わず、Go と Python の差は K18 の試験で落とせる (5) 許可一覧の 6 形は、どれも書いている所のコードか sshd の決まった文で鍵でないと確かめた (6) アプリのコード・DB・権限の配線は変えない。未確認: R19 の Go での動き（便1b の K18 で確かめる）・表の共有の設定（R19 で伏せるので結論に影響しない）。
+
 ## 11. 測定の記録
 
 - K21（便1a の前。2026-12-28 Opus 実測。Grafana 経由で Loki に `sum(count_over_time({job=~".+"}[30m])) or vector(0)`・step 1800 秒・各日 00:30〜翌 00:00 UTC を 7 回）: 2026-12-21〜12-27 の 7 日すべて 48 点・0 の区切り 0 個。合計 336 点、最小 2,290 行（12-23）。→ **合格**。どの 60 分にも行がある前提は本番で成り立つ。生の出力は作業者の手元の k21.out（行数だけで中身は無い）。
+- 便1b の前の基準値（第 8.1 版。2026-12-29 Opus 実測。2026-12-21〜12-27 UTC の 7 日・1,326,470 行を Grafana 経由で読み、手元の写しの count_suspects.py で数えた。出したのは件数と形だけ）:
+  - 伏せる前: 当たりは 55 形。多いのは C3 のアプリの記録の 44 文字（表の番号）5,294 件、受付の記録の C3 1,248 件、C5 の作品の番号 359 件、C3 の買取の問いの名前 273 件、C6 の sshd 68 件。本物の鍵の形は Discord の知らせ先の札 17 件・招待の札 約 19 件・`?code=` 7 件・攻撃の送りつけのパスワード 2 件で、どれも §2-1 の R1・R4・R5・R8 で伏せる形だった。
+  - 伏せた後の試し（§2-1 の 19 本を Python で当て、§2-2 の頼まれた道の中の当たりを外し、許可一覧の 6 形を当てた）: 1 回目は 5 形で当て、C3 のログインの受け渡しの照合用の値 35 件が残った → 許可一覧に C3 の行を足して 6 形にした（表の 3 行目）。足した後の数え直しで、7 日の `not_allowlisted` は 0 件、`request_line_hits` は 1,222 件、許可一覧の当たりは 771 件（日ごとの `not_allowlisted` は 12-21〜12-27 のすべてで 0）。生の出力は作業者の手元の sim2.txt（件数と形だけ）。
