@@ -17,7 +17,7 @@ from __future__ import annotations
 import csv
 from io import StringIO
 
-from tests.helpers_txn import create_company, create_lead
+from tests.helpers_txn import create_company, create_lead, delete_order_row, insert_order
 
 
 async def _create_order(client, order_number="ORD-SHIP-1"):
@@ -28,7 +28,7 @@ async def _create_order(client, order_number="ORD-SHIP-1"):
         "display_name": f"Co-{order_number}の担当",
     })
     assert ct.status_code == 201, ct.text
-    res = await client.post("/api/v1/orders", json={
+    res = await insert_order(client, json={
         "company_id": company_id,
         "contact_id": ct.json()["id"],
         "order_number": order_number,
@@ -199,8 +199,7 @@ class TestDeleteShipping:
         """受注本体を消すと発送情報も CASCADE で消える"""
         order_id = await _create_order(client, "ORD-SHIP-CASC")
         await client.post(f"/api/v1/orders/{order_id}/shipping", json={"recipient_name": "X"})
-        del_order = await client.delete(f"/api/v1/orders/{order_id}")
-        assert del_order.status_code == 204
+        await delete_order_row(client, order_id)
         res = await client.get(f"/api/v1/orders/{order_id}/shipping")
         assert res.status_code == 404
 

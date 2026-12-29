@@ -14,7 +14,16 @@ partial match 検索 / ホワイトリスト sort も併せて検証する。
 
 from __future__ import annotations
 
-from tests.helpers_txn import create_company, create_lead
+import pytest
+
+from tests import conftest as shared
+from tests.helpers_txn import create_company, create_lead, delete_order_row, insert_order
+
+
+@pytest.fixture(autouse=True)
+def _with_view_cost(monkeypatch):
+    """払いを書く・消す・払いで並べる受け口は orders.view_cost も要る（便2-API c2）。模擬の権限に足す。"""
+    monkeypatch.setattr(shared, "ALL_TEST_PERMISSIONS", shared.ALL_TEST_PERMISSIONS | {"orders.view_cost"})
 
 
 async def _create_order(client, order_number="ORD-PUR-1"):
@@ -25,7 +34,7 @@ async def _create_order(client, order_number="ORD-PUR-1"):
         "display_name": f"Co-{order_number}の担当",
     })
     assert ct.status_code == 201, ct.text
-    res = await client.post("/api/v1/orders", json={
+    res = await insert_order(client, json={
         "company_id": company_id,
         "contact_id": ct.json()["id"],
         "order_number": order_number,
@@ -229,8 +238,7 @@ class TestDeletePurchase:
             f"/api/v1/orders/{order_id}/purchase",
             json={"supplier_name": "X"},
         )
-        del_order = await client.delete(f"/api/v1/orders/{order_id}")
-        assert del_order.status_code == 204
+        await delete_order_row(client, order_id)
         res = await client.get(f"/api/v1/orders/{order_id}/purchase")
         assert res.status_code == 404
 

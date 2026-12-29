@@ -7,9 +7,12 @@
  * ADR-027: 全UI文字列は t("key") 経由。
  * ADR-144: 金型コンポーネントのみ使用。
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api } from "../../lib/api";
+import { api, ApiError } from "../../lib/api";
+import { apiErrorReasonMessage } from "../../lib/apiErrorReason";
+import { SupplierKnowledgeRulesSection } from "./components/SupplierKnowledgeRulesSection";
+import { useSupplierKnowledgeRules, type SelectedSupplier, type WriteErrorPlace } from "./components/useSupplierKnowledgeRules";
 import { useSuperAdmin } from "../../hooks/useSuperAdmin";
 import { PageLayout } from "../../components/PageLayout";
 import { DataTable, type DataTableColumn } from "../../components/DataTable";
@@ -32,27 +35,6 @@ import type { components } from "../../api/generated/schema";
 type SupplierOverviewItem = components["schemas"]["SupplierExtractionOverviewItem"];
 
 type SupplierExtractionDetail = components["schemas"]["SupplierExtractionRulesResponse"];
-
-interface KnowledgeRule {
-  id: number;
-  category: string;
-  pattern_type: string;
-  pattern: string;
-  normalized_to: string | null;
-  description: string | null;
-  is_active: boolean;
-}
-
-interface KnowledgeLink {
-  id: number;
-  supplier_id: number;
-  knowledge_rule_id: number;
-  category: string;
-  pattern: string;
-  normalized_to: string | null;
-  description: string | null;
-  is_active: boolean;
-}
 
 interface SupplierSourceMessage {
   id: string;
@@ -111,7 +93,10 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
   const { t } = useTranslation();
   const { isSuperAdmin, loading: authLoading } = useSuperAdmin();
 
-  const [selectedSupplier, setSelectedSupplier] = useState<{ supplier_id: number; name: string } | null>(null);
+  const [selectedSupplier, setSelectedSupplier] = useState<SelectedSupplier | null>(null);
+  const [writeErrors, setWriteErrors] = useState<Partial<Record<WriteErrorPlace, string>>>({});
+  // 開くたびに新しい物を入れる。遅れて届いた返事が、今開いている仕入元の物かを見分ける
+  const openSupplierRef = useRef<SelectedSupplier | null>(null);
   const [detail, setDetail] = useState<SupplierExtractionDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState("");
@@ -124,22 +109,6 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
 
   const [messages, setMessages] = useState<SupplierSourceMessage[]>([]);
   const [messageIndex, setMessageIndex] = useState(0);
-
-  // Knowledge links state
-  const [knowledgeLinks, setKnowledgeLinks] = useState<KnowledgeLink[]>([]);
-  const [allKnowledgeRules, setAllKnowledgeRules] = useState<Record<string, KnowledgeRule[]>>({});
-  const [knowledgeAddMode, setKnowledgeAddMode] = useState<Record<string, "none" | "select" | "create">>(
-    { block_delimiter: "none", status_keyword: "none" }
-  );
-  const [knowledgeSelectValue, setKnowledgeSelectValue] = useState<Record<string, string>>(
-    { block_delimiter: "", status_keyword: "" }
-  );
-  const [knowledgeNewPattern, setKnowledgeNewPattern] = useState<Record<string, string>>(
-    { block_delimiter: "", status_keyword: "" }
-  );
-  const [knowledgeNewNormalizedTo, setKnowledgeNewNormalizedTo] = useState<Record<string, string>>(
-    { block_delimiter: "", status_keyword: "" }
-  );
 
   // ---------------------------------------------------------------------------
   // 一覧取得
@@ -192,120 +161,79 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
     }
   }, []);
 
-  const fetchKnowledgeLinks = useCallback(async (supplierId: number) => {
-    try {
-      const data = await api.get<KnowledgeLink[]>(
-        `/super-admin/suppliers/${supplierId}/knowledge-links`
-      );
-      setKnowledgeLinks(data);
-    } catch {
-      setKnowledgeLinks([]);
-    }
+  // ---------------------------------------------------------------------------
+  // 書き込みの失敗の文
+  // ---------------------------------------------------------------------------
+
+  const clearWriteError = useCallback((place: WriteErrorPlace) => {
+    setWriteErrors((prev) => ({ ...prev, [place]: undefined }));
   }, []);
 
-  const fetchAllKnowledgeRules = useCallback(async () => {
-    const categories = ["block_delimiter", "status_keyword"] as const;
-    const results: Record<string, KnowledgeRule[]> = {};
-    await Promise.all(
-      categories.map(async (cat) => {
-        try {
-          const data = await api.get<KnowledgeRule[]>(
-            `/super-admin/knowledge-rules?category=${cat}`
-          );
-          results[cat] = data;
-        } catch {
-          results[cat] = [];
-        }
-      })
-    );
-    setAllKnowledgeRules(results);
-  }, []);
+  // ADR-1071: 例外の中身は出さない。notDone は「書けていない」と読み直しで確かめた時
+  const writeErrorText = useCallback(
+    (err: unknown, notDone: boolean, action: "save" | "add" | "delete" | "create") => {
+      let refused = notDone;
+      if (err instanceof ApiError) {
+        const reason = apiErrorReasonMessage(err.responseDetail);
+        if (reason) return reason;
+        if (err.status < 500) refused = true;
+      }
+      return t(`supplierExtractionRules.writeError.${action}${refused ? "Refused" : "Unconfirmed"}`);
+    },
+    [t]
+  );
 
-  const handleDeleteKnowledgeLink = useCallback(async (supplierId: number, linkId: number) => {
-    try {
-      await api.delete(`/super-admin/suppliers/${supplierId}/knowledge-links/${linkId}`);
-      refreshList();
-      setKnowledgeLinks((prev) => prev.filter((l) => l.id !== linkId));
-    } catch {
-      // silent: UI stays the same
-    }
-  }, [refreshList]);
-
-  const handleAddKnowledgeLink = useCallback(async (supplierId: number, category: string) => {
-    const ruleId = parseInt(knowledgeSelectValue[category], 10);
-    if (!ruleId) return;
-    try {
-      const newLink = await api.post<KnowledgeLink>(
-        `/super-admin/suppliers/${supplierId}/knowledge-links`,
-        { knowledge_rule_id: ruleId }
+  const reportWriteError = useCallback(
+    (supplier: SelectedSupplier, place: Exclude<WriteErrorPlace, "left">, message: string) => {
+      const isOpen = openSupplierRef.current === supplier;
+      setWriteErrors((prev) =>
+        isOpen
+          ? { ...prev, [place]: message }
+          : { ...prev, left: t("supplierExtractionRules.writeError.left", { name: supplier.name }) }
       );
-      refreshList();
-      setKnowledgeLinks((prev) => [...prev, newLink]);
-      setKnowledgeSelectValue((prev) => ({ ...prev, [category]: "" }));
-      setKnowledgeAddMode((prev) => ({ ...prev, [category]: "none" }));
-    } catch {
-      // silent
-    }
-  }, [knowledgeSelectValue, refreshList]);
+    },
+    [t]
+  );
 
-  const handleCreateAndLinkKnowledgeRule = useCallback(async (supplierId: number, category: string) => {
-    const pattern = knowledgeNewPattern[category].trim();
-    if (!pattern) return;
-    try {
-      const newRule = await api.post<KnowledgeRule>("/super-admin/knowledge-rules", {
-        category,
-        pattern,
-        normalized_to: knowledgeNewNormalizedTo[category].trim() || null,
-      });
-      // allKnowledgeRules を更新
-      setAllKnowledgeRules((prev) => ({
-        ...prev,
-        [category]: [...(prev[category] ?? []), newRule],
-      }));
-      // リンクを作成
-      const newLink = await api.post<KnowledgeLink>(
-        `/super-admin/suppliers/${supplierId}/knowledge-links`,
-        { knowledge_rule_id: newRule.id }
-      );
-      refreshList();
-      setKnowledgeLinks((prev) => [...prev, newLink]);
-      setKnowledgeNewPattern((prev) => ({ ...prev, [category]: "" }));
-      setKnowledgeNewNormalizedTo((prev) => ({ ...prev, [category]: "" }));
-      setKnowledgeAddMode((prev) => ({ ...prev, [category]: "none" }));
-    } catch {
-      // silent
-    }
-  }, [knowledgeNewPattern, knowledgeNewNormalizedTo, refreshList]);
+  const knowledge = useSupplierKnowledgeRules({
+    openSupplierRef,
+    refreshList,
+    clearWriteError,
+    writeErrorText,
+    reportWriteError,
+  });
+  const { openKnowledge, resetKnowledge } = knowledge;
 
   const handleSelectSupplier = useCallback(
     (row: SupplierOverviewItem) => {
-      setSelectedSupplier({ supplier_id: row.supplier_id, name: row.name });
+      const supplier = { supplier_id: row.supplier_id, name: row.name };
+      openSupplierRef.current = supplier;
+      setSelectedSupplier(supplier);
+      setWriteErrors({});
       setDetail(null);
       setForm(emptyForm);
       setSavedMessage(false);
       setMessages([]);
       setMessageIndex(0);
-      setKnowledgeLinks([]);
-      setKnowledgeAddMode({ block_delimiter: "none", status_keyword: "none" });
       void fetchDetail(row.supplier_id);
       void fetchMessages(row.supplier_id);
-      void fetchKnowledgeLinks(row.supplier_id);
-      void fetchAllKnowledgeRules();
+      openKnowledge(row.supplier_id);
     },
-    [fetchDetail, fetchMessages, fetchKnowledgeLinks, fetchAllKnowledgeRules]
+    [fetchDetail, fetchMessages, openKnowledge]
   );
 
   const handleBack = useCallback(() => {
+    openSupplierRef.current = null;
     setSelectedSupplier(null);
+    setWriteErrors({});
     setDetail(null);
     setForm(emptyForm);
     setSavedMessage(false);
     setMessages([]);
     setMessageIndex(0);
     setFormatTokens([]);
-    setKnowledgeLinks([]);
-    setKnowledgeAddMode({ block_delimiter: "none", status_keyword: "none" });
-  }, []);
+    resetKnowledge();
+  }, [resetKnowledge]);
 
   // ---------------------------------------------------------------------------
   // フォーマットビルダー: detail ロード時にトークン配列を復元
@@ -394,6 +322,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
 
   const handleSave = useCallback(async () => {
     if (!selectedSupplier) return;
+    clearWriteError("save");
     setSaving(true);
     setSavedMessage(false);
     try {
@@ -413,12 +342,14 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
         `/super-admin/suppliers/${selectedSupplier.supplier_id}/extraction-rules`,
         payload
       );
-      refreshList();
-      setSavedMessage(true);
+      if (openSupplierRef.current === selectedSupplier) setSavedMessage(true);
+    } catch (err) {
+      reportWriteError(selectedSupplier, "save", writeErrorText(err, false, "save"));
     } finally {
+      refreshList();
       setSaving(false);
     }
-  }, [selectedSupplier, form, formatTokens, refreshList]);
+  }, [selectedSupplier, form, formatTokens, refreshList, clearWriteError, reportWriteError, writeErrorText]);
 
   // ---------------------------------------------------------------------------
   // 権限ガード
@@ -625,146 +556,13 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
             </div>
 
             {/* Knowledge ルール セクション */}
-            <div style={{ marginBottom: "var(--space-4)" }}>
-              <label style={{ display: "block", fontSize: "var(--font-sm)", fontWeight: 600, marginBottom: "var(--space-3)" }}>
-                {t("supplierExtractionRules.knowledgeSection")}
-              </label>
-              {(["block_delimiter", "status_keyword"] as const).map((category) => {
-                const labelKey = category === "block_delimiter"
-                  ? "knowledgeBlockDelimiters"
-                  : "knowledgeStatusKeywords";
-                const helperKey = (labelKey + "Helper") as `${typeof labelKey}Helper`;
-                const linkedItems = knowledgeLinks.filter((l) => l.category === category);
-                const linkedIds = new Set(linkedItems.map((l) => l.knowledge_rule_id));
-                const availableRules = (allKnowledgeRules[category] ?? []).filter((r) => !linkedIds.has(r.id));
-                const addMode = knowledgeAddMode[category];
-
-                return (
-                  <div key={category} style={{ marginBottom: "var(--space-4)", paddingBottom: "var(--space-3)", borderBottom: "1px solid var(--border)" }}>
-                    <div style={{ fontSize: "var(--font-xs)", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "var(--space-1)" }}>
-                      {t(`supplierExtractionRules.${labelKey}`)}
-                    </div>
-                    <div style={{ fontSize: "var(--font-xs)", color: "var(--text-secondary)", marginBottom: "var(--space-2)" }}>
-                      {usageHelper(category, t(`supplierExtractionRules.${helperKey}`))}
-                    </div>
-
-                    {/* リンク済みバッジ */}
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)", marginBottom: "var(--space-2)" }}>
-                      {linkedItems.length === 0 ? (
-                        <span style={{ fontSize: "var(--font-xs)", color: "var(--text-secondary)" }}>
-                          {t("supplierExtractionRules.noRulesLinked")}
-                        </span>
-                      ) : (
-                        linkedItems.map((link) => (
-                          <div key={link.id} style={{ display: "flex", alignItems: "center", gap: "var(--space-1)" }}>
-                            <Badge variant="info">{link.pattern}</Badge>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              iconOnly
-                              aria-label={t("common.delete")}
-                              onClick={() => void handleDeleteKnowledgeLink(selectedSupplier!.supplier_id, link.id)}
-                            >
-                              {(() => { const CloseIcon = SCHEDULE_SETTINGS_ICONS.close; return <CloseIcon size={ICON.sm} />; })()}
-                            </Button>
-                          </div>
-                        ))
-                      )}
-                    </div>
-
-                    {/* 追加/新規ボタンと入力 */}
-                    {addMode === "none" && (
-                      <div style={{ display: "flex", gap: "var(--space-2)" }}>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setKnowledgeAddMode((prev) => ({ ...prev, [category]: "select" }))}
-                          disabled={availableRules.length === 0}
-                        >
-                          + {t("supplierExtractionRules.addRule")}
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setKnowledgeAddMode((prev) => ({ ...prev, [category]: "create" }))}
-                        >
-                          + {t("supplierExtractionRules.createNewRule")}
-                        </Button>
-                      </div>
-                    )}
-
-                    {addMode === "select" && (
-                      <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
-                        <SelectControl
-                          value={knowledgeSelectValue[category]}
-                          onChange={(e) =>
-                            setKnowledgeSelectValue((prev) => ({ ...prev, [category]: e.target.value }))
-                          }
-                          options={[
-                            { value: "", label: "---" },
-                            ...availableRules.map((r) => ({ value: String(r.id), label: r.pattern })),
-                          ]}
-                          size="sm"
-                        />
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          onClick={() => void handleAddKnowledgeLink(selectedSupplier!.supplier_id, category)}
-                          disabled={!knowledgeSelectValue[category]}
-                        >
-                          {t("supplierExtractionRules.addRule")}
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setKnowledgeAddMode((prev) => ({ ...prev, [category]: "none" }))}
-                        >
-                          {t("common.cancel")}
-                        </Button>
-                      </div>
-                    )}
-
-                    {addMode === "create" && (
-                      <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
-                        <div style={{ display: "flex", gap: "var(--space-2)", alignItems: "flex-end" }}>
-                          <TextField
-                            label={t("supplierExtractionRules.newRulePattern")}
-                            value={knowledgeNewPattern[category]}
-                            onChange={(e) =>
-                              setKnowledgeNewPattern((prev) => ({ ...prev, [category]: e.target.value }))
-                            }
-                          />
-                          {category === "status_keyword" && (
-                            <TextField
-                              label={t("supplierExtractionRules.newRuleNormalizedTo")}
-                              value={knowledgeNewNormalizedTo[category]}
-                              onChange={(e) =>
-                                setKnowledgeNewNormalizedTo((prev) => ({ ...prev, [category]: e.target.value }))
-                              }
-                            />
-                          )}
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            onClick={() => void handleCreateAndLinkKnowledgeRule(selectedSupplier!.supplier_id, category)}
-                            disabled={!knowledgeNewPattern[category].trim()}
-                          >
-                            {t("supplierExtractionRules.createNewRule")}
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setKnowledgeAddMode((prev) => ({ ...prev, [category]: "none" }))}
-                          >
-                            {t("common.cancel")}
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+            <SupplierKnowledgeRulesSection
+              knowledge={knowledge}
+              supplier={selectedSupplier}
+              usageHelper={usageHelper}
+              writeErrors={writeErrors}
+              clearWriteError={clearWriteError}
+            />
 
             <Textarea
               label={t("supplierExtractionRules.extractionInstruction")}
@@ -876,6 +674,10 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
               </div>
             </details>
 
+            {writeErrors.save && (
+              <div className="error-message" role="alert">{writeErrors.save}</div>
+            )}
+
             <div className="supplier-rules-form-actions">
               {savedMessage && (
                 <span className="supplier-rules-saved-msg">
@@ -917,7 +719,14 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
     </div>
   );
 
-  const pageContent = detailContent ?? listContent;
+  const pageContent = (
+    <>
+      {writeErrors.left && (
+        <div className="error-message" role="alert">{writeErrors.left}</div>
+      )}
+      {detailContent ?? listContent}
+    </>
+  );
 
   // embedded モード: PageLayout を使わずにコンテンツのみ返す
   if (embedded) return pageContent;

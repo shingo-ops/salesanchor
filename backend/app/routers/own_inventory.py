@@ -83,6 +83,56 @@ async def _raise_integrity(db: AsyncSession, tenant_id: int, exc: IntegrityError
     raise error from exc
 
 
+async def _order_reserved(db: AsyncSession, own_ids: list[int]) -> dict[int, int]:
+    """注文が取り置いている数（自社在庫の行ごと）。行の数だけ読みに行かず、1文でまとめて引く。"""
+    if not own_ids:
+        return {}
+    params = {f"o{n}": own_id for n, own_id in enumerate(own_ids)}
+    rows = (await db.execute(
+        text(
+            "SELECT own_inventory_id, SUM(reserved_qty) FROM order_item_allocations "
+            f"WHERE own_inventory_id IN ({', '.join(f':{k}' for k in params)}) GROUP BY own_inventory_id"
+        ),
+        params,
+    )).all()
+    return {int(row[0]): int(row[1] or 0) for row in rows}
+
+
+async def _responses(db: AsyncSession, rows: list) -> list[OwnInventoryResponse]:
+    """引当済みを「注文の分」と「手での分」に分けて返す（D46）。"""
+    held = await _order_reserved(db, [row["id"] for row in rows])
+    return [
+        OwnInventoryResponse(**{
+            **row,
+            "order_reserved_qty": held.get(row["id"], 0),
+            "manual_reserved_qty": max(0, row["reserved_qty"] - held.get(row["id"], 0)),
+        })
+        for row in rows
+    ]
+
+
+async def _lock_and_check_manual(db: AsyncSession, tenant_id: int, own_inventory_id: int, qty: int) -> None:
+    """手での解除と発送は、手での分まで（注文が取り置いている分は動かさない）。"""
+    row = await svc.lock_row(db, tenant_id, own_inventory_id)
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:own_inventory")
+    held = (await _order_reserved(db, [own_inventory_id])).get(own_inventory_id, 0)
+    if qty > max(0, row["reserved_qty"] - held):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="own_inventory_reserved_by_order")
+
+
+async def _used_by_open_order(db: AsyncSession, own_inventory_id: int) -> bool:
+    """発送もキャンセルもしていない注文の割り当てがあるか（取り置きが0でも数える。D57）。"""
+    return (await db.execute(
+        text(
+            "SELECT 1 FROM order_item_allocations a JOIN order_items i ON i.id = a.order_item_id "
+            "JOIN orders o ON o.id = i.order_id "
+            "WHERE a.own_inventory_id = :id AND o.status <> 'cancelled' AND o.shipped_at IS NULL LIMIT 1"
+        ),
+        {"id": own_inventory_id},
+    )).first() is not None
+
+
 @router.get(
     "/own-inventory",
     response_model=list[OwnInventoryResponse],
@@ -105,7 +155,7 @@ async def list_own_inventory(
         status_filter=status_filter,
         search=search,
     )
-    return [OwnInventoryResponse(**row) for row in rows]
+    return await _responses(db, rows)
 
 
 @router.get(
@@ -317,9 +367,10 @@ async def create_own_inventory(
         action="create", table_name="own_inventory", record_id=new_id,
         new_data=data.model_dump(exclude_none=True),
     )
+    (response,) = await _responses(db, [row])
     await db.commit()
     await reset_tenant_context(db, tenant_id)  # ADR-072
-    return OwnInventoryResponse(**row)
+    return response
 
 
 @router.get(
@@ -339,7 +390,7 @@ async def get_own_inventory(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="not_found:own_inventory",
         )
-    return OwnInventoryResponse(**row)
+    return (await _responses(db, [row]))[0]
 
 
 @router.patch(
@@ -378,6 +429,10 @@ async def update_own_inventory(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="own_inventory_qty_below_reserved",
         )
+    # 終わっていない注文で使っている行は、単位・まとめの数・状態を変えられない（D57）
+    if any(k in update_data and update_data[k] != old_row[k] for k in ("unit", "bundle_size", "condition")):
+        if await _used_by_open_order(db, own_inventory_id):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="own_inventory_used_by_order")
     # 状態は変わるときだけ照合する（正本から外れた古い名前のままでも保存できる）
     if "condition" in update_data and update_data["condition"] != old_row["condition"]:
         if update_data["condition"] not in await svc.condition_options(db, tenant_id):
@@ -405,9 +460,10 @@ async def update_own_inventory(
         action="update", table_name="own_inventory", record_id=own_inventory_id,
         old_data=old_row, new_data=update_data,
     )
+    (response,) = await _responses(db, [row])
     await db.commit()
     await reset_tenant_context(db, tenant_id)  # ADR-072
-    return OwnInventoryResponse(**row)
+    return response
 
 
 @router.delete(
@@ -439,8 +495,11 @@ async def delete_own_inventory(
             {"id": own_inventory_id, "tenant_id": tenant_id},
         )
     except IntegrityError as exc:
-        # 見積か請求書の仕入元の控えが参照している行は消せない（外部キー RESTRICT）
-        if "item_sources_own_inventory_fkey" not in str(exc.orig):
+        # 見積か請求書の仕入元の控え、注文の割り当て、返品の記録が参照している行は消せない（外部キー RESTRICT）
+        if not any(name in str(exc.orig) for name in (
+            "item_sources_own_inventory_fkey", "order_item_allocations_own_inventory_fkey",
+            "order_item_returns_restock_fkey",
+        )):
             raise
         await db.rollback()
         raise HTTPException(
@@ -496,6 +555,7 @@ async def release_own_inventory(
     tenant_id: int = Depends(get_current_tenant),
     current_user: User = Depends(get_current_user),
 ) -> None:
+    await _lock_and_check_manual(db, tenant_id, own_inventory_id, body.qty)
     try:
         await release_reservation(db, own_inventory_id, body.qty, tenant_id)
     except ValueError as e:
@@ -524,6 +584,7 @@ async def ship_own_inventory(
     tenant_id: int = Depends(get_current_tenant),
     current_user: User = Depends(get_current_user),
 ) -> None:
+    await _lock_and_check_manual(db, tenant_id, own_inventory_id, body.qty)
     try:
         await ship_qty(db, own_inventory_id, body.qty, tenant_id)
     except ValueError as e:

@@ -17,9 +17,48 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import text
+from tests import conftest as shared
 from tests.conftest import INBOX_BADGE_META_MESSAGES_DDL
 
 _JST = ZoneInfo("Asia/Tokyo")
+
+
+@pytest.fixture(autouse=True)
+def _with_view_cost(monkeypatch):
+    """粗利は orders.view_cost がある人にだけ返る（便2-API C）。模擬の権限に足す。"""
+    monkeypatch.setattr(shared, "ALL_TEST_PERMISSIONS", shared.ALL_TEST_PERMISSIONS | {"orders.view_cost"})
+
+
+async def _record_sales(db_session, costs: dict[str, int] | None = None) -> None:
+    """請求書の無い注文を、集計の元（便2-API C）にそろえる。
+
+    入金済みの請求書と発送を記録した日を足す（どちらも注文を作った日・額は注文の合計）。
+    costs にある注文番号には、商品行と払いの割り当ても足す。
+    """
+    rows = (await db_session.execute(text(
+        "SELECT id, company_id, order_number, total_amount, created_at FROM orders WHERE invoice_id IS NULL"
+    ))).mappings().all()
+    for row in rows:
+        invoice_id = (await db_session.execute(text(
+            "INSERT INTO invoices (tenant_id, company_id, currency, total_amount, amount_jpy, status, paid_at) "
+            "VALUES (999, :company, 'JPY', :amount, :amount, 'paid', :at) RETURNING id"
+        ), {"company": row["company_id"], "amount": row["total_amount"], "at": row["created_at"]})).scalar_one()
+        await db_session.execute(
+            text("UPDATE orders SET invoice_id = :iid, shipped_at = :at WHERE id = :id"),
+            {"iid": invoice_id, "at": row["created_at"], "id": row["id"]},
+        )
+        cost = (costs or {}).get(row["order_number"])
+        if cost is None:
+            continue
+        item_id = (await db_session.execute(text(
+            "INSERT INTO order_items (tenant_id, order_id, product_name, quantity, unit_price, subtotal) "
+            "VALUES (999, :oid, '架空の商品', 1, :amount, :amount) RETURNING id"
+        ), {"oid": row["id"], "amount": row["total_amount"]})).scalar_one()
+        await db_session.execute(text(
+            "INSERT INTO order_item_allocations (order_item_id, source_kind, source_name, quantity, unit_cost) "
+            "VALUES (:item, 'C_manual', '架空の相手', 1, :cost)"
+        ), {"item": item_id, "cost": cost})
+    await db_session.commit()
 
 
 def _today_jst() -> date:
@@ -476,6 +515,7 @@ class TestRevenueSummary:
             VALUES (999, :co_id, :ct_id, 'REV-001', 200000, 'pending', :dt)
         """), {"co_id": co_id, "ct_id": ct_id, "dt": str(today)})
         await db_session.commit()
+        await _record_sales(db_session)
 
         res = await client.get(f"/api/v1/analytics/revenue-summary?month={this_month}")
         assert res.status_code == 200
@@ -511,12 +551,8 @@ class TestRevenueSummary:
             INSERT INTO orders (id, tenant_id, company_id, contact_id, order_number, total_amount, status, created_at)
             VALUES (9901, 999, :co_id, :ct_id, 'GROSS-001', 100000, 'pending', :dt)
         """), {"co_id": co_id, "ct_id": ct_id, "dt": str(today)})
-        # order_financials に purchase_cost を設定
-        await db_session.execute(text("""
-            INSERT INTO order_financials (order_id, tenant_id, revenue_amount, purchase_cost)
-            VALUES (9901, 999, 100000, 60000)
-        """))
-        await db_session.commit()
+        # 仕入れは割り当ての小計
+        await _record_sales(db_session, {"GROSS-001": 60000})
 
         res = await client.get(f"/api/v1/analytics/revenue-summary?month={this_month}")
         assert res.status_code == 200
@@ -526,7 +562,7 @@ class TestRevenueSummary:
         assert data["gross_margin"]["uncosted_orders"] == 0
 
     async def test_revenue_summary_all_cost_columns(self, client, db_session):
-        """purchase_cost 以外の費用列も全て gross_margin から差し引かれること"""
+        """gross_margin は 商品の請求の円 − 割り当ての小計。送料と手数料の列は引かない（便2-API C）"""
         from tests.helpers_txn import create_lead
         allcost_lead_id = await create_lead(client, "AllCostCo")
         co = await client.post("/api/v1/companies", json={"name": "AllCostCo", "lead_id": allcost_lead_id})
@@ -558,12 +594,13 @@ class TestRevenueSummary:
             )
         """))
         await db_session.commit()
+        await _record_sales(db_session, {"ALLCOST-001": 50000})
 
         res = await client.get(f"/api/v1/analytics/revenue-summary?month={this_month}")
         assert res.status_code == 200
         data = res.json()
-        # gross_margin.amount = 200000 - (50000+5000+3000+10000) = 132000
-        assert data["gross_margin"]["amount"] == 132000.0
+        # gross_margin.amount = 200000 - 50000 = 150000（手数料 5000+3000+10000 は引かない）
+        assert data["gross_margin"]["amount"] == 150000.0
 
     async def test_revenue_summary_pace_logic(self, client, db_session):
         """pace が achievement_pct と elapsed_pct の差 ±10 で判定されること"""
@@ -637,7 +674,7 @@ class TestChannels:
         assert cold["leads"] == 1
 
     async def test_channels_gross_margin_calculated(self, client, db_session):
-        """channels.gross_margin が 0.0 固定でなく order_financials から実計算されること"""
+        """channels.gross_margin が 0.0 固定でなく割り当ての小計から実計算されること"""
         chgross_lead = await client.post("/api/v1/leads", json={
             "customer_name": "ChGrossCo",
             "channel_type": "instagram",
@@ -661,20 +698,21 @@ class TestChannels:
             INSERT INTO orders (id, tenant_id, company_id, contact_id, order_number, total_amount, status, created_at)
             VALUES (9910, 999, :co_id, :ct_id, 'CHGROSS-001', 300000, 'pending', :dt)
         """), {"co_id": co_id, "ct_id": ct_id, "dt": str(today_jst)})
-        # purchase_cost=100000, ad_cost=20000 → cost_total=120000 → gross=300000-120000=180000
+        # 割り当ての小計 100000 → gross=300000-100000=200000（ad_cost は引かない）
         await db_session.execute(text("""
             INSERT INTO order_financials (order_id, tenant_id, revenue_amount, purchase_cost, ad_cost)
             VALUES (9910, 999, 300000, 100000, 20000)
         """))
         await db_session.commit()
+        await _record_sales(db_session, {"CHGROSS-001": 100000})
 
         res = await client.get(f"/api/v1/analytics/channels?month={this_month}")
         assert res.status_code == 200
         data = res.json()
         rows_by_channel = {r["channel"]: r for r in data["rows"]}
         assert "instagram" in rows_by_channel
-        # gross_margin は 0.0 固定ではなく実計算値（180000）であること
-        assert rows_by_channel["instagram"]["gross_margin"] == 180000.0
+        # gross_margin は 0.0 固定ではなく実計算値（200000）であること
+        assert rows_by_channel["instagram"]["gross_margin"] == 200000.0
 
     async def test_channels_invalid_scope(self, client):
         """scope が不正な場合は 422"""
@@ -1055,6 +1093,7 @@ class TestWeeklyAdvisorDefensive:
             "d30": str(today - timedelta(days=30)),
             "d10": str(today - timedelta(days=10)),
         })
+        await _record_sales(db_session)  # 打ち手の金額は発送を記録した日の売上
         await db_session.execute(text("""
             INSERT INTO meta_messages (tenant_id, company_id, contact_id, lead_id, platform, sender_id, direction, message_text, message_id, occurred_at)
             VALUES

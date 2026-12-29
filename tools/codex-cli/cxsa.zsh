@@ -29,6 +29,7 @@ cxsa() {
         ;;
       --status)
         print -r -- 'cxsa: Sales Anchorの隔離worktree専用Codex起動入口（mainは既定にしません）'
+        print -r -- 'cxsa: 役割=lead・モデル=__LEAD_MODEL__・係=generator(__WORKER_MODEL__)/reviewer(__REVIEWER_MODEL__)'
         return 0
         ;;
       --high) cxsa_effort='--high'; shift ;;
@@ -130,6 +131,7 @@ except Exception:
 
   if (( cxsa_dry_run )); then
     print -r -- "cxsa: 検査予定 cwd=${cxsa_worktree}"
+    print -r -- 'cxsa: 役割=lead・モデル=__LEAD_MODEL__・係=generator(__WORKER_MODEL__)/reviewer(__REVIEWER_MODEL__)'
     print -r -- 'cxsa: Codexは起動しません。'
     return 0
   fi
@@ -149,8 +151,8 @@ except Exception:
 
   source "$cxsa_launcher" || return
   if [[ -n "$cxsa_effort" ]]; then
-    CXASTRAGO_ROLE=sol CXASTRAGO_MODEL='' cxastrago --worktree "$cxsa_worktree" "$cxsa_effort" -- "${cxsa_user_args[*]}"
+    CXASTRAGO_ROLE=lead CXASTRAGO_MODEL='__LEAD_MODEL__' cxastrago --worktree "$cxsa_worktree" "$cxsa_effort" -- "${cxsa_user_args[*]}"
   else
-    CXASTRAGO_ROLE=sol CXASTRAGO_MODEL='' cxastrago --worktree "$cxsa_worktree" -- "${cxsa_user_args[*]}"
+    CXASTRAGO_ROLE=lead CXASTRAGO_MODEL='__LEAD_MODEL__' cxastrago --worktree "$cxsa_worktree" -- "${cxsa_user_args[*]}"
   fi
 }

@@ -146,8 +146,8 @@ class OrderPurchaseDetailResponse(OrderPurchaseDetailBase):
     created_at: datetime
     updated_at: datetime
 
-    # 導出フィールド
-    total_with_shipping: Decimal
+    # 導出フィールド。払いを見る権限の無い人には空で返す
+    total_with_shipping: Decimal | None
 
     model_config = {"from_attributes": True}
 
@@ -160,7 +160,8 @@ class OrderPurchaseDetailResponse(OrderPurchaseDetailBase):
                 values = dict(values)
             except (TypeError, ValueError):
                 return values
-        if "total_with_shipping" not in values or values.get("total_with_shipping") is None:
+        # キーが無い時だけ計算する（隠して空にした値を計算し直さない）
+        if "total_with_shipping" not in values:
             values.update(compute_derived(values))
         return values
 

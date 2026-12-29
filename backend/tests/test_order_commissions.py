@@ -36,6 +36,13 @@ from app.services.commission_calculator import (
     calculate,
     calculate_all,
 )
+from tests import conftest as shared
+
+
+@pytest.fixture(autouse=True)
+def _with_view_cost(monkeypatch):
+    """報酬の受け口は orders.view_cost も要る（便2-API C）。模擬の権限に足す。"""
+    monkeypatch.setattr(shared, "ALL_TEST_PERMISSIONS", shared.ALL_TEST_PERMISSIONS | {"orders.view_cost"})
 
 
 # ---------------------------------------------------------------------------
@@ -333,8 +340,10 @@ async def _create_order(client, order_number="ORD-COM-1", status_value="awaiting
         "display_name": f"Co-{order_number}の担当",
     })
     assert ct.status_code == 201, ct.text
-    res = await client.post(
-        "/api/v1/orders",
+    from tests.helpers_txn import insert_order
+
+    res = await insert_order(
+        client,
         json={
             "company_id": company_id,
             "contact_id": ct.json()["id"],

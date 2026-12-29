@@ -20,11 +20,16 @@ ADR-021 J2 fix (2026-05-13):
   spec.md `## J2 設計詳細：JST 月次境界`
 """
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
 # 業務日（JST 固定）
 JST = ZoneInfo("Asia/Tokyo")
+
+
+def jst_day_start_utc(day: date) -> datetime:
+    """JST の day の 00:00 を、時差つき（UTC）の datetime にする。"""
+    return datetime(day.year, day.month, day.day, tzinfo=JST).astimezone(timezone.utc)
 
 
 def _jst_month_range_utc(year: int, month: int) -> tuple[datetime, datetime]:
