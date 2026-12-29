@@ -1,7 +1,7 @@
 # design — 在庫表で「同じ物」を条件で1行にまとめる（自社在庫も候補）
 
 - 状態: PO 承認済み（2026-12-28 PO「1」= §9 A〜J をそのまま決定・3便で本番まで進める）。設計審査は §12。
-- 現状の事実: recon.md（同じフォルダ）。番号は recon の節。
+- 現状の事実: docs/handoff/inventory-collapse-same-item/recon.md（同じフォルダ）。番号は recon の節。
 - 発行名義: POの委任に基づくClaude Opus（ccopusgo）。
 
 ## 1. 目的と成功条件（KGI）
