@@ -12,8 +12,11 @@ import re
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
+from typing import get_args
 
 import pytest
+from fastapi.routing import APIRoute
+from pydantic import BaseModel
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
@@ -451,7 +454,10 @@ def test_h_shipping_and_paypal_fee_are_sales_but_not_profit(shop):
 # (i)(j) 払いと利益の権限
 # ---------------------------------------------------------------------------
 
-SECRET_NUMBERS = ("98712", "296136", "303864")
+SECRET_NUMBERS = ("98712", "296136", "303864", "7728.00")
+PURCHASE_MONEY = ("purchase_amount", "purchase_total", "purchase_shipping")
+PURCHASE_HIDDEN = (*PURCHASE_MONEY, "total_with_shipping")
+FORBIDDEN_COST = "権限が不足しています: orders.view_cost"
 
 
 def _secret_order(shop, monkeypatch):
@@ -459,6 +465,7 @@ def _secret_order(shop, monkeypatch):
     inbound_lead(shop, shop.company)
     order = make(shop, price=200000, cost=98712)
     api(shop, "POST", f"/orders/{order.order_id}/financial", {}, status=201, perms=PERMS)
+    api(shop, "POST", f"/orders/{order.order_id}/purchase", {"purchase_shipping": 7728}, status=201, perms=PERMS)
     return order
 
 
@@ -472,6 +479,7 @@ def _read_requests(order) -> list[tuple]:
         ("GET", "/analytics/channels?month=2026-06", None),
         ("GET", f"/orders/{order.order_id}/allocations", None),
         ("GET", "/purchase/by-supplier", None),
+        ("GET", f"/orders/{order.order_id}/purchase", None),
     ]
 
 
@@ -490,7 +498,8 @@ def test_i_without_view_cost_costs_and_profit_are_empty(shop, monkeypatch):
     for response in responses:
         for number in SECRET_NUMBERS:
             assert number not in response.text, (str(response.url), number)
-    single, month, listed, board, totals, channels, allocations, history = [r.json() for r in responses]
+    single, month, listed, board, totals, channels, allocations, history, detail = [r.json() for r in responses]
+    assert [detail[key] for key in PURCHASE_HIDDEN] == [None, None, None, None]
     assert float(single["revenue_amount"]) == 660000 and single["sales_state"] == "sold"
     for key in ("purchase_cost", "purchase_shipping", "paypal_fee", "cost_total", "gross_profit",
                 "gross_profit_rate", "operating_profit_with_tax_refund"):
@@ -552,8 +561,9 @@ def test_i2_both_permissions_are_required(shop, monkeypatch):
 
 def test_j_with_view_cost_numbers_are_returned(shop, monkeypatch):
     order = _secret_order(shop, monkeypatch)
-    single, month, listed, board, totals, channels, allocations, history = [
+    single, month, listed, board, totals, channels, allocations, history, detail = [
         r.json() for r in _answers(shop, order, PERMS)]
+    assert float(detail["purchase_shipping"]) == 7728
     assert (float(single["purchase_cost"]), float(single["gross_profit"])) == (296136, 303864)
     assert float(month["cost_total"]) == float(listed["cost_total"]) == 296136
     assert board["orders"]["gross_profit"] == totals["gross_margin"]["amount"] == channels["rows"][0][
@@ -565,6 +575,221 @@ def test_j_with_view_cost_numbers_are_returned(shop, monkeypatch):
             response = run(shop, [(method, path.format(id=order.order_id), body)],
                            perms=frozenset({current, "orders.view_cost"}))[0]
             assert response.status_code == 200, (path, response.text)
+
+
+# ---------------------------------------------------------------------------
+# (m) 注文1件ごとの仕入れ情報の払い
+# ---------------------------------------------------------------------------
+
+PURCHASE_BODY = {
+    "supplier_name": "架空の仕入先", "purchase_quantity": 3, "purchase_note": "架空のメモ",
+    "purchase_amount": 98712, "purchase_total": 296136, "purchase_shipping": 7728,
+}
+
+
+def _hand_order(shop, number: str = "HAND-M") -> int:
+    return _scalar(
+        shop, f"INSERT INTO {S}.orders (tenant_id, company_id, order_number, total_amount) "
+              "VALUES (%s,%s,%s,500) RETURNING id", (TID, shop.company, number),
+    )
+
+
+def _hand_purchase(shop) -> str:
+    path = f"/orders/{_hand_order(shop)}/purchase"
+    api(shop, "POST", path, PURCHASE_BODY, status=201, perms=PERMS)
+    return path
+
+
+def _stored_purchase(shop) -> list:
+    return _sql(shop, f"SELECT order_id, purchase_amount, purchase_total, purchase_shipping, purchase_note, "
+                      f"purchase_status FROM {S}.order_purchase_details ORDER BY id")
+
+
+def _assert_purchase_hidden(response, status: int = 200) -> dict:
+    assert response.status_code == status, response.text
+    for number in SECRET_NUMBERS:
+        assert number not in response.text, (str(response.url), number)
+    body = response.json()
+    assert [body[key] for key in PURCHASE_HIDDEN] == [None, None, None, None]
+    return body
+
+
+def test_m_purchase_detail_hides_costs(shop):
+    path = _hand_purchase(shop)
+    body = _assert_purchase_hidden(run(shop, [("GET", path, None)], perms=NO_COST)[0])
+    assert (body["supplier_name"], body["purchase_quantity"], body["purchase_note"]) == (
+        "架空の仕入先", 3, "架空のメモ")
+    assert body["total_with_shipping"] is None
+
+
+def test_m2_change_and_status_answers_are_hidden_too(shop):
+    path = _hand_purchase(shop)
+    made = _assert_purchase_hidden(run(shop, [("POST", f"/orders/{_hand_order(shop, 'HAND-M2')}/purchase",
+                                               {"purchase_note": "架空"})], perms=NO_COST)[0], status=201)
+    assert made["purchase_note"] == "架空"
+    _assert_purchase_hidden(run(shop, [("PATCH", path, {"purchase_note": "別の架空"})], perms=NO_COST)[0])
+    _assert_purchase_hidden(run(shop, [("PATCH", f"{path}/status", None)], perms=NO_COST)[0])
+
+
+def test_m3_without_view_cost_cannot_write_costs(shop):
+    path = _hand_purchase(shop)
+    empty = f"/orders/{_hand_order(shop, 'HAND-M3')}/purchase"
+    before = _stored_purchase(shop)
+    for field in PURCHASE_MONEY:
+        for value in (1, None):
+            for method, target in (("PATCH", path), ("POST", empty)):
+                body = api(shop, method, target, {field: value}, status=403, perms=NO_COST)
+                assert body["detail"] == FORBIDDEN_COST, (method, field, value)
+    assert _stored_purchase(shop) == before
+
+    # 断る順番は 404 → 403 → 409
+    api(shop, "POST", "/orders/999999/purchase", {"purchase_total": 1}, status=404, perms=NO_COST)
+    invoiced = f"/orders/{make(shop).order_id}/purchase"
+    assert api(shop, "POST", invoiced, {"purchase_total": 1}, status=403, perms=NO_COST)["detail"] == FORBIDDEN_COST
+    api(shop, "POST", invoiced, {"purchase_note": "架空"}, status=201, perms=PERMS)
+    assert api(shop, "PATCH", invoiced, {"purchase_total": 1}, status=403, perms=NO_COST)["detail"] == FORBIDDEN_COST
+    assert api(shop, "PATCH", invoiced, {"purchase_total": 1}, status=409, perms=PERMS)["detail"] == (
+        "order_value_from_invoice")
+
+
+def test_m4_delete_needs_both_permissions(shop):
+    path = _hand_purchase(shop)
+    before = _stored_purchase(shop)
+    for perms in (NO_COST, frozenset({"orders.view_cost"})):
+        response = run(shop, [("DELETE", path, None)], perms=perms)[0]
+        assert response.status_code == 403, (sorted(perms)[:3], response.text)
+    assert _stored_purchase(shop) == before
+
+
+def test_m5_sorting_by_cost_needs_view_cost(shop):
+    _hand_purchase(shop)
+    refused = api(shop, "GET", "/purchase/by-supplier?sort_by=purchase_total", status=403, perms=NO_COST)
+    assert refused["detail"] == FORBIDDEN_COST
+    api(shop, "GET", "/purchase/by-supplier?sort_by=created_at", perms=NO_COST)
+
+
+def test_m6_with_view_cost_everything_works(shop):
+    path = _hand_purchase(shop)
+    body = api(shop, "GET", path, perms=PERMS)
+    assert [float(body[key]) for key in PURCHASE_HIDDEN] == [98712, 296136, 7728, 303864]
+    changed = api(shop, "PATCH", path, {"purchase_total": 1000}, perms=PERMS)
+    assert float(changed["total_with_shipping"]) == 8728
+    listed = api(shop, "GET", "/purchase/by-supplier?sort_by=purchase_total", perms=PERMS)
+    assert float(listed["items"][0]["purchase_total"]) == 1000
+    api(shop, "DELETE", path, status=204, perms=PERMS)
+    assert _stored_purchase(shop) == []
+
+
+# ---------------------------------------------------------------------------
+# (n) 注文1件の売上は、売上の一覧と同じ決まり
+# ---------------------------------------------------------------------------
+
+
+def test_n_single_order_matches_the_sales_list(shop):
+    order = make(shop, shipped=None)
+    path = f"/orders/{order.order_id}/financial"
+    keys = ("revenue_amount", "purchase_cost", "gross_profit")
+    made = api(shop, "POST", path, {}, status=201, perms=PERMS)
+    assert [made[key] for key in keys] == [None, None, None]
+    assert [api(shop, "GET", path, perms=PERMS)[key] for key in keys] == [None, None, None]
+
+    confirm(shop, order.order_id)
+    ship(shop, order.order_id)
+    single = api(shop, "GET", path, perms=PERMS)
+    row = row_of(sales_list(shop), order)
+    assert [float(single[key]) for key in keys] == [
+        float(row[key]) for key in ("revenue_amount", "cost_total", "gross_profit")]
+    assert float(single["gross_profit_rate"]) == float(row["gross_profit_rate"])
+
+
+# ---------------------------------------------------------------------------
+# (o) 守り: 払い・利益の項目を返す受け口を、数え漏らさない
+# ---------------------------------------------------------------------------
+
+_MONEY_NAMES = frozenset({
+    "purchase_amount", "purchase_total", "purchase_shipping", "total_with_shipping", "purchase_cost", "cost_total",
+    "cost_jpy", "unit_cost", "subtotal", "gross_profit", "gross_margin", "profit_jpy",
+})
+
+# 払いを見る権限が無い人には隠すことを、この試験の (i)(m) で確かめた受け口
+_HIDING_CHECKED = frozenset({
+    ("GET", "/orders/{order_id}/allocations"),
+    ("PUT", "/orders/{order_id}/items/{order_item_id}/allocations"),
+    ("POST", "/orders/{order_id}/purchase/confirm"),
+    ("POST", "/orders/{order_id}/purchase/unconfirm"),
+    ("POST", "/orders/{order_id}/financial"),
+    ("GET", "/orders/{order_id}/financial"),
+    ("PATCH", "/orders/{order_id}/financial"),
+    ("GET", "/financials/monthly"),
+    ("GET", "/financials/orders"),
+    ("POST", "/orders/{order_id}/purchase"),
+    ("GET", "/orders/{order_id}/purchase"),
+    ("PATCH", "/orders/{order_id}/purchase"),
+    ("PATCH", "/orders/{order_id}/purchase/status"),
+    ("GET", "/purchase/by-supplier"),
+    ("GET", "/analytics/summary"),
+    ("GET", "/analytics/revenue-summary"),
+    ("GET", "/analytics/channels"),
+})
+
+# 隠さなくてよい受け口: 設計 §4-4 で今の権限のままと決めた画面（見積・請求書）
+_QUOTE_REASON = "見積の画面は今の権限のまま（設計 §4-4）"
+_INVOICE_REASON = "請求書の画面は今の権限のまま（設計 §4-4）"
+_NOT_HIDDEN = {
+    **{key: _QUOTE_REASON for key in (
+        ("GET", "/quotes"),
+        ("GET", "/quotes/{quote_id}"),
+        ("POST", "/quotes"),
+        ("PATCH", "/quotes/{quote_id}"),
+        ("POST", "/quotes/{quote_id}/send"),
+        ("POST", "/quotes/{quote_id}/approve"),
+        ("POST", "/quotes/{quote_id}/reject"),
+    )},
+    **{key: _INVOICE_REASON for key in (
+        ("GET", "/invoices"),
+        ("POST", "/invoices/preview"),
+        ("GET", "/invoices/{invoice_id}"),
+        ("POST", "/invoices/from-quote/{quote_id}"),
+        ("POST", "/invoices"),
+        ("PATCH", "/invoices/{invoice_id}"),
+        ("POST", "/invoices/{invoice_id}/issue"),
+        ("PUT", "/invoices/{invoice_id}/items/{item_id}/sources"),
+        ("POST", "/invoices/{invoice_id}/pay"),
+        ("POST", "/invoices/{invoice_id}/void"),
+        ("POST", "/invoices/{invoice_id}/paypal-link"),
+        ("POST", "/invoices/{invoice_id}/paypal-confirm"),
+    )},
+}
+
+
+def _money_fields(annotation, seen: frozenset = frozenset()) -> set[str]:
+    """応答の型（入れ子を含む）にある、払いか利益の項目。"""
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        if annotation in seen:
+            return set()
+        inside = seen | {annotation}
+        found = {f"{annotation.__name__}.{name}"
+                 for name in (*annotation.model_fields, *annotation.model_computed_fields) if name in _MONEY_NAMES}
+        for field in annotation.model_fields.values():
+            found |= _money_fields(field.annotation, inside)
+        return found
+    return set().union(*[_money_fields(arg, seen) for arg in get_args(annotation)])
+
+
+def test_o_every_money_answer_is_accounted_for():
+    from app.main import app
+
+    collected = {}
+    for route in app.routes:
+        if not isinstance(route, APIRoute) or route.response_model is None:
+            continue
+        fields = _money_fields(route.response_model)
+        if fields:
+            for method in route.methods:
+                collected[(method, route.path.removeprefix("/api/v1"))] = sorted(fields)
+    listed = _HIDING_CHECKED | _NOT_HIDDEN.keys()
+    assert _HIDING_CHECKED <= collected.keys() and not (_HIDING_CHECKED & _NOT_HIDDEN.keys())
+    assert {key: value for key, value in collected.items() if key not in listed} == {}
 
 
 # ---------------------------------------------------------------------------
