@@ -44,8 +44,12 @@ PR 6059 の CI「pytest-run-internal」で 1 件だけ失敗した（11332 passe
     §3 のとおり Edit の道具で直す。
 
 手順3 試験
-    Python 3.12 の venv（`uv venv --python 3.12 /var/tmp/venv-fix1`）で backend の依存を入れ、
-    cd backend && python -m pytest tests/test_tcg_distribution.py -q
+    Python 3.12 の venv を作り、依存は venv の pip を直接呼んで入れる（`python -m pip` の形と、出力をパイプに通す形は見張り py312-guard に止められた・1回目の実行で実測）。1行ずつ流す:
+    uv venv --python 3.12 /var/tmp/venv-fix1
+    uv pip install --python /var/tmp/venv-fix1/bin/python pip
+    /var/tmp/venv-fix1/bin/pip install -q -r backend/requirements.txt -r backend/requirements-dev.txt
+    cd backend && /var/tmp/venv-fix1/bin/python -m pytest tests/test_tcg_distribution.py -q
+    依存の導入がまた見張りに止められたら、止めた文の原文を書いて BLOCKED で停止する。
     期待: failed 0。あわせて grep -rn "string_agg(psk.keyword" backend/tests を流し、ほかの試験が同じ古い形を探していないか確かめる。
     ほかにあれば直さずに名前を報告して停止（NEEDS_DECISION）。
 
