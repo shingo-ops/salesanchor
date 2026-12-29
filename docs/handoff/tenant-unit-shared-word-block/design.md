@@ -170,7 +170,7 @@ KGI: 会社の管理センターから、全社共通の単位と同じ語の単
 | 落ちた検査 | 原因（CI の記録） | 直し方 | 担当 |
 |---|---|---|---|
 | doc index reachability | `MISSING_ADR ADR-1099`（索引に行が無い） | `docs/adr/FEATURE-INDEX.md` に ADR-1099 の行を足す | Opus（文書） |
-| models.py に新 Column → deploy.yml にマイグレーション追記必須 | 戻す用 `20261229_130001_..._down.sql` が `scripts/run_all_migrations.sh` に書かれていない | 前例（`scripts/run_all_migrations.sh:1542`）と同じく、130000 の行の直後に「# 上のロールバック用（手動実行のみ・本番デプロイでは実行しない）: migrations/20261229_130001_add_tenant_unit_shared_word_guard_down.sql」の注記の行を1行足す（run_sql は付けない） | クラウドの Sonnet |
+| models.py に新 Column → deploy.yml にマイグレーション追記必須 | 戻す用 `migrations/20261229_130001_add_tenant_unit_shared_word_guard_down.sql` が `scripts/run_all_migrations.sh` に書かれていない | 前例（`scripts/run_all_migrations.sh:1542`）と同じく、130000 の行の直後に「# 上のロールバック用（手動実行のみ・本番デプロイでは実行しない）: migrations/20261229_130001_add_tenant_unit_shared_word_guard_down.sql」の注記の行を1行足す（run_sql は付けない） | クラウドの Sonnet |
 | test-schema-dup gate | 試験 `test_k8_migration_applies_to_minimal_table` が本番の表の写し（CREATE TABLE public.line_units）を新しく作る（0→1） | この試験を消す。最小の表での実行は CI「マイグレーションSQL 実行テスト（実DB）」が毎回確かめている（PR 6036 で pass）。K8 の残り（2回流せる・戻せる）は `test_k8_migration_is_repeatable_and_reversible` が受け持つ | クラウドの Sonnet |
 | guard-authoring/evaluation | 枝が今の main を含まない（`merge-base --is-ancestor` が失敗し state=error） | origin/main を枝に取り込む（ぶつかり無しを merge-tree で確認済み） | Opus（git の取り込みだけ） |
 | process-artifacts gate | PR 本文に GO記録が無い | マージ前に GO記録（POの委任に基づくClaude Opus発行）を本文に足す | Opus |
