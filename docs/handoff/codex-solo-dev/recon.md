@@ -31,7 +31,7 @@
 - `tools/codex-cli/cxastrago.zsh:96-99` `CXASTRAGO_MODEL` が無ければ `gpt-6-astra`。
 - `tools/codex-cli/cxastrago.zsh:103-113` 許す組は `astra:gpt-6-astra` と `sol:''` の2つだけ。ほかは停止。
 - `tools/codex-cli/cxastrago.zsh:126-127` 表示は「Astra=Planner/Architect | Sol=Research/recon/Generator/Evaluator」「Luna/Haiku禁止 | GO委任は有効化待ち」。
-- `tools/codex-cli/cxastrago.zsh:210-230` 起動前に `~/.codex/hooks.json` の adapter の登録が3件かを数える。
+- `tools/codex-cli/cxastrago.zsh:210-230` 起動前に 「~/.codex/hooks.json」 の adapter の登録が3件かを数える。
 - `tools/codex-cli/cxastrago.zsh:232-247` 起動前に repo の guard の登録が2件かを数える。
 - `tools/codex-cli/cxastrago.zsh:270-275` 起動は `codex -C <target> [--model] -c model_reasoning_effort=… --approve-for-me -c sandbox_workspace_write.network_access=true --search -- "$prompt"`。
 - `tools/codex-cli/salesanchor-sol.md:1` Sol は「調査、実装、試験、結果確認を担当」「Astra は…このセッションでは起動しません」。
@@ -39,7 +39,7 @@
 
 ## 4. モデルと契約（実測）
 
-- Codex のログインは ChatGPT、契約は free（`~/.codex/auth.json` の id_token から契約の種類だけを読んだ。値は出していない）。
+- Codex のログインは ChatGPT、契約は free（「~/.codex/auth.json」 の id_token から契約の種類だけを読んだ。値は出していない）。
 - `codex exec --model <m>` に1問ずつ聞いた結果（控え: codex_probe_<model>.txt）:
 
 | モデル | 結果 |
@@ -67,17 +67,17 @@
 - `tools/codex-cli/hooks.global.json:5-75` Bash・Read・Edit・Write・Glob・Grep に Claude と同じ見張り（worktree-only-guard、agent-danger-hook、worktree-access-guard、gh-scope-guard）。
 - `tools/codex-cli/hooks.global.json:79-94,123-127` Bash と apply_patch に adapter（作業場所の札・PR 本文の点検）。
 - `tools/codex-cli/adapter.py:78-86` 止めるときは `hookSpecificOutput.permissionDecision = "deny"` を返す。
-- **合流前の審査の見張りが無い**: Claude 側は `~/.claude/settings.json:171` の SubagentHandback で審査役の結果を記録し、`~/.claude/settings.json:542` の PreToolUse で合流を止める（review-gate）。Codex の hooks.global.json にはこの2つに当たる登録が無い。`~/.claude/scripts/agent-danger-hook.sh` に `gh pr merge` を止める行も無い（grep で該当なし）。
+- **合流前の審査の見張りが無い**: Claude 側は 「~/.claude/settings.json:171」 の SubagentHandback で審査役の結果を記録し、「~/.claude/settings.json:542」 の PreToolUse で合流を止める（review-gate）。Codex の hooks.global.json にはこの2つに当たる登録が無い。「~/.claude/scripts/agent-danger-hook.sh」 に `gh pr merge` を止める行も無い（grep で該当なし）。
 - `~/.claude/scripts/gh-scope-guard.sh:19,214` は「他の PR 番号への merge」を止めるだけで、審査の有無は見ない。
 - **設計担当がコードを書くことを止める見張りが無い**: Claude 側は Grep・Glob を外して起動している。Codex には同じ仕組みが無い。
 
 ## 7. 入れる仕組み（install.sh）
 
-- `tools/codex-cli/install.sh:32-42` 入れ先の表は11行。`salesanchor-designer.md`・`salesanchor-astra-go.md`・`salesanchor-astra-sol.md`・`~/.codex/agents/*.toml` は表に無い（手で置かれたもの）。
+- `tools/codex-cli/install.sh:32-42` 入れ先の表は11行。「salesanchor-designer.md」・「salesanchor-astra-go.md」・「salesanchor-astra-sol.md」・`~/.codex/agents/*.toml` は表に無い（手で置かれたもの）。
 - `tools/codex-cli/install.sh:45-47` 変換は `__HOME__` の置き換えだけ。
 - `tools/codex-cli/install.sh:49-67` `--check` は表の全行を比べて差分を数える。
 - 作業場所で `bash tools/codex-cli/install.sh --check` を流した結果:「差分: 0件」exit 0（codex_install_check.txt）。
-- 試験: `tools/codex-cli/tests/` に 23 件。`.github/workflows/` で `tools/codex-cli` を流す行は無い（`deploy.yml:1087` は版の確かめだけ）。PO 決定（2026-11-02）で試験はクラウドで流す。
+- 試験: `tools/codex-cli/tests/` に 23 件。`.github/workflows/` で `tools/codex-cli` を流す行は無い（`.github/workflows/deploy.yml:1087` は版の確かめだけ）。PO 決定（2026-11-02）で試験はクラウドで流す。
 
 ## 8. 観測・仮説・未確認
 
