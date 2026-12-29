@@ -3,62 +3,44 @@
  *
  * このファイルはオーケストレーターのみ。ロジックは useOrdersState、
  * UI は OrdersFilterBar / OrdersFormModal / OrdersTable に分割済み。
+ * 注文は請求書の発行で自動で並ぶ（手での新規登録と削除は無い）。
  */
 
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PageLayout } from "../../components/PageLayout";
 import { ContentToolbar } from "../../components/ContentToolbar";
-import { usePermissions } from "../../hooks/usePermissions";
-import ConfirmModal from "../../components/ConfirmModal";
 import ShippingDetailPanel from "../../components/ShippingDetailPanel";
 import PurchaseDetailPanel from "../../components/PurchaseDetailPanel";
 import { useOrdersState } from "./useOrdersState";
 import { OrdersFilterBar } from "./OrdersFilterBar";
 import { OrdersFormModal } from "./OrdersFormModal";
 import { OrdersTable } from "./OrdersTable";
-import { emptyForm, STATUSES } from "./orders.types";
-import { Button } from "../../components/Button";
+import { OrderActionModal, type OrderAction } from "./OrderActionModals";
+import { OrderSourcingModal } from "./OrderSourcingModal";
+import { STATUSES, type OrderListItem } from "./orders.types";
 import { LoadingBlock, Spinner } from "../../components/loading";
 
 export default function OrdersPage() {
   const { t } = useTranslation();
-  const { hasPermission } = usePermissions();
   const state = useOrdersState();
   const {
-    orders, groupCounts, companies,
+    orders, groupCounts,
     statusFilter, setStatusFilter,
     searchInput, setSearchInput,
     sortBy, setSortBy,
     sortOrder, toggleSortOrder,
-    showForm, setShowForm,
-    editId, setEditId,
+    editTarget, closeEdit,
     form, setForm,
-    companyId, setCompanyId,
-    contactId, setContactId,
-    selectorError, error, loading, refetching,
-    deleteTarget, setDeleteTarget,
+    error, loading, refetching,
     shippingTarget, setShippingTarget,
-    shippings, writeShipping,
     purchaseTarget, setPurchaseTarget,
-    purchases, writePurchase,
     STATUS_LABELS, SORT_OPTIONS,
-    handleSubmit, handleEdit, performDelete,
-    resetSelector, setPaidOrder,
+    loadOrders,
+    handleSubmit, handleEdit,
   } = state;
-
-  const newOrderButton = hasPermission("orders.create") ? (
-    <Button
-      variant="primary" size="md"
-      onClick={() => {
-        setShowForm(true);
-        setEditId(null);
-        setForm(emptyForm);
-        resetSelector();
-      }}
-    >
-      {t("orders.newOrder")}
-    </Button>
-  ) : null;
+  const [sourcingTarget, setSourcingTarget] = useState<OrderListItem | null>(null);
+  const [action, setAction] = useState<OrderAction | null>(null);
 
   return (
     <PageLayout navKey="nav.orders" subtitleKey="orders.subtitle" headerLeft={refetching ? <Spinner size="sm" /> : undefined} noScroll>
@@ -103,7 +85,6 @@ export default function OrdersPage() {
                 SORT_OPTIONS={SORT_OPTIONS}
               />
             }
-            right={newOrderButton}
           />
 
           {error && <div className="error-message">{error}</div>}
@@ -113,42 +94,51 @@ export default function OrdersPage() {
           ) : (
             <OrdersTable
               orders={orders}
-              shippings={shippings}
-              purchases={purchases}
-              panelOpeners={{ setShippingTarget, setPurchaseTarget }}
+              actions={{
+                openShipping: setShippingTarget,
+                openPurchase: setPurchaseTarget,
+                openSourcing: setSourcingTarget,
+                openAction: (kind, o) =>
+                  setAction({
+                    kind,
+                    orderId: o.id,
+                    orderNumber: o.order_number,
+                    status: o.status,
+                    trackingNumber: o.tracking_number,
+                  }),
+              }}
               STATUS_LABELS={STATUS_LABELS}
               handleEdit={handleEdit}
-              setDeleteTarget={setDeleteTarget}
-              setPaidOrder={setPaidOrder}
             />
           )}
         </div>
       </div>
 
       <OrdersFormModal
-        showForm={showForm}
-        setShowForm={setShowForm}
-        editId={editId}
+        open={editTarget !== null}
+        orderNumber={editTarget?.order_number ?? ""}
         form={form}
         setForm={setForm}
-        companyId={companyId}
-        setCompanyId={setCompanyId}
-        contactId={contactId}
-        setContactId={setContactId}
-        selectorError={selectorError}
-        companies={companies}
-        STATUS_LABELS={STATUS_LABELS}
+        onClose={closeEdit}
         handleSubmit={handleSubmit}
       />
+
+      {sourcingTarget && (
+        <OrderSourcingModal
+          orderId={sourcingTarget.id}
+          orderNumber={sourcingTarget.order_number}
+          onClose={() => setSourcingTarget(null)}
+        />
+      )}
+
+      {action && <OrderActionModal action={action} onClose={() => setAction(null)} />}
 
       {shippingTarget && (
         <ShippingDetailPanel
           orderId={shippingTarget.id}
           orderNumber={shippingTarget.order_number}
           onClose={() => setShippingTarget(null)}
-          onSaved={(saved) => {
-            writeShipping(saved);
-          }}
+          onSaved={loadOrders}
         />
       )}
 
@@ -156,28 +146,11 @@ export default function OrdersPage() {
         <PurchaseDetailPanel
           orderId={purchaseTarget.id}
           orderNumber={purchaseTarget.order_number}
+          fromInvoice={Boolean(purchaseTarget.reservation_timing)}
           onClose={() => setPurchaseTarget(null)}
-          onSaved={(saved) => {
-            writePurchase(saved);
-          }}
+          onSaved={loadOrders}
         />
       )}
-
-      <ConfirmModal
-        open={!!deleteTarget}
-        title={t("orders.deleteOrder")}
-        message={
-          <>
-            {t("orders.orderNumber")}: <strong>{deleteTarget?.order_number}</strong>
-            <br />
-            {t("common.irreversible")}
-          </>
-        }
-        confirmLabel={t("common.delete")}
-        danger
-        onConfirm={performDelete}
-        onCancel={() => setDeleteTarget(null)}
-      />
     </PageLayout>
   );
 }
