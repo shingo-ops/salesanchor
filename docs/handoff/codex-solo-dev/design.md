@@ -554,7 +554,7 @@ developer_instructions = """（設計・カードとの一致、CLAUDE.md の決
 - 2026-12-28〜29 の調べでは、free 契約の `codex exec --model gpt-5.6-terra` は成功した（recon.md §4 の表）。
 - 合流後の 2026-12-30 04:12 JST、PO が `cxsa codex-hooks-trial` で起動すると、Codex は「The 'gpt-5.6-terra' model is not supported when using Codex with a ChatGPT account.」と出し、依頼を受けなかった（PO が貼った画面の文）。
 - 同じ日に Mac で `codex exec -m gpt-5.6-terra` を1回流すと、同じ文で exit 1 になった。`codex exec -m gpt-reserve` は返事「OK」で exit 0 になった（codex-cli 0.178.0）。
-- `~/.codex/models_cache.json`（fetched_at 2026-12-29T19:12:20Z）の一覧は gpt-reserve・gpt-6-luna・gpt-5.6-luna・codex-auto-review の4つで、gpt-5.6-terra は無い。
+- Mac の「~/.codex/models_cache.json」（fetched_at 2026-12-29T19:12:20Z）の一覧は gpt-reserve・gpt-6-luna・gpt-5.6-luna・codex-auto-review の4つで、gpt-5.6-terra は無い。
 - 見張り3件の信頼は済んでいた（`~/.codex/config.toml` の `hooks.state` に、role_gate の2件を含む trusted_hash がある）。
 - 【未確認】Terra が使えなくなった理由（契約側の変更か、提供の終わりか）。
 
