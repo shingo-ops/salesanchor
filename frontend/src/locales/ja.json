@@ -6861,7 +6861,10 @@
     "kind": {
       "discord_outside_ticket_post": "{{actor}} さんが #{{channel}} に書き込みました",
       "staff_login_request": "{{name}} さんが新しい機械からのログインの許可を求めています",
-      "login_request": "新しい機械（{{device}}）からログインの依頼があります"
+      "login_request": "新しい機械（{{device}}）からログインの依頼があります",
+      "paypal_paid_after_void": "取り消した請求書 {{channel}} に、PayPal で入金がありました。PayPal の画面で返金を確かめてください",
+      "paypal_cancel_failed": "請求書 {{channel}} の PayPal の請求を取り下げられませんでした。PayPal の画面で確かめてください",
+      "paypal_status_unusual": "請求書 {{channel}} は、PayPal で特別な状態になっています。PayPal の画面で確かめてください"
     },
     "fallback": {
       "title": "担当者がいないときに受け取る人",
@@ -7034,7 +7037,14 @@
     "orderUsePurchaseConfirm": "仕入れ中の画面で、仕入元を確定してください。",
     "orderShippingRowFixed": "送り先の行は、請求書から自動でできます。",
     "ownInventoryReservedByOrder": "注文が取り置いている分は、ここでは動かせません。注文の画面で変えてください。",
-    "ownInventoryUsedByOrder": "終わっていない注文で使っているため、単位・まとめの数・状態は変えられません。"
+    "ownInventoryUsedByOrder": "終わっていない注文で使っているため、単位・まとめの数・状態は変えられません。",
+    "paypalInvoiceChanged": "ほかの人が先にこの請求書を変えました。画面を開き直してください。",
+    "paypalInvoiceNumberConflict": "同じ番号の請求が PayPal に残っています。この請求書を取り消して作り直すか、PayPal の画面で下書きを消してください。",
+    "paypalStatusUnreadable": "PayPal の状態を読めませんでした。時間をおいて、もう一度押してください。",
+    "paypalCancelFailed": "PayPal の請求を取り下げられませんでした。もう一度押してください。",
+    "paypalNotConnectedForCancel": "PayPal の接続が外れています。設定でつなぎ直してから、取り消してください。",
+    "paypalAlreadyPaid": "PayPal で支払いが済んでいます。入金済みにしました。",
+    "paypalStatusNotAllowed": "PayPal で特別な状態になっているため、この操作はできません。PayPal の画面で確かめてください。"
   },
   "paymentMethods": {
     "sectionTitle": "振込先",

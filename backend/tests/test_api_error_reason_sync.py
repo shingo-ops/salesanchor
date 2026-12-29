@@ -116,6 +116,13 @@ def test_table_rows_are_read():
         "order_shipping_row_fixed",
         "own_inventory_reserved_by_order",
         "own_inventory_used_by_order",
+        "paypal_invoice_changed",
+        "paypal_invoice_number_conflict",
+        "paypal_status_unreadable",
+        "paypal_cancel_failed",
+        "paypal_not_connected_for_cancel",
+        "paypal_already_paid",
+        "paypal_status_not_allowed",
     ]
 
 

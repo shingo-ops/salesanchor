@@ -85,6 +85,13 @@ export const API_ERROR_REASON_KEYS: Readonly<Record<string, string>> = {
   order_shipping_row_fixed: "apiError.orderShippingRowFixed",
   own_inventory_reserved_by_order: "apiError.ownInventoryReservedByOrder",
   own_inventory_used_by_order: "apiError.ownInventoryUsedByOrder",
+  paypal_invoice_changed: "apiError.paypalInvoiceChanged",
+  paypal_invoice_number_conflict: "apiError.paypalInvoiceNumberConflict",
+  paypal_status_unreadable: "apiError.paypalStatusUnreadable",
+  paypal_cancel_failed: "apiError.paypalCancelFailed",
+  paypal_not_connected_for_cancel: "apiError.paypalNotConnectedForCancel",
+  paypal_already_paid: "apiError.paypalAlreadyPaid",
+  paypal_status_not_allowed: "apiError.paypalStatusNotAllowed",
 };
 
 /** detail が表のコードなら文言キー、そうでなければ null */

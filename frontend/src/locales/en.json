@@ -6861,7 +6861,10 @@
     "kind": {
       "discord_outside_ticket_post": "{{actor}} posted in #{{channel}}",
       "staff_login_request": "{{name}} is asking to sign in from a new device",
-      "login_request": "Login request from a new device ({{device}})"
+      "login_request": "Login request from a new device ({{device}})",
+      "paypal_paid_after_void": "A PayPal payment arrived for voided invoice {{channel}}. Check the refund in PayPal.",
+      "paypal_cancel_failed": "Could not withdraw the PayPal invoice for {{channel}}. Please check in PayPal.",
+      "paypal_status_unusual": "Invoice {{channel}} has a special status in PayPal. Please check in PayPal."
     },
     "fallback": {
       "title": "Who receives notices when there is no assignee",
@@ -7034,7 +7037,14 @@
     "orderUsePurchaseConfirm": "Confirm the suppliers on the sourcing screen.",
     "orderShippingRowFixed": "The shipping destination row is created automatically from the invoice.",
     "ownInventoryReservedByOrder": "Stock reserved by orders cannot be changed here. Change it on the order screen.",
-    "ownInventoryUsedByOrder": "This stock is used by an open order, so the unit, set size and condition cannot be changed."
+    "ownInventoryUsedByOrder": "This stock is used by an open order, so the unit, set size and condition cannot be changed.",
+    "paypalInvoiceChanged": "Someone else changed this invoice first. Please reopen the screen.",
+    "paypalInvoiceNumberConflict": "An invoice with the same number remains in PayPal. Void this invoice and recreate it, or delete the draft in PayPal.",
+    "paypalStatusUnreadable": "Could not read the status from PayPal. Please wait a while and try again.",
+    "paypalCancelFailed": "Could not withdraw the PayPal invoice. Please try again.",
+    "paypalNotConnectedForCancel": "PayPal is disconnected. Reconnect it in Settings, then void the invoice.",
+    "paypalAlreadyPaid": "Payment is already complete in PayPal. The invoice has been marked as paid.",
+    "paypalStatusNotAllowed": "This action is not available because of a special status in PayPal. Please check in PayPal."
   },
   "paymentMethods": {
     "sectionTitle": "Payment accounts",

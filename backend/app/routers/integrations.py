@@ -45,7 +45,7 @@ from app.realtime.publisher import publish_change
 from app.realtime.topics import SCOPE_TENANT, TOPIC_OWN_INVENTORY
 from app.services import carrier_credentials as carriers
 from app.services import google_drive_oauth as drive_svc
-from app.services import order_flow, paypal_payments
+from app.services import item_sources, order_flow, paypal_invoice_flow, paypal_payments
 from app.services.audit import record_audit_log
 from app.services.payment_dates import paypal_paid_at
 from app.services.test_pdf import render_test_pdf
@@ -629,8 +629,8 @@ async def paypal_test_invoice(
 ) -> PaypalTestInvoiceResponse:
     """決済テスト用: sandbox 限定でテスト請求書を作成し PayPal 請求書を送付する。admin 専用。
 
-    専用「PayPalテスト」会社/担当者を find-or-create し、¥100 のテスト請求書(issued)を作成→
-    PayPal Invoicing で請求書を送付する（ADR-101 改訂 2026-06-12）。webhook自動/手動 の確認用。
+    専用「PayPalテスト」会社/担当者を find-or-create し、¥100 のテスト請求書(issued)と注文を作って commit→
+    PayPal Invoicing で請求書を送付する（ADR-101 改訂 2026-06-12・D19・D55）。送付に失敗しても請求書と注文は残る。
     """
     creds = await paypal_payments.get_credentials(db, tenant_id)
     if not creds:
@@ -685,56 +685,46 @@ async def paypal_test_invoice(
         text("""
             INSERT INTO invoices (
                 tenant_id, invoice_number, company_id, contact_id, currency,
-                subtotal, shipping_fee, tax_amount, total_amount,
+                subtotal, shipping_fee, tax_amount, total_amount, exchange_rate_jpy, amount_jpy,
                 payment_method, status, branch_number, erp_key, issued_at, created_by
             ) VALUES (
                 :tid, :num, :cid, :coid, 'JPY',
-                100, 500, 0, 600,
+                100, 500, 0, 600, 1, 600,
                 'paypal', 'issued', 1, :erp, NOW(), :uid
             ) RETURNING id
         """),
         {"tid": tenant_id, "num": invoice_number, "cid": company_id,
          "coid": contact_id, "erp": erp_key, "uid": user.id},
     )).scalar_one()
-    await db.execute(
+    item_id = (await db.execute(
         text("INSERT INTO invoice_items "
              "(invoice_id, product_name, quantity, unit_price, subtotal, sort_order) "
-             "VALUES (:iid, 'PayPal Test Invoice', 1, 100, 100, 0)"),
+             "VALUES (:iid, 'PayPal Test Invoice', 1, 100, 100, 0) RETURNING id"),
         {"iid": invoice_id},
-    )
-    # D19: 動作試験の請求書も同じ部品で注文を作る（送付に失敗したら下の rollback で一緒に取り消す）
+    )).scalar_one()
+    # D50: 手入力・払い0円の仕入元を1つ付ける（仕入れの確定まで進めるため）
+    await item_sources.insert_sources(db, "invoice", item_id, [{
+        "source_kind": item_sources.SOURCE_KIND_MANUAL, "source_name": "PayPal決済テスト",
+        "quantity": 1, "unit_cost": 0,
+    }])
+    # D19: 動作試験の請求書も同じ部品で注文を作る
+    user_id = user.id
     try:
-        await order_flow.create_order_from_invoice(db, tenant_id, invoice_id, actor_user_id=user.id, audit=record_audit_log)
+        await order_flow.create_order_from_invoice(db, tenant_id, invoice_id, actor_user_id=user_id, audit=record_audit_log)
     except order_flow.OrderFlowError as exc:
         raise exc.as_http() from exc
-
-    # 4. PayPal 請求書を送付（本番 issue_paypal_link と同じ Invoicing フローを使用）
-    result = await run_in_threadpool(
-        paypal_payments.create_and_send_invoice,
-        creds["environment"], creds["client_id"], creds["client_secret"],
-        invoice_number=invoice_number,
-        currency="JPY",
-        amount=100,
-        recipient_email=test_email,
-        reference=f"{tenant_id}:{invoice_id}",
-        shipping_fee=500,
-    )
-    if not result.get("ok"):
-        await db.rollback()  # 請求書を中途半端に残さない（atomic）
-        await reset_tenant_context(db, tenant_id)
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=result.get("message", "PayPal 請求書の発行に失敗しました"),
-        )
-
-    await db.execute(
-        text("UPDATE invoices SET paypal_order_id = :oid, paypal_approval_url = :url, "
-             "paypal_invoicer_view_url = :ivu, updated_at = NOW() WHERE id = :id"),
-        {"id": invoice_id, "oid": result["paypal_invoice_id"], "url": result["recipient_view_url"],
-         "ivu": result.get("invoicer_view_url")},
-    )
     await db.commit()
     await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
+
+    # 4. PayPal 請求書を送付（本番 issue_paypal_link と同じ部品）
+    try:
+        result = await paypal_invoice_flow.send(
+            db, tenant_id, invoice_id, creds,
+            known_number=None, invoice_number=invoice_number, currency="JPY", amount=100,
+            recipient_email=test_email, shipping_fee=500, actor_user_id=user_id, audit=record_audit_log,
+        )
+    except order_flow.OrderFlowError as exc:
+        raise exc.as_http() from exc
     return PaypalTestInvoiceResponse(
         invoice_id=invoice_id, invoice_number=invoice_number,
         amount=600, currency="JPY", approval_url=result["recipient_view_url"],

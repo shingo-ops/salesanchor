@@ -52,7 +52,7 @@ def test_paypal_sandbox_create_and_send_invoice() -> None:
     # UUID で一意の invoice_number を生成（重複番号エラー回避: fix #2243 教訓）
     invoice_number = f"SMOKE-{uuid.uuid4().hex[:12].upper()}"
 
-    result = svc.create_and_send_invoice(
+    created = svc.create_invoice_draft(
         "sandbox",
         _CLIENT_ID,
         _CLIENT_SECRET,
@@ -63,12 +63,17 @@ def test_paypal_sandbox_create_and_send_invoice() -> None:
         reference="smoke-test",
         item_name="PR-A Smoke Test",
     )
+    assert created["ok"] is True, (
+        f"create_invoice_draft 失敗: "
+        f"HTTP {created.get('status_code')}: {created.get('message')}"
+    )
+    result = svc.send_invoice("sandbox", _CLIENT_ID, _CLIENT_SECRET, created["paypal_invoice_id"])
 
     assert result["ok"] is True, (
-        f"create_and_send_invoice 失敗: "
+        f"send_invoice 失敗: "
         f"HTTP {result.get('status_code')}: {result.get('message')}"
     )
-    assert result["paypal_invoice_id"] is not None, (
+    assert created["paypal_invoice_id"] is not None, (
         "paypal_invoice_id が取得できませんでした"
     )
     assert result["recipient_view_url"] is not None, (
