@@ -160,12 +160,8 @@ def _build_response(row: dict, visible: bool) -> OrderPurchaseDetailResponse:
     return OrderPurchaseDetailResponse(**enriched)
 
 
-def _view_cost_required() -> HTTPException:
-    """require_permission が返す形と同じ 403。"""
-    return HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail=f"権限が不足しています: {VIEW_COST_PERMISSION}",
-    )
+# 送られた中身で権限が要るかが決まる所で呼ぶ。403 の文は require_permission のものをそのまま使う
+_require_view_cost = require_permission(VIEW_COST_PERMISSION)
 
 
 @router.post(
@@ -183,9 +179,9 @@ async def create_order_purchase(
 ):
     """受注に仕入情報を新規登録する。既存があれば 409。"""
     await _ensure_order_exists(db, order_id, tenant_id)
+    if data.model_fields_set & set(_PAYMENT_FIELDS):
+        await _require_view_cost(current_user, tenant_id, db)
     visible = await can_view_cost(db, tenant_id, current_user.id)
-    if not visible and data.model_fields_set & set(_PAYMENT_FIELDS):
-        raise _view_cost_required()
     await _refuse_values_from_invoice(db, order_id, data.model_fields_set)
 
     existing = await _fetch_purchase_row(db, order_id, tenant_id)
@@ -275,9 +271,9 @@ async def update_order_purchase(
             detail="not_found:order_purchase",
         )
 
+    if data.model_fields_set & set(_PAYMENT_FIELDS):
+        await _require_view_cost(current_user, tenant_id, db)
     visible = await can_view_cost(db, tenant_id, current_user.id)
-    if not visible and data.model_fields_set & set(_PAYMENT_FIELDS):
-        raise _view_cost_required()
     await _refuse_values_from_invoice(db, order_id, data.model_fields_set)
     update_data = data.model_dump(exclude_unset=True, mode="python")
     # ホワイトリスト経由でのみ列を許可（FK / id / tenant_id / *_at は変更不可）
@@ -507,9 +503,9 @@ async def list_purchase_by_supplier(
         )
 
     # 並び順から払いの大小が分かるので、払いを見られない人には払いでの並べ替えを断る
+    if sort_by == "purchase_total":
+        await _require_view_cost(current_user, tenant_id, db)
     visible = await can_view_cost(db, tenant_id, current_user.id)
-    if not visible and sort_by == "purchase_total":
-        raise _view_cost_required()
 
     where_sql = ""
     params: dict = {}
