@@ -159,7 +159,6 @@ it("refreshes the list after deleting a link (K4)", async () => {
   const { write } = writableServer({ links: [LINK] });
   vi.mocked(api.delete).mockImplementation(async () => {
     write();
-    return {};
   });
   await openSupplierB();
   fireEvent.click(await screen.findByRole("button", { name: i18n.t("common.delete") }));
