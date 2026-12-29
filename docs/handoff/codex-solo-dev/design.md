@@ -484,7 +484,7 @@ developer_instructions = """（設計・カードとの一致、CLAUDE.md の決
 | 任意3: 引用符の中の `<<'EOF'`（commit の題など）を本物の heredoc と読み、後ろの本文まで外す | `<<` より前で引用符が閉じていない行は外さない（`"$(cat ` の直後は例外。(ア) の頭）。止まる |
 | 任意4: gh api の道を先に変数に置く形・`'repos/' + r + '/merges'` | ⑥を掛ける文で、語 gh・語 api と、`pulls/…/merge` か `repos/…/merges` がそろえば止める（⑥ (オ) の2つ目）。2つが止まる |
 | 任意5: (ウ) の抜け3つ（題の中の `; git` を頭と読む形） | §8 に受け入れるリスクとして書き、試験に「止まらない」ことを書く（§4-11） |
-| 任意6: 第11版で増えた誤った止め（`|| { git merge --abort; … }`・`timeout 60 git merge`・`GIT_EDITOR=true git merge`・`bash -lc 'git merge …'`・`2>&1 | grep -n merge` ほか・`cat > docs/x.md` のあとの `git add docs/x.md`・`git -C /w commit -F -`・括弧のある題） | (ウ) の頭に `{` を足し、前に挟んでよい物に `timeout`・`名前=値`・`bash -lc` を足した。(イ) で向け先を先に空白に変えた。B の探し方で git の載せる・読む命令の中の出現を数えない。A に `git -C <道> commit` を足した。9つが通る。括弧のある題は止まったままで、§4-5 の5に「題に括弧を書かないか `-F` で渡す」と書いた |
+| 任意6: 第11版で増えた誤った止め（`｜｜ { git merge --abort; … }`・`timeout 60 git merge`・`GIT_EDITOR=true git merge`・`bash -lc 'git merge …'`・`2>&1 ｜ grep -n merge` ほか・`cat > docs/x.md` のあとの `git add docs/x.md`・`git -C /w commit -F -`・括弧のある題。表の中なので縦線は全角で書いた） | (ウ) の頭に `{` を足し、前に挟んでよい物に `timeout`・`名前=値`・`bash -lc` を足した。(イ) で向け先を先に空白に変えた。B の探し方で git の載せる・読む命令の中の出現を数えない。A に `git -C <道> commit` を足した。9つが通る。括弧のある題は止まったままで、§4-5 の5に「題に括弧を書かないか `-F` で渡す」と書いた |
 
 第12版で新しく止まるようになる普段の形（受け入れる。§4-7 の 2・§4-5 の5）: ⑥を掛ける文（読む命令でない語で始まる文）がある命令の中に、語 gh・語 api と `pulls/…/merge` の文字がそろう物（`npm test; gh api …/pulls/5/files … | grep app/merge` など）。命令を分ければ流せる。
 
@@ -551,7 +551,7 @@ developer_instructions = """（設計・カードとの一致、CLAUDE.md の決
 
 ### 27-1. 起きたこと（観測事実）
 
-- 2026-12-28〜29 の調べでは、free 契約の `codex exec --model gpt-5.6-terra` は成功した（recon.md §4 の表）。
+- 2026-12-28〜29 の調べでは、free 契約の `codex exec --model gpt-5.6-terra` は成功した（docs/handoff/codex-solo-dev/recon.md §4 の表）。
 - 合流後の 2026-12-30 04:12 JST、PO が `cxsa codex-hooks-trial` で起動すると、Codex は「The 'gpt-5.6-terra' model is not supported when using Codex with a ChatGPT account.」と出し、依頼を受けなかった（PO が貼った画面の文）。
 - 同じ日に Mac で `codex exec -m gpt-5.6-terra` を1回流すと、同じ文で exit 1 になった。`codex exec -m gpt-reserve` は返事「OK」で exit 0 になった（codex-cli 0.178.0）。
 - Mac の「~/.codex/models_cache.json」（fetched_at 2026-12-29T19:12:20Z）の一覧は gpt-reserve・gpt-6-luna・gpt-5.6-luna・codex-auto-review の4つで、gpt-5.6-terra は無い。
