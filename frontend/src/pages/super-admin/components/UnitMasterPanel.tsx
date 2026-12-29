@@ -17,6 +17,7 @@ import { TextField } from "../../../components/TextField";
 import { Modal } from "../../../components/Modal";
 import { Drawer } from "../../../components/Drawer";
 import ConfirmModal from "../../../components/ConfirmModal";
+import { Callout } from "../../../components/Callout";
 import { STATUS_ICONS } from "../../../constants/icons";
 import { ICON } from "../../../constants/iconSizes";
 
@@ -36,6 +37,17 @@ interface UnitAlias {
   alias_text: string;
   lang: string;
   updated_at: string;
+}
+
+/** 全社共通の単位と同じ語になっている会社独自の単位（ADR-1099） */
+interface SharedWordConflictRow {
+  tenant_id: number;
+  tenant_name: string;
+  unit_id: number;
+  code: string;
+  canonical: string;
+  word: string;
+  shared_unit: string;
 }
 
 type UnitFormState = {
@@ -97,7 +109,18 @@ export function UnitMasterPanel() {
     }
   }
 
+  const [conflicts, setConflicts] = useState<SharedWordConflictRow[]>([]);
+
+  const loadConflicts = useCallback(async () => {
+    try {
+      setConflicts(await api.get<SharedWordConflictRow[]>("/super-admin/units/shared-word-conflicts"));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t("common.fetchError"));
+    }
+  }, [t]);
+
   const load = useCallback(async () => {
+    void loadConflicts();
     try {
       const params = new URLSearchParams({ page: String(page), per_page: String(PER_PAGE) });
       params.set("is_active", "true");
@@ -107,7 +130,7 @@ export function UnitMasterPanel() {
     } catch (e) {
       setError(e instanceof Error ? e.message : t("common.fetchError"));
     }
-  }, [page, search, t]);
+  }, [page, search, t, loadConflicts]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -188,6 +211,7 @@ export function UnitMasterPanel() {
         ...aliasForm,
       });
       setAliasForm({ alias_text: "", lang: "ja" });
+      void loadConflicts();
       setAliases(await api.get<UnitAlias[]>(`/super-admin/units/${aliasesFor.id}/aliases`));
     } catch (err) {
       setError(err instanceof Error ? err.message : t("common.saveError"));
@@ -198,6 +222,7 @@ export function UnitMasterPanel() {
     if (!aliasesFor) return;
     try {
       await api.delete(`/super-admin/units/aliases/${id}`);
+      void loadConflicts();
       setAliases(await api.get<UnitAlias[]>(`/super-admin/units/${aliasesFor.id}/aliases`));
     } catch (err) {
       setError(err instanceof Error ? err.message : t("common.deleteError"));
@@ -214,6 +239,13 @@ export function UnitMasterPanel() {
       header: t(`${f}.isActive`),
       renderCell: row => row.is_active ? <STATUS_ICONS.check size={ICON.sm} aria-hidden="true" /> : "-",
     },
+  ];
+
+  const conflictColumns: DataTableColumn<SharedWordConflictRow>[] = [
+    { key: "tenant_name", header: t("unitSharedWord.colTenant") },
+    { key: "code", header: t("unitSharedWord.colCode") },
+    { key: "canonical", header: t("unitSharedWord.colName") },
+    { key: "shared_unit", header: t("unitSharedWord.colShared") },
   ];
 
   return (
@@ -246,6 +278,18 @@ export function UnitMasterPanel() {
         }
       />
       {error && <p role="alert">{error}</p>}
+      {conflicts.length > 0 && (
+        <>
+          <Callout variant="warning" title={t("unitSharedWord.adminTitle")}>
+            {t("unitSharedWord.adminBody")}
+          </Callout>
+          <DataTable
+            columns={conflictColumns}
+            data={conflicts}
+            rowKey={row => String(row.unit_id)}
+          />
+        </>
+      )}
       <ContentToolbar
         left={
           <TextField

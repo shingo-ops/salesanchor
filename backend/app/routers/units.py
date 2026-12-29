@@ -12,6 +12,7 @@ import io
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
@@ -88,6 +89,59 @@ router = APIRouter()
 _COLS = "id, code, canonical, kubun, is_active, created_at, updated_at"
 _UPDATABLE = {"code", "canonical", "kubun", "is_active"}
 
+# 全社共通の単位と同じ語を断る（ADR-1099）。「同じ語」の決めは DB の関数だけが持つ。
+_SHARED_WORD_CODE = "unit_shared_word_conflict"
+_SHARED_WORD_CONSTRAINT = "unit_shared_word"
+
+
+async def _shared_word_conflict(db: AsyncSession, words: list[str | None]) -> dict | None:
+    """words のどれかが全社共通の単位と同じ語なら、409 に返す detail を作る。"""
+    result = await db.execute(
+        text("SELECT word, shared_unit FROM public.unit_shared_word_match(CAST(:words AS text[]))"),
+        {"words": words},
+    )
+    row = result.mappings().first()
+    if not row:
+        return None
+    return {"detail": _SHARED_WORD_CODE, "word": row["word"], "shared_unit": row["shared_unit"]}
+
+
+def _is_shared_word_violation(exc: Exception) -> bool:
+    """DB の trigger（trg_line_units_shared_word）の断りかを見分ける。"""
+    if not isinstance(exc, IntegrityError):
+        return False
+    cause = getattr(exc.orig, "__cause__", None)
+    constraint = getattr(cause, "constraint_name", None)
+    if constraint:
+        return constraint == _SHARED_WORD_CONSTRAINT
+    return _SHARED_WORD_CODE in str(exc.orig)
+
+
+async def _trigger_conflict_detail(
+    db: AsyncSession, exc: IntegrityError, words: list[str | None]
+) -> dict:
+    """trigger の断りから 409 の detail を作る。rollback の後に呼ぶ。"""
+    cause = getattr(exc.orig, "__cause__", None)
+    word = getattr(cause, "detail", None)
+    shared_unit = getattr(cause, "hint", None)
+    if word and shared_unit:
+        return {"detail": _SHARED_WORD_CODE, "word": word, "shared_unit": shared_unit}
+    conflict = await _shared_word_conflict(db, words)
+    return conflict or {"detail": _SHARED_WORD_CODE, "word": word, "shared_unit": shared_unit}
+
+
+async def _integrity_to_409(
+    db: AsyncSession, exc: IntegrityError, words: list[str | None], where: str
+) -> HTTPException:
+    """追加・変更の IntegrityError を 409 にする（同じ語の断り、それ以外はコードの重複など）。"""
+    await db.rollback()
+    log_hidden_error(where, exc)
+    if _is_shared_word_violation(exc):
+        detail: str | dict = await _trigger_conflict_detail(db, exc, words)
+    else:
+        detail = "conflict_constraint"
+    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
+
 
 @router.get(
     "/units",
@@ -132,14 +186,21 @@ async def create_unit(
     tenant_id: int = Depends(get_current_tenant),
     current_user: User = Depends(get_current_user),
 ):
-    result = await db.execute(
-        text(
-            f"INSERT INTO public.units (code, canonical, kubun, is_active, tenant_id) "
-            f"VALUES (:code, :canonical, :kubun, :is_active, :tenant_id) "
-            f"RETURNING {_COLS}"
-        ),
-        {**data.model_dump(), "tenant_id": tenant_id},
-    )
+    words = [data.code, data.canonical]
+    conflict = await _shared_word_conflict(db, words)
+    if conflict:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=conflict)
+    try:
+        result = await db.execute(
+            text(
+                f"INSERT INTO public.units (code, canonical, kubun, is_active, tenant_id) "
+                f"VALUES (:code, :canonical, :kubun, :is_active, :tenant_id) "
+                f"RETURNING {_COLS}"
+            ),
+            {**data.model_dump(), "tenant_id": tenant_id},
+        )
+    except IntegrityError as exc:
+        raise await _integrity_to_409(db, exc, words, "units.create_unit") from exc
     row = result.mappings().first()
     await db.commit()
     await reset_tenant_context(db, tenant_id)  # ADR-072
@@ -163,15 +224,40 @@ async def update_unit(
     if not update_data:
         raise HTTPException(status_code=400, detail="no_fields_to_update")
     set_clauses = ", ".join(f"{k} = :{k}" for k in update_data)
+    # 画面は4項目を毎回送るので、「送られたか」ではなく今の行と比べる（trigger と同じ条件）
+    current = (
+        await db.execute(
+            text(
+                "SELECT code, canonical, is_active FROM public.units "
+                "WHERE id = :id AND tenant_id = :tenant_id"
+            ),
+            {"id": unit_id, "tenant_id": tenant_id},
+        )
+    ).mappings().first()
+    if not current:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:unit")
+    after = {
+        k: current[k] if update_data.get(k) is None else update_data[k]
+        for k in ("code", "canonical", "is_active")
+    }
+    words = [after["code"], after["canonical"]]
+    renamed = after["code"] != current["code"] or after["canonical"] != current["canonical"]
+    if after["is_active"] and (renamed or not current["is_active"]):
+        conflict = await _shared_word_conflict(db, words)
+        if conflict:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=conflict)
     update_data["id"] = unit_id
     update_data["tenant_id"] = tenant_id
-    result = await db.execute(
-        text(
-            f"UPDATE public.units SET {set_clauses}, updated_at = NOW() "
-            f"WHERE id = :id AND tenant_id = :tenant_id RETURNING {_COLS}"
-        ),
-        update_data,
-    )
+    try:
+        result = await db.execute(
+            text(
+                f"UPDATE public.units SET {set_clauses}, updated_at = NOW() "
+                f"WHERE id = :id AND tenant_id = :tenant_id RETURNING {_COLS}"
+            ),
+            update_data,
+        )
+    except IntegrityError as exc:
+        raise await _integrity_to_409(db, exc, words, "units.update_unit") from exc
     row = result.mappings().first()
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:unit")
@@ -246,6 +332,49 @@ async def export_units_csv(
     )
 
 
+async def _plan_unit_import(
+    db: AsyncSession, tenant_id: int, rows: list[dict]
+) -> tuple[list[tuple[dict, bool]], list[dict], int]:
+    """CSV の下見と確定で同じ規則を使う。
+
+    返り値: （取り込む行と「同じ code の会社の行があるか」の組、同じ語の重なり、飛ばした共通の行数）
+    """
+    shared = await db.execute(text("SELECT code FROM public.units WHERE tenant_id IS NULL"))
+    shared_codes = {r[0] for r in shared.fetchall()}
+
+    targets: list[tuple[dict, bool]] = []
+    conflicts: list[dict] = []
+    skipped_shared = 0
+    for row in rows:
+        # 書き出した CSV に入っている全社共通の行は、照らさず・書かずに飛ばす
+        if row["code"] in shared_codes:
+            skipped_shared += 1
+            continue
+        current = (
+            await db.execute(
+                text(
+                    "SELECT canonical, is_active FROM public.units "
+                    "WHERE code = :code AND tenant_id = :tenant_id"
+                ),
+                {"code": row["code"], "tenant_id": tenant_id},
+            )
+        ).mappings().first()
+        targets.append((row, current is not None))
+        # 追加は有効な行だけ、更新は変更（PATCH）と同じ条件のときだけ照らす
+        check = row["is_active"] and (
+            current is None
+            or row["canonical"] != current["canonical"]
+            or not current["is_active"]
+        )
+        if check:
+            conflict = await _shared_word_conflict(db, [row["code"], row["canonical"]])
+            if conflict:
+                conflicts.append(
+                    {"line": row["_line"], "word": conflict["word"], "shared_unit": conflict["shared_unit"]}
+                )
+    return targets, conflicts, skipped_shared
+
+
 @router.post(
     "/units/import/preview",
     dependencies=[Depends(require_permission("suppliers.view"))],
@@ -261,25 +390,18 @@ async def import_units_preview(
     rows, errors = _parse_units(raw)
     digest = _compute_digest(raw)
 
-    inserts = 0
-    updates = 0
-    for row in rows:
-        res = await db.execute(
-            text("SELECT 1 FROM public.units WHERE code = :code AND tenant_id = :tenant_id"),
-            {"code": row["code"], "tenant_id": tenant_id},
-        )
-        if res.fetchone():
-            updates += 1
-        else:
-            inserts += 1
+    targets, conflicts, skipped_shared = await _plan_unit_import(db, tenant_id, rows)
+    updates = sum(1 for _, exists in targets if exists)
 
-    preview_rows = [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows]
+    preview_rows = [{k: v for k, v in r.items() if not k.startswith("_")} for r, _ in targets]
     return {
         "digest": digest,
-        "total": len(rows),
-        "inserts": inserts,
+        "total": len(targets),
+        "inserts": len(targets) - updates,
         "updates": updates,
         "errors": errors,
+        "conflicts": conflicts,
+        "skipped_shared": skipped_shared,
         "preview_rows": preview_rows,
     }
 
@@ -303,11 +425,19 @@ async def import_units_commit(
 
     rows, errors = _parse_units(raw)
     if errors:
-        return {"inserted": 0, "updated": 0, "errors": errors}
+        return {"inserted": 0, "updated": 0, "skipped_shared": 0, "errors": errors}
 
     inserted = updated = 0
+    writing: dict | None = None
     try:
-        for row in rows:
+        targets, conflicts, skipped_shared = await _plan_unit_import(db, tenant_id, rows)
+        if conflicts:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"detail": _SHARED_WORD_CODE, **conflicts[0]},
+            )
+        for row, _ in targets:
+            writing = row
             data = {k: v for k, v in row.items() if not k.startswith("_")}
             exists_result = await db.execute(
                 text("SELECT id FROM public.units WHERE code = :code AND tenant_id = :tenant_id"),
@@ -335,9 +465,17 @@ async def import_units_commit(
                 inserted += 1
         await db.commit()
         await reset_tenant_context(db, tenant_id)  # ADR-072
+    except HTTPException:
+        raise
     except Exception as exc:
         await db.rollback()
         log_hidden_error("units.import_units_commit", exc)
+        if writing is not None and _is_shared_word_violation(exc):
+            detail = await _trigger_conflict_detail(db, exc, [writing["code"], writing["canonical"]])
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={**detail, "line": writing["_line"]},
+            ) from exc
         raise HTTPException(status_code=500, detail="UNIT_IMPORT_COMMIT_ERROR") from exc
 
-    return {"inserted": inserted, "updated": updated, "errors": []}
+    return {"inserted": inserted, "updated": updated, "skipped_shared": skipped_shared, "errors": []}
