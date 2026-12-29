@@ -434,6 +434,23 @@ test('ADR-1003: 例外対象で委譲の名義を使うとfailする', () => {
   assert.ok(errors.some(e => e.includes('例外対象') && e.includes('PO本人')));
 });
 
+function codexDelegatedGORecordSection(prNumber) {
+  return `### GO記録\n- GO発行者: POの委任に基づくCodex設計担当発行\n- 日時: 2026-12-29 10:00 JST\n- GO原文: GO #${prNumber}\n- バックアップ確認: あり\n`;
+}
+
+test('ADR-1003: Codex設計担当の委譲名義（例外対象でない）はエラーなしで通る', () => {
+  const r = parseGORecord(codexDelegatedGORecordSection(2099));
+  const errors = validateGORecord(r, '2099', { requiresPoOnly: false });
+  assert.deepStrictEqual(errors, []);
+});
+
+test('ADR-1003: 例外対象でCodex設計担当の委譲名義を使うとfailする', () => {
+  const r = parseGORecord(codexDelegatedGORecordSection(2099));
+  const errors = validateGORecord(r, '2099', { requiresPoOnly: true });
+  assert.ok(errors.length > 0);
+  assert.ok(errors.some(e => e.includes('例外対象') && e.includes('PO本人')));
+});
+
 test('ADR-1003: PO名義は例外対象でも従来どおり通る', () => {
   const r = parseGORecord(validGORecordSection(2099)); // Shingo（shingo-ops）名義
   const errors = validateGORecord(r, '2099', { requiresPoOnly: true });
