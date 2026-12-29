@@ -7018,6 +7018,7 @@
     "itemPriceRequired": "単価が入っていない商品があります。単価を入れてください。",
     "quoteAlreadyInvoiced": "この見積の請求書はもうあります。作り直す時は、先に請求書を取り消してください。",
     "archiveNotSupported": "この記録は保管と復元の対象外です。",
+    "archiveParentMissing": "この記録につながる会社や連絡先などが見つからないため、復元できません。先に登録を確認してください。",
     "ownInventoryInUse": "見積か請求書の記録があるため消せません。無効にしてください。",
     "supplierNamesHidden": "仕入元名を表示しない設定のため、名前では探せません。",
     "orderStatusChanged": "ほかの人が先に状態を変えました。画面を開き直してください。",

@@ -65,6 +65,7 @@ export const API_ERROR_REASON_KEYS: Readonly<Record<string, string>> = {
   item_price_required: "apiError.itemPriceRequired",
   quote_already_invoiced: "apiError.quoteAlreadyInvoiced",
   archive_not_supported: "apiError.archiveNotSupported",
+  archive_parent_missing: "apiError.archiveParentMissing",
   own_inventory_in_use: "apiError.ownInventoryInUse",
   supplier_names_hidden: "apiError.supplierNamesHidden",
   order_status_changed: "apiError.orderStatusChanged",

@@ -8,10 +8,8 @@ from __future__ import annotations
 import asyncio
 import os
 import uuid
-from contextlib import suppress
 
 import pytest
-from pydantic import ValidationError
 
 from tests.test_item_candidates_pg import (
     OTHER,
@@ -355,10 +353,7 @@ def test_p_archive_and_restore(world):
     for table, record in (("orders", 1), ("invoices", invoice["id"]), ("quotes", with_sources["id"])):
         answer = call(world, "POST", "/archives", status=409, json={"source_table": table, "source_id": record})
         assert answer["detail"] == "archive_not_supported", table
-    # main の今の挙動: 本物の PostgreSQL では、保管は commit した後に応答の型（archived_at が str）で失敗する。
-    # この便の外なので直さず、保管の中身で「控えの無い見積は今までどおり」を確かめる
-    with suppress(ValidationError):
-        call(world, "POST", "/archives", status=201, json={"source_table": "quotes", "source_id": plain["id"]})
+    call(world, "POST", "/archives", status=201, json={"source_table": "quotes", "source_id": plain["id"]})
     assert _sql(world, f"SELECT source_table, source_id FROM {S}.archives") == [("quotes", plain["id"])]
     assert _scalar(world, f"SELECT COUNT(*) FROM {S}.quotes WHERE id = %s", (plain["id"],)) == 0
     old = _scalar(world, f"INSERT INTO {S}.archives (tenant_id, source_table, source_id, archived_data) "

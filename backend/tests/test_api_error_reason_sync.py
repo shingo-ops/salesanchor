@@ -96,6 +96,7 @@ def test_table_rows_are_read():
         "item_price_required",
         "quote_already_invoiced",
         "archive_not_supported",
+        "archive_parent_missing",
         "own_inventory_in_use",
         "supplier_names_hidden",
         "order_status_changed",

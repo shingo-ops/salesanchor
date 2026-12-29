@@ -1997,6 +1997,7 @@
       "ArchiveResponse": {
         "properties": {
           "archived_at": {
+            "format": "date-time",
             "title": "Archived At",
             "type": "string"
           },
@@ -2018,6 +2019,7 @@
           "restored_at": {
             "anyOf": [
               {
+                "format": "date-time",
                 "type": "string"
               },
               {

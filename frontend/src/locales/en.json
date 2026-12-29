@@ -7018,6 +7018,7 @@
     "itemPriceRequired": "Some items have no unit price. Please enter the unit price.",
     "quoteAlreadyInvoiced": "An invoice for this quote already exists. To recreate it, void that invoice first.",
     "archiveNotSupported": "This record cannot be archived or restored.",
+    "archiveParentMissing": "This record can't be restored because its company, contact, or lead no longer exists. Please check those records first.",
     "ownInventoryInUse": "This item is referenced by a quote or invoice and cannot be deleted. Deactivate it instead.",
     "supplierNamesHidden": "Supplier names are hidden by your settings, so you cannot search by name.",
     "orderStatusChanged": "Someone else changed the status first. Please reopen the screen.",
