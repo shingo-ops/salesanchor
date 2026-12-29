@@ -411,3 +411,22 @@ CI では desktop/tablet/mobile の3幅すべてで赤のまま残す。設計�
 実装担当の立場としては (i) が最も安価で、design.md の主張（署名が安定していて
 キャッシュが効く「はず」）を直接裏付ける代理指標になるため望ましいと考えるが、
 KGI の文言そのものを変える話でもあるため、設計判断を仰ぐ。
+
+## §8 設計判断確定（2026-12-29・Opus）: 案(i)を採用し反映した
+
+Opus が §7 の一次情報（`playwright-core/types/types.d.ts:4063`・`:9351`）を自ら確認し、
+**案(i)を採用**。design.md §0 KGI 判定3・受け入れ基準の表・§7/§8 に判断9として反映した
+（詳細: `docs/handoff/inbox-attachment-delivery/design.md` §8 判断9）。
+
+- `inbox-attachment-delivery-api-count.spec.ts` の判定3を、「署名付き住所が1回目と
+  2回目で1バイトも変わらないこと」（`<img>.src` を2回取得して `toEqual` で突き合わせ）
+  の検証に組み替えた。`Cache-Control` ヘッダの中身は
+  `backend/tests/test_attachment_serve_signed.py::test_signed_success_returns_file`
+  が既に担保しているため画面側では重複させない
+- 「実際に2回目の通信が0件になる」ことは画面検査からは完全に外し、PO の実機確認
+  （design.md 受け入れ基準の表）に委ねると明記した
+- 案(ii)（本物のローカル HTTP サーバーを別途立てる）は不採用。理由は design.md §8
+  判断9に1行で記録済み（工事が重く、§0 の他の判定は現状の検査で担保できるため）
+- 一般則として、「`page.route()`／`context.route()` で mock した URL のブラウザ
+  HTTP キャッシュは Playwright が丸ごと無効化する」ことを design.md §8 判断9の末尾に
+  **本件固有の話にせず**記録した（次に同じ罠を踏まないため）

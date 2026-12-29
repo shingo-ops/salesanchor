@@ -247,7 +247,21 @@ test.describe("visual-language: inbox attachment delivery — API 回数（desig
     expect(jsonApiCalls.length).toBeGreaterThanOrEqual(3);
   });
 
-  test("判定3: 同じスレッドを開き直すと添付の配信口は0件（ブラウザのキャッシュ）", async ({ page }, testInfo: TestInfo) => {
+  // 判定3（design.md §8 判断9・2026-12-29 Opus 確定で組み替え済み）:
+  // 当初は「2回目は添付の配信口への通信が0件（ブラウザのキャッシュ）」を数えて
+  // いたが、Playwright 自身の仕様（frontend/node_modules/playwright-core/types/
+  // types.d.ts:4063・:9351「Enabling routing disables http cache.」）により、
+  // page.route() で mock した URL はブラウザの HTTP キャッシュが常に無効化される。
+  // 実測でも2回目に route ハンドラが本当に再度呼ばれ（3→6）、「通信が0件」は
+  // この検査手法では原理的に測れないと判明した。
+  //
+  // 測れるのは「キャッシュが効くための前提」＝署名付き住所が1回目と2回目で
+  // 1バイトも変わらないこと（design.md §2-1 の期限の丸めが効いている証拠）。
+  // `Cache-Control: private, max-age=3600`（`public` なし）は
+  // backend/tests/test_attachment_serve_signed.py::test_signed_success_returns_file
+  // が既に担保しているので、ここでは重複させない。
+  // 「実際に通信が0件になる」こと自体は PO の実機確認に委ねる（design.md §0 判定3）。
+  test("判定3: 同じスレッドを開き直しても署名付き住所が1バイトも変わらない（キャッシュが効くための前提）", async ({ page }, testInfo: TestInfo) => {
     await installAuthBypass(page);
     const counter = { calls: 0 };
     await mockApi(page, { ...baseMocksFor(3), ...attachmentMocks(3, counter) });
@@ -255,8 +269,9 @@ test.describe("visual-language: inbox attachment delivery — API 回数（desig
 
     // 1回目: 写真3枚を読み込む
     await selectTaro(page, 3);
-    await page.waitForTimeout(1000);
-    const callsAfterFirstOpen = counter.calls;
+    const firstOpenSrcs = await page.locator("img.msg-attachment-img").evaluateAll(
+      (imgs) => imgs.map((img) => (img as HTMLImageElement).src),
+    );
 
     // よそ見（Hanako へ切り替え）→ 戻ってくる
     // モバイルは1画面1ページ（スレッドを開くと一覧が裏に隠れる）なので、
@@ -267,25 +282,28 @@ test.describe("visual-language: inbox attachment delivery — API 回数（desig
     await expect(page.locator(".inbox-textarea")).toBeVisible({ timeout: 10_000 });
     await page.waitForTimeout(300);
 
-    const tracker = trackApiRequests(page);
+    // 2回目: 同じスレッドを開き直す
     await selectTaro(page, 3);
-    await page.waitForTimeout(1500);
-    tracker.stop();
+    const secondOpenSrcs = await page.locator("img.msg-attachment-img").evaluateAll(
+      (imgs) => imgs.map((img) => (img as HTMLImageElement).src),
+    );
 
-    const secondOpenAttachmentCalls = tracker.paths.filter((p) => !isJsonApiCall(p.split(" ")[1] ?? p));
-
-    await testInfo.attach("attachment-calls-first-open", { body: String(callsAfterFirstOpen), contentType: "text/plain" });
-    await testInfo.attach("attachment-calls-second-open-raw-log", {
-      body: JSON.stringify(secondOpenAttachmentCalls, null, 2),
+    await testInfo.attach("first-open-img-srcs", {
+      body: JSON.stringify(firstOpenSrcs, null, 2),
       contentType: "application/json",
     });
-    await testInfo.attach("route-handler-calls-total", { body: String(counter.calls), contentType: "text/plain" });
+    await testInfo.attach("second-open-img-srcs", {
+      body: JSON.stringify(secondOpenSrcs, null, 2),
+      contentType: "application/json",
+    });
+    // 参考情報（アサーションの対象ではない）: Playwright の cache-disable 仕様により
+    // 2回目も必ずネットワークへ出る。0件にならないことは不具合ではない（上のコメント参照）。
+    await testInfo.attach("route-handler-calls-total-reference-only", {
+      body: String(counter.calls),
+      contentType: "text/plain",
+    });
 
-    expect(callsAfterFirstOpen).toBe(3);
-    // 判定3: 署名付きの住所は1回目と2回目で同一（design.md §2-1 の期限の丸め）。
-    // Cache-Control: private, max-age=3600 により、ブラウザは2回目を
-    // ネットワークに出さない（= mock のルートハンドラも呼ばれない）。
-    expect(counter.calls).toBe(3); // 1回目から増えていない = 2回目は0件
-    expect(secondOpenAttachmentCalls.length).toBe(0);
+    expect(firstOpenSrcs).toHaveLength(3);
+    expect(secondOpenSrcs).toEqual(firstOpenSrcs);
   });
 });
