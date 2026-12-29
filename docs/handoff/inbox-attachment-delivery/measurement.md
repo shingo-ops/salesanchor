@@ -199,3 +199,45 @@ CI（画面検査「画面検査（内部）」・backend `pytest (SQLite + Post
 `gh run view`/`gh api` 等で取得し、本書と PR 本文の表を実測値で埋める。
 
 **推測で数字を作ることはしていない。** コードの実装（独立審査の指摘反映を含む）は完了している。
+
+## §6 追補（2026-12-29・Opus）測れないという前提が誤りだった
+
+**「この端末に python3.12 が無い」は誤りだった。** 現物を確かめたところ、
+`/root/.local/bin/python3.12` -> `/root/.local/share/uv/python/cpython-3.12-linux-aarch64-gnu/bin/python3.12`
+が在り、`--version` は **Python 3.12.14**。入っていなかったのは**依存部品だけ**で、
+3.12 の仮想環境を作って `requirements.txt` と `requirements-dev.txt` を入れたら**両方とも通った**
+（`pydantic-core` のビルド失敗は python3.14 を使っていたことが原因で、3.12 では既製の車輪が使える）。
+
+### 6-1 B3（API 契約）— **手元で解決した**
+
+```
+$ cd backend && ENVIRONMENT=test <venv3.12>/bin/python -m tools.export_openapi ../frontend/api-contract/openapi.json
+app/main.py:30: StarletteDeprecationWarning: 'HTTP_422_UNPROCESSABLE_ENTITY' is deprecated.
+EXIT=0
+
+$ grep -c "attachments/signed" frontend/api-contract/openapi.json
+1
+$ git diff --stat -- frontend/api-contract/
+ frontend/api-contract/openapi.json | 79 +++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 78 insertions(+), 1 deletion(-)
+```
+
+差分は**新ルート 1 本の定義だけ**で、無関係な変更は混ざっていないことを
+`git diff` の全行を読んで確認した（版違いによる揺れ無し＝`requirements.txt` と同じ版で生成したため）。
+
+### 6-2 backend の試験 — **手元で緑**
+
+```
+$ <venv3.12>/bin/python -m pytest tests/test_inbox_attachment_url.py tests/test_attachment_serve_signed.py -q
+24 passed, 1 warning in 71.84s (0:01:11)
+FAIL Required test coverage of 60% not reached. Total coverage: 29.23%
+```
+
+**24件すべて緑**。`coverage 60%` の行は**2ファイルだけを指定して流したため**であり、
+この便の失敗ではない（全体を流せば全体の被覆率で判定される）。
+これで独立審査の **B4（二重 prefix で1本も走っていなかった）が実際に解消したことを実測で確認**した。
+
+### 6-3 まだ測れていないもの
+
+- **Playwright（API 回数の実測）**: ブラウザがこの端末で動かない制約は未解消。CI が一次情報。
+- **PostgreSQL の RLS 側の pytest**: Docker が無いため未実行。CI が一次情報。
