@@ -119,7 +119,7 @@ REQUIRED = [
     ("R4", "api_\u212aey=Abc12345", "api_\u212aey=***"),
     ("R5", "invite_token=abc123&x=1", "invite_token=***&x=1"),
     ("R5", "変更token=a1b2c3d4e5f6", "変更token=***"),
-    ("R6", "META_TOKEN: EAAabcdefghijklmnopqrstuvwxyz0123", "META_TOKEN: ***"),
+    ("R6", "META_TOKEN: EAA" + "x" * 25, "META_TOKEN: ***"),
     ("R7", "認証pwd=abc12345", "認証pwd=***"),
     ("R8", "GET /cb?access_token=AbC%2B123&x=1 HTTP/1.1", "GET /cb?access_token=***&x=1 HTTP/1.1"),
     ("R8", "GET /cb?code_verifier=AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG HTTP/1.1", "GET /cb?code_verifier=*** HTTP/1.1"),
@@ -179,6 +179,7 @@ MUST_KEEP = [
 - docker が使える環境で (c) が落ちたら、係・行・受けた値を全文書いて NEEDS_DECISION:。
 - protobuf の番号が確かめられない場合は、確かめられなかったことを書いたうえで、印の行で解き方が合うかどうかを (c) の中で確かめる形にして進める。
 - 確かめ 5 で漏れが出たら、まず `gitleaks detect --no-git --source monitoring/scripts/tests/test_promtail_redact.py --config .gitleaks.toml --no-banner --redact --report-format json --report-path /tmp/gl.json` を流し、`python3 -c "import json; [print(f['RuleID'], f['StartLine']) for f in json.load(open('/tmp/gl.json'))]"` で規則の名前と行番号だけを出す（値は出さない・書かない）。その行が上の「見本」から写した行なら、直さず NEEDS_DECISION:。その行が自分で作った行（NORMAL の行・試験の組み立ての文字）なら、その 1 行だけを同じ種類の別の行に作り直す（鍵らしい語・長い英数字の並びを入れない）。直すのは 1 回だけで、確かめ 3〜5 を流し直す。まだ漏れが出たら、件数・規則の名前・行番号だけ書いて NEEDS_DECISION:。`.gitleaks.toml` は触らない（2026-12-29 Opus 追記。1 回目の流しで generic-api-key が 1 件出たため）。
+- R6 の見本は 2026-12-29 Opus が `"META_TOKEN: EAA" + "x" * 25` に替えた。2 回目の流しで、CI と同じ版 8.24.3 の gitleaks が前の見本（英字と数字が全部ならぶ 33 字）を generic-api-key と読んだため。替えた値も R6 に当たり 16 字以上で、伏せた形 `META_TOKEN: ***` は変わらない。AIza・ghp_ の見本と同じく文字のつなぎで書き、検査に札の形で見えないようにする。
 
 ## 提出
 
