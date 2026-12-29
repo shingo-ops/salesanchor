@@ -44,7 +44,7 @@
 ### 期限切れの写真は +1 回（しかも厳しい方の枠）
 `frontend/src/pages/inbox/InboxMessageThread.tsx:331-337`。画像の読み込みに失敗すると
 `fetch("/api/v1/leads/.../attachment-url", { credentials: "include" })` を投げる。
-これは `api.ts` を通らず **`Authorization` ヘッダーが付かない**＝レート制限は未認証扱いになり、
+これは `frontend/src/lib/api.ts` を通らず **`Authorization` ヘッダーが付かない**＝レート制限は未認証扱いになり、
 **IP 単位 60 回/分**の枠を食う（`backend/app/middleware/rate_limit.py:95-98`）。
 スクショのスレッドは「メッセージウィンドウが期限切れ（7日）」の古いもので、この条件に当たりやすい。
 
