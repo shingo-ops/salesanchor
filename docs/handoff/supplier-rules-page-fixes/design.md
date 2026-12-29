@@ -45,7 +45,7 @@
 
 ## 部品の検査の例外 1 件（2026-12-29 追記）
 
-- 起きたこと: 1回目の実装は、送る前の検査 `scripts/check-ui-governance.js` で止まった。画面の試験の `i18n.t("common.errorLoading")` が「読み込み中の文字だけの表示」に数えられた（0→1）。この種別は `.test.tsx` も数える。
+- 起きたこと: 1回目の実装は、送る前の検査 `scripts/check-ui-governance.js` で止まった。画面の試験の `i18n.t("common.errorLoading")` が「読み込み中の文字だけの表示」に数えられた（0→1）。この種別は試験のファイルも数える。
 - 判断: 決まりにある例外（ADR-144・`docs/CC_UI_GOVERNANCE.md`）を使い、試験の該当行の直前に `ui-allow` を1つだけ付ける。理由は、失敗の文を確かめる試験で、画面の表示ではないこと。番号は、この検査を入れた PR 4636。前例の番号も関連する PR を指している。
 - 選ばなかった案: 検査から試験ファイルを外す。決まりの変更なので、この便に混ぜない。文字を直に書いて数えられなくする。検査を避ける書き換えになる。
 - 新しい例外は、検査の出力に別枠で出る。PR 本文に書き、審査役が見て、PO への完了報告でも伝える。
@@ -66,11 +66,11 @@
 ## 外部・過去事例の参照と我々への応用
 
 - 外部: TanStack Query v5 の公式資料（`invalidateQueries`、2026-12-29 確認）。取り直しは途中の要求を取り消して始める。K5 をこの仕組みに任せ、自前の番号管理を作らない。
-- 過去: `docs/handoff/line-like-speed/design.md` の移し替え。`ArchivesPage.tsx` と同じ形にする。
+- 過去: `docs/handoff/line-like-speed/design.md` の移し替え。`frontend/src/pages/archives/ArchivesPage.tsx` と同じ形にする。
 
 ## 維持の仕組み
 
-- 守り手: `SupplierExtractionRulesPage.test.tsx`（K1〜K6）、`frontend/scripts/check-loading-clear.js`（自前の読み込みに戻ると赤）。PR ごとに動く。
+- 守り手: `frontend/src/pages/super-admin/SupplierExtractionRulesPage.test.tsx`（K1〜K6）、`frontend/scripts/check-loading-clear.js`（自前の読み込みに戻ると赤）。PR ごとに動く。
 - 担当は、この画面を直す人。
 
 ## 設計審査
