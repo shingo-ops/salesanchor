@@ -46,19 +46,27 @@
 |---|---|
 | :276 | 宣言 `const [leadFailedId, setLeadFailedId] = useState<number \| null>(null);` |
 | :392 | 読み手 `const leadDetail = selectedLeadId === null \|\| leadFailedId === selectedLeadId ? null : leadDetailQuery.data ?? null;`（`:390` の本文側と同型） |
-| :496 | `loadLeadDetail` 成功時に `setLeadFailedId(null)` |
-| :498-501 | `loadLeadDetail` の catch。**エラーの種類を一切見ていない**裸の `catch {` → `:500` `setLeadFailedId(leadId)` ＋ `:501` `setCardForm({})`（入力欄も消える） |
-| :582 | `handleCardFieldBlur` の保存成功時に `setLeadFailedId(null)` |
-| :569 | `handleCardFieldBlur` の `if (!leadDetail) return;`（カルテが倒れていると保存できない） |
+| :490 | `loadLeadDetail` 成功時に `setLeadFailedId(null)` |
+| :492-495 | `loadLeadDetail` の catch。**エラーの種類を一切見ていない**裸の `catch {` → `:494` `setLeadFailedId(leadId)` ＋ `:495` `setCardForm({})`（入力欄も消える） |
+| :576 | `handleCardFieldBlur` の保存成功時に `setLeadFailedId(null)` |
+| :563 | `handleCardFieldBlur` の `if (!leadDetail) return;`（カルテが倒れていると保存できない） |
+
+（上の行番号はすべて起点 `f43fd0243` 基準。**訂正**: この表は一度、1本目のコミット `baad6fd23`
+以後の行番号（起点＋6のずれ）と起点の行番号が1つの表に混在した状態で書いていた
+――`:276`・`:392` だけ起点と一致し、残り5行はずれていた。`git show f43fd0243:frontend/src/pages/inbox/useInboxState.ts`
+で照合し直し、起点の行番号に揃えた。）
 
 表示側 `frontend/src/pages/inbox/InboxKartePanel.tsx:333-336` は `leadDetail` が null のとき
 `LoadingBlock`（ぐるぐる回る印）だけを出す。**誤りの文言は存在しない**
 （`right-panel-empty` は `:143` と `:334` の2か所のみで、どちらも空表示か読み込み中の印であって
 理由の文言ではない）。
 
-**自力で直らない**: 30秒の自動更新（`:634-637`）が呼ぶのは `loadConversations` と `loadMessages`
+**自力で直らない**: 30秒の自動更新（`:628-631`）が呼ぶのは `loadConversations` と `loadMessages`
 **だけ**。`loadLeadDetail` はここからは呼ばれない（本文側は自動更新で復帰するが、カルテ側は
-復帰しない＝本文より症状が悪い）。
+復帰しない＝本文より症状が悪い）。**しかも同じ行をもう一度クリックしても直らない**
+（`selectLead` が同じ `leadId` で `setSelectedLeadId` を呼んでも値が変わらないため、
+`selectedLeadId` に依存する効果が再実行されない）。**別のスレッドへ移って戻るまで直らない**
+（design.md §7「正直な限界」に詳細）。
 
 ## §2 「一時的な不調は3回まで見逃す」仕組みと、その穴
 
@@ -85,7 +93,7 @@
 成功すれば `:435` の `setMsgError("")` と `:439` の `setMsgFailedId(prev => prev === leadId ? null : prev)` で元に戻る。
 `loadMessages` は例外を投げ直さないので間隔は延びない（確認済み）。
 
-サーバー側の窓は `backend/app/middleware/rate_limit.py:64` の
+サーバー側の窓は `backend/app/middleware/rate_limit.py:68` の
 `minute_bucket = int(time.time()) // window_sec`（`window_sec=60`）＝**固定バケット**で、
 経過時間に関わらず一定間隔で巻き戻るスライディングウィンドウではない。上限に当たった瞬間が
 バケットの始まったばかりのタイミングだと、バケットが切り替わる（＝送信数が0に戻る）までに

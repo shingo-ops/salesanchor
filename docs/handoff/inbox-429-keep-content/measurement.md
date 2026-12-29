@@ -460,8 +460,9 @@ undefined
    Duration  66.37s (transform 78.07s, setup 12.24s, import 204.31s, tests 7.91s, environment 181.15s)
 ```
 
-24 ファイル全部緑・174 件全部緑（169本の既存＋本便の守り手 `useInboxState.rateLimit429.test.tsx` の8本。
-内訳: design.md §4 の #1〜#5 ＋ §7 判断4 の #6・#7・#8）。
+24 ファイル全部緑・174 件全部緑（166本の既存＋本便の守り手 `useInboxState.rateLimit429.test.tsx` の8本。
+166＋8＝174。内訳: design.md §4 の #1〜#5 ＋ §7 判断4 の #6・#7・#8。
+**訂正**: 以前「169本の既存」と書いたのは書き写し間違い＝正しくは166本）。
 
 #### `npx tsc --noEmit`
 

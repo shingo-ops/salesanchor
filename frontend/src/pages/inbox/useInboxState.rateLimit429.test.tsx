@@ -200,7 +200,7 @@ describe("useInboxState - 429 keeps message body (design.md §4)", () => {
   });
 
   // #6・#7: design.md §7（独立審査の指摘を受けた追補）。
-  // loadLeadDetail は SSE・30秒ポーリングのどちらからも呼ばれない（recon §7 で確認済み）ので、
+  // loadLeadDetail は SSE・30秒ポーリングのどちらからも呼ばれない（recon §1 で確認済み）ので、
   // 本文側（#1〜#5）のように sseOnUpdate で2回目の取得を起こせない。代わりに handleRestore が
   // 同じ lead を選んだまま loadLeadDetail を呼び直す経路を使い、その呼び出しだけ429にする。
   it("#6 keeps leadDetail when an already-loaded card hits 429", async () => {
