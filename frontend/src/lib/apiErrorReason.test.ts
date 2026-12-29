@@ -135,6 +135,27 @@ describe("not_found:<target> (ADR-1071 bin3)", () => {
   });
 });
 
+// invoice-order-link 便2-UI (m): 辞書の返事（在庫不足）
+describe("dict detail with a code", () => {
+  const short = { code: "order_stock_short", product_name: "Box A", required: 5, available: 2 };
+
+  it("puts the product name and numbers in the stock shortage sentence", async () => {
+    await i18n.changeLanguage("en");
+    expect(apiErrorReasonMessage(short)).toBe(
+      "Not enough own stock for Box A. Needed 5, remaining 2. Reduce the quantity or choose another supplier.",
+    );
+    expect(apiErrorReasonMessage({ code: "order_stock_short", product_name: "Box A" })).toBe(
+      lookup(en as Dict, "apiError.orderStockShort"),
+    );
+  });
+
+  it("leaves a dict without a code, or with an unknown code, to the caller", () => {
+    expect(apiErrorReasonMessage({ detail: "x" })).toBeNull();
+    expect(apiErrorReasonMessage({ code: "zzz", detail: "x" })).toBeNull();
+    expect(apiErrorReasonMessage({ code: 1 })).toBeNull();
+  });
+});
+
 describe("backend sync (bin3)", () => {
   const used = new Set(Array.from(sources.matchAll(/"not_found:([a-z0-9_]+)"/g), (m) => m[1]));
 

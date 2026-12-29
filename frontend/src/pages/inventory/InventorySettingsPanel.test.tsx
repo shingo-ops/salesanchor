@@ -45,6 +45,21 @@ describe('supplier name display settings', () => {
     expect(screen.getByText(labels.help)).toBeTruthy();
   });
 
+  // invoice-order-link 便2-UI (k): 取り置きのタイミング
+  it('offers four reservation timings and sends only reservation_timing', async () => {
+    mock.get.mockImplementation(async (url: string) => {
+      if (url === '/me/permissions') return { permissions };
+      return { ...settings, reservation_timing: 'on_issue' };
+    });
+    mock.put.mockImplementation(async (_url: string, body: object) => ({ ...settings, reservation_timing: 'on_issue', ...body }));
+    view();
+    const select = (await screen.findByTestId('reservation-timing')) as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(['on_issue', 'on_payment', 'on_purchase', 'none']);
+    fireEvent.change(select, { target: { value: 'on_purchase' } });
+    await waitFor(() => expect(mock.put).toHaveBeenCalledExactlyOnceWith('/inventory/item-source-settings', { reservation_timing: 'on_purchase' }));
+    await waitFor(() => expect(select.value).toBe('on_purchase'));
+  });
+
   it('is not shown and not read without the management permission', async () => {
     permissions = [];
     view();

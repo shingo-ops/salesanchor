@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "../../components/Button";
 import { Card } from "../../components/Card";
 import type { MultiSelectOption } from "../../components/MultiSelect";
+import { Select } from "../../components/Select";
 import { Toggle } from "../../components/Toggle";
 import { ACCOUNT_ICONS, INBOX_ACTION_ICONS, NAV_ICONS } from "../../constants/icons";
 import { ICON } from "../../constants/iconSizes";
@@ -18,12 +19,15 @@ import "./InventorySettingsPanel.css";
 
 const ITEM_SOURCE_SETTINGS_PATH = "/inventory/item-source-settings";
 
+const RESERVATION_TIMINGS = ["on_issue", "on_payment", "on_purchase", "none"] as const;
+
 interface ItemSourceSettings {
   invoice_show_supplier_names: boolean;
   orders_show_supplier_names: boolean;
+  reservation_timing?: (typeof RESERVATION_TIMINGS)[number];
 }
 
-/** 仕入元名の表示の設定2つ（invoice-order-link D8）。在庫表の表示には効かない */
+/** 仕入元名の表示の設定2つ（invoice-order-link D8。在庫表の表示には効かない）と取り置きのタイミング（D2） */
 function ItemSourceSettingsSection() {
   const { t } = useTranslation();
   const { hasPermission } = usePermissions();
@@ -35,7 +39,8 @@ function ItemSourceSettingsSection() {
   // 権限が無い・読めない時は出さない
   if (!canManage || typeof current?.invoice_show_supplier_names !== "boolean") return null;
 
-  const save = async (next: ItemSourceSettings) => {
+  // 送った項目だけが変わる
+  const save = async (next: Partial<ItemSourceSettings>) => {
     setFailed(false);
     try {
       setSaved(await api.put<ItemSourceSettings>(ITEM_SOURCE_SETTINGS_PATH, next));
@@ -58,9 +63,30 @@ function ItemSourceSettingsSection() {
       {rows.map(([key, labelKey]) => (
         <div key={key} className="inventory-settings__row">
           <span className="inventory-settings__row-name">{t(labelKey)}</span>
-          <Toggle checked={current[key]} onCheckedChange={(next) => void save({ ...current, [key]: next })} aria-label={t(labelKey)} />
+          <Toggle
+            checked={current[key]}
+            onCheckedChange={(next) =>
+              void save({
+                invoice_show_supplier_names: current.invoice_show_supplier_names,
+                orders_show_supplier_names: current.orders_show_supplier_names,
+                [key]: next,
+              })
+            }
+            aria-label={t(labelKey)}
+          />
         </div>
       ))}
+      {current.reservation_timing && (
+        <Select
+          size="sm"
+          label={t("inventory.itemSourceSettings.reservationTiming")}
+          helperText={t("inventory.itemSourceSettings.reservationTimingHelp")}
+          data-testid="reservation-timing"
+          options={RESERVATION_TIMINGS.map((value) => ({ value, label: t(`inventory.itemSourceSettings.timing_${value}`) }))}
+          value={current.reservation_timing}
+          onChange={(e) => void save({ reservation_timing: e.target.value as ItemSourceSettings["reservation_timing"] })}
+        />
+      )}
       {failed && <div role="alert" className="inventory-settings__error">{t("common.saveError")}</div>}
     </section>
   );

@@ -11,7 +11,6 @@ export interface OrderListItem {
   total_amount: number | null;
   currency: string | null;
   status: string;
-  // 区切り4: 支払済日時（NULL=未払い）。ステータスフロー判定に使用。
   paid_at: string | null;
   notes: string | null;
   created_at: string;
@@ -21,12 +20,11 @@ export interface OrderListItem {
   // 区切り4: 一覧「発送先」列用（order_shipping_details JOIN）。
   shipping_city: string | null;
   shipping_country_code: string | null;
-}
-
-export interface CompanyMini {
-  id: number;
-  company_code: string;
-  name: string;
+  // 請求書から作った注文は reservation_timing が入る
+  invoice_number: string | null;
+  reservation_timing: string | null;
+  shipped_at: string | null;
+  trouble_reason: string | null;
 }
 
 export interface GroupCountsResponse {
@@ -46,9 +44,11 @@ export const STATUSES = [
   "cancelled",
 ] as const;
 
-export const emptyForm = {
-  order_number: "",
-  total_amount: "",
-  status: "awaiting_payment",
+/** 編集の窓の項目（変えた項目だけを送る） */
+export const EDIT_FIELDS = ["notes"] as const;
+export type EditField = (typeof EDIT_FIELDS)[number];
+export type EditForm = Record<EditField, string>;
+
+export const emptyForm: EditForm = {
   notes: "",
 };
