@@ -19,6 +19,7 @@ import { DataTable } from "../../components/DataTable";
 import type { DataTableColumn } from "../../components/DataTable";
 import { Card } from "../../components/Card";
 import { Button } from "../../components/Button";
+import { Badge, type BadgeVariant } from "../../components/Badge";
 import { LoadingBlock, Spinner } from "../../components/loading";
 
 interface SalesOrderItem {
@@ -33,11 +34,28 @@ interface SalesOrderItem {
   gross_profit: number | null;
   gross_profit_rate: number | null;
   amounts_from_invoice?: boolean;
+  paid_at?: string | null;
+  shipped_at?: string | null;
+  sales_state?: string | null;
 }
+
+/** お金の状態の札（サーバーの sales_state をそのまま出す） */
+const SALES_STATE_BADGES: Record<string, BadgeVariant> = {
+  awaiting_payment: "warning",
+  advance_received: "info",
+  accounts_receivable: "warning",
+  sold: "success",
+};
+
+const fmtDate = (value: string | null | undefined) =>
+  value ? new Date(value).toLocaleDateString("ja-JP") : "-";
 
 interface SalesListDto {
   items: SalesOrderItem[];
   count: number;
+  awaiting_payment_total?: number | null;
+  advance_received_total?: number | null;
+  accounts_receivable_total?: number | null;
   revenue_total: number;
   cost_total: number | null;
   gross_profit_total: number | null;
@@ -99,6 +117,14 @@ export default function SalesPage() {
                 <span data-testid="sales-rate-total">
                   {t("sales.grossProfitRate")}: <strong>{fmtRate(data.gross_profit_rate)}</strong>
                 </span>
+                {(["awaiting_payment", "advance_received", "accounts_receivable"] as const).map((state) => {
+                  const total = data[`${state}_total`];
+                  return (
+                    <span key={state} data-testid={`sales-balance-${state}`}>
+                      {t(`sales.balance.${state}`)}: <strong>{total === null || total === undefined ? "-" : fmt(Number(total))}</strong>
+                    </span>
+                  );
+                })}
               </div>
             </Card>
           )}
@@ -146,6 +172,29 @@ export default function SalesPage() {
                     {fmtRate(o.gross_profit_rate)}
                   </span>
                 ),
+              },
+              {
+                key: "sales_state",
+                header: t("sales.moneyState"),
+                renderCell: (o) => (
+                  <span data-testid={`sales-state-${o.order_id}`}>
+                    {o.sales_state && SALES_STATE_BADGES[o.sales_state] ? (
+                      <Badge variant={SALES_STATE_BADGES[o.sales_state]}>{t(`sales.state.${o.sales_state}`)}</Badge>
+                    ) : (
+                      "-"
+                    )}
+                  </span>
+                ),
+              },
+              {
+                key: "paid_at",
+                header: t("sales.paidAt"),
+                renderCell: (o) => <span data-testid={`sales-paid-${o.order_id}`}>{fmtDate(o.paid_at)}</span>,
+              },
+              {
+                key: "shipped_at",
+                header: t("sales.shippedAt"),
+                renderCell: (o) => <span data-testid={`sales-shipped-${o.order_id}`}>{fmtDate(o.shipped_at)}</span>,
               },
               {
                 key: "created_at",

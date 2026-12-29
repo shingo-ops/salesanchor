@@ -196,8 +196,25 @@ export function notFoundMessage(detail: unknown): string | null {
   return i18n.t("apiError.notFound", { target: i18n.t(NOT_FOUND_TARGET_KEYS[target]) });
 }
 
+/**
+ * detail が辞書で code が文字の時の文。表に無い code・code の無い辞書は null（呼び出し側の今の扱いのまま）。
+ * 在庫不足は、商品名・必要な数・残りの数がそろえば数の入った文にする。
+ */
+function dictReasonMessage(detail: unknown): string | null {
+  if (typeof detail !== "object" || detail === null) return null;
+  const { code, product_name, required, available } = detail as Record<string, unknown>;
+  const key = apiErrorReasonKey(code);
+  if (!key) return null;
+  if (code === "order_stock_short" && typeof product_name === "string" && typeof required === "number" && typeof available === "number") {
+    return i18n.t("apiError.orderStockShortDetail", { product: product_name, required, available });
+  }
+  return i18n.t(key);
+}
+
 /** 共通の理由コード（便2）か「見つからない」（便3）なら画面の言語の文、どちらでもなければ null */
 export function apiErrorReasonMessage(detail: unknown): string | null {
+  const dict = dictReasonMessage(detail);
+  if (dict) return dict;
   const key = apiErrorReasonKey(detail);
   if (key) return i18n.t(key);
   return notFoundMessage(detail);
