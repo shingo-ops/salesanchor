@@ -153,6 +153,20 @@ def order_sales_query(table: Callable[[str], str] = lambda name: name, *, join: 
     """
 
 
+def order_totals_query() -> str:
+    """数える注文の全部の 件数・支払い待ちの数・発送済みの売上 を1行で返す SQL（ホームの集計）。
+
+    order_sales_query の行を元にする。売上は、発送を記録した注文の請求書の円だけを足す。
+    """
+    return f"""
+        SELECT
+            COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE s.status = '{AWAITING_PAYMENT}') AS pending_count,
+            COALESCE(SUM(CASE WHEN s.shipped_at IS NOT NULL THEN s.amount_jpy END), 0) AS total_amount
+        FROM ({order_sales_query()}) s
+    """
+
+
 def build_order_sale(row: Any) -> OrderSale:
     has_invoice = row["invoice_row_id"] is not None
     paid_at = as_datetime(row["invoice_paid_at"]) if row["invoice_status"] == "paid" else None

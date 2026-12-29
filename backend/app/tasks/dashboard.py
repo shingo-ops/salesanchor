@@ -20,7 +20,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
 from app.auth.dependencies import set_tenant_context_sync
-from app.services.order_sales import AWAITING_PAYMENT, build_order_sale, order_sales_query, total_sales
+from app.services.order_sales import order_totals_query
 
 logger = logging.getLogger(__name__)
 
@@ -65,8 +65,8 @@ def _compute_kpis(session, tenant_id: int) -> dict:
     lead_row = r.mappings().first() or {"total": 0, "open_count": 0}
 
     # 注文集計
-    r = session.execute(text(order_sales_query()))
-    sales = [build_order_sale(row) for row in r.mappings().all()]
+    r = session.execute(text(order_totals_query()))
+    order_row = r.mappings().first()
 
     # チーム数
     r = session.execute(text("SELECT COUNT(*) FROM teams WHERE is_active = TRUE"))
@@ -97,9 +97,9 @@ def _compute_kpis(session, tenant_id: int) -> dict:
         "company_count": company_count,
         "lead_count": lead_row["total"],
         "lead_open_count": lead_row["open_count"],
-        "order_count": len(sales),
-        "order_pending_count": sum(1 for s in sales if s.status == AWAITING_PAYMENT),
-        "order_total_amount": float(total_sales(sales).revenue),
+        "order_count": order_row["total"],
+        "order_pending_count": order_row["pending_count"],
+        "order_total_amount": float(order_row["total_amount"]),
         "team_count": team_count,
         "recent_companies": recent_companies,
         "recent_leads": recent_leads,
