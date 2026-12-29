@@ -6,14 +6,18 @@
 """
 from __future__ import annotations
 
+import asyncio
+import logging
 import os
 import threading
+from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from app.services import paypal_invoice_flow as flow
 from app.services import paypal_payments
-from tests.test_item_candidates_pg import _sql
+from tests.test_item_candidates_pg import TID, _company, _sql
 from tests.test_item_candidates_pg import ids as ids  # noqa: F401  fixture
 from tests.test_item_candidates_pg import pg as pg  # noqa: F401  fixture
 from tests.test_item_candidates_pg import v102 as v102  # noqa: F401  fixture
@@ -115,6 +119,10 @@ class FakePayPal:
             invoice["status"] = after
         return {"ok": True, "status_code": 204, "message": "OK"}
 
+    def capture_order(self, env, client_id, client_secret, number):
+        self._enter("capture", number)
+        return {"ok": True, "captured": False, "fee": None, "status_code": 422, "message": "未承認"}
+
     def delete_invoice(self, env, client_id, client_secret, number):
         return self._remove("delete", number, ("DRAFT", "SCHEDULED"), None)
 
@@ -146,10 +154,52 @@ def paypal(env, monkeypatch):
 
     monkeypatch.setattr(paypal_payments, "get_credentials", _creds)
     for name in ("create_invoice_draft", "send_invoice", "delete_invoice", "cancel_sent_invoice",
-                 "get_invoice_status"):
+                 "get_invoice_status", "capture_order"):
         monkeypatch.setattr(paypal_payments, name, getattr(fake, name))
     _sql(env, f"UPDATE {S}.contacts SET primary_email = %s WHERE id = %s", (EMAIL, env.contact))
+    # 知らせを受け取る人を1人入れる
+    _sql(env, "INSERT INTO public.users (id, tenant_id, username, email, full_name, is_active) "
+              "VALUES (5961, %s, 'staff961', 'staff961@example.com', '架空担当', TRUE) ON CONFLICT DO NOTHING",
+         (TID,))
+    _sql(env, f"INSERT INTO {S}.notice_fallback_recipients (user_id) VALUES (5961)")
     return fake
+
+
+@pytest.fixture
+def webhook(paypal, monkeypatch):
+    """入金の通知と戻りの画面に要る偽物。返すのは、認証情報の偽物。"""
+    creds = paypal_payments.get_credentials
+
+    async def _webhook_id(db, tenant_id):
+        return "WH-1"
+
+    monkeypatch.setattr(paypal_payments, "get_webhook_id", _webhook_id)
+    monkeypatch.setattr(paypal_payments, "verify_webhook", lambda *a, **k: True)
+    return creds
+
+
+def kinds(env) -> list[str]:
+    return [r[0] for r in _sql(env, f"SELECT kind FROM {S}.user_notices ORDER BY id")]
+
+
+def paid_event(invoice_id: int, number: str) -> dict:
+    return {"event_type": "INVOICING.INVOICE.PAID",
+            "resource": {"invoice": {"id": number, "detail": {"reference": f"{TID}:{invoice_id}"}}}}
+
+
+def notify_paid(env, invoice_id: int, number: str) -> None:
+    res = run(env, [("POST", "/integrations/paypal/webhook", paid_event(invoice_id, number))])[0]
+    assert res.status_code == 200, res.text
+
+
+def pay_return(env, invoice_id: int, number: str, *, status: int) -> None:
+    original = paypal_payments.parse_return_token
+    paypal_payments.parse_return_token = lambda t: (TID, invoice_id)
+    try:
+        res = run(env, [("GET", f"/integrations/paypal/return?t=dummy&token={number}", None)])[0]
+    finally:
+        paypal_payments.parse_return_token = original
+    assert res.status_code == status, res.text
 
 
 # ---------------------------------------------------------------------------
@@ -371,3 +421,293 @@ def test_k_no_transaction_is_open_while_talking_to_paypal(env, paypal):
     void_invoice(env, invoice_id)
     assert paypal.ops() == ["status", "delete", "create", "send", "status", "cancel"]
     assert paypal.open_transactions == [0] * 6
+
+
+def test_k_no_transaction_is_open_in_the_other_entrances(env, paypal, webhook):
+    invoice_id, _ = paypal_invoice(env, number="INV2-A")
+    paypal.add("INV2-A", "SENT")
+    api(env, "POST", f"/invoices/{invoice_id}/paypal-confirm", status=409)
+    notify_paid(env, invoice_id, "INV2-A")
+    pay_return(env, invoice_id, "INV2-A", status=409)
+    api(env, "POST", f"/orders/{order_of(env, invoice_id)['id']}/cancel")
+    assert paypal.ops() == ["status", "status", "capture", "status", "cancel"]
+    assert paypal.open_transactions == [0] * 5
+
+
+# ---------------------------------------------------------------------------
+# (a) 表の全部のマス: 取り消し（請求書の取り消しと、注文のキャンセル）
+# ---------------------------------------------------------------------------
+
+
+def cancel_from(env, entrance: str, invoice_id: int, status: int = 200) -> dict:
+    if entrance == "void":
+        return void_invoice(env, invoice_id, status)
+    return api(env, "POST", f"/orders/{order_of(env, invoice_id)['id']}/cancel", status=status)
+
+
+@pytest.mark.parametrize("entrance", ["void", "order"])
+@pytest.mark.parametrize("state", ["DRAFT", "SCHEDULED", "SENT", "UNPAID", "CANCELLED", "AUTO_CANCELLED",
+                                   flow.MISSING, "PAID", *_UNUSUAL])
+def test_a_cancel_in_every_state(env, paypal, state, entrance):
+    invoice_id, own_id = paypal_invoice(env, number="INV2-OLD")
+    if state != flow.MISSING:
+        paypal.add("INV2-OLD", state)
+    action = flow.decide_cancel(state)
+    status = 409 if action in ("paid", "refuse") else 200
+    answer = cancel_from(env, entrance, invoice_id, status)
+    expected_ops = {"delete": ["status", "delete"], "cancel": ["status", "cancel"]}.get(action, ["status"])
+    assert paypal.ops() == expected_ops
+    if action == "paid":
+        assert answer["detail"] == "paypal_already_paid"
+        together(env, invoice_id, own_id, "paid")
+    elif action == "refuse":
+        assert answer["detail"] == "paypal_status_not_allowed"
+        together(env, invoice_id, own_id, "issued")
+        assert kinds(env) == ["paypal_status_unusual"]
+    else:
+        assert paypal.live() == []
+        together(env, invoice_id, own_id, "voided")
+        assert kinds(env) == []
+
+
+@pytest.mark.parametrize("state", _UNUSUAL[:1])
+def test_a_resend_of_an_unusual_state_tells_the_staff(env, paypal, state):
+    invoice_id, _ = paypal_invoice(env, number="INV2-OLD")
+    paypal.add("INV2-OLD", state)
+    send_link(env, invoice_id, 409)
+    assert kinds(env) == ["paypal_status_unusual"]
+
+
+def test_a_a_refused_delete_reads_the_status_once_and_follows_the_table(env, paypal, monkeypatch):
+    invoice_id, own_id = paypal_invoice(env, number="INV2-OLD")
+    paypal.add("INV2-OLD", "DRAFT")
+    paypal.fail["delete"] = [{"status_code": 422}]
+
+    def _delete(*args):
+        answer = paypal.delete_invoice(*args)
+        paypal.invoices["INV2-OLD"]["status"] = "SENT"  # 消す前に送られていた
+        return answer
+
+    monkeypatch.setattr(paypal_payments, "delete_invoice", _delete)
+    void_invoice(env, invoice_id)
+    assert paypal.ops() == ["status", "delete", "status", "cancel"]
+    together(env, invoice_id, own_id, "voided")
+
+
+def test_a_a_delete_that_says_gone_is_done(env, paypal):
+    invoice_id, own_id = paypal_invoice(env, number="INV2-OLD")
+    paypal.add("INV2-OLD", "DRAFT")
+    paypal.fail["delete"] = [{"status_code": 404}]
+    void_invoice(env, invoice_id)
+    assert paypal.ops() == ["status", "delete"]
+    together(env, invoice_id, own_id, "voided")
+
+
+# ---------------------------------------------------------------------------
+# (f) 状態が読めない・消せない・取り下げられない時は変わらず、もう一度押すと通る
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("entrance", ["void", "order"])
+@pytest.mark.parametrize("state,op,failures,code,notices", [
+    ("SENT", "status", 1, "paypal_status_unreadable", []),
+    ("DRAFT", "delete", 2, "paypal_cancel_failed", ["paypal_cancel_failed"]),
+    ("SENT", "cancel", 2, "paypal_cancel_failed", ["paypal_cancel_failed"]),
+])
+def test_f_a_failure_changes_nothing_and_the_next_press_passes(
+    env, paypal, entrance, state, op, failures, code, notices,
+):
+    invoice_id, own_id = paypal_invoice(env, number="INV2-OLD")
+    paypal.add("INV2-OLD", state)
+    paypal.fail[op] = [{"status_code": 500}] * failures
+    assert cancel_from(env, entrance, invoice_id, 502)["detail"] == code
+    together(env, invoice_id, own_id, "issued")
+    assert kinds(env) == notices
+    cancel_from(env, entrance, invoice_id)
+    assert paypal.live() == []
+    together(env, invoice_id, own_id, "voided")
+
+
+def test_f_a_disconnected_paypal_refuses_only_paypal_invoices(env, paypal, monkeypatch):
+    async def _none(db, tenant_id):
+        return None
+
+    monkeypatch.setattr(paypal_payments, "get_credentials", _none)
+    invoice_id, own_id = paypal_invoice(env, number="INV2-OLD")
+    for entrance in ("void", "order"):
+        assert cancel_from(env, entrance, invoice_id, 409)["detail"] == "paypal_not_connected_for_cancel"
+    together(env, invoice_id, own_id, "issued")
+    _sql(env, f"UPDATE {S}.invoices SET payment_method = 'bank' WHERE id = %s", (invoice_id,))
+    void_invoice(env, invoice_id)
+    assert paypal.calls == []
+    together(env, invoice_id, own_id, "voided")
+
+
+@pytest.mark.parametrize("entrance", ["void", "order"])
+def test_f_a_number_changed_meanwhile_is_refused(env, paypal, entrance):
+    invoice_id, own_id = paypal_invoice(env, number="INV2-OLD")
+    paypal.add("INV2-OLD", "SENT")
+    paypal.hooks["status"] = lambda number: _sql(
+        env, f"UPDATE {S}.invoices SET paypal_order_id = 'INV2-OTHER' WHERE id = %s", (invoice_id,))
+    assert cancel_from(env, entrance, invoice_id, 409)["detail"] == "paypal_invoice_changed"
+    together(env, invoice_id, own_id, "issued")
+
+
+def test_f_order_cancel_without_the_void_permission_does_not_touch_paypal(env, paypal):
+    invoice_id, own_id = paypal_invoice(env, number="INV2-OLD")
+    paypal.add("INV2-OLD", "SENT")
+    order_id = order_of(env, invoice_id)["id"]
+    api(env, "POST", f"/orders/{order_id}/cancel", status=403,
+        perms=frozenset({"orders.view", "orders.update"}))
+    assert paypal.calls == []
+    together(env, invoice_id, own_id, "issued")
+
+
+# ---------------------------------------------------------------------------
+# (e) 取り消しと入金の通知を同時に送る
+# ---------------------------------------------------------------------------
+
+
+def test_e_cancel_and_the_paid_notice_at_once_stay_together(env, paypal, webhook, monkeypatch):
+    own_id = manual_own(env, env.ids.p1, physical=100)
+    held = 0
+    for n in range(20):
+        number = f"INV2-E{n}"
+        doc = issued(env, [own_item(env, env.ids.p1, own_id, 2)])
+        invoice_id = doc["id"]
+        _sql(env, f"UPDATE {S}.invoices SET payment_method = 'paypal', paypal_order_id = %s WHERE id = %s",
+             (number, invoice_id))
+        paid_first = n % 2 == 0
+        paypal.add(number, "PAID" if paid_first else "SENT")
+
+        def _pays(*_args, _number=number, **_kwargs):
+            # 通知が出る = お客様が払った（取り下げが先なら払えない）
+            if paypal.invoices[_number]["status"] == "SENT":
+                paypal.invoices[_number]["status"] = "PAID"
+            return True
+
+        monkeypatch.setattr(paypal_payments, "verify_webhook", _pays)
+        answers = run(env, [
+            ("POST", f"/invoices/{invoice_id}/void", {"reason": "架空の理由"}),
+            ("POST", "/integrations/paypal/webhook", paid_event(invoice_id, number)),
+        ])
+        assert answers[0].status_code in (200, 400, 409) and answers[1].status_code == 200, [a.text for a in answers]
+        status = saved(env, invoice_id)[0]
+        assert status in ("paid", "voided"), (n, status)
+        if paid_first:
+            assert status == "paid", n
+        if paypal.invoices[number]["status"] == "PAID" and status == "voided":
+            raise AssertionError(f"{n}: PayPal で払われたのに取り消し済み")
+        assert order_of(env, invoice_id)["status"] == ("sourcing" if status == "paid" else "cancelled"), n
+        held += 2 if status == "paid" else 0
+        assert stock(env, own_id) == (100, held), n
+
+
+# ---------------------------------------------------------------------------
+# (g) 取り消し済み・番号違いの入金の通知・(h) 戻りの画面
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("case", ["voided", "other_number"])
+def test_g_a_paid_notice_that_does_not_fit_tells_the_staff_once(env, paypal, webhook, case):
+    invoice_id, own_id = paypal_invoice(env, number="INV2-OLD")
+    paypal.add("INV2-OLD", "SENT")
+    if case == "voided":
+        void_invoice(env, invoice_id)
+    status = "voided" if case == "voided" else "issued"
+    for _ in range(3):
+        notify_paid(env, invoice_id, "INV2-OLD" if case == "voided" else "INV2-SOMEWHERE")
+    assert kinds(env) == ["paypal_paid_after_void"]
+    number = _sql(env, f"SELECT invoice_number FROM {S}.invoices WHERE id = %s", (invoice_id,))[0][0]
+    assert _sql(env, f"SELECT channel_name, actor_name, link_url FROM {S}.user_notices") == [(number, None, None)]
+    together(env, invoice_id, own_id, status)
+
+
+def test_g_an_invoice_voided_while_checking_tells_the_staff(env, paypal, webhook):
+    invoice_id, own_id = paypal_invoice(env, number="INV2-OLD")
+    paypal.add("INV2-OLD", "CANCELLED")
+
+    def _voided_meanwhile(number):
+        paypal.hooks.pop("status")
+        void_invoice(env, invoice_id)
+        paypal.invoices[number]["status"] = "PAID"
+
+    paypal.hooks["status"] = _voided_meanwhile
+    notify_paid(env, invoice_id, "INV2-OLD")
+    assert kinds(env) == ["paypal_paid_after_void"]
+    together(env, invoice_id, own_id, "voided")
+
+
+@pytest.mark.parametrize("when", ["before", "during"])
+def test_h_return_does_not_capture_a_voided_invoice(env, paypal, webhook, monkeypatch, when):
+    invoice_id, own_id = paypal_invoice(env, number="INV2-OLD")
+    paypal.add("INV2-OLD", "SENT")
+    if when == "before":
+        void_invoice(env, invoice_id)
+    else:
+        async def _creds(db, tenant_id):
+            # 状態を1回読んだ後に、ほかの人が取り消す（別のスレッドで、本物の取り消しの受け口を呼ぶ）
+            monkeypatch.setattr(paypal_payments, "get_credentials", webhook)
+            await asyncio.to_thread(void_invoice, env, invoice_id)
+            return await webhook(db, tenant_id)
+
+        monkeypatch.setattr(paypal_payments, "get_credentials", _creds)
+    pay_return(env, invoice_id, "INV2-OLD", status=400)
+    assert "capture" not in paypal.ops()
+    together(env, invoice_id, own_id, "voided")
+
+
+# ---------------------------------------------------------------------------
+# (l) 動作試験の請求書
+# ---------------------------------------------------------------------------
+
+
+def test_l_the_test_invoice_makes_one_order_that_can_be_confirmed(env, paypal):
+    from app.auth.dependencies import require_tenant_admin
+    from app.main import app
+
+    async def _admin():
+        return SimpleNamespace(id=999, tenant_id=TID)
+
+    # 受け口の「PayPalテスト」会社の作成は lead_id を入れないため、本物の表の形では通らない（この便の前から）。
+    # 会社がもうある形で試す
+    company, _ = _company(env, TID)
+    _sql(env, f"UPDATE {S}.companies SET company_code = 'PAYPAL-TEST' WHERE id = %s", (company,))
+    app.dependency_overrides[require_tenant_admin] = _admin
+    try:
+        answer = api(env, "POST", "/integrations/paypal/test-invoice", {}, perms=frozenset({"erp.view"}))
+    finally:
+        app.dependency_overrides.pop(require_tenant_admin, None)
+    invoice_id = answer["invoice_id"]
+    assert answer["approval_url"] == "https://pay.example/INV2-NEW-1" and paypal.open_transactions == [0, 0]
+    assert saved(env, invoice_id)[1] == "INV2-NEW-1"
+    assert _sql(env, f"SELECT exchange_rate_jpy, amount_jpy, total_amount FROM {S}.invoices WHERE id = %s",
+                (invoice_id,))[0] == (1, 600, 600)
+    assert _sql(env, f"SELECT COUNT(*) FROM {S}.orders") == [(1,)]
+    api(env, "POST", f"/invoices/{invoice_id}/pay")
+    order_id = order_of(env, invoice_id)["id"]
+    assert api(env, "POST", f"/orders/{order_id}/purchase/confirm")["status"] == "awaiting_shipping"
+
+
+# ---------------------------------------------------------------------------
+# (m) 記録に、鍵・宛先メール・返事の本文が出ない
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("code", [201, 422, 500])
+def test_m_nothing_secret_is_logged(caplog, monkeypatch, code):
+    body = {"message": "BODY-MARKER", "details": [{"description": f"BODY-MARKER {EMAIL}"}]}
+    response = httpx.Response(code, json=body)
+    for name in ("post", "get", "request"):
+        monkeypatch.setattr(paypal_payments.httpx, name, lambda *a, **k: response)
+    monkeypatch.setattr(paypal_payments, "_get_token", lambda *a: "TOKEN-MARKER")
+    caplog.set_level(logging.DEBUG)
+    keys = ("sandbox", "CLIENT-MARKER", "SECRET-MARKER")
+    paypal_payments.create_invoice_draft(*keys, invoice_number="IN-1", currency="JPY", amount=1,
+                                         recipient_email=EMAIL, reference="1:1")
+    paypal_payments.send_invoice(*keys, "INV2-1")
+    paypal_payments.delete_invoice(*keys, "INV2-1")
+    paypal_payments.cancel_sent_invoice(*keys, "INV2-1")
+    paypal_payments.get_invoice_status(*keys, "INV2-1")
+    for marker in ("BODY-MARKER", EMAIL, "TOKEN-MARKER", "CLIENT-MARKER", "SECRET-MARKER"):
+        assert marker not in caplog.text, marker

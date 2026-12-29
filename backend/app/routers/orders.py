@@ -52,7 +52,7 @@ from app.schemas.order import (
     OrderTroubleRequest,
     OrderUpdate,
 )
-from app.services import order_flow
+from app.services import order_flow, paypal_invoice_flow
 from app.services.audit import record_audit_log
 
 router = APIRouter()
@@ -663,21 +663,39 @@ async def cancel_order(
     支払い待ちの注文は請求書も取り消すため、invoices.void も要る（require_permission に2つ渡すと
     どちらか1つで通るので、状態を読んだ後に確かめる）。入金済みの請求書はそのまま残す（返金は別の記録）。
     """
-    try:
+    user_id = current_user.id
+
+    async def _lock() -> dict | None:
+        """請求書 → 注文 の順で鍵を取り、一緒に取り消す請求書を返す（無ければ None）。権限もここで見る。"""
         invoice, order = await order_flow.lock_for_cancel(db, order_id)
-        void_target = None
-        if order["status"] == order_flow.AWAITING_PAYMENT and invoice is not None and invoice["status"] != "voided":
-            permissions = await auth_dependencies.load_user_permissions(db, tenant_id, current_user.id)
-            if "invoices.void" not in permissions:
-                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="権限がありません: invoices.void")
-            void_target = invoice
-        await order_flow.cancel_order(
-            db, tenant_id, order_id, actor_user_id=current_user.id, audit=record_audit_log
-        )
+        if order["status"] != order_flow.AWAITING_PAYMENT or invoice is None or invoice["status"] == "voided":
+            return None
+        permissions = await auth_dependencies.load_user_permissions(db, tenant_id, user_id)
+        if "invoices.void" not in permissions:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="権限がありません: invoices.void")
+        return invoice
+
+    try:
+        void_target = await _lock()
+        if void_target is not None:
+            # 通信の間は鍵を持たない。PayPal の側を済ませてから、鍵を取り直す（D42）
+            await db.commit()
+            await reset_tenant_context(db, tenant_id)  # ADR-072
+            paypal_number = await paypal_invoice_flow.withdraw_before_void(
+                db, tenant_id, void_target["id"], actor_user_id=user_id, audit=record_audit_log
+            )
+            void_target = await _lock()
+            if void_target is not None:
+                current = (await db.execute(
+                    text("SELECT paypal_order_id FROM invoices WHERE id = :id"), {"id": void_target["id"]},
+                )).scalar_one_or_none()
+                if (current or None) != paypal_number:
+                    raise order_flow.OrderFlowError("paypal_invoice_changed")
+        await order_flow.cancel_order(db, tenant_id, order_id, actor_user_id=user_id, audit=record_audit_log)
         if void_target is not None:
             await order_flow.void_invoice_row(db, void_target["id"], void_target["invoice_number"], "注文のキャンセル")
             await record_audit_log(
-                db=db, tenant_id=tenant_id, user_id=current_user.id, action="void",
+                db=db, tenant_id=tenant_id, user_id=user_id, action="void",
                 table_name="invoices", record_id=void_target["id"], new_data={"status": "voided"},
             )
     except order_flow.OrderFlowError as exc:

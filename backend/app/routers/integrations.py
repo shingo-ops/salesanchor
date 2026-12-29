@@ -45,7 +45,7 @@ from app.realtime.publisher import publish_change
 from app.realtime.topics import SCOPE_TENANT, TOPIC_OWN_INVENTORY
 from app.services import carrier_credentials as carriers
 from app.services import google_drive_oauth as drive_svc
-from app.services import item_sources, order_flow, paypal_invoice_flow, paypal_payments
+from app.services import item_sources, order_flow, paypal_invoice_flow, paypal_payments, user_notices
 from app.services.audit import record_audit_log
 from app.services.payment_dates import paypal_paid_at
 from app.services.test_pdf import render_test_pdf
@@ -783,11 +783,20 @@ async def paypal_return(
         if not creds:
             return _paypal_html("決済設定が見つかりません", "Payment configuration not found", status_code=400)
 
+        # 取り消し済みの請求書のお金は受け取らない。呼ぶ直前に状態を読み直し、通信の間は取引を持たない（D42）
+        latest = (await db.execute(
+            text("SELECT status FROM invoices WHERE id = :id"), {"id": invoice_id},
+        )).scalar_one_or_none()
+        if latest not in ("issued", "overdue"):
+            return _paypal_html("この請求書は支払い対象外です", "This invoice is not payable", status_code=400)
+        await db.commit()
+
         result = await run_in_threadpool(
             paypal_payments.capture_order,
             creds["environment"], creds["client_id"], creds["client_secret"],
             row["paypal_order_id"],
         )
+        await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
         if not result.get("captured"):
             return _paypal_html("お支払いを確認できませんでした", "Payment could not be confirmed", status_code=409)
 
@@ -915,6 +924,12 @@ async def _handle_invoice_paid(request: Request, db: AsyncSession, event: dict) 
     if v == "invalid":
         return Response(status_code=400)  # 不正署名
 
+    async def _notify_paid_after_void() -> None:
+        # 請求書と注文は変えず、担当者へ知らせる（請求書1件につき1つ）
+        await paypal_invoice_flow.notify(
+            db, tenant_id, user_notices.KIND_PAYPAL_PAID_AFTER_VOID, invoice_id, once=True
+        )
+
     await set_tenant_context(db, tenant_id)
     try:
         inv = await db.execute(
@@ -922,18 +937,23 @@ async def _handle_invoice_paid(request: Request, db: AsyncSession, event: dict) 
             {"id": invoice_id},
         )
         row = inv.mappings().first()
-        if not row or row["paypal_order_id"] != pp_invoice_id:
-            return Response(status_code=200)  # 不一致は無視
+        if not row:
+            return Response(status_code=200)
+        if row["status"] == "voided" or row["paypal_order_id"] != pp_invoice_id:
+            await _notify_paid_after_void()
+            return Response(status_code=200)
         if row["status"] == "paid":
             return Response(status_code=200)  # 冪等（既に確定）
         if row["status"] not in ("issued", "overdue"):
             return Response(status_code=200)
 
         # webhook body だけを信用せず、PayPal に status を再確認（防御）。PAID のみ確定。
+        await db.commit()  # 通信の間は取引を持たない
         result = await run_in_threadpool(
             paypal_payments.get_invoice_status,
             creds["environment"], creds["client_id"], creds["client_secret"], pp_invoice_id,
         )
+        await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
         paid = False
         if result.get("paid"):
             paid = await order_flow.mark_invoice_paid(
@@ -942,6 +962,14 @@ async def _handle_invoice_paid(request: Request, db: AsyncSession, event: dict) 
                 payment_fee=result.get("fee"), payment_method="paypal",
             )
             await db.commit()
+            if not paid:
+                # 確認している間に取り消された
+                await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2.5
+                now = (await db.execute(
+                    text("SELECT status FROM invoices WHERE id = :id"), {"id": invoice_id},
+                )).scalar_one_or_none()
+                if now == "voided":
+                    await _notify_paid_after_void()
     except Exception as e:  # noqa: BLE001
         await db.rollback()
         logger.error("[paypal] webhook 処理失敗: %s", e)

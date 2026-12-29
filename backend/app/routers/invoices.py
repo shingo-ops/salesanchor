@@ -1235,11 +1235,9 @@ async def confirm_paypal_payment(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="発行済み（issued/overdue）の請求書のみ入金確認できます")
 
     creds = await _require_paypal_creds(db, tenant_id)
-    result = await run_in_threadpool(
-        paypal_payments.get_invoice_status,
-        creds["environment"], creds["client_id"], creds["client_secret"],
-        inv_row["paypal_order_id"],
-    )
+    user_id = current_user.id
+    # 通信の間は取引を持たない
+    result = await paypal_invoice_flow.fetch_status(db, tenant_id, creds, inv_row["paypal_order_id"])
     if not result.get("ok"):
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
@@ -1254,7 +1252,7 @@ async def confirm_paypal_payment(
     # status ガードを UPDATE にも入れる（既に paid/voided への二重適用を atomic に防ぐ TOCTOU 防御）
     try:
         paid = await order_flow.mark_invoice_paid(
-            db, tenant_id, invoice_id, actor_user_id=current_user.id, via="invoice_paypal_check",
+            db, tenant_id, invoice_id, actor_user_id=user_id, via="invoice_paypal_check",
             audit=record_audit_log,
             paid_at=paypal_paid_at(result.get("payment_date")),
             payment_fee=result.get("fee"), payment_method="paypal",
@@ -1266,7 +1264,7 @@ async def confirm_paypal_payment(
     row = (await db.execute(
         text(f"SELECT {_INVOICE_COLUMNS} FROM invoices WHERE id = :id"), {"id": invoice_id}
     )).mappings().one()
-    await record_audit_log(db=db, tenant_id=tenant_id, user_id=current_user.id,
+    await record_audit_log(db=db, tenant_id=tenant_id, user_id=user_id,
                            action="paypal_confirm", table_name="invoices", record_id=invoice_id,
                            new_data={"status": "paid", "payment_fee": result.get("fee")})
     await db.commit()

@@ -57001,7 +57001,7 @@
     },
     "/api/v1/integrations/paypal/test-invoice": {
       "post": {
-        "description": "決済テスト用: sandbox 限定でテスト請求書を作成し PayPal 請求書を送付する。admin 専用。\n\n専用「PayPalテスト」会社/担当者を find-or-create し、¥100 のテスト請求書(issued)を作成→\nPayPal Invoicing で請求書を送付する（ADR-101 改訂 2026-06-12）。webhook自動/手動 の確認用。",
+        "description": "決済テスト用: sandbox 限定でテスト請求書を作成し PayPal 請求書を送付する。admin 専用。\n\n専用「PayPalテスト」会社/担当者を find-or-create し、¥100 のテスト請求書(issued)と注文を作って commit→\nPayPal Invoicing で請求書を送付する（ADR-101 改訂 2026-06-12・D19・D55）。送付に失敗しても請求書と注文は残る。",
         "operationId": "paypal_test_invoice_api_v1_integrations_paypal_test_invoice_post",
         "responses": {
           "200": {
@@ -59494,7 +59494,7 @@
     },
     "/api/v1/invoices/{invoice_id}/void": {
       "post": {
-        "description": "請求書を無効化する（注文があれば同じ取引でキャンセルにする）\n\nPayPal の請求番号が入っている請求書の PayPal 側の取り下げは B で足す。",
+        "description": "請求書を無効化する（注文があれば同じ取引でキャンセルにする）\n\nPayPal の請求番号が入っている時は、先に PayPal の側を消すか取り下げる（D42）。",
         "operationId": "void_invoice_api_v1_invoices__invoice_id__void_post",
         "parameters": [
           {

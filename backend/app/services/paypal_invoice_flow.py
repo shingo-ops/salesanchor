@@ -67,6 +67,11 @@ async def _call(db: AsyncSession, tenant_id: int, creds: dict, fn, *args, **kwar
     return result
 
 
+async def fetch_status(db: AsyncSession, tenant_id: int, creds: dict, pp_id: str) -> dict:
+    """PayPal の請求の状態の返事（取引を終えてから読む）。"""
+    return await _call(db, tenant_id, creds, paypal_payments.get_invoice_status, pp_id)
+
+
 async def _commit(db: AsyncSession, tenant_id: int) -> None:
     await db.commit()
     await reset_tenant_context(db, tenant_id)
@@ -74,7 +79,7 @@ async def _commit(db: AsyncSession, tenant_id: int) -> None:
 
 async def _read_state(db: AsyncSession, tenant_id: int, creds: dict, pp_id: str) -> tuple[str | None, dict]:
     """(状態, 返事)。読めなければ状態は None。"""
-    result = await _call(db, tenant_id, creds, paypal_payments.get_invoice_status, pp_id)
+    result = await fetch_status(db, tenant_id, creds, pp_id)
     if result.get("ok") and result.get("status"):
         return str(result["status"]), result
     if result.get("status_code") == 404:
