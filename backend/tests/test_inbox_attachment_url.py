@@ -8,6 +8,7 @@ import pytest
 
 from app.services.inbox_attachment_url import (
     EXPIRY_SECONDS,
+    SigningSecretMissing,
     build_signed_attachment_path,
     verify_signed_attachment_request,
 )
@@ -141,3 +142,59 @@ def test_rounded_expiry_is_stable_within_the_hour(monkeypatch):
     monkeypatch.setattr(time, "time", lambda: base + 3000)
     path2 = build_signed_attachment_path(tenant_id=1, lead_id=10, attachment_id=100)
     assert path1 == path2
+
+
+def test_expiry_lifetime_is_between_one_and_two_hours(monkeypatch):
+    """独立審査の指摘 H2（design.md §8 判断4）: 発行直後がちょうど1時間境界と重なると、
+    旧実装（((now//3600)+1)*3600）では寿命が最短1秒になり、
+    Cache-Control: max-age=3600 より先に住所が死ぬ逆転が起きていた。
+    +2 に直したことで、寿命は必ず1時間以上・2時間以内になることを確かめる。"""
+    import time
+
+    boundary = 10_000 * EXPIRY_SECONDS
+    monkeypatch.setattr(time, "time", lambda: float(boundary))  # 境界ぴったり
+    path = build_signed_attachment_path(tenant_id=1, lead_id=10, attachment_id=100)
+    p = _parse(path)
+    lifetime = p["expires"] - boundary
+    assert EXPIRY_SECONDS <= lifetime <= 2 * EXPIRY_SECONDS
+
+
+def test_empty_current_secret_fails_closed_on_build(monkeypatch):
+    """独立審査の指摘 M1（design.md §8 判断5）: AUTH_JWT_SECRET が空のまま
+    発行しようとしたら、黙って空鍵で署名せず例外で止まる。"""
+    monkeypatch.setenv("AUTH_JWT_SECRET", "")
+    monkeypatch.setenv("AUTH_JWT_SECRET_PREVIOUS", "")
+    with pytest.raises(SigningSecretMissing):
+        build_signed_attachment_path(tenant_id=1, lead_id=10, attachment_id=100)
+
+
+def test_empty_current_secret_fails_closed_on_verify(monkeypatch):
+    """現在鍵・直前鍵がどちらも空のときは、どんな sig を渡しても検証に通らない
+    （design.md §8 判断5。空文字列を鍵として受けてしまうと誰でも偽造できるため）。"""
+    monkeypatch.setenv("AUTH_JWT_SECRET", "a" * 32)
+    path = build_signed_attachment_path(tenant_id=1, lead_id=10, attachment_id=100)
+    p = _parse(path)
+
+    monkeypatch.setenv("AUTH_JWT_SECRET", "")
+    monkeypatch.setenv("AUTH_JWT_SECRET_PREVIOUS", "")
+    assert verify_signed_attachment_request(
+        tenant_id=p["tenant_id"], lead_id=p["lead_id"], attachment_id=100,
+        expires=p["expires"], sig=p["sig"],
+    ) is False
+
+
+@pytest.mark.parametrize(
+    "bad_sig",
+    [
+        "not-a-real-signature",  # 短すぎる・hex以外の文字を含む
+        "あ" * 64,  # 非ASCII（hmac.compare_digest が TypeError を投げる形）
+        "g" * 64,  # 長さは合うが hex 範囲外の文字
+        "0" * 63,  # 1文字短い
+    ],
+)
+def test_non_hex_signature_is_rejected_without_raising(bad_sig):
+    """独立審査の指摘 M2（design.md §8 判断6）: hex 64桁の形でない sig は、
+    hmac.compare_digest に渡す前に弾き、例外を投げずに False を返す。"""
+    assert verify_signed_attachment_request(
+        tenant_id=1, lead_id=10, attachment_id=100, expires=99999999999, sig=bad_sig,
+    ) is False

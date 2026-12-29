@@ -50,14 +50,12 @@ from app.schemas.lead import (
 )
 from app.services import channel_masters, encryption, meta_graph
 from app.services import messaging_window as mw
+from app.services.attachment_file_serving import load_and_serve_lead_attachment
 from app.services.audit import record_audit_log
 from app.services.channel_masters import normalize_channel_type_value
 from app.services.country_codes import parse_country_code
 from app.services.customer_conversion import is_registration_completed, promote_lead_if_customer
-from app.services.inbox_attachment_url import (
-    build_signed_attachment_path,
-    verify_signed_attachment_request,
-)
+from app.services.inbox_attachment_url import build_signed_attachment_path
 from app.services.meta_graph import (
     MetaGraphAPIError,
     MetaGraphError,
@@ -1539,56 +1537,6 @@ async def translate_message_endpoint(
     }
 
 
-async def _load_and_serve_lead_attachment(
-    db: AsyncSession, *, tenant_id: int, lead_id: int, attachment_id: int
-):
-    """`lead_attachments` の1行を探し、実体ファイルを返す（attachment-storage 便4／
-    attachment-delivery 便の2経路で共有・design.md §4「従来どおり404と同じ検査を通す」）。
-
-    実体が無い／行が無い場合は 404。`Cache-Control: private` は維持する（design.md §2-4）。
-    """
-    from pathlib import Path as _Path
-
-    from starlette.responses import FileResponse
-
-    attachments_t = tenant_table_ref(db, tenant_id, "lead_attachments")
-    row_q = await db.execute(
-        text(
-            f"SELECT file_path, content_type, original_filename"
-            f" FROM {attachments_t}"
-            f" WHERE id = :id AND lead_id = :lead_id AND tenant_id = :tenant_id"
-        ),
-        {"id": attachment_id, "lead_id": lead_id, "tenant_id": tenant_id},
-    )
-    row = row_q.first()
-    if row is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="attachment_not_found",
-        )
-
-    import os as _os
-
-    root = _os.environ.get("ATTACHMENT_ROOT", "/data/attachments")
-    abs_path = _Path(root) / str(row[0])
-    if not abs_path.is_file():
-        logger.warning(
-            "[attachment-serve] 実体が不在 tenant=%s lead=%s id=%s path=%s",
-            tenant_id, lead_id, attachment_id, row[0],
-        )
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="attachment_file_missing",
-        )
-
-    return FileResponse(
-        path=str(abs_path),
-        media_type=row[1] or "application/octet-stream",
-        filename=row[2] or abs_path.name,
-        headers={"Cache-Control": "private, max-age=3600"},
-    )
-
-
 @router.get(
     "/leads/{lead_id}/attachments/{attachment_id}",
     dependencies=[Depends(require_permission("messaging.view"))],
@@ -1608,55 +1556,10 @@ async def serve_lead_attachment(
     実体が存在しない場合は 404。
 
     Authorization が要るため `<img src>` に直接は渡せない口（旧経路）。
-    一覧 API が返す画像の住所は、署名付きの `serve_lead_attachment_signed` を使う
-    （attachment-delivery 便・design.md §2-5）。本口は後方互換のため残す。
+    一覧 API が返す画像の住所は、署名付きの無認証口（`app.routers.attachments_signed`）
+    を使う（attachment-delivery 便・design.md §2-5・§8 判断1）。本口は後方互換のため残す。
     """
-    return await _load_and_serve_lead_attachment(
-        db, tenant_id=tenant_id, lead_id=lead_id, attachment_id=attachment_id
-    )
-
-
-@router.get("/attachments/signed/{attachment_id}")
-async def serve_lead_attachment_signed(
-    attachment_id: int,
-    tenant_id: int = Query(...),
-    lead_id: int = Query(...),
-    expires: int = Query(...),
-    sig: str = Query(...),
-    db: AsyncSession = Depends(get_db),
-):
-    """署名付き・期限付きの住所から添付ファイルを配る（attachment-delivery 便。
-    design.md §2-2 判断1=2b・§7 判断1）。
-
-    `Authorization` ヘッダーは要らない（`<img src>` から直接読ませるため）。
-    安全は HMAC-SHA256 の署名＋期限が担う。署名が合わない／期限切れ／
-    他テナント・他リードの組み合わせはすべて 403。削除済み・実体が無い添付は
-    従来の配信口と同じ 404（`_load_and_serve_lead_attachment` を共有）。
-
-    認証を経由しないため RLS 用のテナント文脈（search_path・app.tenant_id）は
-    ここで直接設定する。tenant_id は署名で検証済みの値のみを使う
-    （URL 直書きの値をそのまま使っているのではない）。
-    """
-    if not verify_signed_attachment_request(
-        tenant_id=tenant_id,
-        lead_id=lead_id,
-        attachment_id=attachment_id,
-        expires=expires,
-        sig=sig,
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="invalid_signature",
-        )
-
-    if is_postgresql(db):
-        safe_tenant_id = int(tenant_id)
-        schema_name = f"tenant_{safe_tenant_id:03d}"
-        await db.execute(text(f"SET search_path = {schema_name}, public"))
-        await db.execute(text(f"SET app.tenant_id = '{safe_tenant_id}'"))
-        await db.execute(text("SET app.is_operator = ''"))
-
-    return await _load_and_serve_lead_attachment(
+    return await load_and_serve_lead_attachment(
         db, tenant_id=tenant_id, lead_id=lead_id, attachment_id=attachment_id
     )
 

@@ -1,5 +1,11 @@
 # measurement: 受信箱の添付配信 — 実測記録（attachment-delivery 便）
 
+**2026-12-29 追記**: 独立審査（REQUEST_CHANGES）を受け、design.md §8 の判断1〜7を実装に反映した
+（無認証 router への切り出し・`set_tenant_context` 利用・onError の付け所の是正・期限の丸め
+オフセット修正・鍵の fail-closed・sig の形式検証・試験の二重prefix修正・画面検査の pathname
+修正）。本 measurement.md の §1・§2 の「測定中」はこの反映後のコードに対して行う
+（修正前のコードで測った数字は意味を持たないため、そのまま据え置く）。
+
 **この記録は未完成です。** §1・§2（Playwright による「直す前→直した後」の API 回数の実測）が
 **この端末では実行できていません**。理由は §3 のとおりで、推測で数字を埋めていません。
 実装（コード）は完了していますが、PO へ出す「回数が何回から何回に減ったか」の一次情報は
@@ -92,6 +98,32 @@ SCRIPT_EXIT:0
 これと同じ主張を pytest の形でも書いてある（`backend/tests/test_inbox_attachment_url.py`・
 `backend/tests/test_attachment_serve_signed.py`）。pytest 自体は上記の理由で未実行。
 
+### 4-1b 独立審査の指摘（H2・M1・M2）を反映した後の再確認（実行済み・生の出力）
+
+design.md §8 判断4〜6の反映後、同じ手法（標準ライブラリのみでの直接実行）で再確認した
+（`PYTHONPATH=. python3` で実行・2026-12-29）:
+
+```
+OK   judgment4: lifetime at exact boundary is 1h-2h (not <=1s)
+OK   judgment4: lifetime != 1s bug
+OK   judgment5: build raises SigningSecretMissing when secret empty
+OK   judgment5: verify rejects when both secrets empty
+OK   judgment6: non-ASCII sig does not raise
+OK   judgment6: non-ASCII sig returns False
+OK   judgment6: malformed sig 'not-a-real-signature' rejected without crash
+OK   judgment6: malformed sig 'gggg...g'(64) rejected without crash
+OK   judgment6: malformed sig '0000...0'(63) rejected without crash
+
+TOTAL: 9 checks, 0 failed
+SCRIPT_EXIT:0
+```
+
+判断1（B1・無認証 router への切り出し）と判断2（B2・`set_tenant_context` 利用）は、
+DB・FastAPI 一式が要るため、この標準ライブラリのみの手法では確かめられない。
+`backend/tests/test_attachment_serve_signed.py::test_signed_endpoint_requires_no_authorization_header`
+（認証系を override しない `unauthenticated_client` で 200 を確かめる）を新設したが、
+pytest 自体が動かせないため実行は CI 待ち（§1・§3 と同根）。
+
 ### 4-2 フロントエンドの静的検査（実行済み・全て green）
 
 ```
@@ -101,18 +133,25 @@ npm run check:all                 → 全28項目 exit 0
 npm run test:unit (全体)          → Test Files 274 passed | 3 failed（3250件中 3244 passed, 6 failed）
                                      失敗はすべて "Test timed out in 5000ms"
                                      （InventoryPage・noRepoLinks。この端末の負荷起因、本便と無関係）
-npm run test:unit -- src/pages/inbox → 24 files, 168 tests, 全passed（EXIT:0。新設2ファイル含む）
+npm run test:unit -- src/pages/inbox → 24 files, 169 tests, 全passed（EXIT:0。新設2ファイル＋M3追加1本含む）
 ```
 
-新設した単体テスト（design.md §5「画面が Blob 取得をしていないこと」）:
+新設した単体テスト（design.md §5「画面が Blob 取得をしていないこと」・§8 判断7 M3）:
 `frontend/src/pages/inbox/InboxMessageThread.attachmentSigned.test.tsx`
 - 署名付き住所がそのまま `<img src>` に渡ること
-- `api.getBlob` が一度も呼ばれないこと
+- `api.getBlob` が一度も呼ばれないこと（新形式 URL・旧形式 `/leads/...` URL の両方で確認）
+
+独立審査の指摘 B5（画面検査 `inbox-attachment-delivery-api-count.spec.ts` の
+`isJsonApiCall` が実際の pathname `/api/v1/attachments/signed/...` と一致していなかった）を
+反映済み。この spec 自体は Playwright が動かないため未実行（§1・§3）。
 
 ### 4-3 backend の静的検査（実行できたもの／できなかったもの）
 
 - `ruff check app/` → **`All checks passed!`（EXIT:0）**。新設・変更ファイル
-  （`inbox_attachment_url.py`・`routers/leads.py`・`middleware/rate_limit.py`）含む。
+  （`inbox_attachment_url.py`・`attachment_file_serving.py`・`routers/attachments_signed.py`・
+  `routers/leads.py`・`main.py`・`middleware/rate_limit.py`）含む。独立審査の指摘反映後に再実行済み。
+- `grep -rn "execute.*SET search_path" app/ --include="*.py" | grep -v dependencies.py` → **0件**
+  （独立審査の指摘 B2。`set_tenant_context` へ置き換え済み）。
 - `bandit -r app/ -lll` と `mypy app/` は、この端末の python3.14 では実行不能
   （§3 と同根。bandit 1.8.3 は `ast.Num`（Python 3.12 で削除済み）に依存しており、
   `AttributeError: module 'ast' has no attribute 'Num'` で**全ファイルが例外**になる。
@@ -122,14 +161,18 @@ tests-e2e 配下の TypeScript 型検査（`tests-e2e/tsconfig.json`）も走ら
 新設した `inbox-attachment-delivery-api-count.spec.ts` にエラーは 0 件
 （既存ファイル側に無関係な pre-existing エラー多数あり、本便の変更由来ではない）。
 
-## §5 お願い（PO 判断ではなく、進め方の確認）
+### 4-4 API 契約（B3）— 未解決。CI の diff 待ち
 
-以下のいずれかで実測値を得る必要がある。設計担当（Opus）の判断を仰ぐ。
+`grep -c "attachments/signed" frontend/api-contract/openapi.json` は現時点でも **0**。
+`backend/tools/export_openapi.py` は `app.main.app` を import するため python3.12 相当の
+full dependency が要り、この端末では再生成できない（§3 と同根）。CI の `API Contract Check`
+ジョブが赤になった際のログに `git diff --exit-code -- frontend/api-contract/` の**差分**が
+そのまま出るはずなので、それを取得して openapi.json に適用し、別 commit で push する。
 
-1. このままブランチを push し、CI（画面検査（内部）・backend pytest）の結果を
-   `gh run view` 等で取得して本書に転記する
-2. ブラウザ・python3.12 が使える別環境（別の実行エージェント・worktree）に
-   この続きを委譲する
+## §5 進め方（確定）
 
-**推測で数字を作ることはしていない。** コードの実装自体は完了している
-（PR 起票前の最終確認として、この記録を先に Opus へ渡す）。
+設計担当（Opus）の判断により「案1」で進める。このままブランチを push し PR を起票したうえで、
+CI（画面検査「画面検査（内部）」・backend `pytest (SQLite + PostgreSQL RLS)`）の結果を
+`gh run view`/`gh api` 等で取得し、本書と PR 本文の表を実測値で埋める。
+
+**推測で数字を作ることはしていない。** コードの実装（独立審査の指摘反映を含む）は完了している。

@@ -29,6 +29,16 @@ import { toast } from "../../components/loading/Toast";
 import { InboxThreadHeaderMobile } from "./InboxThreadHeaderMobile";
 import { LoadingBlock } from "../../components/loading";
 
+// 自社配信の署名付き添付住所（attachment-delivery 便・design.md §2-5）。
+// backend/app/services/inbox_attachment_url.py の _SIGNED_PATH_PREFIX と対応。
+const SELF_HOSTED_SIGNED_URL_PREFIX = "/api/v1/attachments/signed/";
+
+/** 自社ディスク保管の添付（署名付き住所）かどうか。外部CDN画像と区別するために使う
+ * （独立審査の指摘 H1。design.md §8 判断3: 自社配信には onError を付けない）。 */
+function isSelfHostedSignedUrl(url: string): boolean {
+  return url.startsWith(SELF_HOSTED_SIGNED_URL_PREFIX);
+}
+
 interface Props {
   selectedLeadId: number | null;
   selectedConversation: Conversation | null;
@@ -596,7 +606,19 @@ export function InboxMessageThread({
                   </div>
                 )}
                 {msg.attachment_type === "image" && (msg.attachment_url || resolvedUrl[msg.id]) ? (
-                  retriedRef.current.has(msg.id) && !resolvedUrl[msg.id] ? (
+                  msg.attachment_url && isSelfHostedSignedUrl(msg.attachment_url) ? (
+                    // 自社配信の署名付き住所は期限が長く（design.md §8 判断4）取り直しの仕掛けが
+                    // 無いため onError は付けない。付けると期限切れ時に CDN 取り直し口を叩き、
+                    // DB の attachment_url を Discord の一時 CDN URL で上書きしてしまう
+                    // （独立審査の指摘 H1。design.md §8 判断3）
+                    <img
+                      src={msg.attachment_url}
+                      alt={t("inbox.imagePreviewAlt")}
+                      className="msg-attachment-img"
+                      style={{ cursor: "zoom-in" }}
+                      onClick={() => openLightbox(msg.attachment_url!)}
+                    />
+                  ) : retriedRef.current.has(msg.id) && !resolvedUrl[msg.id] ? (
                     <span className="msg-attachment-placeholder">
                       <INBOX_ACTION_ICONS.attach size={ICON.sm} aria-hidden="true" />
                       {t("inbox.imageExpired")}

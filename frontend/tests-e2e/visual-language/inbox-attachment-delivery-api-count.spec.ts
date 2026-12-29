@@ -122,9 +122,17 @@ function baseMocksFor(photoCount: number): MockMap {
   };
 }
 
+// 添付の配信口の実際の pathname（/api/v1 を含む絶対パス。backend/app/services/
+// inbox_attachment_url.py の _SIGNED_PATH_PREFIX と対応）。独立審査の指摘 B5:
+// ここが "/attachments/signed/"（/api/v1 無し）のままだと、req.url の
+// pathname には絶対に一致せず isJsonApiCall が常に true になり、
+// 判定1・2（枚数ぶんの回数を数える）は必ず赤、判定3（2回目0件）は
+// 中身を見ずに常に真＝守りになっていなかった。
+const SIGNED_ATTACHMENT_PATHNAME_PREFIX = "/api/v1/attachments/signed/";
+
 /** JSON API（土台4回: messages・mark-read・lead詳細・recipient-language）の呼び出しパス一覧 */
 function isJsonApiCall(pathname: string): boolean {
-  return !pathname.startsWith("/attachments/signed/");
+  return !pathname.startsWith(SIGNED_ATTACHMENT_PATHNAME_PREFIX);
 }
 
 async function openInbox(page: Page): Promise<void> {

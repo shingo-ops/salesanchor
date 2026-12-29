@@ -128,4 +128,14 @@ describe("InboxMessageThread — 署名付き添付住所を直接 img に渡す
     await new Promise((r) => setTimeout(r, 0));
     expect(getBlobMock).not.toHaveBeenCalled();
   });
+
+  // 独立審査の指摘 M3（design.md §8 判断7）: 旧形式（/leads/...）の attachment_url が
+  // 来ても Blob 取得は絶対にしないことを別入力でも確かめる。もし将来誰かが旧コード
+  // （attachment_url.startsWith("/leads/") で分岐して api.getBlob する実装）に戻したら、
+  // このテストが赤くなって知らせる（いまは旧コードでも緑、という審査指摘の裏取り）。
+  it("never calls api.getBlob even when attachment_url uses the legacy /leads/ shape", async () => {
+    renderThreadWithImage("/leads/5/attachments/42");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(getBlobMock).not.toHaveBeenCalled();
+  });
 });

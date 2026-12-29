@@ -177,3 +177,91 @@ PO への頼み方: 本番反映後に「未読を続けて開く」「写真が
 
 丸めないとブラウザから見て毎回別の画像になり、§0 の判定3（2回目は通信ゼロ）が成立しない。
 **検査で2回目の通信が0件であることを必ず測る**（推測で「効くはず」と書かない）。
+
+## §8 独立審査の指摘を受けた設計の追補（2026-12-29・Opus）
+
+§7 の判断に基づいて実装した版（PR 提出時点）に対し、独立審査が REQUEST_CHANGES を出した。
+指摘の BLOCKER 分は、設計担当（Opus）が自ら現物で裏取りし、**事実と認めた**。
+以下に、確認した事実と、それを踏まえた設計判断を省略せず記録する。
+
+### 独立審査が指摘し、現物で裏取りした事実
+
+| # | 事実 | 根拠（現物で実行して確認） |
+|---|---|---|
+| B1 | 新設の署名口は**認証の内側**にある。`<img src>` は Bearer を付けないので必ず 401 | `backend/app/main.py:441-443` の `dependencies=[Depends(get_current_tenant)]` は**その router の全ルートに掛かる** |
+| B2 | CI の「生 `SET search_path` 検出」に抵触 | `grep -rn "execute.*SET search_path" backend/app/ \| grep -v dependencies.py` → `backend/app/routers/leads.py:1655`（追補前の行番号）の1件がヒット |
+| B3 | API 契約の検査が落ちる | `grep -c "attachments/signed" frontend/api-contract/openapi.json` → 0 |
+| H1 | 期限切れの取り直しが **DB の添付の目印を壊す**（表示不能が永続化） | `InboxMessageThread.tsx` で全画像に `onError` が付いた（旧コードでは自社保管の枝に `onError` は無かった）→ `leads.py` の `get_message_attachment_url` が `attachment_url` を Discord CDN の URL で UPDATE する |
+| H2 | 期限は「切り上げ」なので最短1秒になり得る | `inbox_attachment_url.py` の `((now//3600)+1)*3600` |
+| M1 | `AUTH_JWT_SECRET` が空なら誰でも偽造できる | `verify_signed_attachment_request` で空を弾いているのは previous だけだった |
+| M2 | 非ASCII の `sig` を渡すと `hmac.compare_digest` が `TypeError` を投げ、500 になり得る | 実装を読んで確認 |
+| M3 | フロントの守り手が、旧コード（Blob 取得）に戻しても緑のまま（＝実質ガードになっていない） | テストの入力が常に新形式の URL のみだった |
+| B4 | 試験のURLが二重 prefix（`build_signed_attachment_path` が既に `/api/v1` を含むのに、試験側で `f"/api/v1{path}"` と足していた） | `test_attachment_serve_signed.py` を読んで確認 |
+| B5 | 画面検査 `inbox-attachment-delivery-api-count.spec.ts` の `isJsonApiCall` が `pathname.startsWith("/attachments/signed/")` を見ていたが、実際の pathname は `/api/v1/attachments/signed/...`。常に不一致＝判定1・2は必ず赤、判定3は中身を見ずに常に真 | spec を読んで確認 |
+
+### 判断1（B1）: 署名口は**認証なしの別 router に切り出す**
+
+社内に前例がある: `app/main.py` の `registration_tokens.public_router`・`public_staff_avatars.public_router`
+（どちらも `prefix="/api/..."`・認証 dependencies なしで include）。これに倣い、署名口だけを
+**独立した router**（`backend/app/routers/attachments_signed.py`・`public_router`）に移し、
+`main.py` で**認証依存を付けずに** include する。`leads.router` には残さない。
+
+- 移したあと、**未認証で 200 が返ることを必ず検査で確かめる**。既存の `client` フィクスチャは
+  `get_current_user`/`get_current_tenant` を override しているため、override を効かせない
+  専用クライアント（`unauthenticated_client`）を用意し、そちらで検査する
+  （`backend/tests/test_attachment_serve_signed.py::test_signed_endpoint_requires_no_authorization_header`）
+- レート制限の除外パス（`_SKIP_PATHS`）はパス文字列自体（`/api/v1/attachments/signed`）を変えていないため、
+  移設後も一致を維持
+
+### 判断2（B2）: 生の `SET search_path` をやめ **`set_tenant_context(db, tenant_id)` を使う**
+
+`backend/app/auth/dependencies.py` の `set_tenant_context` が正本。docstring に
+「この関数を経由せず生の `SET search_path` を書いてはいけない」と明記されている。
+3行の複製（search_path・app.tenant_id・app.is_operator）はこの1行の呼び出しに置き換える。
+正本1つの原則に沿う。
+
+### 判断3（H1）: **自社保管の画像に `onError` を付けない**
+
+旧コードでは自社保管の画像に `onError` は無かった。本便で新たに足した結果、
+DB の目印（`meta_messages.attachment_url`）を壊す経路ができていた。
+`onError`（`handleAttachmentError`）は**外部CDNの画像だけ**に付ける（＝旧来の責務に戻す）。
+署名付きの住所は判断4で寿命を十分長くするため、取り直しは不要。
+これは機能追加ではなく、本便が作り込んだ危険の除去である。
+
+### 判断4（H2）: 期限は**1時間単位に丸めたうえで、もう1枠足す**
+
+`((now // 3600) + 2) * 3600` にする。寿命は**最短1時間・最長2時間**になり、
+住所は1時間単位で安定（キャッシュが効く）という §2-1 の狙いも保つ。
+`Cache-Control: max-age=3600` が住所の寿命を超えない関係も守られる。
+
+### 判断5（M1）: **鍵が空なら fail-closed**（現在鍵も弾く）
+
+`current` が空文字のときは検証候補に入れない。候補が1つも無ければ検証は必ず False、
+発行側（`build_signed_attachment_path`）は `SigningSecretMissing` という明確な例外で落とす。
+
+- 開発環境で `AUTH_JWT_SECRET` 未設定なら画像が出なくなるが、「黙って偽造可能」より
+  「見えないと分かる」方が安全。この判断をモジュールの docstring にも明記する
+- 旧実装はモジュールの説明文が fail-closed であるかのように読めるのに実装が違っていた
+  （記述と実装の食い違い）。本追補で説明と実装を一致させた
+
+### 判断6（M2）: `sig` は**hex 64桁の形を先に検査**して弾く（403）
+
+`hmac.compare_digest` は非ASCII文字列を渡すと `TypeError` を投げる。この口はアプリの
+レート制限から外してある（§2-3）ため、500 を出し続けられる状態を放置しない。
+`^[0-9a-f]{64}$` に一致しない `sig` は、比較に進む前に即座に無効と判定する。
+
+### 判断7（B3・B4・B5・M3）: 検査を本物にする
+
+- **B3**: `frontend/api-contract/openapi.json` は `backend/tools/export_openapi.py`
+  （python3.12 + 全依存が要る）でしか正しく再生成できない。この端末の環境制約
+  （measurement.md §3 と同根）によりこの便の作業時点では再生成できていない。
+  CI（`API Contract Check`）が赤を出すので、その diff を取得して反映する
+- **B4**: `test_attachment_serve_signed.py` の `f"/api/v1{path}"` をやめ、
+  `build_signed_attachment_path` が返す絶対パスをそのまま使う
+- **B5**: 画面検査の `isJsonApiCall` を実際の pathname（`/api/v1/attachments/signed/...`）に合わせる
+- **M3**: フロントの守り手に、旧形式（`/leads/...`）の `attachment_url` を与えても
+  `api.getBlob` が呼ばれないことを確かめる本数を足す（旧コードに戻したら赤くなることの裏取り）
+
+### 判断8: 受け入れカード（`card.md`）を揃える
+
+他便（`docs/handoff/supplier-rules-page-fixes/`）に倣い、PO の作業が2つまで・声でできる形で書く。
