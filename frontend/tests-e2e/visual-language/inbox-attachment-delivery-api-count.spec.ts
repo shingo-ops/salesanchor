@@ -138,12 +138,38 @@ function isJsonApiCall(pathname: string): boolean {
 
 // measurement.md（2026-12-29 実測）: 「スレッドを開く」操作とは無関係に動く
 // アプリ全体の常時接続・一度きりの呼び出しが isJsonApiCall に紛れ込み、
-// jsonApiCalls を押し上げる・ブレさせていた（実測 6〜10）。
+// jsonApiCalls を押し上げる・ブレさせていた。CI run 52521025143 の
+// trace.zip（0-trace.network）を desktop/mobile 両方で実測し、3幅とも
+// 同じ15件（内訳も同一）であることを確認した＝モバイル固有ではなく
+// 「どの画面幅でも openInbox() の時点で必ず乗る、スレッドとは無関係の
+// 土台読み込み」。1件ずつ理由を記録する（推測で「雑音だろう」と決めつけない）。
 // - /api/v1/me/permissions: アプリ起動時に一度だけ読む権限情報（スレッドとは無関係）
 // - /api/v1/conversations/stream, /api/v1/events/stream: DesktopShell/MobileShell/
 //   useInboxSSE/RealtimeProvider が張る SSE。mock が 404 を返すため再接続を繰り返し、
 //   1500ms の待ちの間に 1〜4 回ゆらぐ（raw-request-log で実測）。
-const BACKGROUND_NOISE_PATHNAMES: ReadonlySet<string> = new Set(["/api/v1/me/permissions"]);
+// - /api/v1/conversations（`?unread_only=true` を含む。URL().pathname はクエリ文字列を
+//   含まないため同じ pathname になる）: openInbox() が受信箱を開いた時点で読む会話一覧・
+//   未読バッジ（DesktopShell.tsx:134 / MobileShell.tsx:113 の loadUnreadCount）。
+//   どの会話を選ぶか・写真が何枚あるかより前に、ページを開いた時点で確定する回数
+//   （実測3件 = 一覧1件 + 未読バッジ2件。後者は StrictMode 二重発火、後述）。
+// - /api/v1/notices: ヘッダーの通知ベル（NoticeBell.tsx）。アプリ全体のお知らせで
+//   選んだスレッドとは無関係（実測2件・理由は下記 StrictMode 二重発火と同じ）。
+// - /api/v1/staff/me: UiPrefsContext・ThemeContext・LocaleContext という3つの
+//   独立した Context Provider がそれぞれ自分の初期化のために読む自分のプロフィール
+//   （テーマ・言語・UI設定）。アプリ全体の土台でスレッドとは無関係（実測6件 =
+//   3 Context × 2）。
+// 上記のうち conversations（未読バッジ分）・notices・staff/me が1回でなく2〜6回に
+// 増えているのは、`frontend/src/main.tsx` の `React.StrictMode`（開発ビルドのみ）が
+// マウント時の useEffect を意図的に二重実行するため（本番ビルドでは1回）。
+// salesanchor-ci-blind-spots の教訓「画面検査の mock を『取得回数』で切り替えると
+// StrictMode の二重取得で前提が崩れる」と同根。除外後の残り4件
+// （messages・mark-read・lead詳細・recipient-language）がちょうど「土台4回」と一致する。
+const BACKGROUND_NOISE_PATHNAMES: ReadonlySet<string> = new Set([
+  "/api/v1/me/permissions",
+  "/api/v1/conversations",
+  "/api/v1/notices",
+  "/api/v1/staff/me",
+]);
 function isBackgroundNoise(pathname: string): boolean {
   if (BACKGROUND_NOISE_PATHNAMES.has(pathname)) return true;
   return pathname.endsWith("/stream");
@@ -156,6 +182,11 @@ async function openInbox(page: Page): Promise<void> {
 }
 
 async function selectTaro(page: Page, expectedPhotoCount: number): Promise<void> {
+  // 赤B（CI run 52521025143・vl-mobile-390）: モバイルは1画面1ページなので、
+  // 別スレッドが開いている（＝一覧がその裏に隠れている）状態で素のクリックを
+  // 打つと TimeoutError: locator.click になる。selectTaro は複数の試験から
+  // 呼ばれるため、呼び出し側に気を遣わせず、ここで幅に依らず戻ってから選ぶ。
+  await returnToListIfMobile(page);
   await page.locator("button.conversation-item", { hasText: "Taro Sender" }).click();
   await expect(page.locator(".inbox-textarea")).toBeVisible({ timeout: 10_000 });
   if (expectedPhotoCount > 0) {
@@ -171,14 +202,19 @@ function isMobileViewport(page: Page): boolean {
   return width <= BREAKPOINTS.MOBILE_MAX;
 }
 
-/** モバイル（1画面1ページ）でスレッドを開いた後、一覧の会話ボタンへ戻る。
+/** モバイル（1画面1ページ）でスレッドが開いているときだけ、一覧の会話ボタンへ戻る。
  * PC・タブレットは一覧とスレッドが同時に見えているので何もしない。
+ * まだ何も開いていない（一覧がそのまま見えている）ときは「戻る」ボタン自体が
+ * 無いので、存在チェックしてから押す＝selectTaro の冒頭から無条件に呼べる形にする。
  * 実測: モバイルでこれを挟まずに別の会話ボタンを押すと、一覧がスレッドの
  * 裏に隠れていて見つからず TimeoutError: locator.click になる
  * （判定3・vl-mobile-390。design.md のスマホ1画面1ページと同じ構造）。 */
 async function returnToListIfMobile(page: Page): Promise<void> {
   if (!isMobileViewport(page)) return;
-  await page.locator(".inbox-back-to-list").click();
+  const backButton = page.locator(".inbox-back-to-list");
+  if (await backButton.isVisible().catch(() => false)) {
+    await backButton.click();
+  }
 }
 
 /** /api/v1 配下の全リクエストを記録する（JSON API と添付配信を後で分ける） */

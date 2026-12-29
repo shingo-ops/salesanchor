@@ -430,3 +430,118 @@ Opus が §7 の一次情報（`playwright-core/types/types.d.ts:4063`・`:9351`
 - 一般則として、「`page.route()`／`context.route()` で mock した URL のブラウザ
   HTTP キャッシュは Playwright が丸ごと無効化する」ことを design.md §8 判断9の末尾に
   **本件固有の話にせず**記録した（次に同じ罠を踏まないため）
+
+## §9 CI（PR #6044・run 52521025143）残り2種の赤を一次情報で確定（2026-12-29・実装役）
+
+`gh run view 52521025143 --json ...` で `headSha` が現在のブランチ先頭
+（`1de5b67f6`）と一致することを確認した上で、`gh api .../artifacts` →
+`gh run download 52521025143 -R shingo-ops/salesanchor` で
+`visual-language-test-results`（各失敗テストの `trace.zip` 等）を取得し、
+`trace.zip` 内の `0-trace.network`（HAR 相当の生ログ、resource-snapshot の
+配列）を直接 `python3` で読んで実際のリクエスト列を突き合わせた。推測はしていない。
+
+### 9-0 重要な訂正: 判定1・2は「モバイルだけ」ではなく **3幅とも赤**
+
+依頼文では「デスクトップ・タブレットは緑、モバイルだけ15件」という前提だったが、
+`gh run view 52521025143 --log-failed` の実行結果一覧を読むと、判定1・2
+（`inbox-attachment-delivery-api-count.spec.ts:196`）は
+**vl-mobile-390・vl-tablet-768・vl-desktop-1280 の3幅すべてで `Received: 15`**
+で落ちていた（各幅、初回とretry#1の両方）。赤いのは判定1・2（3幅）と判定3（モバイルのみ）
+の計4箇所。依頼文の前提のほうが実測と食い違っていたので、前提を訂正したうえで
+3幅とも直るように対応した（モバイル固有の初期化が原因、という決め打ちはしていない）。
+
+### 9-1 赤A: 15件の内訳（3幅とも同一の内訳）
+
+`vl-mobile-390`・`vl-tablet-768`・`vl-desktop-1280` それぞれの `trace.zip` の
+`0-trace.network` から `/api/v1/` 配下のリクエストを時系列で抜き出し、
+署名付き配信口（5件・判定2の対象で別勘定）を除いた残り28件のうち、
+以下の15件が「スレッドを開く操作」と無関係な土台読み込みだった
+（3幅で件数・内訳とも完全一致。生ログの代表例は mobile 390 のもの）:
+
+| pathname（クエリ除く） | 件数 | 何の呼び出しか | 分類 |
+|---|---|---|---|
+| `/api/v1/conversations/stream` | 7〜10 | SSE。mock が404を返すため再接続を繰り返す | (b) 既存の除外理由と同じ（§7で確定済み） |
+| `/api/v1/events/stream` | 2 | 同上 | (b) 同上 |
+| `/api/v1/me/permissions` | 4 | アプリ起動時に一度だけ読む権限情報 | (b) 既存の除外理由と同じ（§7で確定済み） |
+| `/api/v1/conversations`（`?unread_only=true` 含む） | 3 | 受信箱を開いた時点の会話一覧＋未読バッジ（`DesktopShell.tsx:134`／`MobileShell.tsx:113` の `loadUnreadCount`） | **(b) 新規に除外** |
+| `/api/v1/notices` | 2 | ヘッダーの通知ベル（`NoticeBell.tsx`） | **(b) 新規に除外** |
+| `/api/v1/staff/me` | 6 | `UiPrefsContext`・`ThemeContext`・`LocaleContext` の3つの Context Provider がそれぞれ自分の初期化で読む自分のプロフィール | **(b) 新規に除外** |
+| `/api/v1/leads/5001/messages` | 1 | 「土台4回」のうちの1つ | 除外しない（本質） |
+| `/api/v1/leads/5001/messages/mark-read`（POST） | 1 | 同上 | 除外しない |
+| `/api/v1/leads/5001` | 1 | 同上 | 除外しない |
+| `/api/v1/leads/5001/recipient-language` | 1 | 同上 | 除外しない |
+
+既存の除外（stream・permissions）後の残り「非添付・非stream・非permissions」が
+ちょうど **15件**（= `conversations`3 + `notices`2 + `staff/me`6 + 土台4件4）で、
+`Received: 15` と一致する。
+
+### 9-2 (a)/(b) 判定: (b) 検査の数え方に雑音が入っている（写真の枚数とは無関係）
+
+**(a) ではない。** 上の15件のうち11件（`conversations`・`notices`・`staff/me`）は
+添付（`attachments/signed/...`）に一切関係しない pathname であり、`openInbox()`
+（`page.goto("/lead-chat")` 直後、まだどのスレッドも開いていない時点）で確定する回数
+だった。写真を0枚にしても5枚にしても変わらない（本便の設計 §0 KGI が問題にしている
+「写真の枚数に比例する呼び出し」ではない）。よって **(b)**。
+
+1件ずつ、除外してよい理由:
+
+- **`/api/v1/conversations`**: 受信箱の会話一覧そのもの。`openInbox()` が
+  `button.conversation-item` の表示を待つために必要な読み込みで、「どの会話を選ぶか」
+  より前に確定する。既存の除外対象 `/api/v1/me/permissions`（「アプリ起動時に一度だけ
+  読む権限情報」）と同じ性質
+- **`/api/v1/notices`**: ヘッダーの通知ベルの未読件数。選んだスレッドとは無関係に、
+  ページを開けば常に1回（または2回）読まれる
+- **`/api/v1/staff/me`**: 自分のテーマ・言語・UI設定。3つの独立した Context Provider
+  （`UiPrefsContext`・`ThemeContext`・`LocaleContext`）がアプリの土台として読む自分の
+  プロフィールで、スレッドの選択や写真の枚数と無関係
+- 上記3つが1回でなく2〜6回に増えているのは、`frontend/src/main.tsx` の
+  `React.StrictMode`（開発ビルドのみの挙動）がマウント時の `useEffect` を意図的に
+  二重実行するため。本番ビルドでは `StrictMode` を使わないため1回になる
+  （二重化そのものは雑音の「原因」であって、除外の「理由」ではない。除外の理由は
+  上記の「スレッドや写真の枚数と無関係な土台読み込みだから」）
+
+除外したあとの残りは **4件**（messages・mark-read・lead詳細・recipient-language）で、
+spec 内のコメントが元々言っていた「土台4回」とぴったり一致する。これは数え方を
+実測に逃げ込ませた帳尻合わせではなく、逆に「狙いどおり4件になった」という一致であり、
+期待値（`<=6` かつ `>=3`）は一切変更していない。
+
+### 9-3 直した内容（赤A）
+
+`inbox-attachment-delivery-api-count.spec.ts` の `BACKGROUND_NOISE_PATHNAMES` に
+`/api/v1/conversations`・`/api/v1/notices`・`/api/v1/staff/me` を追加し、
+1件ずつの除外理由をコメントに明記した（判定1・2の `expect(jsonApiCalls.length)
+.toBeLessThanOrEqual(6)` / `.toBeGreaterThanOrEqual(3)` の数値は変更していない）。
+
+3幅の `trace.zip` を同じスクリプトで再集計し、修正後の値を確認済み（CI 実行前の
+事前確認。CI 本番の確定値は §9-5 に記録する）:
+
+| 幅 | 修正前（Received） | 修正後（事前確認） |
+|---|---|---|
+| vl-mobile-390 | 15 | 4 |
+| vl-tablet-768 | 15 | 4 |
+| vl-desktop-1280 | 15 | 4 |
+
+### 9-4 直した内容（赤B）
+
+`判定3` は `vl-mobile-390` のみ、`selectTaro` 内の
+`page.locator("button.conversation-item", { hasText: "Taro Sender" }).click()`
+が `TimeoutError` で落ちていた。モバイルは1画面1ページ（design.md のとおり）で、
+Hanako のスレッドを開いた直後は会話一覧がその裏に隠れており、`selectTaro` が
+素のクリックしか打っていなかったため。
+
+既存の `returnToListIfMobile()`（判定3の本文から直接、Hanako を選ぶ前に呼ばれていた）
+を次のように直し、`selectTaro` の冒頭から無条件に呼べる形にした:
+
+- モバイルでないときは何もしない（変更なし）
+- モバイルでも、`.inbox-back-to-list` が**存在するときだけ**クリックする
+  （`isVisible()` で確認してから）。まだ何も開いていない状態（一覧がそのまま
+  見えている・ボタン自体が無い）から `selectTaro` が呼ばれても空振りして安全に進む
+
+`selectTaro` は判定1・2（まだ何も開いていない状態から呼ばれる）と判定3
+（Hanako を開いたあとに呼ばれる）の両方から呼ばれるため、呼び出し側ではなく
+`selectTaro` 自身に組み込み、幅・呼び出し順に依らず正しく動く形にした。
+
+### 9-5 CI 確定後の件数（この節は CI 確定後に追記する）
+
+push 後の CI 実行結果が確定したら、この節に実際の `Received` 値（3幅×判定1・2、
+判定3の3幅）と、PR #6044 本文に貼る「直す前→直した後」の表を追記する。
