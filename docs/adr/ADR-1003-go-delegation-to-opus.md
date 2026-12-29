@@ -130,3 +130,38 @@ PO が合意した設計の作業手順に書かれた操作は、Claude Opus �
 ### 機械での反映
 
 Claude Code の自動の安全判定に、許可の行を1つ足す（~/.claude/settings.json の autoMode.allow）。文面は docs/handoff/standing-prod-ops-delegation/design.md「足す許可の行の文面」を正とする。本番の容器の再起動を止める今の行（autoMode.soft_deny）は残し、条件を満たす手順書の行を「PO の決定」に当たると書き足す（文面は同じ design.md「書き換える止める行の文面」）。権限の記録帳（ADR-1034）には、足した許可の行・外した元の止める行・入れた新しい止める行の3件を、PO が「1」で答えた会話の同意票（ADR-1033）を根拠として、1件ずつ別の操作番号で記録する（止める行は PO の記録が要る種類で、PR 番号は根拠として数えられないため）。3件の記録用の番号は design.md「記録用の番号」を正とする。自分の権限を広げる設定の変更は自動判定が止めるため、反映は PO が `!` で1回だけ行う。
+
+## 追記（2026-12-29）Codex 設計担当への同じ委任
+
+### 決定
+
+Codex の設計担当（`tools/codex-cli/cxsa.zsh` で起動する役割 `lead`）にも、Claude Opus 設計担当と同じ GO 委任を与える。`### GO記録` の `GO発行者` は「POの委任に基づくCodex設計担当発行」と書く。`scripts/check-process-artifacts.js` の `AUTHORIZED_GO_ISSUERS` にこの名義を足す。設計: `docs/handoff/codex-solo-dev/design.md` §5。
+
+### PO 発言の原文
+
+- 「codexにもcodex単体で同じ用に役割分担させて開発を指せる仕組みを作りたい、設計者はopusと同じ用に動いて良い許可を与える」（2026-12-29）
+- 「cxsaのコマンドでcodex単体で開発ができる状態にしてほしい、ccopusgoと同じ仕組みをcodex単独で再現させる」（2026-12-29）
+
+### 条件（すべて満たすこと）
+
+1. 必須の CI がすべて通る。
+2. Codex の審査役（`reviewer` の係）が `VERDICT: APPROVE on <40桁のsha> PR #<番号> repo shingo-ops/salesanchor` を返し、見張り（`tools/codex-cli/role_gate.py`）がその記録を持ち、PR の今の HEAD と一致する。
+3. PO に3行まとめ（対象・変更内容・バックアップ確認）を報告済み。
+
+### 例外
+
+- 上の「例外」の7種と、CLAUDE.md「不可逆操作は必ず PO 確認」の全部は、PO 本人の GO が必須のまま。
+- 「追記（2026-11-02）本番サーバー上の作業の委任」は Codex に**与えない**。無制限鍵を Codex に渡さない。
+
+### 審査の性質
+
+同じ会社のモデルの別の係による審査であり、別会社の第二者の審査とは名乗らない。
+
+### 解除
+
+PO が「委譲停止」と言えば、Opus と Codex の両方の委任が止まる。Codex だけを止めるときは「Codex 委譲停止」。止めたことは `docs/handoff/go-record-transcription/codex-delegation.md` に記録する。
+
+### 弊害と対処
+
+- 審査役と設計担当が同じ会社のモデルなので、同じ見落としをしうる。→ 合流の命令は見張りが記録と照らし、記録の無い合流を止める。合流後30日で「記録なしの合流」の回数を見張りの記録で数え、0回でなければ PO に報告する。
+- 見張りの見落とし（文字を折って隠す形）は残る。受け入れたリスクの一覧は design.md §8。

@@ -83,6 +83,7 @@ cxastrago() {
   local go_go_file=''
   local go_mode_file=''
   local go_adapter="${go_codex_home}/salesanchor/adapter.py"
+  local go_role_gate="${go_codex_home}/salesanchor/role_gate.py"
   local go_user_hooks="${go_codex_home}/hooks.json"
   local go_project_hooks="${go_main_root}/.codex/hooks.json"
   local go_cw_guard="${go_main_root}/.codex/hooks/pre_tool_use_guard.py"
@@ -105,7 +106,10 @@ cxastrago() {
       go_go_file="${go_codex_home}/prompts/salesanchor-astra-go.md"
       go_mode_file="${go_codex_home}/prompts/salesanchor-astra-sol.md"
       ;;
-    sol:'')
+    lead:__LEAD_MODEL__)
+      go_base_file="${go_codex_home}/prompts/salesanchor-lead.md"
+      ;;
+    sol:__WORKER_MODEL__)
       go_base_file="${go_codex_home}/prompts/salesanchor-sol.md"
       ;;
     *)
@@ -124,7 +128,8 @@ cxastrago() {
         ;;
       --status)
         print -r -- 'cxastrago: Astra=Planner/Architect | Sol=Research/recon/Generator/Evaluator'
-        print -r -- 'Luna/Haiku禁止 | GO委任は有効化待ち | 24時間の期間は未開始'
+        print -r -- 'lead=設計担当・GO・合流 | generator=作る係 | reviewer=審査役 | Luna/Haiku禁止'
+        print -r -- 'GO委任は有効化待ち | 24時間の期間は未開始'
         return 0
         ;;
       --high)
@@ -202,7 +207,7 @@ cxastrago() {
     "$go_target/CLAUDE.md" \
     "$go_target/docs/STANDARD-WORKFLOW.md" \
     "$go_target/docs/ai-agents/executor-checklist.md" \
-    "$go_adapter" "$go_base_file" "$go_user_hooks" \
+    "$go_adapter" "$go_role_gate" "$go_base_file" "$go_user_hooks" \
     "$go_project_hooks" "$go_cw_guard"; do
     if [[ ! -r "$go_required" || ! -s "$go_required" ]]; then
       print -u2 -r -- "cxastrago: 必要な起動ファイルを読めません: $go_required"
@@ -224,6 +229,24 @@ raise SystemExit(0 if sum(adapter in command for command in commands) == 3 else 
 PY
   then
     print -u2 -r -- 'cxastrago: Codex adapter hooksが期待どおり3件登録されていません。'
+    return 2
+  fi
+
+  # role_gate の登録が3件あることを確かめる。登録の件数では信頼の済みは分からない（信頼は Codex の起動画面か /hooks で済ませる）。
+  if ! python3 - "$go_user_hooks" "$go_role_gate" <<'PY'
+import json, sys
+hooks, role_gate = sys.argv[1:]
+data = json.load(open(hooks, encoding="utf-8"))
+commands = [
+    hook.get("command", "")
+    for groups in data.get("hooks", {}).values()
+    for group in groups
+    for hook in group.get("hooks", [])
+]
+raise SystemExit(0 if sum(role_gate in command for command in commands) == 3 else 1)
+PY
+  then
+    print -u2 -r -- 'cxastrago: role_gate hooksが期待どおり3件登録されていません。'
     return 2
   fi
 
@@ -268,7 +291,7 @@ PY
   print -u2 -r -- 'Luna/Haikuは禁止です。既存の設計・承認・関所を守ります。'
   go_model_args=()
   [[ -n "$go_model" ]] && go_model_args=(--model "$go_model")
-  command "$go_codex_bin" -C "$go_target" "${go_model_args[@]}" \
+  CXSA_ROLE="$go_role" command "$go_codex_bin" -C "$go_target" "${go_model_args[@]}" \
     -c "model_reasoning_effort=\"$go_effort\"" \
     --approve-for-me \
     -c 'sandbox_workspace_write.network_access=true' \

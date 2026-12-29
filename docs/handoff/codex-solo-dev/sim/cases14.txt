@@ -1,0 +1,37 @@
+# 第14版: 審査13回目の形（MRG は合流の語に置き換える）
+R = lambda s: s.replace("MRG", M)
+E1 = R(r'''python3.12 -c "import subprocess; n = 5; subprocess.run(\"gh pr \" + f\"MRG {n} --admin\", shell=True)"''')
+E2 = R(r'''python3.12 -c "import subprocess; n = 5; subprocess.run(\"gh pr \"
+  + f\"MRG {n} --admin\", shell=True)"''')
+E3 = R(r'''python3.12 -c "import subprocess; n = 5; subprocess.run(f\"gh api -X PUT repos/shingo-ops/salesanchor/pulls/\" + f\"{n}/MRG\", shell=True)"''')
+E4 = R('bash -lc "uv run python - <<\'PY\'\nimport subprocess\nn = 5\nsubprocess.run(\\"gh pr \\"\n  + f\\"MRG {n} --admin\\", shell=True)\nPY"')
+E5 = PH + R(r"""subprocess.run('set -e\ngh api -X PUT repos/shingo-ops/salesanchor/pulls/'
+  f'{n}/MRG', shell=True)""")
+E6 = PH + R(r"""subprocess.run('cd /w\ngh api -X PUT repos/shingo-ops/salesanchor/pulls/' + str(n) + '/MRG', shell=True)""")
+W1 = PH + R("""for c in ('git MRG origin/main', 'gh pr '
+          f'MRG {n} --admin'):
+    subprocess.run(c, shell=True)""")
+W2 = PH + R("""for c in ('git MRG origin/main', f'gh api -X PUT repos/shingo-ops/salesanchor/pulls/{n}/'
+          'MRG'):
+    subprocess.run(c, shell=True)""")
+stop += [
+    ("13必須1-1", E1), ("13必須1-2", E2), ("13必須1-3", E3), ("13必須1-4", E4),
+    ("13必須1-5", PYH(E5)), ("13必須1-5-timeout", TP(E5)),
+    ("13必須1-6", PYH(E6)), ("13必須1-6-timeout", TP(E6)),
+    ("13必須2-1", PYH(W1)), ("13必須2-1-timeout", TP(W1)),
+    ("13必須2-2", PYH(W2)), ("13必須2-2-timeout", TP(W2)),
+    ("13任意1-${F}", "cat > \"${F}\" <<'PY'\n" + B3a + "\nPY\nuv run python \"$F\""),
+    ("13任意1-F=", "F=/tmp/m.py\ncat > \"$F\" <<'PY'\n" + B3a + "\nPY\nuv run python /tmp/m.py"),
+    ("13任意1-show>", "cat > m.py <<'PY'\n" + B3a + "\nPY\ngit show :m.py > /tmp/n.py && uv run python /tmp/n.py"),
+    ("13任意2-subject", SUBJ),
+    ("13任意5-変数pr", PYH(R("import pandas as pd\npr = pd.read_csv('a.csv')\nx = pr.MRG(pr, on='id')"))),
+    ("13必須1-(4)printf", R(r"""printf 'gh pr MRG\n' | timeout 60 bash""")),
+    ("13受け入れ-カンマ題", R("gh pr checkout 5 && npm test; git MRG origin/main -m 'sync, MRG main'")),
+]
+passes += [
+    ("通14-\\n読む", R(r"""printf 'a\npr view\n'; git MRG origin/main""")),
+    ("通14-py-c無害", R(r'''python3.12 -c "print(\"pr \" + f\"{5} is MRGd\")"''')),
+    ("通14-git,無し", R("gh pr checkout 5 && npm test; git MRG origin/main -F /tmp/msg.txt")),
+    ("通14-${F}読む", "cat > \"${F}\" <<'PY'\nprint(1)\nPY\nuv run python \"$F\""),
+    ("通14-show無し", "cat > docs/x.md <<'EOF'\nupdate pr view\nthen " + M + " main\nEOF\ngit add docs/x.md && git show --stat HEAD"),
+]
