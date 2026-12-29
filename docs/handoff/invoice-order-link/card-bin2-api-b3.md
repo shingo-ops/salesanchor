@@ -28,6 +28,8 @@ mode: handoff
 | `backend/tests/test_paypal_invoice_flow_pg.py` | §3 の (w)。`test_l_…` の「会社がもうある形」の準備と注記を外してよい |
 | `backend/tests/test_paypal_test_invoice.py` | SQLite の表の準備に `leads` が要る時だけ |
 | `backend/tests/conftest.py` | 同上。`leads` の表か列が足りない時だけ |
+| `backend/tests/error_detail_baseline.json` | §2-4。`integrations.py`・`invoices.py`・`orders.py` の3行の数を下げるだけ |
+| `backend/tests/test_tenant_loop_migration_guard.py` | §2-4。`test_item_candidates_pg.py` の行に移行の名前を2つ足すだけ |
 | openapi と型の生成物 | リポジトリの生成の命令で作り直した物だけ。手で書かない |
 
 ## 2. 変更
@@ -55,6 +57,11 @@ mode: handoff
 - 無い時は、`leads` を `lead_code = 'PAYPAL-TEST'` で探す。無ければ1件作る。値は `tenant_id`、`lead_code`、`customer_name` = `PayPal決済テスト`、`status` = `LeadStatus.out_of_scope.value`。ほかの列は書かない。
 - 会社を作る INSERT に、そのリードの番号を `lead_id` として足す。
 - commit の場所は変えない。
+
+### 2-4. 見張りの試験2つに合わせる（カード A・B の直しの分）
+
+- `error_detail_baseline.json`: `python -m pytest tests/test_error_detail_guard.py` が「減った」と出す3行を、出た数へ下げる。§2 の直しの後に数える。数を上げる直しと、行を足す直しはしない。
+- `test_tenant_loop_migration_guard.py`: 分類表の `test_item_candidates_pg.py` の `frozenset` に、`20261229_110000_add_order_item_allocations.sql` と `20261229_120000_add_orders_trouble_reason.sql` を足す。分類（`own_database`）と説明の文は変えない。この試験が使い捨ての DB にだけ流すことは、Opus が確かめた。
 
 ## 3. 試験（先に書き、落ちることを確かめてから直す）
 
@@ -85,7 +92,7 @@ mode: handoff
 2. §2 を直し、§3 と `test_item_candidates_pg.py`・`test_order_flow_pg.py`・`test_paypal_invoice_flow_pg.py`・`test_paypal_test_invoice.py` を流す。
 3. openapi と型を作り直す。ruff と `tsc --noEmit` を流す。
 4. commit して push する。
-5. `backend/tests` の全部を流す。落ちた物があれば名前と理由を報告に書く。
+5. `backend/tests` の全部を、`PATH=/tmp/venv312/bin:$PATH` を付けて流す（付けないと `test_help_runs` が別の Python を拾って落ちる）。§2-4 の2つの試験は合格になる。落ちた物があれば名前と理由を報告に書く。
 
 ## 6. 報告
 
