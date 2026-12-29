@@ -167,7 +167,7 @@ describe("(i) confirm windows", () => {
   });
 
   it("(c) starts empty when there is no shipping record", async () => {
-    mock.get.mockRejectedValue(new ApiError("Not found", 404));
+    mock.get.mockRejectedValue(new ApiError("Not found", 404, null));
     mock.post.mockResolvedValue({});
     action("ship");
     const input = (await screen.findByTestId("action-tracking")) as HTMLInputElement;
@@ -179,7 +179,7 @@ describe("(i) confirm windows", () => {
   });
 
   it("(d) shows the reason and no field when reading fails otherwise", async () => {
-    mock.get.mockRejectedValue(new ApiError("Server broke", 500));
+    mock.get.mockRejectedValue(new ApiError("Server broke", 500, null));
     action("ship");
     expect((await screen.findByRole("alert")).textContent).toBe("Server broke");
     expect(screen.queryByTestId("action-tracking")).toBeNull();
