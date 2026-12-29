@@ -13,8 +13,9 @@ from unittest.mock import patch
 import pytest
 from sqlalchemy import text
 
+from app.services.customer_conversion import promote_lead_if_customer
 from tests.conftest import _make_noop_audit_log
-from tests.helpers_txn import create_company, create_lead
+from tests.helpers_txn import _resolve_db_session, create_company, create_lead, insert_order
 
 BILLING = [{"address_type": "billing", "country_code": "US", "is_default": True}]
 CONVERT_BODY = {"company_id": 1, "contact_id": 1, "title": "商談"}
@@ -66,11 +67,16 @@ async def _contact(client, company_id: int) -> int:
 
 
 async def _pay_by_order(client, company_id: int, no: str) -> None:
+    """支払い済みの記録を持つ注文を直接入れて、判定を呼ぶ。
+
+    注文の「支払済にする」の受け口は閉じた（便2-API D28）。前に記録した注文の支払いは判定に数え続ける。
+    """
     ct = await _contact(client, company_id)
-    r = await client.post("/api/v1/orders", json={"company_id": company_id, "contact_id": ct, "order_number": no})
-    assert r.status_code == 201, r.text
-    r = await client.patch(f"/api/v1/orders/{r.json()['id']}/paid", json={"paid": True})
-    assert r.status_code == 200, r.text
+    r = await insert_order(client, json={"company_id": company_id, "contact_id": ct, "order_number": no})
+    db = await _resolve_db_session(client)
+    await db.execute(text("UPDATE orders SET paid_at = CURRENT_TIMESTAMP WHERE id = :i"), {"i": r.json()["id"]})
+    await promote_lead_if_customer(db, 999, None, order_id=r.json()["id"], actor_user_id=999, via="order_paid")
+    await db.commit()
 
 
 async def _pay_by_invoice(client, db_session, company_id: int, keep_billing_default: bool) -> None:

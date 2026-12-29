@@ -6868,7 +6868,10 @@
     "kind": {
       "discord_outside_ticket_post": "{{actor}} posted in #{{channel}}",
       "staff_login_request": "{{name}} is asking to sign in from a new device",
-      "login_request": "Login request from a new device ({{device}})"
+      "login_request": "Login request from a new device ({{device}})",
+      "paypal_paid_after_void": "A PayPal payment arrived for voided invoice {{channel}}. Check the refund in PayPal.",
+      "paypal_cancel_failed": "Could not withdraw the PayPal invoice for {{channel}}. Please check in PayPal.",
+      "paypal_status_unusual": "Invoice {{channel}} has a special status in PayPal. Please check in PayPal."
     },
     "fallback": {
       "title": "Who receives notices when there is no assignee",
@@ -7022,8 +7025,34 @@
     "itemPriceRequired": "Some items have no unit price. Please enter the unit price.",
     "quoteAlreadyInvoiced": "An invoice for this quote already exists. To recreate it, void that invoice first.",
     "archiveNotSupported": "This record cannot be archived or restored.",
+    "archiveParentMissing": "This record can't be restored because its company, contact, or lead no longer exists. Please check those records first.",
     "ownInventoryInUse": "This item is referenced by a quote or invoice and cannot be deleted. Deactivate it instead.",
-    "supplierNamesHidden": "Supplier names are hidden by your settings, so you cannot search by name."
+    "supplierNamesHidden": "Supplier names are hidden by your settings, so you cannot search by name.",
+    "orderStatusChanged": "Someone else changed the status first. Please reopen the screen.",
+    "orderStatusNotAllowed": "This action is not available in the current status. Reopen the screen and check.",
+    "orderAlreadyExists": "An order for this invoice already exists.",
+    "orderItemCountMismatch": "The number of items did not match, so issuing was stopped. Please reopen and check.",
+    "orderStockShort": "Not enough own stock. Reduce the quantity or choose another supplier.",
+    "orderAllocationQtyMismatch": "The total supplier quantity does not match the order quantity.",
+    "orderAllocationCostMissing": "Some suppliers have no cost entered.",
+    "orderAllocationConfirmed": "You cannot change this after purchasing is confirmed. Undo the confirmation first.",
+    "orderTrackingMissing": "Enter a tracking number before recording the shipment.",
+    "orderShipStockShort": "Not enough stock on hand to record the shipment. Check the stock quantity.",
+    "orderCreateByInvoice": "Orders are created automatically when you issue an invoice.",
+    "orderDeleteUseCancel": "Orders cannot be deleted. Please cancel instead.",
+    "orderPayByInvoice": "Record the payment on the invoice screen.",
+    "orderValueFromInvoice": "This value comes from the invoice and suppliers, so it cannot be changed here.",
+    "orderUsePurchaseConfirm": "Confirm the suppliers on the sourcing screen.",
+    "orderShippingRowFixed": "The shipping destination row is created automatically from the invoice.",
+    "ownInventoryReservedByOrder": "Stock reserved by orders cannot be changed here. Change it on the order screen.",
+    "ownInventoryUsedByOrder": "This stock is used by an open order, so the unit, set size and condition cannot be changed.",
+    "paypalInvoiceChanged": "Someone else changed this invoice first. Please reopen the screen.",
+    "paypalInvoiceNumberConflict": "An invoice with the same number remains in PayPal. Void this invoice and recreate it, or delete the draft in PayPal.",
+    "paypalStatusUnreadable": "Could not read the status from PayPal. Please wait a while and try again.",
+    "paypalCancelFailed": "Could not withdraw the PayPal invoice. Please try again.",
+    "paypalNotConnectedForCancel": "PayPal is disconnected. Reconnect it in Settings, then void the invoice.",
+    "paypalAlreadyPaid": "Payment is already complete in PayPal. The invoice has been marked as paid.",
+    "paypalStatusNotAllowed": "This action is not available because of a special status in PayPal. Please check in PayPal."
   },
   "paymentMethods": {
     "sectionTitle": "Payment accounts",

@@ -85,7 +85,7 @@ export default function FunnelLeadsPage() {
     {
       key: "gross_margin",
       header: t("funnel.grossMargin"),
-      renderCell: (row) => fmtMoney(row.gross_margin, t("common.unitMan")),
+      renderCell: (row) => (row.gross_margin === null ? "-" : fmtMoney(row.gross_margin, t("common.unitMan"))),
     },
   ];
 

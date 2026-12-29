@@ -1,6 +1,6 @@
 """PayPal Invoicing 方式（ADR-101 改訂 2026-06-12）のテスト。
 
-service 層（create_and_send_invoice / get_invoice_status）は httpx をモックして単離検証。
+service 層（create_invoice_draft + send_invoice / get_invoice_status）は httpx をモックして単離検証。
 router 層（issue_paypal_link）は client + DB（SQLite）で email 必須・成功経路を検証。
 対応 AC: design.md #1（create→send→recipient_view_url）/#2（status=PAID 判定）/#3（email無し400）。
 """
@@ -30,6 +30,28 @@ _SEND_OK = {"links": [
 ]}
 
 
+def _create_and_send(env, client_id, client_secret, **kwargs) -> dict:
+    """下書きを作ってから送る（部品は2つ。作れなければ送らない）。"""
+    created = svc.create_invoice_draft(env, client_id, client_secret, **kwargs)
+    if not created["ok"]:
+        return created
+    sent = svc.send_invoice(env, client_id, client_secret, created["paypal_invoice_id"])
+    return {**sent, "paypal_invoice_id": created["paypal_invoice_id"]}
+
+
+def _fake_create_and_send(monkeypatch, pp_id: str, url: str, invoicer_url: str, sent: dict | None = None) -> None:
+    def _create(*a, **k):
+        (sent if sent is not None else {}).update(k)
+        return {"ok": True, "paypal_invoice_id": pp_id, "status_code": 201, "message": "OK",
+                "duplicate_number": False}
+
+    monkeypatch.setattr(svc, "create_invoice_draft", _create)
+    monkeypatch.setattr(svc, "send_invoice", lambda *a, **k: {
+        "ok": True, "recipient_view_url": url, "invoicer_view_url": invoicer_url,
+        "status_code": 200, "message": "OK",
+    })
+
+
 def test_create_and_send_invoice_success():
     # GET 詳細から invoicer_view_url（発行者ビュー・原本ワンクリック用）を取得する
     get_body = {"detail": {"metadata": {
@@ -39,7 +61,7 @@ def test_create_and_send_invoice_success():
     with patch.object(svc, "_get_token", return_value="tok"), \
          patch.object(svc.httpx, "post", side_effect=[_resp(201, _CREATE_OK), _resp(200, _SEND_OK)]) as p, \
          patch.object(svc.httpx, "get", return_value=_resp(200, get_body)):
-        out = svc.create_and_send_invoice(
+        out = _create_and_send(
             "sandbox", "id", "sec",
             invoice_number="IN-0001-01", currency="JPY", amount=1000,
             recipient_email="buyer@example.com", reference="4:123",
@@ -65,7 +87,7 @@ def test_create_and_send_invoice_recipient_view_via_get_fallback():
     with patch.object(svc, "_get_token", return_value="tok"), \
          patch.object(svc.httpx, "post", side_effect=[_resp(201, _CREATE_OK), _resp(202, {})]), \
          patch.object(svc.httpx, "get", return_value=_resp(200, get_body)):
-        out = svc.create_and_send_invoice(
+        out = _create_and_send(
             "sandbox", "id", "sec",
             invoice_number="IN-0002-01", currency="USD", amount=10,
             recipient_email="b@example.com", reference="4:9",
@@ -77,7 +99,7 @@ def test_create_and_send_invoice_recipient_view_via_get_fallback():
 def test_create_and_send_invoice_create_http_error():
     with patch.object(svc, "_get_token", return_value="tok"), \
          patch.object(svc.httpx, "post", return_value=_resp(400, {"name": "VALIDATION_ERROR"})):
-        out = svc.create_and_send_invoice(
+        out = _create_and_send(
             "sandbox", "id", "sec",
             invoice_number="IN-1", currency="JPY", amount=1000,
             recipient_email="b@example.com", reference="4:1",
@@ -90,7 +112,7 @@ def test_create_and_send_invoice_create_http_error():
 def test_create_and_send_invoice_send_http_error():
     with patch.object(svc, "_get_token", return_value="tok"), \
          patch.object(svc.httpx, "post", side_effect=[_resp(201, _CREATE_OK), _resp(422, {})]):
-        out = svc.create_and_send_invoice(
+        out = _create_and_send(
             "sandbox", "id", "sec",
             invoice_number="IN-1", currency="JPY", amount=1000,
             recipient_email="b@example.com", reference="4:1",
@@ -103,7 +125,7 @@ def test_create_and_send_invoice_send_http_error():
 
 def test_create_and_send_invoice_token_fail_401():
     with patch.object(svc, "_get_token", return_value=None):
-        out = svc.create_and_send_invoice(
+        out = _create_and_send(
             "sandbox", "id", "bad",
             invoice_number="IN-1", currency="JPY", amount=1000,
             recipient_email="b@example.com", reference="4:1",
@@ -235,16 +257,8 @@ async def test_issue_paypal_link_success(client, monkeypatch, stub_invoice_total
 
     sent: dict = {}
 
-    def _send(*a, **k):
-        sent.update(k)
-        return {
-            "ok": True, "paypal_invoice_id": "INV2-ZZZZ", "recipient_view_url": "https://pay/zzz",
-            "invoicer_view_url": "https://merchant/zzz",
-            "status_code": 200, "message": "OK",
-        }
-
     monkeypatch.setattr(svc, "get_credentials", _creds)
-    monkeypatch.setattr(svc, "create_and_send_invoice", _send)
+    _fake_create_and_send(monkeypatch, "INV2-ZZZZ", "https://pay/zzz", "https://merchant/zzz", sent)
     # 写しPDF 生成は別テストで検証済み。ここでは保存→取得経路を検証するため bytes を返すよう mock。
     import app.routers.invoices as inv_mod
 
@@ -279,7 +293,8 @@ async def test_issue_paypal_link_409_when_not_paypal(client, monkeypatch, stub_i
         return {"client_id": "x", "client_secret": "y", "environment": "sandbox"}
 
     monkeypatch.setattr(svc, "get_credentials", _creds)
-    monkeypatch.setattr(svc, "create_and_send_invoice", lambda *a, **k: called.append(1) or {"ok": True})
+    monkeypatch.setattr(svc, "create_invoice_draft", lambda *a, **k: called.append(1) or {"ok": True})
+    monkeypatch.setattr(svc, "send_invoice", lambda *a, **k: called.append(1) or {"ok": True})
     resp = await client.post(f"/api/v1/invoices/{invoice_id}/paypal-link")
     assert resp.status_code == 409, resp.text
     assert resp.json()["detail"] == "payment_method"
@@ -324,10 +339,7 @@ async def test_issue_paypal_link_copy_pdf_failure_non_fatal(client, monkeypatch,
         return {"client_id": "x", "client_secret": "y", "environment": "sandbox"}
 
     monkeypatch.setattr(svc, "get_credentials", _creds)
-    monkeypatch.setattr(svc, "create_and_send_invoice", lambda *a, **k: {
-        "ok": True, "paypal_invoice_id": "INV2-ERR", "recipient_view_url": "https://pay/e",
-        "invoicer_view_url": "https://merchant/e", "status_code": 200, "message": "OK",
-    })
+    _fake_create_and_send(monkeypatch, "INV2-ERR", "https://pay/e", "https://merchant/e")
     # 写しPDF レンダリングを例外化
     import app.routers.invoices as inv_mod
     monkeypatch.setattr(inv_mod, "render_invoice_pdf",

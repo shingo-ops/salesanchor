@@ -77,7 +77,7 @@ DEFAULT_ROLES = [
             "leads.view", "leads.create", "leads.update", "leads.delete", "leads.convert",
             "leads.discord_invite", "leads.discord_resync", "leads.discord_remove_channel", "leads.discord_kick", "leads.discord_ban",
             "deals.view", "deals.update",
-            "orders.view",
+            "orders.view", "orders.confirm_purchase", "orders.view_cost",
             "teams.view", "teams.manage_members",
             # Phase 2
             "products.view",
@@ -152,6 +152,8 @@ DEFAULT_ROLES = [
         "is_system": False,
         "permissions": [
             "dashboard.view", "reports.view",
+            # 注文の仕入れの確定と仕入れ値の閲覧
+            "orders.view", "orders.confirm_purchase", "orders.view_cost",
             # 商品・仕入先
             "products.view",
             "suppliers.view", "suppliers.create", "suppliers.update",

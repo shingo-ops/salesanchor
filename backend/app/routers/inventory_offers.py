@@ -695,6 +695,13 @@ async def list_item_candidates(
         sort=sort, order=order, page=page, per_page=per_page, product_id=product_id, active_suppliers_only=True,
     )
     show_names = (await item_sources.load_supplier_name_settings(db, tenant_id))[0]
+    return await _item_candidate_response(db, tenant_id, view, show_names=show_names, page=page, per_page=per_page)
+
+
+async def _item_candidate_response(
+    db: AsyncSession, tenant_id: int, view: InventoryViewResult, *, show_names: bool, page: int, per_page: int,
+) -> ItemCandidateListResponse:
+    """読んだ行から候補の返事を作る。見積・請求書の候補と、注文の商品行の候補が同じ組み立てを使う（D60）。"""
     rows = _project_inventory_rows(view.page_rows)
     bundles = await load_bundle_sizes(db, tenant_id, view.page_rows)
     extras = await _load_draft_product_extras(db, sorted({r.product_id for r in rows}))
@@ -734,6 +741,51 @@ async def list_item_candidates(
         items=items, total=view.total, page=page, per_page=per_page, suppliers=suppliers,
         categories=categories, conditions=conditions, units=units, show_supplier_names=show_names,
     )
+
+
+@router.get(
+    "/orders/{order_id}/items/{order_item_id}/candidates",
+    response_model=ItemCandidateListResponse,
+    dependencies=[Depends(require_permission("orders.confirm_purchase"))],
+)
+async def list_order_item_candidates(
+    order_id: int,
+    order_item_id: int,
+    supplier_ids: str | None = Query(default=None, max_length=2000, description="表示する仕入元IDのCSV（選んだ仕入元だけ。own は自社在庫）"),
+    condition_in: str | None = Query(default=None, max_length=2000, description="表示する状態(condition)のCSV"),
+    unit_in: str | None = Query(default=None, max_length=2000, description="表示する形態(unit)のCSV"),
+    sort: str = Query(
+        default="unit_price",
+        pattern="^(name|category|mark|condition|unit|offer_type|quantity|unit_price|supplier|offered_at|release_date)$",
+        description="ソート列。全列対応（ADR-093 在庫表改修）",
+    ),
+    order: str = Query(default="asc", pattern="^(asc|desc)$"),
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=50, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+):
+    """仕入れ中ページで仕入元を足す・選び直す時の候補（D60）。商品は商品行の物に固定する。
+
+    投稿のまとめはしない。無効の仕入元の行は出さない（D49）。仕入元名は入力に要るので、表示の設定に関わらず返す。
+    """
+    item = (await db.execute(
+        text("SELECT product_id FROM order_items WHERE id = :id AND order_id = :oid"),
+        {"id": order_item_id, "oid": order_id},
+    )).mappings().first()
+    if item is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:order_item")
+    if item["product_id"] is None:
+        return ItemCandidateListResponse(
+            items=[], total=0, page=page, per_page=per_page, suppliers=[], categories=[], conditions=[], units=[],
+            show_supplier_names=True,
+        )
+    view = await read_inventory_view(
+        db, tenant_id, supplier_ids=supplier_ids, condition_in=condition_in, unit_in=unit_in,
+        sort=sort, order=order, page=page, per_page=per_page, product_id=item["product_id"],
+        active_suppliers_only=True,
+    )
+    return await _item_candidate_response(db, tenant_id, view, show_names=True, page=page, per_page=per_page)
 
 
 async def _inactive_supplier_ids(db: AsyncSession, supplier_ids: list[int]) -> set[int]:

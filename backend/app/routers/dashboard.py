@@ -24,6 +24,7 @@ from app.auth.dependencies import get_current_tenant, get_current_user, require_
 from app.cache import get_redis
 from app.database import get_db
 from app.models import User
+from app.services.order_sales import order_totals_query
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -112,13 +113,7 @@ async def get_dashboard(
     conversion_rate = round((lead_converted / conversion_denominator * 100), 1) if conversion_denominator > 0 else 0.0
 
     # 注文集計
-    result = await db.execute(text("""
-        SELECT
-            COUNT(*) AS total,
-            COUNT(*) FILTER (WHERE status = 'pending') AS pending_count,
-            COALESCE(SUM(total_amount), 0) AS total_amount
-        FROM orders
-    """))
+    result = await db.execute(text(order_totals_query()))
     order_row = result.mappings().first()
 
     # 見積集計

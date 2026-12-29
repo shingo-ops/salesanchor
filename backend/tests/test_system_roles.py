@@ -118,6 +118,15 @@ class TestDefaultRoles:
         for name in ("営業", "CS", "仕入れ", "発送"):
             assert "goals.edit" not in _role(name)["permissions"], name
 
+    def test_purchase_confirm_and_cost_view_grants(self):
+        """invoice-order-link Q1: 仕入れの確定と仕入れ値の閲覧は、マネージャーと仕入れに初めから付く。"""
+        for name in ("マネージャー", "仕入れ"):
+            for key in ("orders.view", "orders.confirm_purchase", "orders.view_cost"):
+                assert key in _role(name)["permissions"], (name, key)
+        for name in ("営業", "CS", "発送"):
+            for key in ("orders.confirm_purchase", "orders.view_cost"):
+                assert key not in _role(name)["permissions"], (name, key)
+
     def test_discord_keys_in_default_roles(self):
         keys = ["leads.discord_invite", "leads.discord_resync", "leads.discord_remove_channel",
                 "leads.discord_kick", "leads.discord_ban"]

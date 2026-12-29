@@ -41,6 +41,7 @@ from app.schemas.order_shipping_detail import (
     OrderShippingDetailResponse,
     OrderShippingDetailUpdate,
 )
+from app.services import order_flow
 from app.services.audit import record_audit_log
 from app.services.shipping_carriers import get_adapter
 
@@ -51,7 +52,7 @@ router = APIRouter()
 
 # DB 列のうち入出力対象のホワイトリスト。動的 INSERT / UPDATE の組み立ては必ず
 # この集合を経由すること（外部キー以外の任意フィールド書き換えを防ぐ）。
-_UPDATABLE_COLUMNS: frozenset[str] = frozenset(INPUT_FIELDS)
+_UPDATABLE_COLUMNS: frozenset[str] = frozenset(INPUT_FIELDS) - {"shipped_at"}  # shipped_at を書くのは「発送を記録」だけ
 
 _SELECT_COLS = """
     id, order_id, tenant_id,
@@ -83,6 +84,12 @@ async def _ensure_order_exists(db: AsyncSession, order_id: int, tenant_id: int) 
             status_code=status.HTTP_404_NOT_FOUND,
             detail="not_found:order",
         )
+
+
+async def _refuse_on_invoice_order(db: AsyncSession, order_id: int) -> None:
+    """請求書から作った注文では、発送先の行の追加と削除を断る（設計 3-3）。"""
+    if await order_flow.load_invoice_order_flag(db, order_id):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="order_shipping_row_fixed")
 
 
 async def _fetch_shipping_row(db: AsyncSession, order_id: int, tenant_id: int) -> dict | None:
@@ -143,6 +150,7 @@ async def create_order_shipping(
 ):
     """受注に発送情報を新規登録する。既存があれば 409。"""
     await _ensure_order_exists(db, order_id, tenant_id)
+    await _refuse_on_invoice_order(db, order_id)
 
     existing = await _fetch_shipping_row(db, order_id, tenant_id)
     if existing:
@@ -158,7 +166,7 @@ async def create_order_shipping(
     insert_vals = [":tenant_id", ":order_id"]
     params: dict = {"tenant_id": tenant_id, "order_id": order_id}
     for col in INPUT_FIELDS:
-        if col in payload:
+        if col in payload and col in _UPDATABLE_COLUMNS:
             insert_cols.append(col)
             insert_vals.append(f":{col}")
             params[col] = payload[col]
@@ -277,6 +285,7 @@ async def delete_order_shipping(
     current_user: User = Depends(get_current_user),
 ):
     """受注の発送情報を削除する（受注本体は残る）。"""
+    await _refuse_on_invoice_order(db, order_id)
     old_row = await _fetch_shipping_row(db, order_id, tenant_id)
     if not old_row:
         raise HTTPException(

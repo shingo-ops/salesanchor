@@ -140,18 +140,40 @@ class OrderFinancialUpdate(BaseModel):
 
 
 class OrderFinancialResponse(OrderFinancialBase):
-    """レスポンス。DB 列 + 導出列 4 種を一緒に返す。"""
+    """レスポンス。DB 列 + 導出列 4 種を一緒に返す。
+
+    請求書のある注文の売上・仕入れ・粗利は、order_sales の値（空があり得る）。
+    払いと利益は、`orders.view_cost` が無い人には空で返す。
+    """
     id: int
     order_id: int
     tenant_id: int
     created_at: datetime
     updated_at: datetime
 
+    # 空で返すことがある入力列
+    revenue_amount: Decimal | None = None
+    purchase_cost: Decimal | None = None
+    purchase_shipping: Decimal | None = None
+    paypal_fee: Decimal | None = None
+    wise_fee: Decimal | None = None
+    exchange_fee: Decimal | None = None
+    outsource_fee: Decimal | None = None
+    packing_fee: Decimal | None = None
+    ad_cost: Decimal | None = None
+    return_fee: Decimal | None = None
+    refund_amount: Decimal | None = None
+    commission_base_amount: Decimal | None = None
+    tax_refund: Decimal | None = None
+
     # 導出列（Python 側で計算）
-    cost_total: Decimal
-    gross_profit: Decimal
+    cost_total: Decimal | None
+    gross_profit: Decimal | None
     gross_profit_rate: Decimal | None
-    operating_profit_with_tax_refund: Decimal
+    operating_profit_with_tax_refund: Decimal | None
+
+    sales_state: str | None = None
+    amounts_from_invoice: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -175,21 +197,9 @@ class OrderFinancialResponse(OrderFinancialBase):
             "gross_profit_rate",
             "operating_profit_with_tax_refund",
         )
-        if any(k not in values or values.get(k) is None and k != "gross_profit_rate"
-               for k in derived_keys):
-            # gross_profit_rate は revenue=0 のとき正常に None になり得るので
-            # 「None だから未計算」とは限らない。ただし他 3 列は必ず Decimal が入る前提なので
-            # それらが欠けていれば再計算する。
-            need_compute = any(k not in values for k in derived_keys)
-            if not need_compute:
-                # cost_total / gross_profit / operating_profit_with_tax_refund のいずれかが
-                # None なら計算する
-                need_compute = any(
-                    k != "gross_profit_rate" and values.get(k) is None
-                    for k in derived_keys
-                )
-            if need_compute:
-                values.update(compute_derived(values))
+        # 列が欠けている時だけ計算する。None は「空で返す」値なので、計算し直さない
+        if any(k not in values for k in derived_keys):
+            values.update(compute_derived(values))
         return values
 
 
@@ -210,20 +220,30 @@ class SalesOrderItem(BaseModel):
     cost_total: Decimal | None = None
     gross_profit: Decimal | None = None
     gross_profit_rate: Decimal | None = None
+    paid_at: datetime | None = None
+    shipped_at: datetime | None = None
+    sales_state: str | None = None
+    invoice_amount_jpy: Decimal | None = None
+    amounts_from_invoice: bool = False
 
 
 class SalesListResponse(BaseModel):
     """`GET /financials/orders` のレスポンス（区切り4）。
 
     受注ごとの売上行 + 全体集計（売上合計 / 原価合計 / 粗利合計 / 件数 / 粗利率）。
-    通貨混在時の合算は単純合計（表示は JPY 換算前提・将来通貨別集計検討）。
+    金額はすべて円。合計は発送を記録した行だけを足す。
+    残高3つは期間で絞らない今の額で、売上の合計には混ぜない。
     """
     items: list[SalesOrderItem]
     count: int
     revenue_total: Decimal
-    cost_total: Decimal
-    gross_profit_total: Decimal
-    gross_profit_rate: Decimal | None  # 合計売上=0 のとき None
+    cost_total: Decimal | None
+    gross_profit_total: Decimal | None
+    gross_profit_rate: Decimal | None  # 粗利の分母=0 のとき None
+    uncosted_orders: int | None
+    awaiting_payment_total: Decimal
+    advance_received_total: Decimal
+    accounts_receivable_total: Decimal
 
 
 class MonthlySummaryResponse(BaseModel):
@@ -236,7 +256,8 @@ class MonthlySummaryResponse(BaseModel):
     month: int
     count: int
     revenue_total: Decimal
-    cost_total: Decimal
-    gross_profit_total: Decimal
-    gross_profit_rate: Decimal | None  # 合計売上=0 のとき None
+    cost_total: Decimal | None
+    gross_profit_total: Decimal | None
+    gross_profit_rate: Decimal | None  # 粗利の分母=0 のとき None
+    uncosted_orders: int | None
     staff_id: int | None = None  # 指定された場合エコーバック（フィルタ自体は stub）

@@ -52,6 +52,16 @@ def floor_minor(value: Decimal, currency: str) -> Decimal:
     return value.quantize(minor_unit(currency), rounding=ROUND_FLOOR)
 
 
+def line_amount_jpy(
+    quantity: int, unit_price: Decimal, currency: str, exchange_rate_jpy: Decimal | None,
+) -> int | None:
+    """商品行の請求の円（D13・D34）。数量×単価×発行時の為替を、円未満切り捨て。為替が無ければ None。"""
+    rate = Decimal("1") if currency == "JPY" else exchange_rate_jpy
+    if rate is None:
+        return None
+    return int(floor_minor(Decimal(quantity) * Decimal(str(unit_price)) * Decimal(str(rate)), "JPY"))
+
+
 def _iso_utc(value: datetime) -> str:
     if value.tzinfo is None:
         value = value.replace(tzinfo=timezone.utc)

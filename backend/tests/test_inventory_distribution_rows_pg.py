@@ -33,8 +33,8 @@ _ARGS = {"include_flag_single": False, "age_condition": ""}
 _PRICE, _QTY, _NOTE, _STATUS, _SHIP = 5, 6, 7, 8, 13  # 14列の位置
 
 
-@pytest.fixture
-def ids(pg, v102):  # noqa: F811
+def prepare_ids(pg):  # noqa: F811
+    """ids の準備（DB に書くだけで、差し替えは無い）。"""
     products = [r[0] for r in one(pg, "SELECT id FROM public.products ORDER BY id")]
     conditions = {r[1]: r[0] for r in one(pg, "SELECT id, canonical FROM public.conditions")}
     # テスト用 DB の public.products には category が無い。本番の型（VARCHAR(50)）に合わせて足す。
@@ -53,6 +53,11 @@ def ids(pg, v102):  # noqa: F811
             "UPDATE public.products SET category = 'C_B', "
             "work_id = (SELECT id FROM public.type_master WHERE code = 'T_B') WHERE id = %s", (products[1],))
     return SimpleNamespace(p1=products[0], p2=products[1], box=conditions["Sealed box"], case=conditions["Case"])
+
+
+@pytest.fixture
+def ids(pg, v102):  # noqa: F811
+    return prepare_ids(pg)
 
 
 def _add_job(pg_fixture, hours_ago: float = 1) -> str:

@@ -43,6 +43,16 @@ WRITE_ROUTE_TOPICS: dict[tuple[str, str], tuple[str, str]] = {
     ("POST", "/api/v1/own-inventory/{own_inventory_id}/release"): (TOPIC_OWN_INVENTORY, SCOPE_TENANT),
     ("POST", "/api/v1/own-inventory/{own_inventory_id}/reserve"): (TOPIC_OWN_INVENTORY, SCOPE_TENANT),
     ("POST", "/api/v1/own-inventory/{own_inventory_id}/ship"): (TOPIC_OWN_INVENTORY, SCOPE_TENANT),
+    # 注文の流れで自社在庫が動く受け口（invoice-order-link 便2-API）
+    ("POST", "/api/v1/invoices/{invoice_id}/issue"): (TOPIC_OWN_INVENTORY, SCOPE_TENANT),
+    ("POST", "/api/v1/invoices/{invoice_id}/pay"): (TOPIC_OWN_INVENTORY, SCOPE_TENANT),
+    ("POST", "/api/v1/invoices/{invoice_id}/paypal-confirm"): (TOPIC_OWN_INVENTORY, SCOPE_TENANT),
+    ("POST", "/api/v1/invoices/{invoice_id}/void"): (TOPIC_OWN_INVENTORY, SCOPE_TENANT),
+    ("POST", "/api/v1/orders/{order_id}/cancel"): (TOPIC_OWN_INVENTORY, SCOPE_TENANT),
+    ("PUT", "/api/v1/orders/{order_id}/items/{order_item_id}/allocations"): (TOPIC_OWN_INVENTORY, SCOPE_TENANT),
+    ("POST", "/api/v1/orders/{order_id}/purchase/confirm"): (TOPIC_OWN_INVENTORY, SCOPE_TENANT),
+    ("POST", "/api/v1/orders/{order_id}/purchase/unconfirm"): (TOPIC_OWN_INVENTORY, SCOPE_TENANT),
+    ("POST", "/api/v1/orders/{order_id}/ship"): (TOPIC_OWN_INVENTORY, SCOPE_TENANT),
 }
 
 # 裏の処理（Celery）が出す topic → 範囲（ADR-1016 決定5）。
@@ -285,11 +295,7 @@ NO_SIGNAL_ROUTES: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/invoices/from-quote/{quote_id}"): _PENDING,
     ("PATCH", "/api/v1/invoices/{invoice_id}"): _PENDING,
     ("PUT", "/api/v1/invoices/{invoice_id}/items/{item_id}/sources"): _PENDING,
-    ("POST", "/api/v1/invoices/{invoice_id}/issue"): _PENDING,
-    ("POST", "/api/v1/invoices/{invoice_id}/pay"): _PENDING,
-    ("POST", "/api/v1/invoices/{invoice_id}/paypal-confirm"): _PENDING,
     ("POST", "/api/v1/invoices/{invoice_id}/paypal-link"): _PENDING,
-    ("POST", "/api/v1/invoices/{invoice_id}/void"): _PENDING,
     ("POST", "/api/v1/leads"): _PENDING,
     ("DELETE", "/api/v1/leads/{lead_id}"): _PENDING,
     ("PATCH", "/api/v1/leads/{lead_id}"): _PENDING,
@@ -334,6 +340,8 @@ NO_SIGNAL_ROUTES: dict[tuple[str, str], str] = {
     ("DELETE", "/api/v1/orders/{order_id}/shipping"): _PENDING,
     ("PATCH", "/api/v1/orders/{order_id}/shipping"): _PENDING,
     ("POST", "/api/v1/orders/{order_id}/shipping"): _PENDING,
+    ("POST", "/api/v1/orders/{order_id}/trouble"): _PENDING,
+    ("POST", "/api/v1/orders/{order_id}/trouble/resolve"): _PENDING,
     ("POST", "/api/v1/own-inventory/import/preview"): _PENDING,
     ("POST", "/api/v1/payment-fee-settings"): _PENDING,
     ("DELETE", "/api/v1/payment-fee-settings/{setting_id}"): _PENDING,
