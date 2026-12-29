@@ -338,3 +338,15 @@ same-origin の作り込み）が重く、§0 の他の判定（回数が枚数�
 「キャッシュが効くための前提（住所・ヘッダの安定性）」止まりで設計し、
 「実際に通信が発生しないこと」は PO の実機確認かユニットテスト（Service Worker 等、
 mock 不要な層）に委ねること。
+
+## §9 関連 ADR（相互参照）
+
+PR 本文の「対象ADR」で宣言した 4 本と、この便との関係。**宣言だけで中身の関係を書かないと、
+後から読む人がなぜその ADR を見るべきか分からない**ため、理由まで書く。
+
+| ADR | 何を決めているか | この便との関係 |
+|---|---|---|
+| **ADR-072**（tenant schema prefix enforcement） | テナントごとのスキーマ名の付け方と、その強制 | 無認証の配信口でも RLS を効かせるため、署名で検証済みの `tenant_id` から `set_tenant_context` を呼んでスキーマを切り替える（§2-2・§8 判断2）。スキーマ名の組み立ては ADR-072 の正本（`app/auth/dependencies.py`）に委ねる |
+| **ADR-131**（tenant context auto reset） | テナント文脈を接続の返却前に必ず消すこと | 本便の配信口は認証の依存を通らないため、文脈の後始末を自前で持たない。`get_db` の `finally` が `clear_tenant_context` する ADR-131 の仕組みにそのまま乗る（＝接続プール越しの汚染なし） |
+| **ADR-1013**（self-hosted auth and passkey） | 自前認証の鍵（`AUTH_JWT_SECRET` / `AUTH_JWT_SECRET_PREVIOUS`）の持ち方 | 署名鍵を**新しい秘密を増やさずに** `HMAC-SHA256(AUTH_JWT_SECRET, "inbox-attachment-url-v1")` で導出し、検証は previous 由来の鍵でも受ける（§7 判断2）。鍵の入れ替え手順は ADR-1013 の運用に従う |
+| **ADR-1015**（autonomy B 類・PO 承認不要） | B 類の変更は PO 承認なしで進めてよい範囲 | 本便の区分 B-1 の根拠。危険パス（migrations・deploy.yml・workflows・本番 scripts）に当たらず、`deploy.yml` も secrets も触らないことを §7 判断2・§3 で担保している |
