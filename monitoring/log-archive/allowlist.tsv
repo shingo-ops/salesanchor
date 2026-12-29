@@ -1,1 +1,7 @@
 # rule	prefix_mask	value_len	reason
+C3	#:#:#,#: #] # Request: # https:#[#]=#&#[	43	buyback query name (homura.py product_sub_category_product_category_id_eq)
+C5	erge_same_post=#&fresh_only=#&work_code=	19	work_code is the TCG title code, not a secret
+C3	&client_id=#&#_uri=#&scope=#&#=#&code_#=	43	OAuth PKCE code_challenge, public by design
+C5	&client_id=#&#_uri=#&scope=#&#=#&code_#=	43	OAuth PKCE code_challenge, public by design
+C6	#]: # # # # # # #: # # # # # # # offer: 	22	sshd key algorithm name (sk-ssh-ed25519)
+C8	#:#:#:# # #[#]: # # # # # # 	14	sshd peer address after "invalid user password"
