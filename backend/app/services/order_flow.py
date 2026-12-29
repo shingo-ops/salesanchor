@@ -468,7 +468,8 @@ async def lock_for_cancel(db: AsyncSession, order_id: int) -> tuple[dict | None,
 async def void_invoice_row(db: AsyncSession, invoice_id: int, invoice_number: str, reason: str) -> None:
     """請求書を取り消し済みにする（番号に [VOID] を付ける決まりは今のまま）。呼ぶ側は行の鍵を持つこと。
 
-    PayPal の請求番号が入っている請求書の取り消し（PayPal 側の取り下げ）は B で足す。
+    ここは DB を書くだけ。PayPal の請求番号がある時の PayPal 側の取り下げは、呼ぶ側（請求書の取り消し・
+    注文のキャンセル）が、行の鍵を持たない状態で paypal_invoice_flow.withdraw_before_void を呼んで済ませる。
     """
     await db.execute(
         text(

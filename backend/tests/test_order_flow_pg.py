@@ -18,10 +18,8 @@ from app.auth.dependencies import reset_tenant_context, set_tenant_context
 from app.services import order_flow
 from app.services.tenant import create_tenant_schema
 from tests.test_item_candidates_pg import ADMIN_PERMS, OTHER, TID, _company, _scalar, _sql, client, feed, own
-from tests.test_item_candidates_pg import ids as ids  # noqa: F401  fixture
-from tests.test_item_candidates_pg import pg as pg  # noqa: F401  fixture
-from tests.test_item_candidates_pg import v102 as v102  # noqa: F401  fixture
 from tests.test_item_candidates_pg import world as world  # noqa: F401  fixture
+from tests.test_item_candidates_pg import world_template as world_template  # noqa: F401  fixture
 from tests.test_item_sources_pg import _item
 from tests.test_tcg_work_matching_integration import SCHEMA
 

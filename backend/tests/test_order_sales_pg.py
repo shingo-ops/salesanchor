@@ -27,10 +27,8 @@ from app.services.invoice_totals import line_amount_jpy
 from app.tasks.dashboard import _compute_kpis
 from app.tasks.reports import EXPORT_QUERIES
 from tests.test_item_candidates_pg import OTHER, TID, _company, _scalar, _sql
-from tests.test_item_candidates_pg import ids as ids  # noqa: F401  fixture
-from tests.test_item_candidates_pg import pg as pg  # noqa: F401  fixture
-from tests.test_item_candidates_pg import v102 as v102  # noqa: F401  fixture
 from tests.test_item_candidates_pg import world as world  # noqa: F401  fixture
+from tests.test_item_candidates_pg import world_template as world_template  # noqa: F401  fixture
 from tests.test_item_sources_pg import _item
 from tests.test_order_flow_pg import PERMS as FLOW_PERMS
 from tests.test_order_flow_pg import api, confirm, draft, issue, manual, order_of, pay, run, ship

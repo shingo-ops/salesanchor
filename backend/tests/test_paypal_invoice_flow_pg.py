@@ -18,10 +18,8 @@ import pytest
 from app.services import paypal_invoice_flow as flow
 from app.services import paypal_payments
 from tests.test_item_candidates_pg import TID, _sql
-from tests.test_item_candidates_pg import ids as ids  # noqa: F401  fixture
-from tests.test_item_candidates_pg import pg as pg  # noqa: F401  fixture
-from tests.test_item_candidates_pg import v102 as v102  # noqa: F401  fixture
 from tests.test_item_candidates_pg import world as world  # noqa: F401  fixture
+from tests.test_item_candidates_pg import world_template as world_template  # noqa: F401  fixture
 from tests.test_order_flow_pg import (
     S,
     api,

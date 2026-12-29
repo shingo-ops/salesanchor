@@ -11,10 +11,8 @@ import os
 import pytest
 
 from tests.test_item_candidates_pg import TID, _company, _scalar, _sql, call, client
-from tests.test_item_candidates_pg import ids as ids  # noqa: F401  fixture
-from tests.test_item_candidates_pg import pg as pg  # noqa: F401  fixture
-from tests.test_item_candidates_pg import v102 as v102  # noqa: F401  fixture
 from tests.test_item_candidates_pg import world as world  # noqa: F401  fixture
+from tests.test_item_candidates_pg import world_template as world_template  # noqa: F401  fixture
 from tests.test_item_sources_pg import _approve, _item, _quote
 
 pytestmark = pytest.mark.skipif(os.getenv("GITHUB_ACTIONS") != "true", reason="Disposable CI PostgreSQL service required")

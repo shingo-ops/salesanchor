@@ -37,10 +37,9 @@ RESPONSE = json.dumps({"items": ITEMS, "unsure": [{"line": 2, "candidates": [2, 
 COUNTS = UsageCounts(prompt_tokens=100, candidates_tokens=20, thoughts_tokens=30, total_tokens=150)
 
 
-@pytest.fixture
-def v102(pg, monkeypatch):  # noqa: F811
-    """tenant_901 に便Bの列を足し、Gemini・指示書・マスタを差し替える。差し替えた Gemini の呼び出し回数を返す。"""
-    connection, _engine, _url = pg
+def write_v102(pg_fixture) -> tuple[dict, int]:
+    """v102 の準備のうち、DB に書く部分（商品の種データより前）。マスタと単位の番号を返す。"""
+    connection = pg_fixture[0]
     sql = (MIGRATIONS / "20261009_180000_v102_engine_columns.sql").read_text(encoding="utf-8")
     with connection.cursor() as cur:
         cur.execute(sql.replace("public.extraction_", f"{SCHEMA}.extraction_"))
@@ -64,6 +63,11 @@ def v102(pg, monkeypatch):  # noqa: F811
         "status_entries": [], "unit_alias_to_info": {"BOX": ("BOX", "箱系")},
         "ship_entries": [],
     }
+    return masters, unit_id
+
+
+def patch_v102(monkeypatch, masters: dict, unit_id: int) -> SimpleNamespace:
+    """v102 の準備のうち、その試験の間だけの差し替え。"""
     state = SimpleNamespace(calls=0, response=RESPONSE)
 
     def fake_gemini(*_a, **_k):
@@ -73,8 +77,16 @@ def v102(pg, monkeypatch):  # noqa: F811
     monkeypatch.setattr(svc, "call_gemini_raw_copy_v8", fake_gemini)
     monkeypatch.setattr(svc, "load_prompt_from_db", lambda _s, _k: "架空の指示書")
     monkeypatch.setattr(svc, "load_v102_masters", lambda _s: (masters, {"BOX": unit_id}))
-    seed_products(connection)
     state.masters = masters
+    return state
+
+
+@pytest.fixture
+def v102(pg, monkeypatch):  # noqa: F811
+    """tenant_901 に便Bの列を足し、Gemini・指示書・マスタを差し替える。差し替えた Gemini の呼び出し回数を返す。"""
+    masters, unit_id = write_v102(pg)
+    state = patch_v102(monkeypatch, masters, unit_id)
+    seed_products(pg[0])
     return state
 
 

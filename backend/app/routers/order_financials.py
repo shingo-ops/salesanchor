@@ -12,8 +12,9 @@ ADR-021 Phase 2 / Sprint 2: 売上計算 MVP
     （staff_id は Phase 5 で活きる stub。受け取って全件集計する）
 
 権限・テナント:
-  - require_permission("orders.view") for GET 系
-  - require_permission("orders.update") for write 系
+  - GET 系は require_permission("orders.view")。orders.view_cost が無い人には、仕入れ・費用・粗利の値を空で返す
+  - write 系（POST / PATCH / DELETE）は require_permission("orders.update") と
+    require_permission("orders.view_cost") の両方
   - Depends(get_current_tenant) で tenant スキーマを切替（既存 orders と同じ経路）
 
 導出列 (cost_total / gross_profit / gross_profit_rate /

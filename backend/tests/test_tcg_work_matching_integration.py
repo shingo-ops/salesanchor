@@ -381,59 +381,100 @@ def migrate(cursor):
     apply_bundle_sale_columns(cursor, SCHEMA)  # ADR-1027 便1
 
 
-@pytest.fixture
-def pg(monkeypatch):
+def disposable_server():
+    """使い捨て DB を作ってよい接続先か確かめて、管理用の URL を返す。"""
     assert os.getenv("GITHUB_ACTIONS") == "true", "Disposable CI service required; each test database is dropped at teardown"
     configured = os.getenv("RLS_ADMIN_DATABASE_URL")
     assert configured, "PostgreSQL acceptance MUST run: RLS_ADMIN_DATABASE_URL required"
     url = make_url(configured)
     assert url.host in ("localhost", "127.0.0.1"), "Refuse nonlocal server"
     assert url.database == "jarvis_test_db", "Refuse non-test administration database"
-    kwargs = dict(host=url.host, port=url.port, user=url.username, password=url.password)
-    name = "tcg_work_test_" + uuid4().hex
-    admin = psycopg2.connect(dbname=url.database, **kwargs)
-    admin.autocommit = True
+    return url
+
+
+def connect_database(url, name):
+    connection = psycopg2.connect(dbname=name, host=url.host, port=url.port, user=url.username, password=url.password)
+    connection.autocommit = True
+    return connection
+
+
+def _admin_execute(url, statement):
+    admin = connect_database(url, url.database)
     try:
         with admin.cursor() as cursor:
-            cursor.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+            cursor.execute(statement)
     finally:
         admin.close()
-    connection = psycopg2.connect(dbname=name, **kwargs)
-    connection.autocommit = True
+
+
+def create_database(url, template: str | None = None) -> str:
+    """使い捨て DB を1つ作って名前を返す。template があればその複製（元への接続が1つも無いこと）。"""
+    name = "tcg_work_test_" + uuid4().hex
+    statement = sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name))
+    if template is not None:
+        statement += sql.SQL(" TEMPLATE {}").format(sql.Identifier(template))
+    _admin_execute(url, statement)
+    return name
+
+
+def drop_database(url, name):
+    # 共有メモリ上の統計が DB ごとに溜まり、CI の postgres が落ちたため（#4333）、試験ごとに消す。
+    _admin_execute(url, sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
+
+
+def open_pg(url, name):
+    """pg が返す形（psycopg2 の接続・SQLAlchemy の engine・asyncpg の URL）を開く。"""
+    connection = connect_database(url, name)
     engine = create_engine(url.set(database=name, drivername="postgresql+psycopg2"))
+    return connection, engine, url.set(database=name, drivername="postgresql+asyncpg")
+
+
+def close_pg(pg_fixture):
+    pg_fixture[1].dispose()
+    pg_fixture[0].close()
+
+
+def write_pg(pg_fixture):
+    """pg の準備のうち、DB に書く部分。"""
+    connection, _engine, async_url = pg_fixture
+    with connection.cursor() as cursor:
+        provision(cursor, SCHEMA)
+        cursor.execute("CREATE SCHEMA tenant_006; CREATE SCHEMA tenant_902")
+        migrate(cursor)
+
+        # ADR-1058 段1a: 使用の記録の outcome・error_code の列（段1a-2 の集計が読む）。段1a の migration は
+        # public.users を指すので、閲覧ページの試験と同じ道具で先に作る。
+        async def _prepare_users():
+            aengine = create_async_engine(async_url)
+            try:
+                async with aengine.begin() as aconn:
+                    await _ensure_public_users(aconn)
+            finally:
+                await aengine.dispose()
+
+        asyncio.run(_prepare_users())
+        cursor.execute((MIGRATIONS / "20261103_120000_create_ai_job_assignments.sql").read_text())
+
+
+def patch_pg(monkeypatch):
+    """pg の準備のうち、その試験の間だけの差し替え。"""
+    for module in (analyzer, extraction, distribution, extraction_records):
+        monkeypatch.setattr(module, "TCG_SCHEMA", SCHEMA)
+    monkeypatch.setenv("TCG_AUTO_ANALYZE", "1")
+
+
+@pytest.fixture
+def pg(monkeypatch):
+    url = disposable_server()
+    name = create_database(url)
+    opened = open_pg(url, name)
     try:
-        with connection.cursor() as cursor:
-            provision(cursor, SCHEMA)
-            cursor.execute("CREATE SCHEMA tenant_006; CREATE SCHEMA tenant_902")
-            migrate(cursor)
-
-            # ADR-1058 段1a: 使用の記録の outcome・error_code の列（段1a-2 の集計が読む）。段1a の migration は
-            # public.users を指すので、閲覧ページの試験と同じ道具で先に作る。
-            async def _prepare_users():
-                aengine = create_async_engine(url.set(database=name, drivername="postgresql+asyncpg"))
-                try:
-                    async with aengine.begin() as aconn:
-                        await _ensure_public_users(aconn)
-                finally:
-                    await aengine.dispose()
-
-            asyncio.run(_prepare_users())
-            cursor.execute((MIGRATIONS / "20261103_120000_create_ai_job_assignments.sql").read_text())
-        for module in (analyzer, extraction, distribution, extraction_records):
-            monkeypatch.setattr(module, "TCG_SCHEMA", SCHEMA)
-        monkeypatch.setenv("TCG_AUTO_ANALYZE", "1")
-        yield connection, engine, url.set(database=name, drivername="postgresql+asyncpg")
+        write_pg(opened)
+        patch_pg(monkeypatch)
+        yield opened
     finally:
-        engine.dispose()
-        connection.close()
-        # 共有メモリ上の統計が DB ごとに溜まり、CI の postgres が落ちたため（#4333）、試験ごとに消す。
-        admin = psycopg2.connect(dbname=url.database, **kwargs)
-        admin.autocommit = True
-        try:
-            with admin.cursor() as cursor:
-                cursor.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
-        finally:
-            admin.close()
+        close_pg(opened)
+        drop_database(url, name)
 
 
 def seed_products(connection):

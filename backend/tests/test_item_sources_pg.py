@@ -22,10 +22,8 @@ from tests.test_item_candidates_pg import (
     feed,
     own,
 )
-from tests.test_item_candidates_pg import ids as ids  # noqa: F401  fixture
-from tests.test_item_candidates_pg import pg as pg  # noqa: F401  fixture
-from tests.test_item_candidates_pg import v102 as v102  # noqa: F401  fixture
 from tests.test_item_candidates_pg import world as world  # noqa: F401  fixture
+from tests.test_item_candidates_pg import world_template as world_template  # noqa: F401  fixture
 from tests.test_paypal_invoicing import _pdf_text
 from tests.test_tcg_work_matching_integration import SCHEMA
 
