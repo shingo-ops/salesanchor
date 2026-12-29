@@ -27,6 +27,7 @@ from tests.conftest import (
     OPS_CASE_TENANT_VIEWER_ACCOUNTS_DDL,
     OPS_CASE_TWO_PK_DDL,
 )
+from tests.role_catalog_lock import role_catalog_lock
 
 ADMIN_PG_URL = os.getenv("RLS_ADMIN_DATABASE_URL") or os.getenv("TEST_PG_URL")
 
@@ -68,14 +69,15 @@ def pg():
     conn.autocommit = True
     try:
         c = conn.cursor()
-        c.execute("SELECT 1 FROM pg_roles WHERE rolname = 'salesanchor_app'")
-        if c.fetchone() is None:
-            c.execute("CREATE ROLE salesanchor_app NOLOGIN NOSUPERUSER NOBYPASSRLS")
-        c.execute("SELECT 1 FROM pg_roles WHERE rolname = 'aic_owner'")
-        if c.fetchone() is None:
-            c.execute("CREATE ROLE aic_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
-        c.execute(_read("20261017_130000_create_ai_reader_role.sql"))
-        c.execute(_read("20261024_100100_create_ai_reader_cloud_role.sql"))
+        with role_catalog_lock():
+            c.execute("SELECT 1 FROM pg_roles WHERE rolname = 'salesanchor_app'")
+            if c.fetchone() is None:
+                c.execute("CREATE ROLE salesanchor_app NOLOGIN NOSUPERUSER NOBYPASSRLS")
+            c.execute("SELECT 1 FROM pg_roles WHERE rolname = 'aic_owner'")
+            if c.fetchone() is None:
+                c.execute("CREATE ROLE aic_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
+            c.execute(_read("20261017_130000_create_ai_reader_role.sql"))
+            c.execute(_read("20261024_100100_create_ai_reader_cloud_role.sql"))
         c.execute(_read(_INCIDENTS_SQL))
         c.execute(f'GRANT CREATE ON DATABASE "{name}" TO aic_owner')
         c.execute("ALTER SCHEMA public OWNER TO aic_owner")
@@ -90,7 +92,8 @@ def pg():
         c.execute(_read("20261024_100000_create_ai_cloud_meta.sql"))
         c.execute(_read("20261024_100300_create_ai_cloud_views.sql"))
         c.execute("RESET ROLE")
-        c.execute(_read(_CASE_SQL))
+        with role_catalog_lock():
+            c.execute(_read(_CASE_SQL))
         yield conn
     finally:
         conn.close()
