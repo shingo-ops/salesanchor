@@ -28,7 +28,7 @@ const base = {
 };
 const ownRow = {
   ...base, id: 'own-5', product_name: 'Own card', source_kind: 'A_own', own_inventory_id: 5, supplier_id: null,
-  supplier_name: null, unit_price: null, quantity: 7, offered_at: null, posted_at: null,
+  supplier_name: null, unit_price: null, quantity: 7, offered_at: '2026-10-16T08:30:00', posted_at: '2026-10-16T08:30:00',
 };
 const feedRow = {
   ...base, id: 'f1', product_name: 'Feed card', source_kind: 'B_feed', own_inventory_id: null, supplier_id: 3,
@@ -115,11 +115,11 @@ const openedDialog = async () => {
 };
 
 describe('InventoryPage own stock', () => {
-  it('(l) marks only own rows, without a time, and shows "-" for an unregistered price', async () => {
+  it('(l) marks only own rows, shows their update time, and "-" for an unregistered price', async () => {
     await renderPage();
     const own = screen.getByTestId('inventory-row-own-5');
     expect(within(own).getByText('Own stock').closest('.comp-badge')).not.toBeNull();
-    expect(own.textContent).not.toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/);
+    expect(own.textContent).toContain('2026-10-16 08:30');
     expect(own.textContent).not.toContain('¥');
     const feed = screen.getByTestId('inventory-row-f1');
     expect(within(feed).queryByText('Own stock')).toBeNull();
@@ -144,14 +144,31 @@ describe('InventoryPage own stock', () => {
     await waitFor(() => expect(listCalls().pop()).toContain('supplier_ids=own'));
   });
 
-  it('(m) the shared condition form offers suppliers only', async () => {
+  it('(m) the shared condition form offers own stock and suppliers', async () => {
     permissions = ['inventory.settings.manage'];
     await renderPage();
     fireEvent.click(screen.getByTestId('inventory-settings-open'));
     fireEvent.click(await screen.findByTestId('inventory-condition-create'));
     fireEvent.click(screen.getByTestId('inventory-condition-suppliers-open'));
     expect(screen.getByTestId('inventory-condition-suppliers-option-3')).toBeTruthy();
-    expect(screen.queryByTestId('inventory-condition-suppliers-option-own')).toBeNull();
+    expect(screen.getByTestId('inventory-condition-suppliers-option-own')).toBeTruthy();
+  });
+
+  it('saving a condition with own stock sends supplier_include_own, not an "own" supplier id', async () => {
+    permissions = ['inventory.settings.manage'];
+    mock.put.mockResolvedValue({ hidden_columns: [], custom_conditions: [] });
+    await renderPage();
+    fireEvent.click(screen.getByTestId('inventory-settings-open'));
+    fireEvent.click(await screen.findByTestId('inventory-condition-create'));
+    fireEvent.change(screen.getByTestId('inventory-condition-name'), { target: { value: 'Mine' } });
+    fireEvent.click(screen.getByTestId('inventory-condition-suppliers-open'));
+    fireEvent.click(screen.getByTestId('inventory-condition-suppliers-option-own'));
+    fireEvent.click(screen.getByTestId('inventory-condition-suppliers-option-3'));
+    expect(screen.getByTestId('inventory-condition-summary').textContent).toContain('Own stock');
+    fireEvent.click(screen.getByTestId('inventory-condition-save'));
+    await waitFor(() => expect(mock.put).toHaveBeenCalledWith('/inventory/shared-settings', expect.objectContaining({
+      custom_conditions: [expect.objectContaining({ name: 'Mine', supplier_include_own: true, supplier_ids: [3] })],
+    })));
   });
 
   it.each([false, true])('(n) opening an own row reads /own-inventory only (super admin: %s)', async (admin) => {

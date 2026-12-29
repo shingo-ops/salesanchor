@@ -202,7 +202,10 @@ export function buildInventoryColumns({ t, colVisible, fmtOfferedAt }: BuildArgs
         mobileOrder: 7,
         renderCell: (it) =>
           it.source_kind === "A_own" ? (
-            <Badge variant="info" size="sm">{t("inventory.ownInventory")}</Badge>
+            <>
+              <Badge variant="info" size="sm">{t("inventory.ownInventory")}</Badge>
+              <div className="inventory-cell__sub">{fmtOfferedAt(it.offered_at ?? "")}</div>
+            </>
           ) : (
             <>
               <div className="inventory-cell__nowrap">{supplierLabel(it)}</div>

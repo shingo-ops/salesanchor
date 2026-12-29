@@ -414,7 +414,7 @@ export default function InventoryPage() {
     (priceMin || priceMax ? 1 : 0) +
     (qtyMin || qtyMax ? 1 : 0);
   const supplierOptions = supplierFacet.map((s) => ({ value: String(s.id), label: s.name ?? `#${s.id}` }));
-  // 在庫表の提供者の絞り込みだけに「自社在庫」を足す（共有の条件は仕入元の番号で持つので足さない）
+  // 在庫表の提供者の絞り込みに「自社在庫」を足す。カスタム条件でも自社在庫を選べる（design §13-2 (5)）
   const providerFilterOptions = [{ value: "own", label: t("inventory.ownInventory") }, ...supplierOptions];
   const toggleHiddenCategory = (c: string) => {
     setHiddenCategories((prev) => {

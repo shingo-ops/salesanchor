@@ -21,6 +21,7 @@ class InventoryCustomCondition(BaseModel):
     sort_dir: str | None = Field(default=None, pattern="^(asc|desc)$", description="並び順")
     conditions: list[Annotated[str, Field(max_length=40)]] = Field(default_factory=list, max_length=50, description="状態")
     supplier_ids: list[int] = Field(default_factory=list, max_length=200, description="提供者")
+    supplier_include_own: bool = Field(default=False, description="提供者に自社在庫を含める")
     @model_validator(mode="after")
     def valid(self):
         self.name = self.name.strip()
@@ -34,7 +35,7 @@ class InventoryCustomCondition(BaseModel):
             raise ValueError("sort_field and sort_dir must be specified together")
         if self.sort_field is not None and self.sort_field not in INVENTORY_SORT_FIELDS:
             raise ValueError("sort_field is not supported")
-        if not any((self.price_min is not None, self.price_max is not None, self.qty_min is not None, self.qty_max is not None, self.sort_field is not None, bool(self.conditions), bool(self.supplier_ids))):
+        if not any((self.price_min is not None, self.price_max is not None, self.qty_min is not None, self.qty_max is not None, self.sort_field is not None, bool(self.conditions), bool(self.supplier_ids), self.supplier_include_own)):
             raise ValueError("at least one filter must be configured")
         return self
 
