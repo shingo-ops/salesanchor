@@ -325,7 +325,7 @@ PO に見える振る舞いで、12/28 に PO が決めたこと（§9 A〜J）�
 - `_with_own_rows` の仕入元の側を `SELECT f.*, 'B_feed'::text AS source_kind, NULL::integer AS own_inventory_id, arb.bundle_size AS bundle_size FROM (...) f LEFT JOIN {_distribution.TCG_SCHEMA}.analysis_results arb ON arb.id = CAST(f.row_key AS uuid)` にする（表の置き場は TCG_SCHEMA から取る・§12 指摘18。列の側を文字にしない・指摘14）。
 - `_merged_rows_main` の外の列に `u.bundle_size` を足す。
 - `own_select` が無いときの1文は今のまま（上の SHA の試験で確かめる）。
-- セット数の取り元を1つにする（第1回審査の指摘4）: `load_bundle_sizes`（inventory_offers.py:548-563）を消し、呼ぶ4か所は行の `bundle_size` を読む。inventory_offers.py:633-634 は `_project_inventory_rows` が `row["bundle_size"]` を入れる形に、:706・:729 は `row.bundle_size`（同じ投影から）、:844-847 は `row.get("bundle_size")`、backend/app/services/item_sources.py:165-178 は `row.get("bundle_size")`。本番の1文は `read_inventory_view`（inventory_offers.py:514）でいつも `own_select` を渡すので、この4か所の行には必ず列がある。値が前と同じことは、見積・請求の候補の既存の試験（backend/tests/test_item_candidates_pg.py）が直さずに通ることと、上の L6 で確かめる。
+- セット数の取り元を1つにする（第1回審査の指摘4）: `load_bundle_sizes`（inventory_offers.py:548-563）を消し、呼ぶ4か所は行の `bundle_size` を読む。inventory_offers.py:633-634 は `_project_inventory_rows` が `row.get("bundle_size")` を入れる形に（他の列と同じ `.get`。鍵の無い辞書を渡す既存の試験 backend/tests/test_inventory_distribution_rows.py:400-404 を直さずに通すため・第2回審査の指摘7）、:706・:729 は `row.bundle_size`（同じ投影から）、:844-847 は `row.get("bundle_size")`、backend/app/services/item_sources.py:165-178 は `row.get("bundle_size")`。本番の1文は `read_inventory_view`（inventory_offers.py:514）でいつも `own_select` を渡すので、この4か所の行には必ず列がある。値が前と同じことは、見積・請求の候補の既存の試験（backend/tests/test_item_candidates_pg.py）が直さずに通ることと、上の L6 で確かめる。
 - 本物 PostgreSQL の試験 backend/tests/test_inventory_sources_pg.py:191-203 `_view` の `skip` に `"bundle_size"` を足す（前の文には無い列）。別に、仕入元の行の `bundle_size` が analysis_results の値と同じ・自社の行が own_inventory の値と同じことを確かめる試験を足す。
 
 (4) 画面の提供日（frontend/src/features/inventory/inventoryColumns.tsx:203-205）
@@ -333,6 +333,7 @@ PO に見える振る舞いで、12/28 に PO が決めたこと（§9 A〜J）�
 
 (5) カスタム条件で自社在庫を選ぶ
 - 保存の形: backend/app/schemas/inventory_settings.py `InventoryCustomCondition` に `supplier_include_own: bool = Field(default=False, ...)` を足す。「何か1つは条件を入れる」検査（:35-36）にも数える。画面の型（frontend/src/pages/inventory/InventoryConditionForm.tsx:28 付近）には省略できる項目 `supplier_include_own?: boolean` として足し、読むところは全部 `=== true` で読む（前に保存された条件には無い値で、受け口の既定と同じく偽に読む）。初期値（:35）には `false` を入れる。省略できる形なので、型付きの既存の固定値（inventoryEffectiveFilters.test.ts:8・InventoryPage.settings.test.tsx:80・:112・:194・InvoiceCreatePage.test.tsx:568）は直さずに型の検査を通る（第1回審査の指摘6）。
+- 受け口の形の写し: 保存の形に項目を足すと frontend/api-contract/openapi.json がずれ、CI の「API contract is up to date」（.github/workflows/api-contract-check.yml:34-58）が落ちる。`cd backend && ENVIRONMENT=test python -m tools.export_openapi ../frontend/api-contract/openapi.json` で作り直し、同じ commit に入れる（第2回審査の指摘8）。便3で受け口に4項目を足すときも同じ。
 - 編集画面: :195-203 の提供者の候補の先頭に、在庫表の欄（InventoryPage.tsx:418）と同じ `{ value: "own", label: t("inventory.ownInventory") }` を足す。selected は `supplier_include_own` が真なら `"own"` を先頭に足す。onChange は `"own"` を取り除いて `supplier_include_own` に、残りを `Number` にして `supplier_ids` に入れる。
 - 概要（:81-84）: `supplier_include_own` が真なら提供者の並びの先頭に `t("inventory.ownInventory")` を出す。
 - 保存できるかの検査（:235-237 `hasFilter`）: `draft.supplier_include_own` も数える。
@@ -368,6 +369,7 @@ PO に見える振る舞いで、12/28 に PO が決めたこと（§9 A〜J）�
 - `own_select` が無い組み立て（第1回審査の指摘2）: 本番の道はいつも `own_select` を渡す（inventory_offers.py:514）。渡さないのは試験の手伝い `_new_single_statement`（test_inventory_distribution_rows_pg.py:339）だけで、その1文には `source_kind` も `bundle_size` も無い。そこで `own_select` が無いときは印のまとまりを今の3つのまま、まとめる段を作らない（rows_c = rows_b）。`own_select` が無い1文は便3でも変えない（`_VIEW_SQL_BEFORE` は作り直さない）。
 - まとめる対象（第1回審査の指摘3）: §2 の対象どおり、まとめるのはアプリの在庫表（GET /inventory と InventoryPage）だけ。見積・請求の候補（inventory_offers.py:754-844 と useItemCandidates.ts）には collapse の4項目を渡さず、候補は今のまま全部の仕入元の行を出す（候補は仕入元を選び直すための一覧で、既定の値段は §2 の対象外の inventory_aggregation_rules が決める）。§9 で PO が決めた範囲の中のことで、新しい決定ではない。
 - 古くなった記述（第1回審査の指摘5）: §5-3 の受け口の `supplier_include_own`・`d.source = 'own'`・`has_own_stock`・facet の source は使わない（札 `own` と今の facet で足りる）。§7 の「期待値を作り直す試験」の一覧のうち、非表示の文字列（:352-362）・`__f_source`・`source` を除く比べ方は、今の作りでは当たらない。便3で作り直すのは、まとめる段と印の5つに触れる試験だけで、便3のカードに一覧を書く。
+- 画面の型（第2回審査の指摘9）: collapse の4項目は画面の型で省略できる項目（`collapse?:` など）として足し、無いときは §4-1 の既定で読む。型付きの既存の固定値（inventoryEffectiveFilters.test.ts:8-11 など）を直さずに型の検査を通すため。
 - 便3のカードは便2の本番反映の後に、その時の main で行番号を取り直して作る。
 
 ### 13-4. 分け方と順番（§10 の読み替え）
@@ -379,3 +381,13 @@ PO に見える振る舞いで、12/28 に PO が決めたこと（§9 A〜J）�
 | 便3 | 13-3 | なし | §10 のまま |
 
 - 便2の合流の前に、reader 鍵で全社の own_inventory に unit・bundle_size の2列があることを読み直す（§10 のまま）。
+
+### 13-5. §13 の設計審査
+
+- 第1回（2026-12-30・クラウドの審査役・読むだけ・HEAD cddbd84c3・cse_01HHUUpQMALdt7sDxmCZo6YX）: REVISE。指摘1〜6（【作れない】1・2、【直すとよい】3〜6）。中身と直し方は recon.md §7 追記2。§13-1 の表は実物と合う、§13-2 の SQL に壊れる所は無い、L1 は守れると判定。
+- 直し（2026-12-30・Opus・483142f62）: 6件を §13-1〜13-4 に入れた。PO に見える振る舞いで新しく決めたことは無い。
+- 第2回（2026-12-30・クラウドの審査役・読むだけ・HEAD 483142f62・cse_01HHUUpU69pMqGEcXwa96AU4）: APPROVE。第1回の6件は直ったと判定。§9 との食い違い無し。【作れない】は無し。【直すとよい】3件:
+  7. `row["bundle_size"]` だと、鍵の無い辞書を渡す既存の試験（backend/tests/test_inventory_distribution_rows.py:400-404）が落ちる → 13-2 (3) を `row.get("bundle_size")` に直した。Opus が試験の :400-402 に `bundle_size` の鍵が無いことを実物で確かめた。
+  8. 保存の形に項目を足すと openapi.json がずれ CI が落ちる → 13-2 (5) に作り直しの手順を足した。Opus が .github/workflows/api-contract-check.yml:34-58 で確かめた。
+  9. 便3の4項目を画面の型で必須にすると既存の固定値が型の検査で落ちる → 13-3 に「省略できる項目」を足した。Opus が inventoryEffectiveFilters.test.ts:8-11 で確かめた。
+- §13 の設計審査はここで合格とし、便2のカードを作る。設計の中身（PO に見える振る舞い）は変えていない。
