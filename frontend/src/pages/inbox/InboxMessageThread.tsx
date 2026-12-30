@@ -33,8 +33,13 @@ import { LoadingBlock } from "../../components/loading";
 // backend/app/services/inbox_attachment_url.py の _SIGNED_PATH_PREFIX と対応。
 const SELF_HOSTED_SIGNED_URL_PREFIX = "/api/v1/attachments/signed/";
 
-/** 自社ディスク保管の添付（署名付き住所）かどうか。外部CDN画像と区別するために使う
- * （独立審査の指摘 H1。design.md §8 判断3: 自社配信には onError を付けない）。 */
+/** 自社ディスク保管の添付（署名付き住所）かどうか。外部CDN画像と区別するために使う。
+ *
+ * 自社配信にも `onError` は付けるが、**その中で通信を一切してはいけない**
+ * （docs/handoff/inbox-selfhosted-image-fallback/design.md 判断1）。
+ * `handleAttachmentError` を呼ぶと CDN 取り直し口を叩き、DB の attachment_url を
+ * Discord の一時 URL で上書きして表示不能を永続化する（独立審査の指摘 H1）。
+ * この「呼ばないこと」は InboxMessageThread.attachmentSigned.test.tsx の #2 が守っている。 */
 function isSelfHostedSignedUrl(url: string): boolean {
   return url.startsWith(SELF_HOSTED_SIGNED_URL_PREFIX);
 }

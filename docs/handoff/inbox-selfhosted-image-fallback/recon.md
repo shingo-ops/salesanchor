@@ -27,7 +27,7 @@
 |-------------------|---------|
 | `frontend/src/pages/inbox/InboxMessageThread.tsx:34` | `SELF_HOSTED_SIGNED_URL_PREFIX = "/api/v1/attachments/signed/"` の定義 |
 | `frontend/src/pages/inbox/InboxMessageThread.tsx:38` | `isSelfHostedSignedUrl()` の定義（自社配信と外部CDNの判定） |
-| `frontend/src/pages/inbox/InboxMessageThread.tsx:609` | 自社配信の枝の入口。ここから 619 行までが `<img>` 本体で **`onError` が無い**＝失敗を検知する手段が一切ない |
+| `frontend/src/pages/inbox/InboxMessageThread.tsx:609` | 自社配信の枝の入口。ここから 619 行までが `<img>` 本体（`:614-620`）で **`onError` が無い**＝失敗を検知する手段が一切ない |
 | `frontend/src/pages/inbox/InboxMessageThread.tsx:621` | 外部CDN・期限切れ確定の枝（`retriedRef.current.has(msg.id) && !resolvedUrl[msg.id]`） |
 | `frontend/src/pages/inbox/InboxMessageThread.tsx:622` | 代替表示の実体 `<span className="msg-attachment-placeholder">` |
 | `frontend/src/pages/inbox/InboxMessageThread.tsx:633` | 外部CDN の `<img>` に付く `onError={() => handleAttachmentError(...)}`（**自社配信には付けない**のが H1 の対策） |
@@ -39,10 +39,10 @@
 | `frontend/src/pages/inbox/InboxPage.css:625` | `.msg-attachment-placeholder` の定義。使っているのは `var(--space-1)`・`var(--text-secondary)`・`var(--font-sm)` の**既存トークンのみ**（新規トークン不要） |
 | `frontend/src/locales/ja.json:1430` | `inbox.imageExpired` = 「画像を表示できません（期限切れ）」 |
 | `frontend/src/locales/en.json:1430` | 同キーの英語 "Image unavailable (expired)" |
-| `frontend/scripts/check-error-text-next-action.js:29` | 失敗の文の判定 `/失敗|エラー|できません/` |
-| `frontend/scripts/check-error-text-next-action.js:30` | 次にすることの判定 `/もう一度|お試し|連絡|確認して|ください/` |
+| `frontend/scripts/check-error-text-next-action.js:28` | 失敗の文の判定 `/失敗|エラー|できません/` |
+| `frontend/scripts/check-error-text-next-action.js:29` | 次にすることの判定 `/もう一度|お試し|連絡|確認して|ください/` |
 | `frontend/src/pages/inbox/InboxMessageThread.attachmentSigned.test.tsx:1` | 前便で新設した守り手。`<img src>` に署名付き住所が渡ることと `api.getBlob` を呼ばないことだけを見ており、**失敗時の表示は見ていない** |
-| `backend/app/middleware/rate_limit.py:40` | `_SKIP_PATHS` に `/api/v1/attachments/signed` が入っている（＝自社配信は上限の勘定の外） |
+| `backend/app/middleware/rate_limit.py:42` | `_SKIP_PATHS` に `/api/v1/attachments/signed` が入っている（＝自社配信は上限の勘定の外） |
 
 ### 状態の書き手と読み手の全数（前便の反省を踏まえ、触る状態は全数を列挙する）
 
@@ -57,7 +57,7 @@
 
 | 枝 | 条件 | 見た目 | `onError` |
 |---|---|---|---|
-| 自社配信 | `isSelfHostedSignedUrl(attachment_url)` | `<img>` を無条件に表示（`:614-619`） | **無し** |
+| 自社配信 | `isSelfHostedSignedUrl(attachment_url)` | `<img>` を無条件に表示（`:614-620`） | **無し** |
 | 外部CDN・期限切れ確定 | 上記以外 かつ `retriedRef` に在り かつ `resolvedUrl` 無し | 代替表示＋`inbox.imageExpired`（`:621-625`） | － |
 | 外部CDN・通常 | 上記以外 | `<img>` を表示 | 有り（`:633`） |
 | 住所が無い | `!attachment_url` | 代替表示＋`inbox.imageSent`（`:636-640`） | － |
@@ -99,8 +99,8 @@
 ## §5 文言を新設する理由（既存キーを流用しない根拠）
 
 `frontend/scripts/check-error-text-next-action.js` は、
-「失敗を告げる文（`:29` の `/失敗|エラー|できません/`）には、次にすることを書く
-（`:30` の `/もう一度|お試し|連絡|確認して|ください/`）」を**機械で強制**する。
+「失敗を告げる文（`:28` の `/失敗|エラー|できません/`）には、次にすることを書く
+（`:29` の `/もう一度|お試し|連絡|確認して|ください/`）」を**機械で強制**する。
 
 既存の `inbox.imageExpired`（`frontend/src/locales/ja.json:1430`）は「できません」を含むが
 次にすることが無く、この検査の基準表に**違反として登録されたまま**になっている。
@@ -134,3 +134,19 @@
 `Authorization` という手がかりに現れない形（たとえば cookie だけで回る自動の問い合わせ）で
 未認証の枠を叩く経路が `frontend/src` 全体に本当に0件かは、断定できない。
 調べた範囲は「`getBlob` / `createObjectURL` / `.blob()` / `Authorization` に掛かる全ファイル」まで。
+
+---
+
+## §7 独立審査の指摘による訂正（2026-12-31）
+
+独立審査が**行番号の書き写し間違い**を3件見つけた。現物で確かめて訂正した（上の表に反映済み）。
+
+| 誤り | 正 |
+|---|---|
+| `check-error-text-next-action.js:29`（失敗の文の判定） | **`:28`** |
+| `check-error-text-next-action.js:30`（次にすることの判定） | **`:29`** |
+| `rate_limit.py:40`（`/api/v1/attachments/signed` の実体） | **`:42`**（`:40` は `_SKIP_PATHS =` の行） |
+| 自社配信の `<img>` の範囲を `:614-619` と書いていた | **`:614-620`**（閉じタグ `/>` が 620 行） |
+
+**なぜ起きたか**: 引用元を開いた時点の記憶で書き、1行ずれたまま検算しなかった。
+数字は「意味のある場所の行」を指しているか（`_SKIP_PATHS =` の行ではなく値の行か）まで確かめる。
