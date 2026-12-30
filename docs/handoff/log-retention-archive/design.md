@@ -7,8 +7,8 @@
 **recon**: `docs/handoff/log-retention-archive/recon.md`  
 **外部事例**: `docs/handoff/log-retention-archive/research.md`（成功 6・失敗 18、数値つき 16）  
 **設計審査**: `docs/handoff/log-retention-archive/architect-review.md`（1 回目 REVISE・重大 5／中 8／軽 6 → 第 2 版で反映）、`docs/handoff/log-retention-archive/architect-review-2.md`（2 回目 REVISE・重大 5／中 2／軽 3 → 第 3 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-3.md`（3 回目 REVISE・重大 3／中 6／軽 2 → 第 4 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-4.md`（4 回目 REVISE・重大 4／中 5／軽 3 → 第 5 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-5.md`（5 回目 REVISE・重大 2／中 4／軽 1 → 第 6 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-6.md`（6 回目 REVISE・重大 1／中 3／軽 5 → 第 7 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-7.md`（7 回目 **APPROVE**・軽 4 → 第 7.1 版で反映。§10）  
-**日付**: 2026-12-30（第 8.3 版。便1b の K4 を本番で 24 時間数えた結果を §11 に記した。鍵ではない表の名前の形 3 行を §2-2 の許可一覧に足して 9 形にした）／2026-12-29（第 8.2 版。R8 の名前に `code_verifier` を足し、便1b のカード `docs/handoff/log-retention-archive/card-bin1b.md` を書いた。§10 低2）／2026-12-29（第 8.1 版。§2-1 に R19、§2-2 に受付の記録の頼まれた道の中の当たりの扱いと許可一覧の 6 形を足した。PO 2026-12-29「1」）／2026-12-28（第 8 版。§2-2 の前の部分の伏せ方は第 7.3 版。設計審査 7 回目 APPROVE の後、prod1 の実物で控えの数え方を 1 点だけ直した。§1-3）  
-**担当**: Planner（Opus）。状態: 設計審査済み（7 回目で通過）・PO の実装の了承済み（2026-12-28「1」）・便0と便0.5を実装中
+**日付**: 2026-12-31（第 8.4 版。便P の手順書 `docs/handoff/log-retention-archive/runbook-binp-keys.md` を書いた。鍵の種類を age 1.4 の標準の量子計算機に強い形にし（§1-1）、K7 の秘密鍵の形の式をその形にも当たるように直した）／2026-12-30（第 8.3 版。便1b の K4 を本番で 24 時間数えた結果を §11 に記した。鍵ではない表の名前の形 3 行を §2-2 の許可一覧に足して 9 形にした）／2026-12-29（第 8.2 版。R8 の名前に `code_verifier` を足し、便1b のカード `docs/handoff/log-retention-archive/card-bin1b.md` を書いた。§10 低2）／2026-12-29（第 8.1 版。§2-1 に R19、§2-2 に受付の記録の頼まれた道の中の当たりの扱いと許可一覧の 6 形を足した。PO 2026-12-29「1」）／2026-12-28（第 8 版。§2-2 の前の部分の伏せ方は第 7.3 版。設計審査 7 回目 APPROVE の後、prod1 の実物で控えの数え方を 1 点だけ直した。§1-3）  
+**担当**: Planner（Opus）。状態: 設計審査済み（7 回目で通過）・PO の実装の了承済み（2026-12-28「1」）・便0〜便1b 済み・便P の手順書を用意（PO 2026-12-31「1」）
 
 ---
 
@@ -69,6 +69,7 @@ PO の願い（2026-12-28 の会話の要約）は次の 4 点。
 ### 1-1. 置き場と鍵の分け方（S4・S5・S6 の要）
 
 - 暗号化には age を使う。age は公開鍵で閉じ、秘密鍵でしか開けられない道具。閉じるときは公開鍵だけで足りる。公開鍵は人に見せてよい値なので、リポジトリに置く。
+- 鍵の種類は、age 1.4 が何も指定しないときに作る量子計算機に強い形（ML-KEM-768 と X25519 の組み合わせ。公開鍵は `age1pq1` で始まり、秘密鍵は `AGE-SECRET-KEY-PQ-1` で始まる）にする（第 8.4 版）。理由: 別保管は 3 年置き、今の形（X25519 だけ）は age の説明書が「将来の量子計算機に対して安全ではない」と書いている。閉じる側には age 1.3.0 以上が要るので、便2a で prod2 に入れる版は 1.3.0 以上を選ぶ（prod2 には今 age が無い。便0 の実行 52256222000 の記録 `cmd_age=no`）。2 本の鍵は同じ形にそろえる（形を混ぜると age は `incompatible` で止まる）。根拠と弊害は `docs/handoff/log-retention-archive/runbook-binp-keys.md` §4。
 - 秘密鍵は 2 本作る。主は PO の Mac とパスワード管理ソフトに置く。控えは紙か、別のパスワード管理の保管庫に置く。**どちらもサーバー・GitHub・AI の手元には置かない**。鍵は PO 本人が `!` で作る。AI は秘密鍵の値を見ない。
 - prod2 の置き場には 2 つだけを置く。暗号化したファイル（中身は読めない文字の並び）と、日ごとの行数・ハッシュ・数える式の件数の一覧（中身は含まない）。
 - このため、次のどの場合でも別保管の中身は読めない（S4・S6）。prod2 に入られた場合。Grafana の鍵を盗まれた場合。読み取り専用の鍵を盗まれた場合。
@@ -624,7 +625,7 @@ limits_config:
 | K4 便1b の本番反映後 24 時間、新しく入った行で、数える式 C1〜C9 の当たりのうち許可一覧に無いものが 0 件（§2-2 の「受付の記録の頼まれた道の中の当たり」は `request_line_hits` として別に数え、0 件の対象に入れない） | monitoring/log-archive/count_suspects.py（新規）を Grafana 経由で 1 時間ずつ 24 回。出すのは件数と式の番号・名前・長さ・文字の種類だけ |
 | K5 書き出しの試し 1 日分の間、Loki のメモリ（`process_resident_memory_bytes{job="loki"}` の最大）が 214,748,364 バイト（上限 268,435,456 バイトの 80%）以下。Loki の再起動 0 回。便0.5 の後 3 日の基準値がすでに 214,748,364 バイト以上なら、試しをせずに設計へ戻す（審査 2 回目 軽3） | Prometheus で、試しの間の `max_over_time(process_resident_memory_bytes{job="loki"}[<試しの時間>])` と、`process_start_time_seconds{job="loki"}` が前後で同じこと（便0.5 で収集を足してから測る。審査 H5） |
 | K6 古い分の全部の日で、書き出した行数 = 期待の行数 | `manifest.tsv` の 2 つの数の差が 0 の日数 = 全日数 |
-| K7 別保管のファイルを、秘密鍵なしでは開けない | prod2 で `age -d` を秘密鍵なしで試し、失敗すること。prod2 の置き場・作業係の家・リポジトリで、鍵の形の式 `AGE-SECRET-KEY-1[0-9A-Z]{50,}` に当たる文字列が 0 件（審査 M6） |
+| K7 別保管のファイルを、秘密鍵なしでは開けない | prod2 で `age -d` を秘密鍵なしで試し、失敗すること。prod2 の置き場・作業係の家・リポジトリで、鍵の形の式 `AGE-SECRET-KEY-(PQ-)?1[0-9A-Z]{50,}` に当たる文字列が 0 件（審査 M6。第 8.4 版で量子計算機に強い形の `PQ-` にも当たるようにした） |
 | K8 PO の Mac で、主の鍵と控えの鍵のどちらでも 1 日分を開けられ、行数が一覧と一致。台帳が 2 行増える | PO が `!` で scripts/log-archive/retrieve.sh（新規）を 2 回（主・控え）流す。台帳の行の数を前後で比べる（審査 M5） |
 | K9 Loki の `/config` で `retention_enabled: true`・`retention_period: 90d`・`deletion_mode: disabled` | Grafana 経由で `/config` を読む（3.7.2 は `2160h` を `90d` と表示する。審査 L1） |
 | K10 便3の 3 日後、2026-07-25 から 91 日前までの全部の日で 0 行。89 日前の日は行がある | `count_over_time` を 1 日ずつ全部の日で数える（審査 L4） |
@@ -696,7 +697,7 @@ limits_config:
 | 便1b の前 | 数える道具と試験（K20）を先に作り、C1〜C9 で本番の直近 7 日の基準値を数える（§2-2）。このとき `.github/workflows/monitoring-check.yml` に `python3 monitoring/log-archive/test_count_suspects.py -v` の行を足す（審査 6 回目 中3） | Opus |
 | 便1b | 伏せ字: `monitoring/promtail/promtail.yml` に §2-1 の 19 本 × 4 係を足す。試験 monitoring/scripts/tests/test_promtail_redact.py（新規。K1・K2・K3・K18）を作る。`.github/workflows/monitoring-check.yml` に試験の行を足す（足さないと CI で走らない。審査 M8）。反映は便1a の段で行う | クラウドの Sonnet |
 | 便1b 測定 | K1〜K3・K18（CI）、K4（反映後 24 時間） | Opus |
-| 便P | PO が `!` で age の鍵を 2 本作り、公開鍵 2 本だけをチャットに貼る。AI が monitoring/log-archive/recipients.txt（新規）に置く | PO・Opus |
+| 便P | PO が `!` で age の鍵を 2 本作る（手順書 `docs/handoff/log-retention-archive/runbook-binp-keys.md`）。公開鍵 2 本は PO の Mac の公開鍵だけのファイルに書き出し、AI はそのファイルだけを読んで monitoring/log-archive/recipients.txt（新規）に置く（第 8.4 版。約 2,000 文字の公開鍵を手で写さないため） | PO・Opus |
 | 便2a | 書き出しの道具（monitoring/log-archive/export_day.sh（新規））と、手で流す作業（日付の範囲を指定）を作る。§3-1 の決まりと K16 の試験も作る。まず 1 日だけ流して K5・K7 を測り、出力の形（ラベル）を確かめる。合格したら古い分を 1 日ずつ全部流す | クラウドの Sonnet → Opus が流す |
 | 便2a 測定 | K5・K6・K7・K8（PO の `!`）・K16・K17 | Opus・PO |
 | 便2b | 毎日の書き出し（80 日前より古い欠けを全部）、3 年より古い別保管の消し（§3-2。試験 K22）、欠けの見張り、止まりの警報（pushgateway に最後に成功した時刻 → `monitoring/prometheus/alert_rules.yml` に 36 時間の警報と試験） | クラウドの Sonnet |
