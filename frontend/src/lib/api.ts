@@ -289,14 +289,15 @@ async function requestBlobPost(path: string, data: unknown, timeoutMs: number): 
 }
 
 export const api = {
-  get: <T>(path: string) => request<T>(path),
+  // get と put の待ち時間も delete と同じ形（渡さなければ既定の 25 秒）
+  get: <T>(path: string, timeoutMs?: number) => request<T>(path, {}, timeoutMs),
   post: <T>(path: string, data: unknown) =>
     request<T>(path, { method: "POST", body: JSON.stringify(data) }),
   // 待ち時間を呼ぶ側で決める POST（秘書チャットの口など。既定の口の動きは変えない）
   postWithTimeout: <T>(path: string, data: unknown, timeoutMs: number) =>
     request<T>(path, { method: "POST", body: JSON.stringify(data) }, timeoutMs),
-  put: <T>(path: string, data: unknown) =>
-    request<T>(path, { method: "PUT", body: JSON.stringify(data) }),
+  put: <T>(path: string, data: unknown, timeoutMs?: number) =>
+    request<T>(path, { method: "PUT", body: JSON.stringify(data) }, timeoutMs),
   patch: <T>(path: string, data: unknown) =>
     request<T>(path, { method: "PATCH", body: JSON.stringify(data) }),
   // 待ち時間は長くかかる口だけ渡す（渡さなければ既定の 25 秒）
