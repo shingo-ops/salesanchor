@@ -687,3 +687,84 @@ it("reads again and drops the message when the supplier is reopened (L7)", async
   await within(blockBox()).findByText("fx-rule");
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+// ---------------------------------------------------------------------------
+// フォーマット設定の選択欄（値はすべて架空）
+// ---------------------------------------------------------------------------
+
+// 並びの中の「数量」という文字そのもの
+const quantityChars = () => i18n.t("supplierExtractionRules.token.quantity", { lng: "ja" });
+const storedOrder = () => ["price", "/", "fx-1", "unit", quantityChars(), "quantity", "fx-1"];
+const literal = (value: string) => i18n.t("supplierExtractionRules.token.literal", { text: value });
+
+// フォーマットの選択欄（price の選択肢を持つ select）を上から順に集める
+const formatSelects = () =>
+  (screen.queryAllByRole("combobox") as HTMLSelectElement[]).filter((select) =>
+    [...select.options].some((option) => option.value === "price"),
+  );
+const shownTexts = () => formatSelects().map((select) => select.selectedOptions[0]?.textContent);
+
+async function openWithOrder(tokens: string[]) {
+  mockServer({ overview: () => SUPPLIERS, detail: { extraction_order_pattern: JSON.stringify(tokens) } });
+  vi.mocked(api.patch).mockResolvedValue({});
+  await openSupplierB();
+  await waitFor(() => expect(formatSelects().length).toBe(tokens.length));
+}
+
+async function savedOrder() {
+  clickSave();
+  await waitFor(() => expect(api.patch).toHaveBeenCalled());
+  return (vi.mocked(api.patch).mock.calls[0][1] as { extraction_order_pattern: string }).extraction_order_pattern;
+}
+
+it.each(["en", "ja"])("shows the stored characters as they are: %s (D1)", async (language) => {
+  await i18n.changeLanguage(language);
+  await openWithOrder(storedOrder());
+  const shown = shownTexts();
+  expect(shown).toEqual([
+    text("token.price"),
+    literal("/"),
+    literal("fx-1"),
+    text("token.unit"),
+    literal(quantityChars()),
+    text("token.quantity"),
+    literal("fx-1"),
+  ]);
+  expect(shown[4]).not.toBe(shown[5]);
+  formatSelects().forEach((select) => expect(select.options.length).toBe(16));
+});
+
+it("adds no option when the order uses only the listed ones (D2)", async () => {
+  await openWithOrder(["price", "@", "quantity"]);
+  formatSelects().forEach((select) => expect(select.options.length).toBe(13));
+});
+
+it("sends the stored characters back unchanged when saved untouched (D3)", async () => {
+  await openWithOrder(storedOrder());
+  expect(await savedOrder()).toBe(JSON.stringify(storedOrder()));
+});
+
+it("lets the stored character be chosen again after choosing another (D4)", async () => {
+  await openWithOrder(storedOrder());
+  fireEvent.change(formatSelects()[1], { target: { value: "unit" } });
+  expect(shownTexts()[1]).toBe(text("token.unit"));
+  fireEvent.change(formatSelects()[1], { target: { value: "/" } });
+  expect(await savedOrder()).toBe(JSON.stringify(storedOrder()));
+});
+
+it("drops the characters of the supplier opened before (D5)", async () => {
+  const detail = { extraction_order_pattern: JSON.stringify(["price", "fx-a"]) };
+  mockServer({ overview: () => SUPPLIERS, detail });
+  render(<SupplierExtractionRulesPage embedded />);
+  fireEvent.click(await rowOf("supplier-a"));
+  await waitFor(() => expect(shownTexts()).toEqual([text("token.price"), literal("fx-a")]));
+  goBack();
+  detail.extraction_order_pattern = JSON.stringify(["price", "fx-b"]);
+  fireEvent.click(await rowOf("supplier-b"));
+  await waitFor(() => expect(shownTexts()).toEqual([text("token.price"), literal("fx-b")]));
+  formatSelects().forEach((select) => {
+    const values = [...select.options].map((option) => option.value);
+    expect(values).toContain("fx-b");
+    expect(values).not.toContain("fx-a");
+  });
+});
