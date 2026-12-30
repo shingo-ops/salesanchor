@@ -216,6 +216,11 @@ export function InboxMessageThread({
   // 受信画像 URL 再取得（CDN 期限切れ対応）
   const [resolvedUrl, setResolvedUrl] = useState<Record<number, string>>({});
   const retriedRef = useRef<Set<number>>(new Set());
+  // 自社配信（署名付き住所）の読み込み失敗を覚える（継続 E4・design.md §2 判断2）。
+  // state にする理由: 通信を一切しないので setResolvedUrl の再描画に相乗りできない。
+  // 鍵を住所の文字列にする理由: 署名付き住所は時間で切り替わるため、住所が変われば
+  // 自動的にもう一度読みに行く（メッセージ番号を鍵にすると永久に代替表示のままになる）。
+  const [selfHostedImageFailed, setSelfHostedImageFailed] = useState<Set<string>>(new Set());
   // ライトボックス（原寸表示）
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const openLightbox = useCallback((url: string) => setLightboxUrl(url), []);
@@ -299,6 +304,7 @@ export function InboxMessageThread({
   useEffect(() => {
     setResolvedUrl({});
     retriedRef.current = new Set();
+    setSelfHostedImageFailed(new Set());
   }, [selectedLeadId]);
 
   const handleAttachmentError = useCallback(
@@ -607,17 +613,33 @@ export function InboxMessageThread({
                 )}
                 {msg.attachment_type === "image" && (msg.attachment_url || resolvedUrl[msg.id]) ? (
                   msg.attachment_url && isSelfHostedSignedUrl(msg.attachment_url) ? (
-                    // 自社配信の署名付き住所は期限が長く（design.md §8 判断4）取り直しの仕掛けが
-                    // 無いため onError は付けない。付けると期限切れ時に CDN 取り直し口を叩き、
-                    // DB の attachment_url を Discord の一時 CDN URL で上書きしてしまう
-                    // （独立審査の指摘 H1。design.md §8 判断3）
-                    <img
-                      src={msg.attachment_url}
-                      alt={t("inbox.imagePreviewAlt")}
-                      className="msg-attachment-img"
-                      style={{ cursor: "zoom-in" }}
-                      onClick={() => openLightbox(msg.attachment_url!)}
-                    />
+                    selfHostedImageFailed.has(msg.attachment_url) ? (
+                      <span className="msg-attachment-placeholder">
+                        <INBOX_ACTION_ICONS.attach size={ICON.sm} aria-hidden="true" />
+                        {t("inbox.imageUnavailableReload")}
+                      </span>
+                    ) : (
+                      // 自社配信の署名付き住所は期限が長く（design.md §8 判断4）取り直しの仕掛けが
+                      // 無いため、onError では「この住所は失敗した」と覚えるだけで通信は一切しない
+                      // （継続 E4・本便 design.md 判断1）。handleAttachmentError を呼ぶと CDN 取り直し口
+                      // を叩き、DB の attachment_url を一時 URL で上書きしてしまう（独立審査の指摘 H1）
+                      <img
+                        src={msg.attachment_url}
+                        alt={t("inbox.imagePreviewAlt")}
+                        className="msg-attachment-img"
+                        style={{ cursor: "zoom-in" }}
+                        onClick={() => openLightbox(msg.attachment_url!)}
+                        onError={() => {
+                          const failedUrl = msg.attachment_url!;
+                          setSelfHostedImageFailed((prev) => {
+                            if (prev.has(failedUrl)) return prev;
+                            const next = new Set(prev);
+                            next.add(failedUrl);
+                            return next;
+                          });
+                        }}
+                      />
+                    )
                   ) : retriedRef.current.has(msg.id) && !resolvedUrl[msg.id] ? (
                     <span className="msg-attachment-placeholder">
                       <INBOX_ACTION_ICONS.attach size={ICON.sm} aria-hidden="true" />

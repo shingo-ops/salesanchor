@@ -5,7 +5,7 @@
  * （attachment-delivery 便・design.md §2-5・§5「画面が Blob 取得をしていないこと」）。
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { __resetBodyScrollLockForTest } from "../../hooks/useBodyScrollLock";
 
@@ -33,8 +33,8 @@ type Props = ComponentProps<typeof InboxMessageThread>;
 const SIGNED_URL =
   "/api/v1/attachments/signed/42?tenant_id=1&lead_id=1&expires=9999999999&sig=dummy";
 
-function renderThreadWithImage(attachmentUrl: string) {
-  const props = {
+function buildProps(attachmentUrl: string) {
+  return {
     selectedLeadId: 1,
     selectedConversation: null,
     leadDetail: null,
@@ -105,7 +105,10 @@ function renderThreadWithImage(attachmentUrl: string) {
     deleteReaction: vi.fn(),
     onOutboundConfirmOpenChange: vi.fn(),
   } as unknown as Props;
-  return render(<InboxMessageThread {...props} />);
+}
+
+function renderThreadWithImage(attachmentUrl: string) {
+  return render(<InboxMessageThread {...buildProps(attachmentUrl)} />);
 }
 
 afterEach(() => {
@@ -137,5 +140,52 @@ describe("InboxMessageThread — 署名付き添付住所を直接 img に渡す
     renderThreadWithImage("/leads/5/attachments/42");
     await new Promise((r) => setTimeout(r, 0));
     expect(getBlobMock).not.toHaveBeenCalled();
+  });
+});
+
+const EXTERNAL_CDN_URL = "https://cdn.discordapp.com/attachments/1/2/pic.png";
+
+/**
+ * 自社配信画像の代替表示（継続 E4・design.md §4 守り手 #1〜#4）。
+ * 直す前は #1・#2・#4 が赤、#3 のみ緑であることを
+ * docs/handoff/inbox-selfhosted-image-fallback/measurement.md に実測で記録している。
+ */
+describe("InboxMessageThread — 自社配信画像の読み込み失敗時の代替表示（継続 E4）", () => {
+  it("#1 自社配信の <img> が失敗したら代替表示の文言が出る", () => {
+    renderThreadWithImage(SIGNED_URL);
+    const img = screen.getByAltText("inbox.imagePreviewAlt");
+    fireEvent.error(img);
+    expect(screen.getByText("inbox.imageUnavailableReload")).toBeTruthy();
+  });
+
+  it("#2 自社配信の失敗時は api.get を一切呼ばない（独立審査 H1 の再発防止）", async () => {
+    renderThreadWithImage(SIGNED_URL);
+    const img = screen.getByAltText("inbox.imagePreviewAlt");
+    fireEvent.error(img);
+    await new Promise((r) => setTimeout(r, 0));
+    // 代替表示が出ていること（出ていなければ「呼ばれない」ことに意味が無い＝#1 と同じ理由で赤になる）
+    expect(screen.getByText("inbox.imageUnavailableReload")).toBeTruthy();
+    expect(getMock).not.toHaveBeenCalled();
+  });
+
+  it("#3 外部CDN の <img> が失敗したら今までどおり api.get を呼ぶ（劣化していないことの確認）", async () => {
+    renderThreadWithImage(EXTERNAL_CDN_URL);
+    const img = screen.getByAltText("inbox.imagePreviewAlt");
+    fireEvent.error(img);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(getMock).toHaveBeenCalled();
+  });
+
+  it("#4 住所が変わったら、もう一度読みに行く（古い失敗を引きずらない）", () => {
+    const { rerender } = renderThreadWithImage(SIGNED_URL);
+    const img = screen.getByAltText("inbox.imagePreviewAlt");
+    fireEvent.error(img);
+    expect(screen.getByText("inbox.imageUnavailableReload")).toBeTruthy();
+
+    const ROTATED_SIGNED_URL = SIGNED_URL.replace("expires=9999999999", "expires=8888888888");
+    rerender(<InboxMessageThread {...buildProps(ROTATED_SIGNED_URL)} />);
+
+    expect(screen.getByAltText("inbox.imagePreviewAlt")).toBeTruthy();
+    expect(screen.queryByText("inbox.imageUnavailableReload")).toBeNull();
   });
 });
