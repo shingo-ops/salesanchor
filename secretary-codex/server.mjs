@@ -22,6 +22,9 @@ const KILL_WAIT_MS = 3000; // 時間切れで強制終了した後、close を�
 const ACCOUNT_MAX_WAIT_MS = Number(process.env.ACCOUNT_MAX_WAIT_MS || 90000); // 解除・入れ替えが順番を待つ上限（秘書の1回より長い）
 const LOGIN_START_TIMEOUT_MS = Number(process.env.LOGIN_START_TIMEOUT_MS || 20000);
 const LOGIN_TTL_MS = Number(process.env.LOGIN_TTL_MS || 15 * 60 * 1000);
+// ログインで使える AI の一覧: 順番を待つ上限と、app-server を動かす上限
+const MODELS_MAX_WAIT_MS = Number(process.env.MODELS_MAX_WAIT_MS || 10000);
+const MODELS_TIMEOUT_MS = Number(process.env.MODELS_TIMEOUT_MS || 15000);
 // 会社ごとのログインの口（/accounts…）を受ける相手の名前。容器では既定のまま（backend だけ）。
 const ACCOUNTS_CLIENT_HOST = process.env.ACCOUNTS_CLIENT_HOST || "backend";
 const MAX_ACCOUNT_BODY = 1024;
@@ -384,6 +387,8 @@ const accounts = createAccounts({
   startTimeoutMs: LOGIN_START_TIMEOUT_MS,
   ttlMs: LOGIN_TTL_MS,
   maxWaitMs: ACCOUNT_MAX_WAIT_MS,
+  modelsTimeoutMs: MODELS_TIMEOUT_MS,
+  modelRe: MODEL_RE,
 });
 accounts.cleanupLeftovers();
 
@@ -415,6 +420,13 @@ async function accountRoute(req, res, url) {
     const tenantId = values.length === 1 ? parseTenantId(values[0]) : null;
     if (tenantId === null) return send(res, 400, { code: "bad_request" });
     return send(res, 200, accounts.status(tenantId));
+  }
+  if (req.method === "GET" && url.pathname === "/accounts/models") {
+    const values = url.searchParams.getAll("tenant_id");
+    const tenantId = values.length === 1 ? parseTenantId(values[0]) : null;
+    if (tenantId === null) return send(res, 400, { code: "bad_request" });
+    // ログインの札を2つの処理が同時に書き換えないよう、同時1本の順番に並ぶ
+    return await inTurn(res, "account", "models", MODELS_MAX_WAIT_MS, () => accounts.models(tenantId));
   }
   const actions = { "/accounts/login/start": "start", "/accounts/login/cancel": "cancel", "/accounts/logout": "logout" };
   const action = req.method === "POST" && Object.hasOwn(actions, url.pathname) ? actions[url.pathname] : null;
