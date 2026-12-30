@@ -64,3 +64,27 @@
 
 ### 不明点リスト
 - 遅い回が何回に1回出るか。
+
+## 追記（2026-12-30・制限時間20分での打ち切り。Opus が origin/main 2884036db と GitHub の記録で確かめた）
+
+### file:line 引用表
+| 場所 | 中身 |
+|---|---|
+| `.github/workflows/test.yml:125` | `    timeout-minutes: 20`（job `pytest-run-internal`） |
+| `.github/workflows/test.yml:70` | `    timeout-minutes: 10`（別の job `lint-backend-internal`。触らない） |
+| `.github/workflows/test.yml:224-266` | 試験の段。`pytest -q --tb=short --durations=30` |
+| `docs/handoff/ci-pytest-durations/design.md:97` | 「T3 で1回でも打ち切りが出たら、さらに延ばさず、遅い理由を調べて PO に伝える。」 |
+
+### 所要時間（秒）
+`gh run list --workflow test.yml --limit 40` と各 run の jobs API で、`pytest-run-internal` の started_at〜completed_at を数えた（2026-12-29 17:54Z〜2026-12-30 09:15Z）。一覧は各 run の最後の試行だけを返す。
+
+- 試験が走った run: 28（success 15・cancelled 9・failure 4）。ほかに PR 6062 の run 52642418305 の流し直し2回がどちらも打ち切り（20m17s）。試行で数えると30回中11回が打ち切り。
+- 合格した回の秒数（小さい順）: 728 754 761 763 768 959 1026 1072 1081 1140 1146 1168 1188 1192 1197
+- 最長は 1197 秒。20分（1200 秒）との差は3秒。
+- PR 6062 は中身が同じ版で、1140 秒の合格と、98%・97%・93% の地点での打ち切り3回があった。打ち切りの回も、途中経過の行に F・E は0件。
+
+### 推測（確かめていない）
+- 合格の秒数が約 730〜770 秒と約 960〜1200 秒の2つに分かれている。試験の中身が同じでも7分ほど差がある。GitHub の実行機の差か、同じ時間に走る仕事の数の差か、試験どうしの待ちかは確かめていない。
+
+### 不明点リスト
+- 遅い回の原因（実行機・同時に走る数・試験の待ちのどれか）。→ 別の調べ（§19〜の追記の後半）で確かめる。
