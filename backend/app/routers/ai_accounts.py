@@ -37,12 +37,16 @@ from app.models import User
 from app.services import ai_credentials, codex_agent
 from app.services.ai_assignment import (
     SECRETARY_JOB_KEY,
+    TENANT_TRANSLATION_JOB_KEYS,
     AiAssignment,
     AiChoiceMismatch,
     AiJobNotFound,
     AiSwitchNotAllowed,
     change_tenant_secretary,
     change_tenant_translation,
+    codex_options,
+    curated_codex_models,
+    ensure_tenant_codex_choices,
     get_ai_assignment,
     get_company_assignment,
     list_job_choices,
@@ -152,6 +156,28 @@ class AiChatgptLoginStatusOut(BaseModel):
 
 class AiChatgptLogoutOut(BaseModel):
     removed: bool
+
+
+class AiCodexModelOut(BaseModel):
+    model: str
+    name: str
+    # わが社が訳の質を確かめた AI（false は「訳の質は未確認」）
+    verified: bool
+    # 今の担当がこのログインの一覧に無い
+    reason: Literal["model_unavailable"] | None
+
+
+class AiCodexUseOut(BaseModel):
+    use_key: Literal["translation", "secretary"]
+    choices: list[AiCodexModelOut]
+
+
+class AiChatgptModelsOut(BaseModel):
+    # false は一覧を確かめられなかった（選べるのは質を確かめた AI だけ）
+    available: bool
+    # ログインした時の契約の種類（古いことがある）。取れなければ null
+    plan: str | None
+    uses: list[AiCodexUseOut]
 
 
 def _error(status_code: int, code: str) -> HTTPException:
@@ -349,6 +375,62 @@ async def _uses(db: AsyncSession, tenant_id: int, page: AiAccountsOut) -> list[A
     return uses
 
 
+# ---- ChatGPT（月額）のログインで使える AI（chatgpt-model-select の design.md §4） --------
+
+
+def _job_keys_of(use_key: str) -> tuple[str, ...]:
+    return TENANT_TRANSLATION_JOB_KEYS if use_key == "translation" else (SECRETARY_JOB_KEY,)
+
+
+async def _listed_models(db: AsyncSession, tenant_id: int) -> codex_agent.ModelList | None:
+    """容器の一覧。容器を待つ間は取引を開かず、終わったら会社の文脈を張り直す（ADR-072）。"""
+    await db.commit()
+    listed = await codex_agent.list_models(tenant_id)
+    await reset_tenant_context(db, tenant_id)
+    return listed
+
+
+async def _codex_use_options(db: AsyncSession, use_key: str, listed: codex_agent.ModelList | None) -> list:
+    """使い所で選べる codex の AI（表示の口と切り替えの口の両方がこれを使う）。
+
+    一覧が取れない時は今までと同じ: 翻訳は質を確かめた既定の1つ、秘書は質を確かめた行の全部。
+    """
+    curated = await curated_codex_models(db, _job_keys_of(use_key))
+    unlisted = curated
+    if use_key == "translation":
+        targets = await translation_targets(db, "codex")
+        unlisted = [] if targets is None else [targets[_TRANSLATION_JOB_KEY][1]]
+    return codex_options(None if listed is None else listed.models, curated, unlisted)
+
+
+async def _test_codex_model(db: AsyncSession, tenant_id: int, model: str) -> None:
+    """切り替える前に1回試す。失敗は 409 で何も変えない。容器を待つ間は取引も錠も持たない。"""
+    await db.commit()
+    try:
+        await codex_agent.try_model(tenant_id, model)
+    except codex_agent.AgentCallError as exc:
+        raise _error(409, "busy" if exc.reason == "busy" else "model_test_failed") from None
+    await reset_tenant_context(db, tenant_id)
+
+
+async def _check_and_test_codex(
+    db: AsyncSession, tenant_id: int, user_id: int, use_key: str, model: str, page: AiAccountsOut
+) -> None:
+    """ブラウザが送った AI の名前を信じず、容器の一覧で確かめ直してから試す。"""
+    reason = _codex_reason(page)
+    listed = await _listed_models(db, tenant_id) if reason is None else None
+    if model not in {o.model for o in await _codex_use_options(db, use_key, listed)}:
+        raise _error(422, "choice_mismatch")
+    if reason is not None:
+        raise _error(409, reason)
+    state = page.chatgpt.state if page.chatgpt else None
+    await _test_codex_model(db, tenant_id, model)
+    # 試している間にログインが入れ替わっていたら書かない（印は切り替えの関数が錠の中で確かめる）
+    after = await _chatgpt_state(db, tenant_id, user_id)
+    if after.state != state:
+        raise _error(409, "not_ready")
+
+
 async def _page(db: AsyncSession, tenant_id: int, user_id: int) -> AiAccountsOut:
     """画面の全部（GET と、切り替えの前の確かめが同じ物を使う）。"""
     page = await _status(db, tenant_id, user_id)
@@ -377,23 +459,29 @@ async def put_ai_use(
     if use is None:
         raise _error(409, "secretary_not_enabled")
     wanted = (body.provider, body.model)
-    choice = next((c for c in use.choices if (c.provider, c.model) == wanted), None)
-    if choice is None:
-        raise _error(422, "choice_mismatch")
     done = Response(status_code=204, headers=dict(_NO_STORE))
     # 今と同じ物は、選べない状態でも断らない（何も書かないため）
     if wanted == (use.provider, use.model):
         return done
-    if choice.reason is not None:
-        raise _error(409, choice.reason)
+    if body.provider == "codex":
+        await _check_and_test_codex(db, tenant_id, int(user_id), use_key, body.model, page)
+    else:
+        choice = next((c for c in use.choices if (c.provider, c.model) == wanted), None)
+        if choice is None:
+            raise _error(422, "choice_mismatch")
+        if choice.reason is not None:
+            raise _error(409, choice.reason)
 
     job_key = _TRANSLATION_JOB_KEY if use_key == "translation" else SECRETARY_JOB_KEY
     try:
         # 錠を取ってから「前」を読む（2人が同時に変えても監査ログの前がずれない）
         await lock_tenant_ai(db, tenant_id)
         old = await get_ai_assignment(db, job_key, tenant_id)
+        if body.provider == "codex":
+            await ensure_tenant_codex_choices(db, tenant_id, _job_keys_of(use_key), body.model)
         if use_key == "translation":
-            changed = await change_tenant_translation(db, tenant_id, body.provider, user_id)
+            model = body.model if body.provider == "codex" else None
+            changed = await change_tenant_translation(db, tenant_id, body.provider, user_id, model)
         else:
             changed = await change_tenant_secretary(db, tenant_id, body.provider, body.model, user_id)
         if changed:
@@ -407,7 +495,8 @@ async def put_ai_use(
                 old_data={"use": use_key, "provider": old.provider, "model": old.model},
                 new_data={"use": use_key, "provider": body.provider, "model": body.model},
             )
-        await db.commit()
+        # 変えなかった時は、足した選択肢の行も残さない
+        await (db.commit() if changed else db.rollback())
         await reset_tenant_context(db, tenant_id)
     except AiJobNotFound:
         await db.rollback()
@@ -764,3 +853,40 @@ async def logout_chatgpt(
     if removed:
         await _commit_audit(db, tenant_id, user_id, "logout")
     return AiChatgptLogoutOut(removed=removed)
+
+
+@router.get(
+    "/integrations/ai/chatgpt/models",
+    response_model=AiChatgptModelsOut,
+    dependencies=_CHATGPT_DEPENDENCIES,
+)
+async def get_chatgpt_models(
+    response: Response,
+    tenant_id: int = Depends(get_current_tenant),
+    db: AsyncSession = Depends(get_db),
+) -> AiChatgptModelsOut:
+    """ログインで使える AI と契約の種類。画面の本体（GET /integrations/ai）は待たせない。"""
+    response.headers.update(_NO_STORE)
+    listed = await _listed_models(db, tenant_id)
+    use_keys: list[Literal["translation", "secretary"]] = ["translation"]
+    if await tenant_has_feature(db, tenant_id, _SECRETARY_FEATURE):
+        use_keys.append("secretary")
+    uses: list[AiCodexUseOut] = []
+    for use_key in use_keys:
+        now = await get_ai_assignment(db, _job_keys_of(use_key)[0], tenant_id)
+        choices = [
+            AiCodexModelOut(model=o.model, name=o.name, verified=o.verified, reason=None)
+            for o in await _codex_use_options(db, use_key, listed)
+        ]
+        # 今の担当は常に出す。一覧に無ければ理由を付ける
+        if now.provider == "codex" and now.model not in {c.model for c in choices}:
+            in_list = listed is not None and now.model in {m.model for m in listed.models}
+            curated = await curated_codex_models(db, _job_keys_of(use_key))
+            choices.insert(0, AiCodexModelOut(
+                model=now.model, name=now.model, verified=now.model in curated,
+                reason=None if listed is None or in_list else "model_unavailable",
+            ))
+        uses.append(AiCodexUseOut(use_key=use_key, choices=choices))
+    return AiChatgptModelsOut(
+        available=listed is not None, plan=None if listed is None else listed.plan, uses=uses
+    )

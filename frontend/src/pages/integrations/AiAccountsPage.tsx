@@ -5,13 +5,15 @@
  * 会社の鍵を登録・確かめ・削除する。Gemini は鍵が無い会社は全社共通の鍵で動く。OpenAI API に共通の鍵は無い。
  * 鍵の値はサーバーから返らない（末尾4字だけ）。権限の無い人には読むだけで出す。
  * ChatGPT は、アドレスと短いコードを出して本人がログインし、画面は状態を3秒おきに確かめる（閉じたら止める）。
+ * ChatGPT の欄は、ログインで使える AI と契約の種類も出す（chatgpt-model-select の design.md §5）。
+ * 一覧は取るのが重いので画面の本体と別に取り、5分覚える。ログインの登録・解除の後は取り直す。
  * 一番上は AI の使い所の表（AiUsesSection）。
  */
 
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError } from "../../lib/api";
-import { useApiQuery, useInvalidateApi } from "../../lib/query/apiQuery";
+import { useApiQuery, useInvalidateApi, useResetApi } from "../../lib/query/apiQuery";
 import type { components } from "../../api/generated/schema";
 import { PageLayout } from "../../components/PageLayout";
 import { Badge } from "../../components/Badge";
@@ -24,6 +26,7 @@ import { LoadingBlock } from "../../components/loading";
 import { SectionCard } from "../../components/SectionCard";
 import { Stack } from "../../components/Stack";
 import AiUsesSection from "./AiUsesSection";
+import type { ModelsView } from "./AiUsesSection";
 
 type AiAccounts = components["schemas"]["AiAccountsOut"];
 type KeyStatus = components["schemas"]["AiKeyStatusOut"];
@@ -38,6 +41,23 @@ const LOGIN_PATH = `${CHATGPT_PATH}/login`;
 const POLL_MS = 3000;
 // サーバーは容器の解除を100秒まで待つ
 const LOGOUT_TIMEOUT_MS = 110_000;
+// サーバーは容器の一覧を30秒まで待つ
+const MODELS_PATH = `${CHATGPT_PATH}/models`;
+const MODELS_TIMEOUT_MS = 40_000;
+const MODELS_STALE_MS = 5 * 60 * 1000;
+const MODELS_CACHE = "ai-chatgpt-models";
+
+/** 契約の種類（ログインの札の値）→ 文言キー。知らない値は「その他」 */
+const PLAN_KEYS: Record<string, string> = {
+  free: "aiAccounts.planFree",
+  go: "aiAccounts.planGo",
+  plus: "aiAccounts.planPlus",
+  pro: "aiAccounts.planPro",
+  team: "aiAccounts.planTeam",
+  business: "aiAccounts.planBusiness",
+  enterprise: "aiAccounts.planEnterprise",
+  edu: "aiAccounts.planEdu",
+};
 // ログインの画面を開いてよい相手（その下の名前を含む）
 const LOGIN_HOSTS = ["openai.com", "chatgpt.com"];
 
@@ -202,6 +222,7 @@ function KeyCard({
             />
           </div>
           <div className="form-actions">
+            {noticeKey && <p className="success-message">{t(noticeKey)}</p>}
             {own && (
               <>
                 <Button variant="secondary" size="md" disabled={busy !== null} onClick={() => setConfirming(true)}>
@@ -233,7 +254,6 @@ function KeyCard({
         <p className="form-hint">{t("aiAccounts.readOnly")}</p>
       )}
 
-      {noticeKey && <p className="success-message">{t(noticeKey)}</p>}
       {errorKey && <p className="error-message">{t(errorKey)}</p>}
 
       <ConfirmModal
@@ -255,9 +275,47 @@ function KeyCard({
 /** 開いたログインの手続き。アドレスとコードは画面の中だけに持つ */
 type Attempt = LoginStart & { deadline: number };
 
-function ChatgptCard({ status, canManage }: { status: ChatgptStatus; canManage: boolean }) {
+/** 契約の種類と使える AI。今の担当で一覧に無い物（理由つき）は数えない */
+function ChatgptModels({ view }: { view: ModelsView }) {
+  const { t } = useTranslation();
+  if (view.status === "off") return null;
+  if (view.status === "loading") return <LoadingBlock inline size="sm" label={t("aiAccounts.chatgptModelsLoading")} />;
+  if (view.status === "unavailable") return <p className="form-hint">{t("aiAccounts.chatgptModelsUnavailable")}</p>;
+
+  const { plan } = view.data;
+  const planKey = plan === null ? "aiAccounts.planUnknown" : (PLAN_KEYS[plan] ?? "aiAccounts.planOther");
+  // 使い所の順（翻訳が先）に、同じ AI は1回だけ
+  const usable = new Map<string, { name: string; verified: boolean }>();
+  for (const choice of view.data.uses.flatMap((u) => u.choices)) {
+    if (choice.reason === null && !usable.has(choice.model)) usable.set(choice.model, choice);
+  }
+
+  return (
+    <>
+      <p>{t("aiAccounts.chatgptPlan", { plan: t(planKey) })}</p>
+      <p className="form-hint">{t("aiAccounts.chatgptPlanNote")}</p>
+      <p>{t("aiAccounts.chatgptModels")}</p>
+      <ul>
+        {[...usable].map(([model, ai]) => (
+          <li key={model}>{ai.verified ? ai.name : t("aiAccounts.modelUnverified", { ai: ai.name })}</li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function ChatgptCard({
+  status,
+  canManage,
+  models,
+}: {
+  status: ChatgptStatus;
+  canManage: boolean;
+  models: ModelsView;
+}) {
   const { t } = useTranslation();
   const invalidate = useInvalidateApi();
+  const reset = useResetApi();
   const [pending, setPending] = useState(status.login_pending);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -297,6 +355,7 @@ function ChatgptCard({ status, canManage }: { status: ChatgptStatus; canManage: 
           setAttempt(null);
           setNoticeKey(LOGIN_END[answer.status].notice ?? null);
           setErrorKey(LOGIN_END[answer.status].error ?? null);
+          if (answer.status === "completed") void reset([MODELS_CACHE]);
           void invalidate(["integrations", "ai"]);
           return;
         }
@@ -311,7 +370,7 @@ function ChatgptCard({ status, canManage }: { status: ChatgptStatus; canManage: 
       stopped = true;
       window.clearTimeout(timer);
     };
-  }, [pending, invalidate]);
+  }, [pending, invalidate, reset]);
 
   // 残り時間の表示
   useEffect(() => {
@@ -366,8 +425,10 @@ function ChatgptCard({ status, canManage }: { status: ChatgptStatus; canManage: 
       const answer = await cancelRequest();
       endLogin();
       // 取り消す前にログインが終わっていた時は、登録できている
-      if (answer.status === "completed") showEnd("completed");
-      else setNoticeKey("aiAccounts.chatgptCanceled");
+      if (answer.status === "completed") {
+        showEnd("completed");
+        void reset([MODELS_CACHE]);
+      } else setNoticeKey("aiAccounts.chatgptCanceled");
     } catch (e) {
       setPending(true);
       setErrorKey(chatgptErrorKeyOf(e, "aiAccounts.chatgptCancelTimeout"));
@@ -389,6 +450,7 @@ function ChatgptCard({ status, canManage }: { status: ChatgptStatus; canManage: 
       setErrorKey(chatgptErrorKeyOf(e, "aiAccounts.chatgptTimeout"));
     } finally {
       // 途中で切れても実物を読み直して出す
+      void reset([MODELS_CACHE]);
       await reload();
       setBusy(null);
     }
@@ -404,6 +466,7 @@ function ChatgptCard({ status, canManage }: { status: ChatgptStatus; canManage: 
       {status.same_as_shared && <p className="form-hint">{t("aiAccounts.chatgptSameAsShared")}</p>}
       <p className="form-hint">{t("aiAccounts.chatgptHint")}</p>
       <p className="form-hint">{t("aiAccounts.dataHandling")}</p>
+      <ChatgptModels view={models} />
 
       {canManage ? (
         <>
@@ -429,6 +492,7 @@ function ChatgptCard({ status, canManage }: { status: ChatgptStatus; canManage: 
           {pending && !attempt && <p>{t("aiAccounts.chatgptPending")}</p>}
           {busy === "remove" && <p className="form-hint">{t("aiAccounts.chatgptRemoving")}</p>}
           <div className="form-actions">
+            {noticeKey && <p className="success-message">{t(noticeKey)}</p>}
             {registered && (
               <Button
                 variant="secondary"
@@ -455,7 +519,6 @@ function ChatgptCard({ status, canManage }: { status: ChatgptStatus; canManage: 
         <p className="form-hint">{t("aiAccounts.readOnly")}</p>
       )}
 
-      {noticeKey && <p className="success-message">{t(noticeKey)}</p>}
       {errorKey && <p className="error-message">{t(errorKey)}</p>}
       {pollErrorKey && <p className="error-message">{t(pollErrorKey)}</p>}
 
@@ -480,6 +543,23 @@ export default function AiAccountsPage() {
   const query = useApiQuery<AiAccounts>(PATH);
   const data = query.data;
 
+  // 一覧は管理者が、ログインが使える状態の時だけ取りに行く
+  const listable = !!data?.can_manage && (data.chatgpt?.state === "own" || data.chatgpt?.state === "shared");
+  const modelsQuery = useApiQuery<components["schemas"]["AiChatgptModelsOut"]>(MODELS_PATH, {
+    enabled: listable,
+    timeoutMs: MODELS_TIMEOUT_MS,
+    staleTime: MODELS_STALE_MS,
+    cacheName: MODELS_CACHE,
+  });
+  const listed = modelsQuery.data;
+  const models: ModelsView = !listable
+    ? { status: "off" }
+    : listed?.available
+      ? { status: "ready", data: listed }
+      : listed || modelsQuery.isError
+        ? { status: "unavailable" }
+        : { status: "loading" };
+
   return (
     <PageLayout navKey="nav.integrationAi" subtitleKey="aiAccounts.subtitle">
       {query.isError && !data && <p className="error-message">{t("aiAccounts.loadError")}</p>}
@@ -487,13 +567,13 @@ export default function AiAccountsPage() {
 
       {data && data.gemini && (
         <Stack gap="4">
-          <AiUsesSection data={data} />
+          <AiUsesSection data={data} models={models} />
 
           <KeyCard provider="gemini" status={data.gemini} canManage={data.can_manage} />
           {/* 古いサーバーの答えには openai の欄が無い（配備の途中） */}
           {data.openai && <KeyCard provider="openai" status={data.openai} canManage={data.can_manage} />}
           {/* 月額の対象でない会社と古いサーバーには chatgpt の欄が無い */}
-          {data.chatgpt && <ChatgptCard status={data.chatgpt} canManage={data.can_manage} />}
+          {data.chatgpt && <ChatgptCard status={data.chatgpt} canManage={data.can_manage} models={models} />}
         </Stack>
       )}
     </PageLayout>
