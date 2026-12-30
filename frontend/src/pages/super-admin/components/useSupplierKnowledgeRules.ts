@@ -30,6 +30,7 @@ export interface KnowledgeLink {
 export type SelectedSupplier = { supplier_id: number; name: string };
 export type WriteErrorPlace = "save" | "block_delimiter" | "status_keyword" | "left";
 export type KnowledgeCategory = "block_delimiter" | "status_keyword";
+export type LoadState = "loading" | "ready" | "failed";
 
 interface UseSupplierKnowledgeRulesArgs {
   openSupplierRef: MutableRefObject<SelectedSupplier | null>;
@@ -62,21 +63,28 @@ export function useSupplierKnowledgeRules({
     { block_delimiter: "", status_keyword: "" }
   );
   const [knowledgeBusy, setKnowledgeBusy] = useState(false);
+  const [knowledgeLinksState, setKnowledgeLinksState] = useState<LoadState>("loading");
+  const [knowledgeRulesFailed, setKnowledgeRulesFailed] = useState<Partial<Record<KnowledgeCategory, boolean>>>({});
 
-  const fetchKnowledgeLinks = useCallback(async (supplierId: number) => {
+  const fetchKnowledgeLinks = useCallback(async (supplier: SelectedSupplier) => {
     try {
       const data = await api.get<KnowledgeLink[]>(
-        `/super-admin/suppliers/${supplierId}/knowledge-links`
+        `/super-admin/suppliers/${supplier.supplier_id}/knowledge-links`
       );
+      if (openSupplierRef.current !== supplier) return;
       setKnowledgeLinks(data);
+      setKnowledgeLinksState("ready");
     } catch {
+      if (openSupplierRef.current !== supplier) return;
       setKnowledgeLinks([]);
+      setKnowledgeLinksState("failed");
     }
-  }, []);
+  }, [openSupplierRef]);
 
-  const fetchAllKnowledgeRules = useCallback(async () => {
+  const fetchAllKnowledgeRules = useCallback(async (supplier: SelectedSupplier) => {
     const categories = ["block_delimiter", "status_keyword"] as const;
     const results: Record<string, KnowledgeRule[]> = {};
+    const failed: Partial<Record<KnowledgeCategory, boolean>> = {};
     await Promise.all(
       categories.map(async (cat) => {
         try {
@@ -86,18 +94,23 @@ export function useSupplierKnowledgeRules({
           results[cat] = data;
         } catch {
           results[cat] = [];
+          failed[cat] = true;
         }
       })
     );
+    if (openSupplierRef.current !== supplier) return;
     setAllKnowledgeRules(results);
-  }, []);
+    setKnowledgeRulesFailed(failed);
+  }, [openSupplierRef]);
 
   const openKnowledge = useCallback(
-    (supplierId: number) => {
+    (supplier: SelectedSupplier) => {
       setKnowledgeLinks([]);
       setKnowledgeAddMode({ block_delimiter: "none", status_keyword: "none" });
-      void fetchKnowledgeLinks(supplierId);
-      void fetchAllKnowledgeRules();
+      setKnowledgeLinksState("loading");
+      setKnowledgeRulesFailed({});
+      void fetchKnowledgeLinks(supplier);
+      void fetchAllKnowledgeRules(supplier);
     },
     [fetchKnowledgeLinks, fetchAllKnowledgeRules]
   );
@@ -105,6 +118,8 @@ export function useSupplierKnowledgeRules({
   const resetKnowledge = useCallback(() => {
     setKnowledgeLinks([]);
     setKnowledgeAddMode({ block_delimiter: "none", status_keyword: "none" });
+    setKnowledgeLinksState("loading");
+    setKnowledgeRulesFailed({});
   }, []);
 
   // 失敗のあとの読み直し。読めない時は今の表示を残して null
@@ -130,6 +145,7 @@ export function useSupplierKnowledgeRules({
           `/super-admin/knowledge-rules?category=${category}`
         );
         setAllKnowledgeRules((prev) => ({ ...prev, [category]: data }));
+        setKnowledgeRulesFailed((prev) => ({ ...prev, [category]: false }));
         return data;
       } catch {
         return null;
@@ -281,6 +297,8 @@ export function useSupplierKnowledgeRules({
     knowledgeNewNormalizedTo,
     setKnowledgeNewNormalizedTo,
     knowledgeBusy,
+    knowledgeLinksState,
+    knowledgeRulesFailed,
     openKnowledge,
     resetKnowledge,
     handleDeleteKnowledgeLink,

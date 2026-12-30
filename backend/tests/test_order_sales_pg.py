@@ -343,6 +343,24 @@ def test_f_order_without_a_company_is_counted(shop):
     assert api(shop, "GET", "/dashboard", perms=PERMS)["order_count"] == 1
 
 
+def test_csv_takes_carrier_and_tracking_from_the_shipping_record(shop):
+    order = make(shop)
+    _sql(shop, f"UPDATE {S}.orders SET shipping_carrier = 'yamato', tracking_number = 'OLD-ORDERS' WHERE id = %s",
+         (order.order_id,))
+    _sql(shop, f"INSERT INTO {S}.order_shipping_details (order_id, tenant_id, carrier, tracking_number) "
+               "VALUES (%s, %s, 'fedex', 'NEW-DETAIL') ON CONFLICT (order_id) DO UPDATE "
+               "SET carrier = EXCLUDED.carrier, tracking_number = EXCLUDED.tracking_number",
+         (order.order_id, TID))
+    engine = create_engine(shop.pg[2].set(drivername="postgresql+psycopg2"))
+    try:
+        with engine.connect() as conn:
+            conn.execute(text(f"SET search_path TO {S}, public"))
+            rows = conn.execute(text(EXPORT_QUERIES["orders"]["query"])).mappings().fetchall()
+    finally:
+        engine.dispose()
+    assert [(r["carrier"], r["tracking_number"]) for r in rows] == [("fedex", "NEW-DETAIL")]
+
+
 # ---------------------------------------------------------------------------
 # (g) 売上に数える日
 # ---------------------------------------------------------------------------

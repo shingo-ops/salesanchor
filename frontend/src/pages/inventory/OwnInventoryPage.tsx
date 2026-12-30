@@ -138,6 +138,23 @@ export default function OwnInventoryPage() {
   const availableQty = (row: OwnInventoryRow): number =>
     row.available_qty ?? row.physical_qty - row.reserved_qty;
 
+  /** 取り置きの内訳（サーバーの値をそのまま出す。画面で引き算しない） */
+  const breakdown = (row: OwnInventoryRow): string =>
+    t("ownInventory.reservedBreakdownValue", { order: row.order_reserved_qty, manual: row.manual_reserved_qty });
+
+  /** 手での分が無ければ「取り置き解除」は出さない（注文の分は受注管理で動かす） */
+  const actionsOf = (row: OwnInventoryRow): ActionKind[] =>
+    row.manual_reserved_qty === 0 ? ACTIONS.filter((kind) => kind !== "release") : ACTIONS;
+
+  /** 手で戻せる数・手で出せる数の上限（超える時は理由の文） */
+  const overLimit = (kind: ActionKind, row: OwnInventoryRow, qty: number): string => {
+    if (kind === "release" && qty > row.manual_reserved_qty) {
+      return t("ownInventory.releaseLimit", { count: row.manual_reserved_qty });
+    }
+    const shippable = row.physical_qty - (row.order_reserved_qty ?? 0);
+    return kind === "ship" && qty > shippable ? t("ownInventory.shipLimit", { count: shippable }) : "";
+  };
+
   function validate(form: OwnInventoryFormState, changed?: (field: keyof OwnInventoryFormState) => boolean) {
     const errors: OwnInventoryFormErrors = {};
     const check = changed ?? (() => true);
@@ -273,6 +290,11 @@ export default function OwnInventoryPage() {
       setActionError(t("ownInventory.invalidQty"));
       return;
     }
+    const over = selected ? overLimit(pendingAction, selected, qty) : "";
+    if (over) {
+      setActionError(over);
+      return;
+    }
     void runLocked(async () => {
       try {
         await api.post(`/own-inventory/${editId}/${pendingAction}`, { qty });
@@ -332,7 +354,17 @@ export default function OwnInventoryPage() {
       renderCell: (row) => row.bundle_size ?? "-",
     },
     { key: "physical_qty", header: t("ownInventory.physicalQty"), align: "right", renderCell: (row) => row.physical_qty },
-    { key: "reserved_qty", header: t("ownInventory.reservedQty"), align: "right", renderCell: (row) => row.reserved_qty },
+    {
+      key: "reserved_qty",
+      header: t("ownInventory.reservedQty"),
+      align: "right",
+      renderCell: (row) => (
+        <>
+          <div>{row.reserved_qty}</div>
+          {row.reserved_qty > 0 && <div>{breakdown(row)}</div>}
+        </>
+      ),
+    },
     { key: "available_qty", header: t("ownInventory.availableQty"), align: "right", renderCell: (row) => availableQty(row) },
     {
       key: "unit_price",
@@ -474,6 +506,7 @@ export default function OwnInventoryPage() {
               value={selected.product_code ? `${productName(selected)} (${selected.product_code})` : productName(selected)}
             />
             <ReadOnlyField label={t("ownInventory.reservedQty")} value={selected.reserved_qty} />
+            <ReadOnlyField label={t("ownInventory.reservedBreakdown")} value={breakdown(selected)} />
             <ReadOnlyField label={t("ownInventory.availableQty")} value={availableQty(selected)} />
             <OwnInventoryFormFields
               idPrefix="own-inventory-edit"
@@ -490,11 +523,14 @@ export default function OwnInventoryPage() {
                 <Button variant="primary" size="md" type="submit" loading={busy}>{t("common.update")}</Button>
               )}
             </div>
+            {canUpdate && selected.manual_reserved_qty === 0 && (
+              <p className="comp-field__hint">{t("ownInventory.orderReservedHint")}</p>
+            )}
             {canUpdate && hasUnsavedEdit && (
               <p className="comp-field__hint">{t("ownInventory.saveBeforeAction")}</p>
             )}
             <div className="form-actions">
-              {canUpdate && ACTIONS.map((kind) => (
+              {canUpdate && actionsOf(selected).map((kind) => (
                 <Button
                   key={kind}
                   variant="secondary"

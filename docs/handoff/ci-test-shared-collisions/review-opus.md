@@ -32,3 +32,6 @@
 ## 便2の直し（fecd101f5 の審査・2026-11-27）
 - 審査役（reviewer・opus）は REQUEST_CHANGES。CI の pytest は 2 failed（run 45880338323）。
 - 原因は設計の見落とし2つ。直し方は design.md §7-6。どちらも試験の中だけで直す。
+
+## 便8の設計の審査（2026-12-30）
+- 結果は design.md §19。便8は APPROVE（Opus の自己審査）。

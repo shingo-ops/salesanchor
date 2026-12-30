@@ -90,13 +90,15 @@ async def env(monkeypatch):
     import psycopg2
 
     from tests.rls_bootstrap import bootstrap_tenant_schema
+    from tests.role_catalog_lock import role_catalog_lock
 
     name = f"ai_credentials_tables_{uuid.uuid4().hex[:12]}"
     control = psycopg2.connect(ADMIN_PG_URL.replace("postgresql+asyncpg://", "postgresql://"))
     control.autocommit = True
-    control.cursor().execute(
-        f"DO $$ BEGIN CREATE ROLE {_APP_ROLE} NOLOGIN; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$"
-    )
+    with role_catalog_lock():
+        control.cursor().execute(
+            f"DO $$ BEGIN CREATE ROLE {_APP_ROLE} NOLOGIN; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$"
+        )
     control.cursor().execute(f'CREATE DATABASE "{name}"')
     admin_engine = app_engine = None
     built = None
@@ -104,8 +106,9 @@ async def env(monkeypatch):
         sync = psycopg2.connect(_url(name, driver="postgresql"))
         sync.autocommit = True
         cur = sync.cursor()
-        for fname in _BEFORE_BOOTSTRAP:
-            cur.execute((_MIGRATIONS_DIR / fname).read_text("utf-8"))
+        with role_catalog_lock():
+            for fname in _BEFORE_BOOTSTRAP:
+                cur.execute((_MIGRATIONS_DIR / fname).read_text("utf-8"))
         admin_engine = create_async_engine(_url(name))
         await bootstrap_tenant_schema(admin_engine, 1)
         for fname in _AFTER_BOOTSTRAP:

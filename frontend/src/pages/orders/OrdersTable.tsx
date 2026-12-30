@@ -1,46 +1,36 @@
 /**
- * 受注管理 — データテーブル（区切り4 / ADR-021 改修）。
+ * 受注管理 — データテーブル（区切り4 / ADR-021 改修・invoice-order-link 便2-UI）。
  *
- * 改修内容（区切り4 / 2026-06-04）:
- *   ③ ヘッダ整理: 「顧客情報/顧客」表記を「名前」に集約 + その右に「発送先」列、
- *      金額の前に「通貨」列を追加。
- *   ④ ステータスフロー: 各受注のフェーズ（支払い待ち/仕入れ中/発送待ち/完了/
- *      トラブル/キャンセル）を判定表示し、フェーズ別に操作ボタンを出し分ける。
- *   ⑤ 顧客名ハイパーリンク: 名前セルを会社詳細ページ（/crm/companies/:id）へリンク。
+ * 状態の札は orders.status だけを読む（画面で段階を計算しない）。
+ * 状態ごとに出す操作は便2-UI のカード §2-2 の表どおりで、権限の無い操作は出さない。
  *
  * 売上 / 粗利 / 粗利率 列は売上管理ページ（/sales）へ、報酬列は報酬管理ページ
  * （/commissions）へ分離したため本テーブルからは削除済み。
- *
- * fmt は useOrdersState からエクスポートされたユーティリティを使用。
- * 通貨フォーマット fmtCurrency も同モジュールからインポートする。
  */
 
 import { useTranslation } from "react-i18next";
 import { NavLink } from "react-router-dom";
 import { usePermissions } from "../../hooks/usePermissions";
 import type { OrderListItem } from "./orders.types";
-import type { ShippingDetailDto } from "../../components/ShippingDetailPanel";
-import type { PurchaseDetailDto } from "../../components/PurchaseDetailPanel";
-import { fmtCurrency, orderPhase } from "./useOrdersState";
+import { fmtCurrency } from "./useOrdersState";
 import { getStatusPresentation } from "../../utils/statusPresentation";
 import { DataTable } from "../../components/DataTable";
 import type { DataTableColumn } from "../../components/DataTable";
 import { Button } from "../../components/Button";
+import type { OrderActionKind } from "./OrderActionModals";
 
-interface PanelOpeners {
-  setShippingTarget: (o: OrderListItem) => void;
-  setPurchaseTarget: (o: OrderListItem) => void;
+export interface OrderTableActions {
+  openShipping: (o: OrderListItem) => void;
+  openPurchase: (o: OrderListItem) => void;
+  openSourcing: (o: OrderListItem) => void;
+  openAction: (kind: OrderActionKind, o: OrderListItem) => void;
 }
 
 interface Props {
   orders: OrderListItem[];
-  shippings: Record<number, ShippingDetailDto | null>;
-  purchases: Record<number, PurchaseDetailDto | null>;
-  panelOpeners: PanelOpeners;
+  actions: OrderTableActions;
   STATUS_LABELS: Record<string, string>;
   handleEdit: (o: OrderListItem) => void;
-  setDeleteTarget: (o: OrderListItem) => void;
-  setPaidOrder: (o: OrderListItem, paid: boolean) => void;
 }
 
 /** 発送先（都市 + 国コード）を簡易表示。両方無ければ "-"。 */
@@ -49,29 +39,103 @@ function shippingTo(o: OrderListItem): string {
   return parts.length > 0 ? parts.join(", ") : "-";
 }
 
-export function OrdersTable({
-  orders, shippings, purchases,
-  panelOpeners, STATUS_LABELS, handleEdit, setDeleteTarget, setPaidOrder,
-}: Props) {
+export function OrdersTable({ orders, actions, STATUS_LABELS, handleEdit }: Props) {
   const { t } = useTranslation();
   const { hasPermission } = usePermissions();
-  const { setShippingTarget, setPurchaseTarget } = panelOpeners;
   const canLinkCustomer = hasPermission("customers.view");
+  const canViewInvoice = hasPermission("invoices.view");
+  const canUpdate = hasPermission("orders.update");
+  const canDecide = hasPermission("orders.confirm_purchase");
+  const canCancelWithVoid = canUpdate && hasPermission("invoices.void");
 
-  const PHASE_LABELS: Record<string, string> = {
-    awaiting_payment: t("orders.phaseAwaitingPayment"),
-    sourcing: t("orders.phaseSourcing"),
-    awaiting_shipping: t("orders.phaseAwaitingShipping"),
-    completed: t("orders.phaseCompleted"),
-    trouble: t("orders.phaseTrouble"),
-    cancelled: t("orders.phaseCancelled"),
-    unknown: t("orders.phaseUnknown"),
+  const actionButton = (kind: OrderActionKind, o: OrderListItem) => (
+    <Button
+      variant={kind === "cancel" ? "danger" : "secondary"}
+      size="sm"
+      onClick={() => actions.openAction(kind, o)}
+      data-testid={`action-${kind}-${o.id}`}
+    >
+      {t(`orders.actions.${kind}`)}
+    </Button>
+  );
+
+  const sourcingButton = (o: OrderListItem, decide: boolean) => (
+    <Button variant="secondary" size="sm" onClick={() => actions.openSourcing(o)} data-testid={`open-sourcing-${o.id}`}>
+      {t(decide && canDecide ? "orders.actions.decideSources" : "orders.actions.viewSources")}
+    </Button>
+  );
+
+  const issueLabelButton = (o: OrderListItem) => (
+    <Button variant="secondary" size="sm" onClick={() => actions.openShipping(o)} data-testid={`issue-label-${o.id}`}>
+      {t("orders.issueLabel")}
+    </Button>
+  );
+
+  /** 請求書から作った注文の、状態ごとの操作 */
+  const flowActions = (o: OrderListItem) => {
+    switch (o.status) {
+      case "awaiting_payment":
+        return (
+          <>
+            {sourcingButton(o, true)}
+            {canCancelWithVoid && actionButton("cancel", o)}
+          </>
+        );
+      case "sourcing":
+        return (
+          <>
+            {sourcingButton(o, true)}
+            {canUpdate && actionButton("trouble", o)}
+            {canUpdate && actionButton("cancel", o)}
+          </>
+        );
+      case "awaiting_shipping":
+        return (
+          <>
+            {sourcingButton(o, false)}
+            {canDecide && actionButton("unconfirm", o)}
+            {canUpdate && issueLabelButton(o)}
+            {canUpdate && actionButton("ship", o)}
+            {canUpdate && actionButton("trouble", o)}
+            {canUpdate && actionButton("cancel", o)}
+          </>
+        );
+      case "completed":
+        return (
+          <>
+            {sourcingButton(o, false)}
+            {canUpdate && actionButton("trouble", o)}
+          </>
+        );
+      case "trouble":
+        return (
+          <>
+            {sourcingButton(o, false)}
+            {canUpdate && actionButton("resolve", o)}
+            {canUpdate && !o.shipped_at && actionButton("cancel", o)}
+          </>
+        );
+      default:
+        return sourcingButton(o, false);
+    }
   };
 
   const columns: DataTableColumn<OrderListItem>[] = [
     {
       key: "order_number",
       header: t("orders.orderNumber"),
+    },
+    {
+      key: "invoice_number",
+      header: t("orders.invoiceNumber"),
+      renderCell: (o) => {
+        if (!o.invoice_number) return "-";
+        return canViewInvoice && o.invoice_id !== null ? (
+          <NavLink to={`/invoices/${o.invoice_id}`}>{o.invoice_number}</NavLink>
+        ) : (
+          o.invoice_number
+        );
+      },
     },
     {
       key: "name",
@@ -101,25 +165,14 @@ export function OrdersTable({
       renderCell: (o) => o.total_amount !== null ? fmtCurrency(o.total_amount, o.currency) : "-",
     },
     {
-      key: "phase",
-      header: t("orders.flowColumn"),
-      renderCell: (o) => {
-        const ship = shippings[o.id] ?? null;
-        const pur = purchases[o.id] ?? null;
-        const phase = orderPhase(o, pur, ship);
-        return (
-          <span data-testid={`flow-cell-${o.id}`}>
-            <span className={`badge badge-${getStatusPresentation("order", phase).badgeVariant}`}>{PHASE_LABELS[phase] ?? phase}</span>
-          </span>
-        );
-      },
-    },
-    {
       key: "status",
       header: t("common.status"),
       renderCell: (o) => (
-        <span className={`badge badge-${getStatusPresentation("order", o.status).badgeVariant}`}>
-          {STATUS_LABELS[o.status] || o.status}
+        <span data-testid={`status-cell-${o.id}`}>
+          <span className={`badge badge-${getStatusPresentation("order", o.status).badgeVariant}`}>
+            {STATUS_LABELS[o.status] || o.status}
+          </span>
+          {o.status === "trouble" && o.trouble_reason && <span>{o.trouble_reason}</span>}
         </span>
       ),
     },
@@ -131,66 +184,21 @@ export function OrdersTable({
     {
       key: "actions",
       header: t("common.actions"),
-      renderCell: (o) => {
-        const ship = shippings[o.id] ?? null;
-        const pur = purchases[o.id] ?? null;
-        const phase = orderPhase(o, pur, ship);
-        return (
-          <span className="actions">
+      renderCell: (o) => (
+        <span className="actions">
+          {canUpdate && (
             <Button variant="secondary" size="sm" onClick={() => handleEdit(o)}>{t("common.edit")}</Button>
-
-            {/* フェーズ別の主要操作 */}
-            {phase === "awaiting_payment" && (
-              <Button variant="secondary" size="sm"
-
-                onClick={() => setPaidOrder(o, true)}
-                data-testid={`mark-paid-${o.id}`}
-              >
-                {t("orders.markPaid")}
-              </Button>
-            )}
-            {phase === "sourcing" && (
-              <Button variant="secondary" size="sm"
-
-                onClick={() => setPurchaseTarget(o)}
-                data-testid={`mark-purchased-${o.id}`}
-              >
-                {t("orders.markPurchased")}
-              </Button>
-            )}
-            {phase === "awaiting_shipping" && (
-              <Button variant="secondary" size="sm"
-
-                onClick={() => setShippingTarget(o)}
-                data-testid={`issue-label-${o.id}`}
-              >
-                {t("orders.issueLabel")}
-              </Button>
-            )}
-            {/* 支払済を取り消したい場合（支払い待ち以外で paid_at 有） */}
-            {o.paid_at && phase !== "completed" && phase !== "cancelled" && phase !== "trouble" && (
-              <Button variant="secondary" size="sm"
-
-                onClick={() => setPaidOrder(o, false)}
-                data-testid={`mark-unpaid-${o.id}`}
-              >
-                {t("orders.markUnpaid")}
-              </Button>
-            )}
-
-            {/* 補助操作（発送 / 仕入 詳細パネル）は常時参照可 */}
-            <Button variant="secondary" size="sm" onClick={() => setShippingTarget(o)} data-testid={`open-shipping-${o.id}`}>
-              {t("orders.shipping")}
-            </Button>
-            <Button variant="secondary" size="sm" onClick={() => setPurchaseTarget(o)} data-testid={`open-purchase-${o.id}`}>
-              {t("orders.purchase")}
-            </Button>
-            <Button variant="danger" size="sm" onClick={() => setDeleteTarget(o)}>
-              {t("common.delete")}
-            </Button>
-          </span>
-        );
-      },
+          )}
+          {o.reservation_timing && flowActions(o)}
+          {/* 補助操作（発送 / 仕入 詳細パネル）は常時参照可 */}
+          <Button variant="secondary" size="sm" onClick={() => actions.openShipping(o)} data-testid={`open-shipping-${o.id}`}>
+            {t("orders.shipping")}
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => actions.openPurchase(o)} data-testid={`open-purchase-${o.id}`}>
+            {t("orders.purchase")}
+          </Button>
+        </span>
+      ),
     },
   ];
 

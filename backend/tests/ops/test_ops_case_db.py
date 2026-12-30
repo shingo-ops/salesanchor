@@ -33,6 +33,7 @@ from tests.conftest import (
     OPS_CASE_TEXT_PK_DDL,
     OPS_CASE_TWO_PK_DDL,
 )
+from tests.role_catalog_lock import role_catalog_lock
 
 ADMIN_PG_URL = os.getenv("RLS_ADMIN_DATABASE_URL") or os.getenv("TEST_PG_URL")
 
@@ -115,17 +116,18 @@ def _make_table(cur, ddl):
 def _prepare(conn):
     """前提: ai_reader・ai_reader_cloud・salesanchor_app・ops_incidents・非 superuser の表の持ち主。"""
     cur = conn.cursor()
-    cur.execute("SELECT 1 FROM pg_roles WHERE rolname = 'salesanchor_app'")
-    if cur.fetchone() is None:
-        cur.execute("CREATE ROLE salesanchor_app NOLOGIN NOSUPERUSER NOBYPASSRLS")
-    cur.execute("SELECT 1 FROM pg_roles WHERE rolname = 'aic_owner'")
-    if cur.fetchone() is None:
-        cur.execute("CREATE ROLE aic_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
-    cur.execute("SELECT 1 FROM pg_roles WHERE rolname = 'aic_nobody'")
-    if cur.fetchone() is None:
-        cur.execute("CREATE ROLE aic_nobody NOLOGIN NOSUPERUSER NOBYPASSRLS")
-    cur.execute(_read(_AI_READER_SQL))
-    cur.execute(_read(_ROLE_SQL))
+    with role_catalog_lock():
+        cur.execute("SELECT 1 FROM pg_roles WHERE rolname = 'salesanchor_app'")
+        if cur.fetchone() is None:
+            cur.execute("CREATE ROLE salesanchor_app NOLOGIN NOSUPERUSER NOBYPASSRLS")
+        cur.execute("SELECT 1 FROM pg_roles WHERE rolname = 'aic_owner'")
+        if cur.fetchone() is None:
+            cur.execute("CREATE ROLE aic_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
+        cur.execute("SELECT 1 FROM pg_roles WHERE rolname = 'aic_nobody'")
+        if cur.fetchone() is None:
+            cur.execute("CREATE ROLE aic_nobody NOLOGIN NOSUPERUSER NOBYPASSRLS")
+        cur.execute(_read(_AI_READER_SQL))
+        cur.execute(_read(_ROLE_SQL))
     cur.execute(_read(_INCIDENTS_SQL))
 
 
@@ -164,7 +166,8 @@ def pg(cluster):
         c.execute(_read(_CREATE_SQL))
         c.execute("RESET ROLE")
         t0 = time.monotonic()
-        c.execute(_read(_CASE_SQL))
+        with role_catalog_lock():
+            c.execute(_read(_CASE_SQL))
         conn_elapsed = time.monotonic() - t0
         print(f"[ops_case migration 1 回目の所要] {conn_elapsed:.3f} 秒")
         # 本番と同じ順: 元の関数の後に、判定を名前ごとに 1 回にした置き換えを流す（設計 §3-3）
@@ -609,18 +612,20 @@ def test_migration_stops_when_same_name_role_has_other_attributes(pg, role, alte
         ("ai_unmask", "CONNECTION LIMIT 5"): "CONNECTION LIMIT 2",
         ("ai_unmask", "NOLOGIN"): "LOGIN",
     }[(role, alter)]
-    c.execute(f"ALTER ROLE {role} {alter}")
-    try:
-        with pytest.raises(psycopg2.Error) as ei:
-            c.execute(_read(_CASE_SQL))
-        assert "unexpected attributes" in str(ei.value)
-    finally:
-        c.execute(f"ALTER ROLE {role} {restore}")
+    with role_catalog_lock():
+        c.execute(f"ALTER ROLE {role} {alter}")
+        try:
+            with pytest.raises(psycopg2.Error) as ei:
+                c.execute(_read(_CASE_SQL))
+            assert "unexpected attributes" in str(ei.value)
+        finally:
+            c.execute(f"ALTER ROLE {role} {restore}")
 
 
 def test_migration_is_idempotent(pg):
-    pg.cursor().execute(_read(_CASE_SQL))
-    pg.cursor().execute(_read(_CASE_SQL))
+    with role_catalog_lock():
+        pg.cursor().execute(_read(_CASE_SQL))
+        pg.cursor().execute(_read(_CASE_SQL))
     pg.cursor().execute(_read(_SPEED_SQL))
     pg.cursor().execute(_read(_SPEED_SQL))
     assert _one(pg, "SELECT count(*) FROM ops_case.deny_tables") == 16

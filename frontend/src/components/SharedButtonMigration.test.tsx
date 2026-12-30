@@ -179,6 +179,70 @@ describe('shared button migration: real panel operations', () => {
     await act(async () => { pending.resolve(data); });expect(saved).toHaveBeenCalledExactlyOnceWith(data);expect(close).toHaveBeenCalledTimes(1);
   });
 
+  // invoice-order-link 便2-UI (n)(n2)(n3): 請求書から作った注文と、orders.view_cost の無い人
+  const sentKeys = () => Object.keys(mock.patch.mock.calls[0][1] as Record<string, unknown>);
+  const withoutViewCost = () => mock.permission.mockImplementation((key: string) => key !== 'orders.view_cost');
+
+  it('(n) purchase panel of an invoice order hides and does not send the decided fields', async () => {
+    mock.patch.mockResolvedValue(purchase);
+    render(<PurchaseDetailPanel orderId={7} orderNumber="ORD-7" fromInvoice onClose={vi.fn()} />);
+    await screen.findByTestId('pur-input-purchase_shipping');
+    for (const key of ['supplier_name', 'purchase_amount', 'purchase_quantity', 'purchase_total', 'purchase_status']) expect(screen.queryByTestId(`pur-input-${key}`)).toBeNull();
+    expect(screen.queryByTestId('pur-confirm')).toBeNull();
+    fireEvent.click(button('pur-save'));
+    await act(async () => {});
+    expect(sentKeys().sort()).toEqual(['carrier_name', 'purchase_date', 'purchase_note', 'purchase_shipping', 'purchase_staff', 'supplier_url', 'transaction_no', 'waybill_no']);
+  });
+
+  it('(n) purchase panel without the cost permission has no amount fields and sends none of the three', async () => {
+    withoutViewCost(); mock.patch.mockResolvedValue(purchase);
+    render(<PurchaseDetailPanel orderId={7} orderNumber="ORD-7" onClose={vi.fn()} />);
+    await screen.findByTestId('pur-input-purchase_quantity');
+    for (const key of ['purchase_amount', 'purchase_total', 'purchase_shipping']) expect(screen.queryByTestId(`pur-input-${key}`)).toBeNull();
+    fireEvent.click(button('pur-save'));
+    await act(async () => {});
+    expect(sentKeys().sort()).toEqual([...purchaseText, 'purchase_quantity'].sort());
+  });
+
+  const invoiceFinancial = {
+    ...financial, amounts_from_invoice: true, revenue_amount: 10000, purchase_cost: 6000, paypal_fee: 500,
+    cost_total: 6000, gross_profit: 4000, gross_profit_rate: 0.4, operating_profit_with_tax_refund: 4000,
+  };
+
+  it('(n)(n2) financial panel of an invoice order shows the server amounts as text and does not send them', async () => {
+    mock.get.mockResolvedValue(invoiceFinancial); mock.patch.mockResolvedValue(invoiceFinancial);
+    render(<OrderFinancialPanel orderId={7} orderNumber="ORD-7" onClose={vi.fn()} />);
+    expect((await screen.findByTestId('fin-input-revenue_amount')).tagName).toBe('SPAN');
+    expect(screen.getByTestId('fin-input-purchase_cost').tagName).toBe('SPAN');
+    expect(screen.getByTestId('fin-from-invoice').textContent).toBe('financial.fromInvoice');
+    expect(screen.getByTestId('fin-gross-profit').textContent).toMatch(/4,000/);
+    expect(screen.getByTestId('fin-gross-profit-rate').textContent).toBe('40.0%');
+    fireEvent.click(button('fin-save'));
+    await act(async () => {});
+    expect(sentKeys()).not.toContain('revenue_amount');
+    expect(sentKeys()).not.toContain('purchase_cost');
+    expect(sentKeys()).toContain('paypal_fee');
+  });
+
+  it('(n2) financial panel of an invoice order without a row shows - for all four', async () => {
+    const { ApiError } = await import('../lib/api'); mock.get.mockRejectedValue(new ApiError('not found', 404, null));
+    render(<OrderFinancialPanel orderId={7} orderNumber="ORD-7" amountsFromInvoice onClose={vi.fn()} />);
+    await screen.findByTestId('fin-input-paypal_fee');
+    for (const id of ['fin-cost-total', 'fin-gross-profit', 'fin-gross-profit-rate', 'fin-operating-profit']) expect(screen.getByTestId(id).textContent).toBe('-');
+  });
+
+  it.each([false, true])('(n3) financial panel does not send null amounts unless edited (edited=%s)', async (edit) => {
+    const empty = { ...financial, revenue_amount: null, purchase_cost: null };
+    mock.get.mockResolvedValue(empty); mock.patch.mockResolvedValue(empty);
+    render(<OrderFinancialPanel orderId={7} orderNumber="ORD-7" onClose={vi.fn()} />);
+    const revenue = await screen.findByTestId('fin-input-revenue_amount');
+    if (edit) fireEvent.change(revenue, { target: { value: '300' } });
+    fireEvent.click(button('fin-save'));
+    await act(async () => {});
+    expect(sentKeys()).not.toContain('purchase_cost');
+    expect((mock.patch.mock.calls[0][1] as Record<string, unknown>).revenue_amount).toBe(edit ? 300 : undefined);
+  });
+
   it('blocks shipping submit when address1 breaks the delivery rule and shows the rule text (K11)', async () => {
     render(<ShippingDetailPanel orderId={7} orderNumber="ORD-7" onClose={vi.fn()} />);
     const input = await screen.findByTestId('ship-input-address1') as HTMLInputElement;
