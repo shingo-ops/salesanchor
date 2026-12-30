@@ -50128,6 +50128,83 @@
         ]
       }
     },
+    "/api/v1/attachments/signed/{attachment_id}": {
+      "get": {
+        "description": "署名付き・期限付きの住所から添付ファイルを配る。\n\n`Authorization` ヘッダーは要らない（`<img src>` から直接読ませるため）。\n安全は HMAC-SHA256 の署名＋期限が担う。署名が合わない／期限切れ／\n他テナント・他リードの組み合わせはすべて 403。削除済み・実体が無い添付は\n従来の配信口と同じ 404（`load_and_serve_lead_attachment` を共有）。\n\n認証を経由しないため RLS 用のテナント文脈は `set_tenant_context`（正本・\n`app/auth/dependencies.py`）で設定する。生の `SET search_path` はここでは\n書かない（design.md §8 判断2。CI の grep チェックが生書きを検出する）。\ntenant_id は署名で検証済みの値のみを使う（URL 直書きの値をそのまま使うのではない）。",
+        "operationId": "serve_lead_attachment_signed_api_v1_attachments_signed__attachment_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attachment_id",
+            "required": true,
+            "schema": {
+              "title": "Attachment Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lead_id",
+            "required": true,
+            "schema": {
+              "title": "Lead Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expires",
+            "required": true,
+            "schema": {
+              "title": "Expires",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sig",
+            "required": true,
+            "schema": {
+              "title": "Sig",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Serve Lead Attachment Signed",
+        "tags": [
+          "attachments"
+        ]
+      }
+    },
     "/api/v1/auth/devices": {
       "get": {
         "description": "本人の「ログインしている機械」の一覧（K8）。場所の目安の出どころは IP Geolocation by DB-IP。",
@@ -60331,7 +60408,7 @@
     },
     "/api/v1/leads/{lead_id}/attachments/{attachment_id}": {
       "get": {
-        "description": "自社ディスクに保管した添付ファイルを返す（attachment-storage 便4）。\n\nDiscord CDN の署名付きURLはブラウザから読めず約24時間で失効するため、\n受信時に自社へ保存した実体をこのAPI経由で配信する。\n\nRLS により他テナントの行は見えない。\n実体が存在しない場合は 404。",
+        "description": "自社ディスクに保管した添付ファイルを返す（attachment-storage 便4）。\n\nDiscord CDN の署名付きURLはブラウザから読めず約24時間で失効するため、\n受信時に自社へ保存した実体をこのAPI経由で配信する。\n\nRLS により他テナントの行は見えない。\n実体が存在しない場合は 404。\n\nAuthorization が要るため `<img src>` に直接は渡せない口（旧経路）。\n一覧 API が返す画像の住所は、署名付きの無認証口（`app.routers.attachments_signed`）\nを使う（attachment-delivery 便・design.md §2-5・§8 判断1）。本口は後方互換のため残す。",
         "operationId": "serve_lead_attachment_api_v1_leads__lead_id__attachments__attachment_id__get",
         "parameters": [
           {

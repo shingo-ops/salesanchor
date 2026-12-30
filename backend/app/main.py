@@ -34,6 +34,7 @@ from app.routers import (
     analytics,
     archives,
     assistant,  # ADR-1056 段2: チャット秘書の口
+    attachments_signed,  # attachment-delivery 便: 受信箱添付の署名付き無認証配信
     auth,
     bots,
     buyback_alerts,  # ADR-157: 買取価格変動アラートルール CRUD
@@ -292,6 +293,10 @@ app.include_router(
 app.include_router(public_staff_avatars.public_router, prefix="/api", tags=["public"])
 # ADR-1068: スタッフ自己登録の申込（認証不要 - 鍵で引く。無効は全部 404）
 app.include_router(staff_join.public_router, prefix="/api/v1", tags=["staff-join"])
+# attachment-delivery 便: 受信箱添付の署名付き配信（認証不要 - HMAC-SHA256 署名＋期限で検証。
+# leads.router の dependencies=[Depends(get_current_tenant)] を外すため、別 router に切り出した
+# （design.md §8 判断1。独立審査 B1 の指摘）
+app.include_router(attachments_signed.public_router, prefix="/api/v1", tags=["attachments"])
 
 # --- 認証必須なルーター（デフォルトで認証が強制される） ---
 # dependencies=[Depends(get_current_tenant)] により、
