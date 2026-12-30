@@ -16,6 +16,7 @@ import { Badge } from "../../components/Badge";
 import type { BadgeProps } from "../../components/Badge";
 import { Button } from "../../components/Button";
 import { Card } from "../../components/Card";
+import { LoadingBlock } from "../../components/loading";
 import { DataTable } from "../../components/DataTable";
 import type { DataTableColumn } from "../../components/DataTable";
 import { Modal } from "../../components/Modal";
@@ -290,10 +291,11 @@ export default function AiUsesSection({ data, models }: { data: AiAccounts; mode
             fullWidth
           />
         )}
-        {current && codexUsable(current) && (models.status === "loading" || models.status === "unavailable") && (
-          <p className="form-hint">
-            {t(models.status === "loading" ? "aiAccounts.chatgptModelsLoading" : "aiAccounts.chatgptModelsUnavailable")}
-          </p>
+        {current && codexUsable(current) && models.status === "loading" && (
+          <LoadingBlock inline size="sm" label={t("aiAccounts.chatgptModelsLoading")} />
+        )}
+        {current && codexUsable(current) && models.status === "unavailable" && (
+          <p className="form-hint">{t("aiAccounts.chatgptModelsUnavailable")}</p>
         )}
         {current && target && changed && (
           <p>{t("aiAccounts.changeConfirm", { from: aiName(current), to: choiceName(target) })}</p>

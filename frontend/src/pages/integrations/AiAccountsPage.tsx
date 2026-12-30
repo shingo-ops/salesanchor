@@ -279,7 +279,7 @@ type Attempt = LoginStart & { deadline: number };
 function ChatgptModels({ view }: { view: ModelsView }) {
   const { t } = useTranslation();
   if (view.status === "off") return null;
-  if (view.status === "loading") return <p className="form-hint">{t("aiAccounts.chatgptModelsLoading")}</p>;
+  if (view.status === "loading") return <LoadingBlock inline size="sm" label={t("aiAccounts.chatgptModelsLoading")} />;
   if (view.status === "unavailable") return <p className="form-hint">{t("aiAccounts.chatgptModelsUnavailable")}</p>;
 
   const { plan } = view.data;

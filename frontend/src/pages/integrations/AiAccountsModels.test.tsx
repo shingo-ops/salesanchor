@@ -152,13 +152,13 @@ describe("ChatGPT の欄の契約と使える AI", () => {
     expect(within(card()).getByText(`aiAccounts.chatgptPlan:${key}`)).toBeTruthy();
   });
 
-  it("取得中はそう出し、選択欄は今の選択肢のまま", async () => {
+  it("取得中は読み込みの印を出し、選択欄は今の選択肢のまま", async () => {
     modelsAnswer = () => new Promise(() => {});
     mockApi();
     await show();
-    expect(within(card()).getByText("aiAccounts.chatgptModelsLoading")).toBeTruthy();
+    expect(within(card()).getByRole("status", { name: "aiAccounts.chatgptModelsLoading" })).toBeTruthy();
     const dialog = await openUse("aiAccounts.useTranslation");
-    expect(within(dialog).getByText("aiAccounts.chatgptModelsLoading")).toBeTruthy();
+    expect(within(dialog).getByRole("status", { name: "aiAccounts.chatgptModelsLoading" })).toBeTruthy();
     expect(options(dialog).map((o) => o.value)).toEqual(["gemini|model-g", "codex|model-a"]);
   });
 
@@ -283,7 +283,7 @@ describe("一覧を覚える時間", () => {
     await tick(1);
     expect(modelCalls(get)).toHaveLength(2);
     expect(within(card()).queryByText("Model A")).toBeNull();
-    expect(within(card()).getByText("aiAccounts.chatgptModelsLoading")).toBeTruthy();
+    expect(within(card()).getByRole("status", { name: "aiAccounts.chatgptModelsLoading" })).toBeTruthy();
   });
 
   it("ログインの登録の後は取り直す", async () => {
