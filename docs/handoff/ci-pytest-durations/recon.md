@@ -88,3 +88,9 @@
 
 ### 不明点リスト
 - 遅い回の原因（実行機・同時に走る数・試験の待ちのどれか）。→ 別の調べ（§19〜の追記の後半）で確かめる。
+
+## 追記（2026-12-31・遅い回の原因の調べ）
+- 調べ方: `gh run list --workflow test.yml --created '>=2026-12-28'` の120件について、`gh api repos/shingo-ops/salesanchor/actions/runs/<id>/jobs?filter=all` で `pytest-run-internal` の job を全部（138件）集め、合格した47回は `actions/jobs/<id>` で段ごとの時間を読んだ。速い回4件と遅い回4件は `actions/jobs/<id>/logs` で記録を読んだ。
+- 試験の命令: `.github/workflows/test.yml` の `pytest -q --tb=short --durations=30`（`runs-on: ubuntu-latest`）。
+- 結果と推測は design.md §28 に書いた。
+- 不明点の更新: 「同時に走る数」は相関 0.03 で関係なし。「試験の待ち」は特定の試験に偏りなし。「実行機」は記録に CPU の情報が無く、未確認のまま。
