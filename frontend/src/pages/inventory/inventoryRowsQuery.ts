@@ -21,6 +21,8 @@ export interface InventoryRowsQueryArgs {
   hiddenCategories: ReadonlySet<string>;
   showUnits: ReadonlySet<string>;
   showOfferTypes: ReadonlySet<string>;
+  /** 同じ物を1行にまとめる指定。在庫表だけが渡す（候補は渡さない） */
+  collapse?: { method: "cheapest" | "balanced"; priceDiff: number; qtyDiff: number; showOwn: boolean } | null;
 }
 
 export function buildInventoryRowsParams(a: InventoryRowsQueryArgs): URLSearchParams {
@@ -48,5 +50,13 @@ export function buildInventoryRowsParams(a: InventoryRowsQueryArgs): URLSearchPa
   if (eff.qtyMax !== null) params.set("qty_max", String(eff.qtyMax));
   if (eff.priceMin !== null) params.set("price_min", String(eff.priceMin));
   if (eff.priceMax !== null) params.set("price_max", String(eff.priceMax));
+  if (a.collapse) {
+    params.set("collapse", a.collapse.method);
+    if (a.collapse.method === "balanced") {
+      params.set("collapse_price_diff", String(a.collapse.priceDiff));
+      params.set("collapse_qty_diff", String(a.collapse.qtyDiff));
+    }
+    params.set("collapse_show_own", a.collapse.showOwn ? "true" : "false");
+  }
   return params;
 }
