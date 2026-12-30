@@ -218,7 +218,7 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 ## 34. 目標（KGI・試しで確かめる）
 | 基準 | 検証方法 |
 |---|---|
-| 試験全体の時間（最初の台が始まってから最後の台が終わるまで）の中央値が 600 秒以下 | 試しの PR で10回走らせ、job の開始・終了の時刻から数える。今は中央値 970 秒（§28） |
+| 試験全体の時間（最初の台が始まってから、まとめる job が終わるまで）の中央値が 600 秒以下 | 試しの PR で10回走らせ、job の開始・終了の時刻から数える。今は中央値 970 秒（§28。1台の job の中でカバレッジの集計もしているので、まとめる job の時間も含めて比べる） |
 | 打ち切り 0 回 | 同じ10回で、どの台も timeout で終わっていない |
 | 試験の件数が分ける前と同じ | 同じ先頭で、全台の passed・skipped の合計が1台で流した回と一致（差 0 件） |
 | カバレッジがまとめて 60% 以上で、分ける前との差が 0.1 点以内 | 全台の結果をまとめた段の `TOTAL` の値を、1台で流した回と比べる |
@@ -227,12 +227,22 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 ## 35. 試しのやり方（本番の元には入れない）
 （１）クラウドの Sonnet が、`origin/main` から試し専用の枝を作り、Draft の PR を出す。この PR は合流しない。試しが終わったら閉じる。
 （２）`.github/workflows/test.yml` の `pytest-run` を `strategy.matrix`（台の番号）で2台と3台に分ける。台の数は変えて2回試す。`fail-fast: false` にして、1台が落ちても他の台の結果を残す。
-（３）分け方: `backend/tests` の test_*.py（試験ファイル）を名前順に並べ、台の数で順番に配る（決まった分け方で毎回同じ）。各台は自分のファイルの一覧だけを pytest に渡す。台ごとの時間の差が 20% を超えたら、§28 で集めた試験ごとの時間で配り直す2回目の試しを設計する。
-（４）カバレッジ: 各台は `--cov-fail-under=0` で走り、結果のファイルを成果物として上げる。まとめる job が全台の結果を `coverage combine` で1つにして、`coverage report --fail-under=60` で確かめる。
-（５）まとめ役 `pytest (SQLite + PostgreSQL RLS)` の needs に、まとめる job を足す。必須チェックの名前は変えない。
+（３）分け方: `backend/` で `find tests -name 'test_*.py' -not -path 'tests/sandbox/*' | sort` の一覧（下の階層の `tests/ops/` を含み、`tests/sandbox/` を除く）を、台の数で順番に配る（決まった分け方で毎回同じ）。`tests/sandbox/` は `backend/pyproject.toml:55` の `norecursedirs` で今も外れているが、ファイル名を直接渡すとこの除外は効かないので、一覧の段で外す。一覧の数（2026-12-31 の基点で 529+14=543 個）と、各台の数を記録に出す。各台は自分のファイルの一覧だけを pytest に渡す。台ごとの時間の差が 20% を超えたら、§28 で集めた試験ごとの時間で配り直す2回目の試しを設計する。
+（４）カバレッジ: 各台は `--cov-fail-under=0` で走る（addopts の後ろに書くので後勝ちの見込み【推測】。記録に「Required test coverage」の文が出ないことで確かめる）。
+- 各台は `backend/.coverage` を `backend/.coverage.shard-<台の番号>` に付け替えてから上げる。全台が同じ名前だと、まとめて下ろしたときに1台分しか残らない（審査で指摘・actions/upload-artifact の資料）。
+- 成果物の名前に台の番号を入れる（例 `coverage-shard-1`）。upload-artifact v4 は同じ名前を複数の job から上げられない。
+- まとめる job は、チェックアウト・Python 3.12・`backend/requirements-dev.txt` の入れのあと、全台の成果物を `backend/` の1か所に下ろし（download-artifact の、複数の成果物を1か所に下ろす設定を使う）、`coverage combine` → `coverage report -m --fail-under=60` を流す。
+（５）まとめ役 `pytest (SQLite + PostgreSQL RLS)` の needs に、まとめる job を足す。必須チェックの名前は変えない。`scripts/ci/check_ci_aggregators.py` を通すために次の3つを守る（審査で指摘・Opus が :105-163 を読んで確認）。
+- まとめる job の needs は `[detect-changes, pytest-run]`。`if` は `needs.detect-changes.outputs.backend == 'true'` の1式だけにする（`always()` などを足すと「分けられない if」で落ちる）。
+- まとめ役の Report results の run に、まとめる job の `needs.<job>.result` を読む行を足す。
+- 同じ run の case 文で、`true` のときは success、`false` のときは skipped を求める条件に、まとめる job を足す（`.github/workflows/test.yml:304-320`）。
+- この形では、台が1つでも落ちるとまとめる job は飛ばされ、まとめ役は FAIL になる。
 （６）各台の始めに、CPU の種類と数（`nproc`・`lscpu`）を記録に出す1段を足す（§32）。
 （７）`pyproject.toml` の `addopts` は変えない。台の中の並列（`-n auto`）はそのまま。
 （８）変えないもの: 試験の中身・backend/tests/conftest.py・製品のコード・他の job・制限時間 30 分。
+（９）比べる元: 試しの枝の基点の main の実行（同じ先頭の `pytest-run-internal`）の passed・skipped・カバレッジを使う。
+（10）10回の回し方: Opus が `gh run rerun` で1回ずつ流し直し、終わってから次を流す。2台で10回のあと、3台の版をクラウドに頼み、また10回流す。
+（11）古い注記: `backend/pyproject.toml:61` の「ubuntu-latest = 2 vCPU」は今の 4 CPU（§33）と食い違う。試しでは直さず、本物の合流の設計で扱う。
 
 ## 36. 弊害と対処
 - 本物の合流に使うときは `.github/workflows/test.yml` を変えるので GO が要る（守られたファイル）。試しの PR は合流しないので GO は要らない。
@@ -246,6 +256,7 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 - 台の数は matrix の値（例 `shard: [1, 2]` と `total: [2]`）で決め、2台の版で push する。3台の版は Opus が結果を読んでから指示する。
 - PR は `gh pr create --draft --base main`。題に「試し・合流しない」と書く。
 - 終わりの報告: 先頭の SHA・PR 番号・変えた行の差分の全文。CI の結果は待たない。
+- 守ること: §35（３）の一覧の作り方、（４）の付け替えと成果物の名前、（５）の3つ。
 - 止まる条件: 守られたファイルの見張りに止められた・`scripts/ci/check_ci_aggregators.py` の検査の直し方が分からない・指示に無いファイルを変える必要が出た。止まって理由を報告する。
 
 ## 38. 審査（Opus 自己審査・2026-12-31）
@@ -253,3 +264,4 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 - 試しは Draft のまま合流しないので、本番と本番の元は変わらない。
 - 未解決: 持ち主のプラン、matrix の結果の扱いの資料での確認。どちらも本物の合流の前の条件にした。試しを始めることは妨げない。
 - 判定: APPROVE（試しの設計として）。
+- 審査役（Opus・新しく起動）の1回目は REQUEST_CHANGES（先頭 7687c7b1b）。直す点1件: 試験ファイルの一覧が `tests/ops/` を落とすか `tests/sandbox/` を拾う。§35（３）を直した。軽い点（まとめ役の検査との両立・成果物の名前とファイル名・比べる元・10回の回し方・時間の範囲・古い注記）は §34・§35（４）（５）（９）〜（11）・§37 に足した。
