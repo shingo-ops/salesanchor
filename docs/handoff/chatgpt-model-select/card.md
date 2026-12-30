@@ -91,4 +91,25 @@ mode: handoff
 - 状態は `DONE` か `BLOCKED:` か `NEEDS_DECISION:` のどれか1つ。
 - 最後の行は「報告おわり」。
 
+## 8. 審査の指摘の直し（2026-12-31 Opus。1回目の審査の後の続き）
+
+この節だけを行う。§1〜§7 の作業は終わっている。触るのは次の表のファイルだけ。
+
+| ファイル | 直すこと |
+|---|---|
+| `frontend/src/pages/super-admin/components/AiJobsSection.tsx` | (a) 会社ごとの切り替え `saveSwitch` の `api.put` に待ち時間 100 秒を渡す。(b) `switchErrorText` で `busy` と `model_test_failed` に理由の文を出す。全社の切り替え `save` は変えない |
+| `frontend/src/locales/ja.json`・`frontend/src/locales/en.json` | (b) の文。今ある `aiAccounts.useErrorBusy` と `aiAccounts.useErrorModelTestFailed` がそのまま合えば使い回し、新しい鍵を足さない。運営は別の AI を選ぶ欄を持たないので、「別の AI を選んでください」が合わない時だけ、運営用の文を1つ足す |
+| `frontend/src/pages/integrations/AiAccountsPage.tsx`・`frontend/src/lib/query/apiQuery.ts` | 一覧の答えが `available: false` の時は覚えない（開き直すと取り直す）。`available: true` の時は今までどおり 5 分。ほかの画面の `useApiQuery` の動きは変えない |
+| `frontend/src/pages/super-admin/components/AiJobsSection.test.tsx`・`frontend/src/pages/integrations/AiAccountsModels.test.tsx` | 下の合格の線の試験 |
+
+合格の線:
+
+1. 運営の会社ごとの切り替えで、100 秒が通信に渡る。
+2. `busy` と `model_test_failed` で、それぞれ理由の分かる文が出る。知らない合図では今までの文が出る。
+3. `available: false` の後に画面を開き直すと取り直し、`available: true` の後は 5 分以内なら取り直さない。
+4. 直す前に 1〜3 の試験が不合格になり、直した後に合格する。
+5. 画面の試験の全部・型の確認・lint・check:all が合格する。
+
+守ることは §4、報告は §7 と同じ。
+
 END OF CARD
