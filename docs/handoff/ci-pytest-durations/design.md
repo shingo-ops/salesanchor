@@ -242,7 +242,7 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 （６）各台の始めに、CPU の種類と数（`nproc`・`lscpu`）を記録に出す1段を足す（§32）。
 （７）`pyproject.toml` の `addopts` は変えない。台の中の並列（`-n auto`）はそのまま。
 （８）変えないもの: 試験の中身・backend/tests/conftest.py・製品のコード・他の job・制限時間 30 分。
-（９）比べる元: main の先頭では試験が走っていないことがある（基点 014d9b09b は画面だけの合流で、実行 0 件・審査で指摘）。そこで試しの PR の1つ目の commit は、1台のまま CPU の記録の段（（６））だけを足す。この回の passed・skipped・カバレッジを比べる元にする。2つ目の commit で matrix に変える。分けた後の各台の名前は `pytest-run-internal (1, 2)` の形になる。
+（９）比べる元: main の先頭では試験が走っていないことがある（基点 014d9b09b は画面だけの合流で、実行 0 件・審査で指摘）。そこで試しの PR の1つ目の commit は、1台のまま CPU の記録の段（（６））だけを足す。この回の passed・skipped・カバレッジを比べる元にする。2つ目の commit で matrix に変える。1つ目の push の前に Draft の PR を開いておく（§37 の順番）。分けた後の各台の名前は `pytest-run-internal (1, 2)` の形になる。
 （10）10回の回し方: Opus が `gh run rerun` で1回ずつ流し直し、終わってから次を流す。2台で10回のあと、3台の版をクラウドに頼み、また10回流す。
 （11）古い注記: `backend/pyproject.toml:62` の「ubuntu-latest = 2 vCPU」は今の 4 CPU（§33）と食い違う。試しでは直さず、本物の合流の設計で扱う。
 
@@ -253,14 +253,17 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 - 戻し方: 試しの PR を閉じる。本番の元は何も変わらない。
 
 ## 37. 実装カード（クラウドの Sonnet へ・試し）
-- 場所: `bash scripts/new-worktree.sh release/ci-pytest-shard-trial --claude` で作る（`origin/main` 起点）。
-- 触ってよいファイル: `.github/workflows/test.yml` だけ（§35 の（２）〜（６））。台帳（release-ci-pytest-shard-trial の札）を足してよい。
-- commit は2つに分けて、1つずつ push する。1つ目は1台のまま CPU の記録の段だけを足す（比べる元・§35（９））。2つ目で matrix にする。
+- 場所: `bash scripts/new-worktree.sh release/ci-pytest-shard-trial` で作る。そのあと `git -C <wt> fetch origin` と `git -C <wt> switch -C release/ci-pytest-shard-trial origin/release/ci-pytest-shard-trial` で、Opus が先に push した台帳の札の commit に合わせる（`new-worktree.sh` は `origin/main` 起点のため・`scripts/new-worktree.sh:107`）。先頭が `origin/release/ci-pytest-shard-trial` と同じことを確かめる。
+- 触ってよいファイル: `.github/workflows/test.yml` だけ（§35 の（２）〜（６））。台帳の札は Opus が作り済みなので触らない。
+- 順番（比べる元の回を確実に走らせるため）:
+  （１）Opus が台帳の札を push し、すぐ Draft の PR を作る。PR が開いてからクラウドに渡す。main 以外の枝は PR があるときだけ試験が走るため。
+  （２）クラウドは1つ目の commit（1台のまま CPU の記録の段だけ）を push して止まり、報告する。
+  （３）Opus がその回の `pytest-run-internal` が始まったことを確かめてから、2つ目（matrix）を頼む。
 - 台の数は matrix の値（例 `shard: [1, 2]` と `total: [2]`）で決め、2台の版で push する。3台の版は Opus が結果を読んでから指示する。
 - クラウドの仕事は push まで。Draft の PR は Opus が `gh pr create --draft --base main` で作り、題に「試し・合流しない」と書く（前の便と同じ分け方）。枝と台帳の札は Opus が先に作って push しておく。
 - 終わりの報告: 先頭の SHA・PR 番号・変えた行の差分の全文。CI の結果は待たない。
 - 守ること: §35（３）の一覧の作り方、（４）の付け替え・成果物の名前・`include-hidden-files: true`・`if-no-files-found: error`、（５）の3つ。
-- 止まる条件: 守られたファイルの見張りに止められた・`scripts/ci/check_ci_aggregators.py` の検査の直し方が分からない・指示に無いファイルを変える必要が出た。止まって理由を報告する。
+- 止まる条件: 守られたファイルの見張りに止められた・`scripts/ci/check_ci_aggregators.py` の検査の直し方が分からない・指示に無いファイルを変える必要が出た・push を断られた（力ずくの push や新しい枝は作らない）。止まって理由を報告する。
 
 ## 38. 審査（Opus 自己審査・2026-12-31）
 - §33 の事実は、ファイルの行・`gh` の数え直し・GitHub の公式資料（Context7）で裏付けた。推測と未確認は分けた。
@@ -269,3 +272,4 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 - 判定: APPROVE（試しの設計として）。
 - 審査役（Opus・新しく起動）の1回目は REQUEST_CHANGES（先頭 7687c7b1b）。直す点1件: 試験ファイルの一覧が `tests/ops/` を落とすか `tests/sandbox/` を拾う。§35（３）を直した。軽い点（まとめ役の検査との両立・成果物の名前とファイル名・比べる元・10回の回し方・時間の範囲・古い注記）は §34・§35（４）（５）（９）〜（11）・§37 に足した。
 - 審査役の2回目は REQUEST_CHANGES（先頭 a3c6ebd7a）。直す点2件: 隠しファイルが成果物に上がらない・比べる元の main の実行が無いことがある。§35（４）（９）・§37 を直した。行番号 :61→:62 も直した。
+- 審査役の3回目は REQUEST_CHANGES（先頭 a996cec98）。直す点2件: 作業場所が `origin/main` 起点で先に push した台帳の札と食い違う・PR を作る時と1つ目の push の順番が決まっていない。§35（９）・§37 を直した。
