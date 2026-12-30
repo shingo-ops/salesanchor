@@ -257,7 +257,7 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 - 触ってよいファイル: `.github/workflows/test.yml` だけ（§35 の（２）〜（６））。台帳（release-ci-pytest-shard-trial の札）を足してよい。
 - commit は2つに分けて、1つずつ push する。1つ目は1台のまま CPU の記録の段だけを足す（比べる元・§35（９））。2つ目で matrix にする。
 - 台の数は matrix の値（例 `shard: [1, 2]` と `total: [2]`）で決め、2台の版で push する。3台の版は Opus が結果を読んでから指示する。
-- PR は `gh pr create --draft --base main`。題に「試し・合流しない」と書く。
+- クラウドの仕事は push まで。Draft の PR は Opus が `gh pr create --draft --base main` で作り、題に「試し・合流しない」と書く（前の便と同じ分け方）。枝と台帳の札は Opus が先に作って push しておく。
 - 終わりの報告: 先頭の SHA・PR 番号・変えた行の差分の全文。CI の結果は待たない。
 - 守ること: §35（３）の一覧の作り方、（４）の付け替え・成果物の名前・`include-hidden-files: true`・`if-no-files-found: error`、（５）の3つ。
 - 止まる条件: 守られたファイルの見張りに止められた・`scripts/ci/check_ci_aggregators.py` の検査の直し方が分からない・指示に無いファイルを変える必要が出た。止まって理由を報告する。
