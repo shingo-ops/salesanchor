@@ -37,6 +37,7 @@ from app.services.ai_assignment import (
     change_ai_assignment,
     change_tenant_translation,
     codex_allowed_tenants,
+    codex_switch_test_model,
     list_ai_job_history,
     list_ai_jobs,
     list_tenant_secretaries,
@@ -464,6 +465,23 @@ async def _discard_switch(db: AsyncSession) -> None:
     await reset_operator_context(db)
 
 
+async def _test_tenant_codex(db: AsyncSession, tenant_id: int) -> None:
+    """運営の画面の切り替えの前の試し。容器を待つ間は取引も錠も持たない。"""
+    await set_operator_context(db)
+    try:
+        model = await codex_switch_test_model(db, tenant_id)
+    finally:
+        await reset_operator_context(db)
+    if model is None:
+        return
+    await db.commit()
+    try:
+        await codex_agent.try_model(tenant_id, model)
+    except codex_agent.AgentCallError as exc:
+        code = "busy" if exc.reason == "busy" else "model_test_failed"
+        raise HTTPException(status_code=409, detail={"code": code}) from None
+
+
 @router.put("/super-admin/ai-jobs/tenants/{tenant_id}", response_model=AiTenantTranslationOut)
 async def put_ai_tenant_translation(
     tenant_id: int,
@@ -471,8 +489,13 @@ async def put_ai_tenant_translation(
     current_user: User = Depends(require_super_admin),
     db: AsyncSession = Depends(get_db),
 ) -> AiTenantTranslationOut:
-    """1社の翻訳の3つをまとめて切り替える。1つでも失敗したら確定せず、全部戻る。"""
+    """1社の翻訳の3つをまとめて切り替える。1つでも失敗したら確定せず、全部戻る。
+
+    codex にする時は、先に会社のログインで1回試す。失敗は 409 で何も変えない。
+    """
     user_id = int(current_user.id)
+    if body.provider == "codex":
+        await _test_tenant_codex(db, tenant_id)
     try:
         await set_operator_context(db)
         await change_tenant_translation(db, tenant_id, body.provider, user_id)

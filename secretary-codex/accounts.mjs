@@ -1,7 +1,7 @@
 // ADR-1096 便 C: 会社ごとの ChatGPT のログイン（design.md §5-1・§5-2）。node の標準だけ。
 // 共通の auth.json（CODEX_HOME の直下）は動かさない・写さない・消さない。会社の分は CODEX_HOME/tenants/<番号>/。
 // 会社の番号・アカウント番号・メール・トークン・コード・アドレス・app-server の出力は記録しない。
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import dns from "node:dns";
 import fs from "node:fs";
@@ -13,6 +13,11 @@ const MAX_TENANT_ID = 2147483647;
 const TENANT_NAME_RE = /^[1-9][0-9]{0,9}$/;
 const LEFTOVER_RE = /^\.(pending|removed)-/;
 const MAX_LINE_BYTES = 1024 * 1024;
+// 控え（app-server が置き場に書く models_cache.json。固定の版 0.162.1 の形）を「今取れた一覧」と認める古さの上限
+const MODELS_CACHE_FILE = "models_cache.json";
+const MODELS_CACHE_MAX_AGE_MS = 300 * 1000;
+const MODELS_MAX_PAGES = 20;
+const MODEL_NAME_MAX = 200;
 
 export const isTenantId = (v) => Number.isInteger(v) && v >= 1 && v <= MAX_TENANT_ID;
 /** 問い合わせの文字列の番号。違えば null。 */
@@ -66,7 +71,24 @@ function describeAuth(file) {
   };
 }
 
-export function createAccounts({ codexHome, codexArgs, acquire, release, log, startTimeoutMs, ttlMs, maxWaitMs }) {
+/** 控えの取得時刻・CLI の版・AI の id の集まりの3つが、今の答えと合う時だけ true（同梱の一覧を「使える」と見せない）。 */
+function cacheMatches(home, ids, cliVersion) {
+  let cache;
+  try {
+    cache = JSON.parse(fs.readFileSync(path.join(home, MODELS_CACHE_FILE), "utf8"));
+  } catch {
+    return false;
+  }
+  const age = Date.now() - Date.parse(cache?.fetched_at);
+  if (!(Math.abs(age) <= MODELS_CACHE_MAX_AGE_MS)) return false;
+  if (!cliVersion || cache.client_version !== cliVersion) return false;
+  if (!Array.isArray(cache.models)) return false;
+  const cached = new Set(cache.models.map((m) => m?.slug));
+  const listed = new Set(ids);
+  return cached.size === listed.size && [...listed].every((id) => cached.has(id));
+}
+
+export function createAccounts({ codexHome, codexArgs, acquire, release, log, startTimeoutMs, ttlMs, maxWaitMs, modelsTimeoutMs, modelRe }) {
   const sharedAuth = path.join(codexHome, "auth.json");
   const tenantsDir = path.join(codexHome, "tenants");
   const tenantDir = (id) => path.join(tenantsDir, String(id));
@@ -189,6 +211,8 @@ export function createAccounts({ codexHome, codexArgs, acquire, release, log, st
       }
       return;
     }
+    // 前のログインの控えを、新しいログインの物と取り違えない
+    fs.rmSync(path.join(target, MODELS_CACHE_FILE), { force: true });
     fs.renameSync(source, path.join(target, "auth.json"));
   }
 
@@ -357,5 +381,99 @@ export function createAccounts({ codexHome, codexArgs, acquire, release, log, st
     return { status: 200, body: { removed: found } };
   }
 
-  return { resolveHome, list, cleanupLeftovers, start, status, cancel, logout };
+  /** 動いている CLI の版（"codex-cli 0.162.1" の番号）。読めなければ null。 */
+  const cliVersion = () =>
+    new Promise((resolve) => {
+      execFile("codex", ["--version"], { env: { PATH: process.env.PATH }, timeout: 5000 }, (error, stdout) => {
+        resolve(error ? null : (/\d+\.\d+\.\d+/.exec(String(stdout))?.[0] ?? null));
+      });
+    });
+
+  /** app-server に account/read と model/list を頼み、必ず止める。取れなければ null。返り値の中にメール・札は持たない。 */
+  async function askModels(home) {
+    let tmp;
+    let child;
+    try {
+      tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sec-"));
+      child = spawn("codex", ["app-server", ...codexArgs], {
+        cwd: tmp,
+        env: { PATH: process.env.PATH, CODEX_HOME: home, HOME: tmp },
+        shell: false,
+        detached: true,
+        stdio: ["pipe", "pipe", "ignore"],
+      });
+    } catch {
+      if (tmp) remove(tmp);
+      return null;
+    }
+    const closed = new Promise((resolve) => {
+      child.on("close", resolve);
+      child.on("error", resolve);
+    });
+    const write = (v) => child.stdin.write(`${JSON.stringify(v)}\n`);
+    const rows = [];
+    let plan = null;
+    let pages = 0;
+    let timer;
+    const answer = await new Promise((resolve) => {
+      timer = setTimeout(() => resolve(null), modelsTimeoutMs);
+      closed.then(() => setImmediate(() => resolve(null)));
+      const askPage = (cursor) => write({ id: 3, method: "model/list", params: cursor ? { includeHidden: true, cursor } : { includeHidden: true } });
+      readline.createInterface({ input: child.stdout }).on("line", (line) => {
+        if (line.length > MAX_LINE_BYTES) return resolve(null);
+        let m;
+        try {
+          m = JSON.parse(line);
+        } catch {
+          return resolve(null);
+        }
+        if (m === null || typeof m !== "object") return resolve(null);
+        if (m.method !== undefined) return; // 知らせは読まない
+        if (m.id === 1) {
+          if (!m.result) return resolve(null);
+          write({ method: "initialized" });
+          write({ id: 2, method: "account/read", params: { refreshToken: false } }); // 札の更新は頼まない
+        } else if (m.id === 2) {
+          // 契約の種類だけを取り出す。読めなくても一覧は確かめられる
+          const value = m.result?.account?.planType;
+          plan = typeof value === "string" && value.length <= 64 ? value : null;
+          askPage(null);
+        } else if (m.id === 3) {
+          const data = m.result?.data;
+          if (!Array.isArray(data) || !data.every((x) => typeof x?.id === "string" && typeof x?.hidden === "boolean")) return resolve(null);
+          for (const x of data) {
+            const name = typeof x.displayName === "string" && x.displayName && x.displayName.length <= MODEL_NAME_MAX ? x.displayName : x.id;
+            rows.push({ id: x.id, name, hidden: x.hidden });
+          }
+          const next = m.result.nextCursor;
+          if (next === null || next === undefined) return resolve({ plan, rows });
+          pages += 1;
+          if (typeof next !== "string" || pages >= MODELS_MAX_PAGES) return resolve(null);
+          askPage(next);
+        }
+      });
+      child.stdin.on("error", () => {});
+      write({ id: 1, method: "initialize", params: { clientInfo: { name: "secretary-codex", version: "1" } } });
+    });
+    clearTimeout(timer);
+    await stopProcess({ child, closed });
+    remove(tmp);
+    return answer;
+  }
+
+  /**
+   * 会社の置き場（無ければ共通）のログインで使える AI。順番を取った後に呼ぶ。返り値: { status, body }
+   * 同梱の一覧（取得に失敗した時に CLI が返す物）は、控えの3条件で見分けて返さない。
+   */
+  async function models(tenantId) {
+    const { home, account } = resolveHome(tenantId);
+    if (!home) return { status: 503, body: { code: "not_ready", account } };
+    const unknown = { status: 503, body: { code: "models_unknown", account } };
+    const version = await cliVersion();
+    const answer = await askModels(home);
+    if (answer === null || !cacheMatches(home, answer.rows.map((r) => r.id), version)) return unknown;
+    return { status: 200, body: { account, plan: answer.plan, models: answer.rows.filter((r) => modelRe.test(r.id)) } };
+  }
+
+  return { resolveHome, list, cleanupLeftovers, start, status, cancel, logout, models };
 }

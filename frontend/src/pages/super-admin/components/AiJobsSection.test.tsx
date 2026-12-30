@@ -219,7 +219,26 @@ describe("AiJobsSection", () => {
     choose(dialog, target);
     expect(api.put).not.toHaveBeenCalled();
     fireEvent.click(change);
-    await waitFor(() => expect(api.put).toHaveBeenCalledWith("/super-admin/ai-jobs/tenants/4", { provider: target }));
+    await waitFor(() =>
+      expect(api.put).toHaveBeenCalledWith("/super-admin/ai-jobs/tenants/4", { provider: target }, 100_000),
+    );
+  });
+
+  it.each([
+    ["busy", "aiAccounts.useErrorBusy"],
+    ["model_test_failed", "analysisRules.dashboard.aiJobs.switchTestFailed"],
+    ["something_new", "analysisRules.dashboard.aiJobs.saveError"],
+  ])("says why switching a company failed: %s", async (code, key) => {
+    mockGets(undefined, [tenant(4, "gemini")]);
+    vi.mocked(api.put).mockRejectedValue(new ApiError("raw", 409, { code }));
+    view();
+    const dialog = await openTenantDialog();
+    choose(dialog, "codex");
+    fireEvent.click(within(dialog).getByRole("button", { name: L("change") }));
+    for (const lng of ["ja", "en"]) {
+      expect(i18n.exists(key, { lng })).toBe(true);
+    }
+    expect(await within(dialog).findByText(i18n.t(key))).toBeTruthy();
   });
 
   it("disables the AI that cannot be chosen and says why", async () => {
