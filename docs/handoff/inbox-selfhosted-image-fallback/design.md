@@ -188,3 +188,24 @@ PO の作業は**1つだけ**・声で答えられること。
     （いまは `setResolvedUrl` の再描画に相乗りして動いている）。state に寄せるかを別便で判断する
   - `docs/handoff/inbox-attachment-delivery/design.md` の継続 E1〜E3（nginx 直配信の要否・
     サムネイル・未認証枠の棚卸し）は本便の範囲外のまま
+
+---
+
+## 維持の仕組み
+
+守り手: `frontend/src/pages/inbox/InboxMessageThread.attachmentSigned.test.tsx`
+
+§4 の4本がこのファイルに入っている。**元に戻すと、どれが赤になるか**を明示しておく。
+
+| 戻す内容 | 赤になる守り手 |
+|---|---|
+| 自社配信の `<img>` から `onError` を外す（前便の状態に戻す） | #1・#2・#4 |
+| `onError` の中で `handleAttachmentError` を呼ぶ（＝H1 の再発） | **#2** |
+| 失敗の記録を `useState` から `useRef` に変える（再描画されなくなる） | #1 |
+| 記録の鍵を住所の文字列からメッセージ番号に変える | **#4** |
+| 外部CDN の枝の取り直しを壊す | #3 |
+| 文言キーを ja / en の片方だけにする | `npm run check:i18n-missing-keys` |
+| 文言から「ください」等の次にすることを消す | `npm run check:error-text-next-action` |
+| 代替表示に色・寸法を直書きする | `npm run check:css-colors` / `check:css-values` |
+
+人手で守るもの: **なし**（上の表のとおり、すべて機械で守られている）。
