@@ -485,7 +485,7 @@ C9:
 | C5 | `&client_id=#&#_uri=#&scope=#&#=#&code_#=` | 43 | 同上 |
 | C6 | `#]: # # # # # # #: # # # # # # # offer: ` | 22 | sshd が書く鍵の方式の名前（`sk-ssh-ed25519…` の `sk-` が頭の決まった鍵と同じ形） |
 | C8 | `#:#:#:# # #[#]: # # # # # # ` | 14 | sshd が書く相手の番地（`invalid user password` の後ろ） |
-| C3 | `# #) # # # # # table_schema='#' # # # ('` | 42 | データベースの表の名前（`tenant_001__tenant_invoice_payment_methods`。`backend/app/services/invoice_payment_methods.py:32` の `tenant_table_ref`）。PostgreSQL の記録の表の有無の問い合わせ（第 8.3 版） |
+| C3 | `# #) # # # # # table_schema='#' # # # ('` | 42 | データベースの見せ物（ビュー）の名前（`tenant_001__tenant_invoice_payment_methods`。名前を作る式は `migrations/20261017_130100_create_ai_ro_views.sql:54` と `migrations/20261024_100000_create_ai_cloud_meta.sql:157` の `vname := t.sch \|\| '__' \|\| t.rel`）。PostgreSQL の記録の表の有無の問い合わせ（第 8.3 版） |
 | C3 | ` rows=# ms=# result=# sql=# #(#) # # # #` | 42 | 同上（アプリの問い合わせの記録） |
 | C3 | `# #:#:# # [#] LOG:  #: # #(#) # # # #` | 42 | 同上（PostgreSQL の記録） |
 
@@ -930,6 +930,6 @@ limits_config:
   - 伏せた後の試し（§2-1 の 19 本を Python で当て、§2-2 の頼まれた道の中の当たりを外し、許可一覧の 6 形を当てた）: 1 回目は 5 形で当て、C3 のログインの受け渡しの照合用の値 35 件が残った → 許可一覧に C3 の行を足して 6 形にした（表の 3 行目）。足した後の数え直しで、7 日の `not_allowlisted` は 0 件、`request_line_hits` は 1,222 件、許可一覧の当たりは 771 件（日ごとの `not_allowlisted` は 12-21〜12-27 のすべてで 0）。生の出力は作業者の手元の sim2.txt（件数と形だけ）。
 - K4（便1b の本番反映後 24 時間。2026-12-30 Opus 実測。反映は 2026-12-29 21:53 JST に合流した PR #6049 の deploy run 52524780794（成功）（promtail の確かめは「伏せ字=効いている」・作り直し 1・再起動 0）。2026-12-29 21:59〜2026-12-30 22:01 JST を約 1 時間ずつ 25 回、Grafana 経由で Loki `{job=~".+"}` を読み、手元の写しの count_suspects.py で数えた。出したのは件数と形だけ）:
   - 読んだ行は 261,188 行。許可一覧の当たりは C3 60・C5 99・C6 19 の計 178 件。`request_line_hits` は 474 件（止める目安の 7 日 2,000 件より下）。
-  - 許可一覧に無い当たりは 4 件（2026-12-30 08:49 JST の 1 回の問い合わせ。containerlogs と sshd の 2 つの job に 2 件ずつ）。全部 C3・長さ 42・文字の種類は英字・数字・記号（`_`）。値の形は `tenant_<3 桁>__tenant_invoice_payment_methods` で、表の名前（コードの `backend/app/services/invoice_payment_methods.py:32`）。鍵ではない。
+  - 許可一覧に無い当たりは 4 件（2026-12-30 08:49 JST の 1 回の問い合わせ。containerlogs と sshd の 2 つの job に 2 件ずつ）。全部 C3・長さ 42・文字の種類は英字・数字・記号（`_`）。値の形は `tenant_<3 桁>__tenant_invoice_payment_methods` で、読むだけの係のための見せ物（ビュー）の名前（スキーマ名と表の名前を `__` でつなぐ式は `migrations/20261017_130100_create_ai_ro_views.sql:54`・`migrations/20261024_100000_create_ai_cloud_meta.sql:157`）。アプリの `tenant_table_ref`（`backend/app/auth/dependencies.py:454`）は `.` でつなぐため、この形を作らない。どの道がこの問い合わせを出したかは本番の記録で確かめていない。鍵ではない。
   - 扱い: §2-2「当たりが出たときの扱い」の「鍵でなければ許可一覧に足す」に従い、表の 7〜9 行目に足した（PO 2026-12-30「確立したなら進める」）。足す前に、Loki で `tenant_[0-9]{3}__[a-z0-9_]{28,}` に当たる行を直近 7 日（2026-12-23〜12-30）分数え、この 1 回の 4 件だけだった。足した許可一覧で同じ 1 時間（13,514 行）を数え直すと `not_allowlisted` は 0 件。
   - 判定: 足す前の 24 時間の `not_allowlisted` は 4 件で、全部が上の表の名前だった。ほかの 24 回は足す前の許可一覧で 0 件（許可一覧を足しても当たりは増えない）。足した許可一覧では 24 時間で 0 件。→ **合格**。伏せ漏れ（本物の鍵の平文）は 0 件。生の出力は作業者の手元の k4_progress.tsv と h1〜h25.tsv（件数と形だけ）。
