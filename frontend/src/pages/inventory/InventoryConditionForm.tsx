@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "../../components/Button";
 import { Callout } from "../../components/Callout";
 import { Card } from "../../components/Card";
+import { Checkbox } from "../../components/Checkbox";
 import { ChoiceCardGroup } from "../../components/ChoiceCardGroup";
 import { ContentToolbarRange } from "../../components/ContentToolbar";
 import { MultiSelect, type MultiSelectOption } from "../../components/MultiSelect";
@@ -28,13 +29,24 @@ export interface InventoryCustomCondition {
   supplier_ids: number[];
   /** 提供者に自社在庫を含める。前に保存した条件には無いので、読むときは === true で読む */
   supplier_include_own?: boolean;
+  /** 同じ物をまとめる4項目。前に保存した条件には無いので、無いときは none・0・0・true で読む */
+  collapse_method?: CollapseMethod;
+  collapse_price_diff?: number;
+  collapse_qty_diff?: number;
+  collapse_show_own?: boolean;
 }
+
+export type CollapseMethod = "none" | "cheapest" | "balanced";
+const COLLAPSE_METHODS: CollapseMethod[] = ["none", "cheapest", "balanced"];
+const COLLAPSE_PRICE_DIFF_MAX = 10_000_000;
+const COLLAPSE_QTY_DIFF_MAX = 1_000_000;
 
 export type ConditionDraft = Omit<InventoryCustomCondition, "id">;
 
 export const emptyConditionDraft = (): ConditionDraft => ({
   name: "", price_min: null, price_max: null, qty_min: null, qty_max: null,
   sort_field: null, sort_dir: null, conditions: [], supplier_ids: [], supplier_include_own: false,
+  collapse_method: "none", collapse_price_diff: 0, collapse_qty_diff: 0, collapse_show_own: true,
 });
 
 /** 会社で保存できる条件の上限（サーバーの custom_conditions max_length と同じ） */
@@ -88,6 +100,18 @@ function summarize(condition: ConditionDraft, supplierOptions: MultiSelectOption
     ];
     parts.push(t(`${k}summarySuppliers`, { list: list(names) }));
   }
+  const method = condition.collapse_method ?? "none";
+  if (method !== "none") {
+    const qtyDiff = condition.collapse_qty_diff ?? 0;
+    let text = method === "cheapest"
+      ? t(`${k}summaryCollapseCheapest`)
+      : t(`${k}summaryCollapseBalanced`, { price: amount(condition.collapse_price_diff ?? 0, t(`${k}priceUnit`)) });
+    if (method === "balanced" && qtyDiff >= 1) {
+      text += t(`${k}summaryCollapseQty`, { qty: amount(qtyDiff, t(`${k}qtyUnit`)) });
+    }
+    if (condition.collapse_show_own === false) text += t(`${k}summaryCollapseNoOwn`);
+    parts.push(text);
+  }
   const sortValue = sortValueOf(condition);
   if (sortValue) {
     const name = buildSortOptions(t).find((o) => o.value === sortValue)?.label ?? sortValue;
@@ -116,6 +140,8 @@ export function InventoryConditionForm({ draft, setDraft, conditionFacet, suppli
   const { t } = useTranslation();
   const k = "inventory.customConditions.";
   const toText = (value: number | null) => (value === null ? "" : String(value));
+  const collapseMethod = draft.collapse_method ?? "none";
+  const toDiff = (value: string, max: number) => Math.min(toNonNegInt(value) ?? 0, max);
   const pickerLabels = {
     clearLabel: t("inventory.conditionFilter.clear"),
     allLabel: t("inventory.conditionFilter.all"),
@@ -213,6 +239,54 @@ export function InventoryConditionForm({ draft, setDraft, conditionFacet, suppli
       </section>
 
       <section className="inventory-settings__section">
+        <div className="inventory-settings__help">{t(`${k}collapseHint`)}</div>
+        <Card variant="container" density="compact">
+          <ChoiceCardGroup
+            appearance="pill"
+            legend={t(`${k}collapseTitle`)}
+            name="inventory-condition-collapse"
+            options={COLLAPSE_METHODS.map((value) => ({ value, label: t(`${k}collapseMethod.${value}`) }))}
+            value={collapseMethod}
+            onChange={(value) => setDraft((d) => ({ ...d, collapse_method: value as CollapseMethod }))}
+          />
+          {collapseMethod === "balanced" && (
+            <>
+              <div className="inventory-settings__field">
+                <span className="inventory-settings__label">{t(`${k}collapsePriceDiff`)}</span>
+                <TextFieldControl
+                  value={String(draft.collapse_price_diff ?? 0)}
+                  onChange={(event) => setDraft((d) => ({ ...d, collapse_price_diff: toDiff(event.target.value, COLLAPSE_PRICE_DIFF_MAX) }))}
+                  inputMode="numeric"
+                  aria-label={t(`${k}collapsePriceDiff`)}
+                  data-testid="inventory-condition-collapse-price"
+                />
+                <span className="inventory-settings__unit">{t(`${k}priceUnit`)}</span>
+              </div>
+              <div className="inventory-settings__field">
+                <span className="inventory-settings__label">{t(`${k}collapseQtyDiff`)}</span>
+                <TextFieldControl
+                  value={String(draft.collapse_qty_diff ?? 0)}
+                  onChange={(event) => setDraft((d) => ({ ...d, collapse_qty_diff: toDiff(event.target.value, COLLAPSE_QTY_DIFF_MAX) }))}
+                  inputMode="numeric"
+                  aria-label={t(`${k}collapseQtyDiff`)}
+                  data-testid="inventory-condition-collapse-qty"
+                />
+                <span className="inventory-settings__unit">{t(`${k}qtyUnit`)}</span>
+              </div>
+            </>
+          )}
+          {collapseMethod !== "none" && (
+            <Checkbox
+              checked={draft.collapse_show_own !== false}
+              onChange={(event) => setDraft((d) => ({ ...d, collapse_show_own: event.target.checked }))}
+              data-testid="inventory-condition-collapse-own"
+              label={t(`${k}collapseShowOwn`)}
+            />
+          )}
+        </Card>
+      </section>
+
+      <section className="inventory-settings__section">
         <ChoiceCardGroup
           appearance="pill"
           legend={t(`${k}stepSort`)}
@@ -243,7 +317,8 @@ function blockedReason(draft: ConditionDraft, others: InventoryCustomCondition[]
   const hasFilter = draft.price_min !== null || draft.price_max !== null
     || draft.qty_min !== null || draft.qty_max !== null
     || draft.sort_field !== null || draft.conditions.length > 0 || draft.supplier_ids.length > 0
-    || draft.supplier_include_own === true;
+    || draft.supplier_include_own === true
+    || (draft.collapse_method ?? "none") !== "none";
   if (!hasFilter) return "hintNeedOne";
   const reversed = (min: number | null, max: number | null) => min !== null && max !== null && min > max;
   if (reversed(draft.price_min, draft.price_max) || reversed(draft.qty_min, draft.qty_max)) return "hintRange";

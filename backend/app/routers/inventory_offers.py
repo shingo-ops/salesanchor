@@ -358,9 +358,95 @@ def _merged_rows_main(final_main: str, own_select: str) -> str:
     )
 
 
+_SAME_ITEM_BADGE_PARTITION = "d.product_id, d.status, d.condition"
+
+# rows_x の列の並び（rows_nx と同じ）。rows_pg を列の名前で出すときに使う（§5-6）
+_ROWS_X_COLUMNS = (
+    *_ROW_COLUMNS_BEFORE_SORT,
+    "sort_ord", "extraction_item_ids", "source_kind", "own_inventory_id", "bundle_size",
+    "work_code", "category", "cond_block",
+)
+
+
+def _same_item_partition(alias: str) -> str:
+    """同じ物の5つ（商品・区分・状態・セット数・単位）。"""
+    return (
+        f"{alias}.product_id, {alias}.status, {alias}.condition, "
+        f"COALESCE({alias}.bundle_size, 0), COALESCE({alias}.unit_canonical, '')"
+    )
+
+
+def _cheap_order(alias: str) -> str:
+    """安い順。同じ値段なら数量の多い順、自社在庫を先。"""
+    return (
+        f"{alias}.price_num ASC NULLS LAST, COALESCE({alias}.qty_num, 0) DESC, "
+        f"({alias}.source_kind = '{SOURCE_KIND_OWN}') DESC, {alias}.provider ASC, {alias}.row_key ASC"
+    )
+
+
+def _badge_sql(partition: str) -> tuple[str, str]:
+    """最安と在庫最多の印の式。partition は比べるまとまり。"""
+    badge_cheapest = (
+        "(d.product_id IS NOT NULL AND d.price_num IS NOT NULL "
+        f"AND COUNT(d.price_num) OVER (PARTITION BY {partition}) >= 2 "
+        f"AND MIN(ROUND(d.price_num)) OVER (PARTITION BY {partition}) < MAX(ROUND(d.price_num)) OVER (PARTITION BY {partition}) "
+        f"AND ROUND(d.price_num) = MIN(ROUND(d.price_num)) OVER (PARTITION BY {partition})) AS __badge_cheapest"
+    )
+    badge_most_stock = (
+        "(d.product_id IS NOT NULL AND d.qty_num IS NOT NULL "
+        f"AND COUNT(d.qty_num) OVER (PARTITION BY {partition}) >= 2 "
+        f"AND MIN(ROUND(d.qty_num)) OVER (PARTITION BY {partition}) < MAX(ROUND(d.qty_num)) OVER (PARTITION BY {partition}) "
+        f"AND ROUND(d.qty_num) = MAX(ROUND(d.qty_num)) OVER (PARTITION BY {partition})) AS __badge_most_stock"
+    )
+    return badge_cheapest, badge_most_stock
+
+
+def _collapse_ctes(collapse: str) -> list[str]:
+    """rows_f から、印を付ける rows_b と、選んで残す rows_c を作る（自社の行が混ざる本番の道だけ）。
+
+    collapse は固定の3つの値（受け口の型で確かめ済み）。利用者の値は SQL に埋め込まず、数は bind で渡す。
+    選び方は inventory_aggregation._pick_best_offer と同じ。
+    """
+    partition = _same_item_partition("d")
+    cheap = _cheap_order("d")
+    badge_cheapest, badge_most_stock = _badge_sql(partition)
+    ctes = [
+        f"rows_b AS (SELECT d.*, {badge_cheapest}, {badge_most_stock}, "
+        f"MIN(d.price_num) OVER (PARTITION BY {partition}) AS __min_p, "
+        f"FIRST_VALUE(COALESCE(d.qty_num, 0)) OVER (PARTITION BY {partition} ORDER BY {cheap}) AS __min_q, "
+        f"ROW_NUMBER() OVER (PARTITION BY {partition} ORDER BY {cheap}) AS __cheap_rank FROM rows_f d)"
+    ]
+    own_shown = f"(CAST(:collapse_show_own AS boolean) AND d.source_kind = '{SOURCE_KIND_OWN}')"
+    if collapse == "balanced":
+        eligible = (
+            "COALESCE(b.price_num IS NOT NULL "
+            "AND b.price_num - b.__min_p <= CAST(:collapse_price_diff AS integer) "
+            "AND COALESCE(b.qty_num, 0) - b.__min_q >= CAST(:collapse_qty_diff AS integer) "
+            "AND COALESCE(b.qty_num, 0) > b.__min_q, FALSE)"
+        )
+        same_b = _same_item_partition("b")
+        ctes.append(
+            f"rows_s AS (SELECT b.*, BOOL_OR({eligible}) OVER (PARTITION BY {same_b}) AS __has_elig, "
+            f"ROW_NUMBER() OVER (PARTITION BY {same_b} ORDER BY {eligible} DESC, COALESCE(b.qty_num, 0) DESC, "
+            f"b.price_num ASC, (b.source_kind = '{SOURCE_KIND_OWN}') DESC, b.provider ASC, b.row_key ASC) "
+            "AS __stock_rank FROM rows_b b)"
+        )
+        rows_c = (
+            "SELECT * FROM rows_s d WHERE (d.price_num IS NOT NULL AND "
+            "CASE WHEN d.__has_elig THEN d.__stock_rank = 1 ELSE d.__cheap_rank = 1 END) "
+            f"OR {own_shown}"
+        )
+    elif collapse == "cheapest":
+        rows_c = f"SELECT * FROM rows_b d WHERE (d.price_num IS NOT NULL AND d.__cheap_rank = 1) OR {own_shown}"
+    else:
+        rows_c = "SELECT * FROM rows_b"
+    ctes.append(f"rows_c AS ({rows_c})")
+    return ctes
+
+
 def _build_inventory_view_sql(
     *, head: str, final_main: str, merge: bool, where: str, sort_col: str, order_dir: str,
-    expiry: bool = False, own_select: str | None = None,
+    expiry: bool = False, own_select: str | None = None, collapse: str = "none",
 ) -> str:
     """GET /inventory の1文。dist_base（配信行の重い計算）を1回だけ計算し、件数・ページ・絞り込み候補を UNION ALL で返す。
 
@@ -368,6 +454,8 @@ def _build_inventory_view_sql(
     _build_view_filters と _SORT_COLUMNS が作った信頼できる断片で、利用者入力の値は bind のみ。
     列並び（3枝共通）: __kind, __total, <配信行+work_code+category+cond_block の全列>, __ord, __badge_cheapest, __badge_most_stock, __expiry_s, __f_* の5列。
     __badge_* は同じ product_id・status・condition のまとまり（絞り込み後・ページ前）で最安／在庫最多か（ADR-1014 改訂 2026-10-19（3））。
+    own_select があるときのまとまりは bundle_size・unit_canonical も足した5つで、collapse（none/cheapest/balanced）で
+    同じ物を1行に絞る。件数とページは絞った後の rows_c から作る。
     expiry が真のとき __expiry_s（total 枝のみ）は、まとめ前・絞り込み前の行が次に時間の枠から外れるまでの秒数（:expiry_hours が必要）。
     """
     order_by = _build_view_order_by(sort_col=sort_col, order_dir=order_dir)
@@ -389,22 +477,21 @@ def _build_inventory_view_sql(
     ctes.append(f"rows_f AS (SELECT * FROM rows_x d {where})")
     # 型は実物の列から: LEFT JOIN ON FALSE で rows_x と同じ型の NULL 1行を得る
     ctes.append("rows_nx AS (SELECT o.* FROM (SELECT 1) one LEFT JOIN rows_x o ON FALSE)")
-    badge_cheapest = (
-        "(d.product_id IS NOT NULL AND d.price_num IS NOT NULL "
-        "AND COUNT(d.price_num) OVER (PARTITION BY d.product_id, d.status, d.condition) >= 2 "
-        "AND MIN(ROUND(d.price_num)) OVER (PARTITION BY d.product_id, d.status, d.condition) < MAX(ROUND(d.price_num)) OVER (PARTITION BY d.product_id, d.status, d.condition) "
-        "AND ROUND(d.price_num) = MIN(ROUND(d.price_num)) OVER (PARTITION BY d.product_id, d.status, d.condition)) AS __badge_cheapest"
-    )
-    badge_most_stock = (
-        "(d.product_id IS NOT NULL AND d.qty_num IS NOT NULL "
-        "AND COUNT(d.qty_num) OVER (PARTITION BY d.product_id, d.status, d.condition) >= 2 "
-        "AND MIN(ROUND(d.qty_num)) OVER (PARTITION BY d.product_id, d.status, d.condition) < MAX(ROUND(d.qty_num)) OVER (PARTITION BY d.product_id, d.status, d.condition) "
-        "AND ROUND(d.qty_num) = MAX(ROUND(d.qty_num)) OVER (PARTITION BY d.product_id, d.status, d.condition)) AS __badge_most_stock"
-    )
-    ctes.append(
-        f"rows_pg AS (SELECT d.*, ROW_NUMBER() OVER ({order_by}) AS __ord, {badge_cheapest}, {badge_most_stock} "
-        f"FROM rows_f d {order_by} LIMIT :limit OFFSET :offset)"
-    )
+    if own_select is None:
+        counted = "rows_f"
+        badge_cheapest, badge_most_stock = _badge_sql(_SAME_ITEM_BADGE_PARTITION)
+        ctes.append(
+            f"rows_pg AS (SELECT d.*, ROW_NUMBER() OVER ({order_by}) AS __ord, {badge_cheapest}, {badge_most_stock} "
+            f"FROM rows_f d {order_by} LIMIT :limit OFFSET :offset)"
+        )
+    else:
+        counted = "rows_c"
+        ctes.extend(_collapse_ctes(collapse))
+        columns = ", ".join(f"d.{name}" for name in _ROWS_X_COLUMNS)
+        ctes.append(
+            f"rows_pg AS (SELECT {columns}, ROW_NUMBER() OVER ({order_by}) AS __ord, "
+            f"d.__badge_cheapest, d.__badge_most_stock FROM rows_c d {order_by} LIMIT :limit OFFSET :offset)"
+        )
     # 自社の行は時間の枠で消えないので、期限の秒数は仕入元の行だけで決める
     expiry_from = "" if own_select is None else f" WHERE d.source_kind = '{SOURCE_KIND_FEED}'"
     expiry_expr = (
@@ -413,7 +500,7 @@ def _build_inventory_view_sql(
         if expiry else "NULL::bigint"
     )
     q_total = (
-        "SELECT 'total'::text AS __kind, (SELECT COUNT(*) FROM rows_f)::bigint AS __total, nx.*, "
+        f"SELECT 'total'::text AS __kind, (SELECT COUNT(*) FROM {counted})::bigint AS __total, nx.*, "
         f"NULL::bigint AS __ord, NULL::boolean AS __badge_cheapest, NULL::boolean AS __badge_most_stock, "
         f"{expiry_expr} AS __expiry_s, nx.supplier_id AS __f_supplier_id, nx.provider AS __f_provider, "
         "nx.category AS __f_category, nx.condition AS __f_condition, nx.unit_canonical AS __f_unit "
@@ -470,6 +557,10 @@ async def read_inventory_view(
     product_id: int | None = None,
     row_keys: list[str] | None = None,
     active_suppliers_only: bool = False,
+    collapse: str = "none",
+    collapse_price_diff: int = 0,
+    collapse_qty_diff: int = 0,
+    collapse_show_own: bool = True,
 ) -> InventoryViewResult:
     """在庫表と請求の候補が同じ行を読むための部品（invoice-order-link D7・D43）。
 
@@ -509,7 +600,11 @@ async def read_inventory_view(
             "NOT EXISTS (SELECT 1 FROM public.suppliers s WHERE s.id = d.supplier_id AND s.is_active IS NOT TRUE)"
         )
     where = "WHERE " + " AND ".join(conditions)
-    params = {**age_params, **filter_params, "own_tenant_id": tenant_id}
+    params = {
+        **age_params, **filter_params, "own_tenant_id": tenant_id,
+        "collapse_price_diff": collapse_price_diff, "collapse_qty_diff": collapse_qty_diff,
+        "collapse_show_own": collapse_show_own,
+    }
     expiry = bool(window_hours)  # 実効の窓（応答の window_hours とは別）。0 は絞らないので期限なし
     if expiry:
         params["expiry_hours"] = window_hours
@@ -520,7 +615,7 @@ async def read_inventory_view(
     )
     sql = _build_inventory_view_sql(
         head=head, final_main=final_main, merge=merge_same_post, where=where, sort_col=sort_col, order_dir=order_dir,
-        expiry=expiry, own_select=own_inventory_rows_select(),
+        expiry=expiry, own_select=own_inventory_rows_select(), collapse=collapse,
     )
     result = await db.execute(
         text(sql), {**params, "limit": per_page, "offset": 0 if per_page is None else (page - 1) * per_page},
@@ -602,6 +697,10 @@ async def list_inventory_view(
     order: str = Query(default="desc", pattern="^(asc|desc)$"),
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=50, ge=1, le=200),
+    collapse: str = Query(default="none", pattern="^(none|cheapest|balanced)$", description="同じ物のまとめ方: none(まとめない) / cheapest(一番安い) / balanced(値段の差の中で在庫が一番多い)"),
+    collapse_price_diff: int = Query(default=0, ge=0, le=10_000_000, description="balanced の値段の差（円以内）"),
+    collapse_qty_diff: int = Query(default=0, ge=0, le=1_000_000, description="balanced の在庫の差（個以上）"),
+    collapse_show_own: bool = Query(default=True, description="自社在庫が選ばれなかったときも別の行で出す"),
     db: AsyncSession = Depends(get_db),
     tenant_id: int = Depends(get_current_tenant),
 ):
@@ -619,6 +718,8 @@ async def list_inventory_view(
         condition=condition, condition_in=condition_in, unit_in=unit_in, offer_type_in=offer_type_in,
         qty_min=qty_min, qty_max=qty_max, price_min=price_min, price_max=price_max,
         merge_same_post=merge_same_post, fresh_only=fresh_only, sort=sort, order=order, page=page, per_page=per_page,
+        collapse=collapse, collapse_price_diff=collapse_price_diff, collapse_qty_diff=collapse_qty_diff,
+        collapse_show_own=collapse_show_own,
     )
     items = _project_inventory_rows(view.page_rows)
     suppliers, categories, condition_facet, unit_facet = _facet_values(view.facet_rows)

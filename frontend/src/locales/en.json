@@ -1836,7 +1836,21 @@
       "deleteAria": "Delete condition \"{{name}}\"",
       "back": "Back to list",
       "sortNone": "None",
-      "empty": "No saved conditions"
+      "empty": "No saved conditions",
+      "collapseTitle": "Group identical items",
+      "collapseHint": "Rows with the same product, condition, unit and set size become one row",
+      "collapseMethod": {
+        "none": "Do not group",
+        "cheapest": "Cheapest",
+        "balanced": "Most stock within a price difference"
+      },
+      "collapsePriceDiff": "Price difference (at most)",
+      "collapseQtyDiff": "Stock difference (at least)",
+      "collapseShowOwn": "Show own stock as a separate row when it is not picked",
+      "summaryCollapseCheapest": "Group: cheapest",
+      "summaryCollapseBalanced": "Group: most stock within {{price}}",
+      "summaryCollapseQty": " (stock difference of {{qty}} or more)",
+      "summaryCollapseNoOwn": " · own stock not shown separately"
     },
     "picker": {
       "open": "Select",
