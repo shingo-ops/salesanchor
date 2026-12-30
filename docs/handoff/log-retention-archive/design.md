@@ -7,7 +7,7 @@
 **recon**: `docs/handoff/log-retention-archive/recon.md`  
 **外部事例**: `docs/handoff/log-retention-archive/research.md`（成功 6・失敗 18、数値つき 16）  
 **設計審査**: `docs/handoff/log-retention-archive/architect-review.md`（1 回目 REVISE・重大 5／中 8／軽 6 → 第 2 版で反映）、`docs/handoff/log-retention-archive/architect-review-2.md`（2 回目 REVISE・重大 5／中 2／軽 3 → 第 3 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-3.md`（3 回目 REVISE・重大 3／中 6／軽 2 → 第 4 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-4.md`（4 回目 REVISE・重大 4／中 5／軽 3 → 第 5 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-5.md`（5 回目 REVISE・重大 2／中 4／軽 1 → 第 6 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-6.md`（6 回目 REVISE・重大 1／中 3／軽 5 → 第 7 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-7.md`（7 回目 **APPROVE**・軽 4 → 第 7.1 版で反映。§10）  
-**日付**: 2026-12-29（第 8.2 版。R8 の名前に `code_verifier` を足し、便1b のカード `docs/handoff/log-retention-archive/card-bin1b.md` を書いた。§10 低2）／2026-12-29（第 8.1 版。§2-1 に R19、§2-2 に受付の記録の頼まれた道の中の当たりの扱いと許可一覧の 6 形を足した。PO 2026-12-29「1」）／2026-12-28（第 8 版。§2-2 の前の部分の伏せ方は第 7.3 版。設計審査 7 回目 APPROVE の後、prod1 の実物で控えの数え方を 1 点だけ直した。§1-3）  
+**日付**: 2026-12-30（第 8.3 版。便1b の K4 を本番で 24 時間数えた結果を §11 に記した。鍵ではない表の名前の形 3 行を §2-2 の許可一覧に足して 9 形にした）／2026-12-29（第 8.2 版。R8 の名前に `code_verifier` を足し、便1b のカード `docs/handoff/log-retention-archive/card-bin1b.md` を書いた。§10 低2）／2026-12-29（第 8.1 版。§2-1 に R19、§2-2 に受付の記録の頼まれた道の中の当たりの扱いと許可一覧の 6 形を足した。PO 2026-12-29「1」）／2026-12-28（第 8 版。§2-2 の前の部分の伏せ方は第 7.3 版。設計審査 7 回目 APPROVE の後、prod1 の実物で控えの数え方を 1 点だけ直した。§1-3）  
 **担当**: Planner（Opus）。状態: 設計審査済み（7 回目で通過）・PO の実装の了承済み（2026-12-28「1」）・便0と便0.5を実装中
 
 ---
@@ -475,7 +475,7 @@ C9:
   - アプリの画面の道の札は `:id`・`:key`・`:carrier` だけで、鍵を道に入れる画面は無い。サーバー側にも、道に札を入れる受け口は無い。
 - 弊害: 将来、道に鍵を入れる受け口を作ると、K4 の知らせが鳴らない。→ 対策: そういう受け口は作らない（§2-3）。作るときは、この節と R に名前つきの式を足す設計を先に通す。`request_line_hits` が週に 2,000 件を超えたら（基準値は 7 日で 1,222）、Opus が形を読む。
 
-**許可一覧に載せる形（第 8.1 版。どれも鍵ではないと実物で確かめた）**
+**許可一覧に載せる形（第 8.1 版で 6 形、第 8.3 版で 3 形を足して 9 形。どれも鍵ではないと実物で確かめた）**
 
 | 式 | 前の部分を伏せた形 | 長さ | 鍵ではない理由 |
 |---|---|---|---|
@@ -485,6 +485,9 @@ C9:
 | C5 | `&client_id=#&#_uri=#&scope=#&#=#&code_#=` | 43 | 同上 |
 | C6 | `#]: # # # # # # #: # # # # # # # offer: ` | 22 | sshd が書く鍵の方式の名前（`sk-ssh-ed25519…` の `sk-` が頭の決まった鍵と同じ形） |
 | C8 | `#:#:#:# # #[#]: # # # # # # ` | 14 | sshd が書く相手の番地（`invalid user password` の後ろ） |
+| C3 | `# #) # # # # # table_schema='#' # # # ('` | 42 | データベースの見せ物（ビュー）の名前（`tenant_001__tenant_invoice_payment_methods`。名前を作る式は `migrations/20261017_130100_create_ai_ro_views.sql:54` と `migrations/20261024_100000_create_ai_cloud_meta.sql:157` の `vname := t.sch \|\| '__' \|\| t.rel`）。PostgreSQL の記録の表の有無の問い合わせ（第 8.3 版） |
+| C3 | ` rows=# ms=# result=# sql=# #(#) # # # #` | 42 | 同上（アプリの問い合わせの記録） |
+| C3 | `# #:#:# # [#] LOG:  #: # #(#) # # # #` | 42 | 同上（PostgreSQL の記録） |
 
 - 書く所は monitoring/log-archive/allowlist.tsv（1 行 1 形。4 列目に上の理由を短く書く）。表の文字は試験で allowlist.tsv と 1 文字ずつ比べる（K20）。
 
@@ -925,3 +928,8 @@ limits_config:
 - 便1b の前の基準値（第 8.1 版。2026-12-29 Opus 実測。2026-12-21〜12-27 UTC の 7 日・1,326,470 行を Grafana 経由で読み、手元の写しの count_suspects.py で数えた。出したのは件数と形だけ）:
   - 伏せる前: 当たりは 55 形。多いのは C3 のアプリの記録の 44 文字（表の番号）5,294 件、受付の記録の C3 1,248 件、C5 の作品の番号 359 件、C3 の買取の問いの名前 273 件、C6 の sshd 68 件。本物の鍵の形は Discord の知らせ先の札 17 件・招待の札 約 19 件・`?code=` 7 件・攻撃の送りつけのパスワード 2 件で、どれも §2-1 の R1・R4・R5・R8 で伏せる形だった。
   - 伏せた後の試し（§2-1 の 19 本を Python で当て、§2-2 の頼まれた道の中の当たりを外し、許可一覧の 6 形を当てた）: 1 回目は 5 形で当て、C3 のログインの受け渡しの照合用の値 35 件が残った → 許可一覧に C3 の行を足して 6 形にした（表の 3 行目）。足した後の数え直しで、7 日の `not_allowlisted` は 0 件、`request_line_hits` は 1,222 件、許可一覧の当たりは 771 件（日ごとの `not_allowlisted` は 12-21〜12-27 のすべてで 0）。生の出力は作業者の手元の sim2.txt（件数と形だけ）。
+- K4（便1b の本番反映後 24 時間。2026-12-30 Opus 実測。反映は 2026-12-29 21:53 JST に合流した PR #6049 の deploy run 52524780794（成功）（promtail の確かめは「伏せ字=効いている」・作り直し 1・再起動 0）。2026-12-29 21:59〜2026-12-30 22:01 JST を約 1 時間ずつ 25 回、Grafana 経由で Loki `{job=~".+"}` を読み、手元の写しの count_suspects.py で数えた。出したのは件数と形だけ）:
+  - 読んだ行は 261,188 行。許可一覧の当たりは C3 60・C5 99・C6 19 の計 178 件。`request_line_hits` は 474 件（止める目安の 7 日 2,000 件より下）。
+  - 許可一覧に無い当たりは 4 件（2026-12-30 08:49 JST の 1 回の問い合わせ。containerlogs と sshd の 2 つの job に 2 件ずつ）。全部 C3・長さ 42・文字の種類は英字・数字・記号（`_`）。値の形は `tenant_<3 桁>__tenant_invoice_payment_methods` で、読むだけの係のための見せ物（ビュー）の名前（スキーマ名と表の名前を `__` でつなぐ式は `migrations/20261017_130100_create_ai_ro_views.sql:54`・`migrations/20261024_100000_create_ai_cloud_meta.sql:157`）。アプリの `tenant_table_ref`（`backend/app/auth/dependencies.py:454`）は `.` でつなぐため、この形を作らない。どの道がこの問い合わせを出したかは本番の記録で確かめていない。鍵ではない。
+  - 扱い: §2-2「当たりが出たときの扱い」の「鍵でなければ許可一覧に足す」に従い、表の 7〜9 行目に足した（PO 2026-12-30「確立したなら進める」）。足す前に、Loki で `tenant_[0-9]{3}__[a-z0-9_]{28,}` に当たる行を直近 7 日（2026-12-23〜12-30）分数え、この 1 回の 4 件だけだった。足した許可一覧で同じ 1 時間（13,514 行）を数え直すと `not_allowlisted` は 0 件。
+  - 判定: 足す前の 24 時間の `not_allowlisted` は 4 件で、全部が上の表の名前だった。ほかの 24 回は足す前の許可一覧で 0 件（許可一覧を足しても当たりは増えない）。足した許可一覧では 24 時間で 0 件。→ **合格**。伏せ漏れ（本物の鍵の平文）は 0 件。生の出力は作業者の手元の k4_progress.tsv と h1〜h25.tsv（件数と形だけ）。
