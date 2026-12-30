@@ -231,6 +231,8 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 （４）カバレッジ: 各台は `--cov-fail-under=0` で走る（addopts の後ろに書くので後勝ちの見込み【推測】。記録に「Required test coverage」の文が出ないことで確かめる）。
 - 各台は `backend/.coverage` を `backend/.coverage.shard-<台の番号>` に付け替えてから上げる。全台が同じ名前だと、まとめて下ろしたときに1台分しか残らない（審査で指摘・actions/upload-artifact の資料）。
 - 成果物の名前に台の番号を入れる（例 `coverage-shard-1`）。upload-artifact v4 は同じ名前を複数の job から上げられない。
+- 上げる段には `include-hidden-files: true` と `if-no-files-found: error` を書く。`.coverage.shard-<N>` は点で始まる隠しファイルで、v4.4.0 から既定では上がらない。既定の `warn` のままだと、空でも緑になる（審査で指摘・actions/upload-artifact の資料）。
+- 下ろす段は `pattern: coverage-shard-*` で全台分を選ぶ。
 - まとめる job は、チェックアウト・Python 3.12・`backend/requirements-dev.txt` の入れのあと、全台の成果物を `backend/` の1か所に下ろし（download-artifact の、複数の成果物を1か所に下ろす設定を使う）、`coverage combine` → `coverage report -m --fail-under=60` を流す。
 （５）まとめ役 `pytest (SQLite + PostgreSQL RLS)` の needs に、まとめる job を足す。必須チェックの名前は変えない。`scripts/ci/check_ci_aggregators.py` を通すために次の3つを守る（審査で指摘・Opus が :105-163 を読んで確認）。
 - まとめる job の needs は `[detect-changes, pytest-run]`。`if` は `needs.detect-changes.outputs.backend == 'true'` の1式だけにする（`always()` などを足すと「分けられない if」で落ちる）。
@@ -240,9 +242,9 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 （６）各台の始めに、CPU の種類と数（`nproc`・`lscpu`）を記録に出す1段を足す（§32）。
 （７）`pyproject.toml` の `addopts` は変えない。台の中の並列（`-n auto`）はそのまま。
 （８）変えないもの: 試験の中身・backend/tests/conftest.py・製品のコード・他の job・制限時間 30 分。
-（９）比べる元: 試しの枝の基点の main の実行（同じ先頭の `pytest-run-internal`）の passed・skipped・カバレッジを使う。
+（９）比べる元: main の先頭では試験が走っていないことがある（基点 014d9b09b は画面だけの合流で、実行 0 件・審査で指摘）。そこで試しの PR の1つ目の commit は、1台のまま CPU の記録の段（（６））だけを足す。この回の passed・skipped・カバレッジを比べる元にする。2つ目の commit で matrix に変える。分けた後の各台の名前は `pytest-run-internal (1, 2)` の形になる。
 （10）10回の回し方: Opus が `gh run rerun` で1回ずつ流し直し、終わってから次を流す。2台で10回のあと、3台の版をクラウドに頼み、また10回流す。
-（11）古い注記: `backend/pyproject.toml:61` の「ubuntu-latest = 2 vCPU」は今の 4 CPU（§33）と食い違う。試しでは直さず、本物の合流の設計で扱う。
+（11）古い注記: `backend/pyproject.toml:62` の「ubuntu-latest = 2 vCPU」は今の 4 CPU（§33）と食い違う。試しでは直さず、本物の合流の設計で扱う。
 
 ## 36. 弊害と対処
 - 本物の合流に使うときは `.github/workflows/test.yml` を変えるので GO が要る（守られたファイル）。試しの PR は合流しないので GO は要らない。
@@ -253,10 +255,11 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 ## 37. 実装カード（クラウドの Sonnet へ・試し）
 - 場所: `bash scripts/new-worktree.sh release/ci-pytest-shard-trial --claude` で作る（`origin/main` 起点）。
 - 触ってよいファイル: `.github/workflows/test.yml` だけ（§35 の（２）〜（６））。台帳（release-ci-pytest-shard-trial の札）を足してよい。
+- commit は2つに分けて、1つずつ push する。1つ目は1台のまま CPU の記録の段だけを足す（比べる元・§35（９））。2つ目で matrix にする。
 - 台の数は matrix の値（例 `shard: [1, 2]` と `total: [2]`）で決め、2台の版で push する。3台の版は Opus が結果を読んでから指示する。
 - PR は `gh pr create --draft --base main`。題に「試し・合流しない」と書く。
 - 終わりの報告: 先頭の SHA・PR 番号・変えた行の差分の全文。CI の結果は待たない。
-- 守ること: §35（３）の一覧の作り方、（４）の付け替えと成果物の名前、（５）の3つ。
+- 守ること: §35（３）の一覧の作り方、（４）の付け替え・成果物の名前・`include-hidden-files: true`・`if-no-files-found: error`、（５）の3つ。
 - 止まる条件: 守られたファイルの見張りに止められた・`scripts/ci/check_ci_aggregators.py` の検査の直し方が分からない・指示に無いファイルを変える必要が出た。止まって理由を報告する。
 
 ## 38. 審査（Opus 自己審査・2026-12-31）
@@ -265,3 +268,4 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 - 未解決: 持ち主のプラン、matrix の結果の扱いの資料での確認。どちらも本物の合流の前の条件にした。試しを始めることは妨げない。
 - 判定: APPROVE（試しの設計として）。
 - 審査役（Opus・新しく起動）の1回目は REQUEST_CHANGES（先頭 7687c7b1b）。直す点1件: 試験ファイルの一覧が `tests/ops/` を落とすか `tests/sandbox/` を拾う。§35（３）を直した。軽い点（まとめ役の検査との両立・成果物の名前とファイル名・比べる元・10回の回し方・時間の範囲・古い注記）は §34・§35（４）（５）（９）〜（11）・§37 に足した。
+- 審査役の2回目は REQUEST_CHANGES（先頭 a3c6ebd7a）。直す点2件: 隠しファイルが成果物に上がらない・比べる元の main の実行が無いことがある。§35（４）（９）・§37 を直した。行番号 :61→:62 も直した。
