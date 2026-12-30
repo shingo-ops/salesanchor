@@ -58,7 +58,7 @@ const tokenOptions = [
 
 ### 3. 試験
 
-今ある試験の中身は変えない。ファイルの末尾に D1〜D5 を足し、名前に `(D1)`〜`(D5)` を付ける。値は架空。並びは `["price","/","fx-1","unit","数量","quantity","fx-1"]` を使う。今ある補助（`mockServer`・`openSupplierB`・`clickSave`・`goBack`・`rowOf` など）を使う。
+今ある試験の中身は変えない。ファイルの末尾に D1〜D5 を足し、名前に `(D1)`〜`(D5)` を付ける。値は架空。並びは `["price","/","fx-1","unit","数量","quantity","fx-1"]` を使う。試験に日本語を直に書くと、commit の前の検査（ADR-027）で止まる。文字の「数量」は `i18n.t("supplierExtractionRules.token.quantity", { lng: "ja" })` で作り、日本語を直に書かない。今ある補助（`mockServer`・`openSupplierB`・`clickSave`・`goBack`・`rowOf` など）を使う。
 
 フォーマットの選択欄は、`price` の選択肢を持つ `select` だけを上から順に集める補助を1つ作って読む。「見えている文字」は `select.selectedOptions[0].textContent` で読む。
 
@@ -75,7 +75,7 @@ const tokenOptions = [
 1と2は互いに関係しないので、同時に流す。3はその後に流す。
 
 1. `npx vitest run --config vitest.unit.config.ts --project unit src/pages/super-admin/SupplierExtractionRulesPage.test.tsx src/pages/super-admin/AnalysisRulesPage.test.tsx`
-2. `npx eslint src/pages/super-admin/SupplierExtractionRulesPage.tsx src/pages/super-admin/SupplierExtractionRulesPage.test.tsx`
+2. `npx eslint --max-warnings=0 src/pages/super-admin/SupplierExtractionRulesPage.tsx src/pages/super-admin/SupplierExtractionRulesPage.test.tsx`
 3. `npm run prebuild` の後に、`npx tsc -b` と `npm run check:all` を同時に流す（`*.tsbuildinfo`・`vite.config.js`・`vite.config.d.ts` は commit しない）
 4. `git diff --stat origin/main...HEAD` に、上のファイルと `docs/handoff/supplier-rules-order-display/`・台帳のほかが無い
 
