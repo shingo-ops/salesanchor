@@ -92,6 +92,15 @@ interface AiJobHistoryResponse {
 
 type TFn = (key: string, options?: Record<string, unknown>) => string;
 
+// サーバーは切り替える前に AI を試すので、会社ごとの切り替えは長く待つ
+const SWITCH_TIMEOUT_MS = 100_000;
+
+/** 試しで断られた時の合図 → 文言キー */
+const SWITCH_TEST_ERROR_KEYS: Record<string, string> = {
+  busy: "aiAccounts.useErrorBusy",
+  model_test_failed: "analysisRules.dashboard.aiJobs.switchTestFailed",
+};
+
 export interface AiJobsSectionProps {
   t: TFn;
 }
@@ -154,6 +163,7 @@ function switchErrorText(err: unknown, t: TFn): string {
   if (code === "key_missing" || code === "codex_not_allowed") {
     return t("analysisRules.dashboard.aiJobs.switchRefused", { reason: disabledReasonLabel(code, t) });
   }
+  if (typeof code === "string" && code in SWITCH_TEST_ERROR_KEYS) return t(SWITCH_TEST_ERROR_KEYS[code]);
   return t("analysisRules.dashboard.aiJobs.saveError");
 }
 
@@ -239,9 +249,11 @@ export function AiJobsSection({ t }: AiJobsSectionProps) {
     setSaving(true);
     setSaveError(null);
     api
-      .put<AiTenantTranslation>(`/super-admin/ai-jobs/tenants/${switching.tenant_id}`, {
-        provider: switchTo,
-      })
+      .put<AiTenantTranslation>(
+        `/super-admin/ai-jobs/tenants/${switching.tenant_id}`,
+        { provider: switchTo },
+        SWITCH_TIMEOUT_MS,
+      )
       .then(() => {
         setSwitching(null);
         load();

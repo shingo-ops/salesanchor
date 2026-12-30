@@ -3,6 +3,7 @@
  * - QueryClient はここで 1 個だけ作る。ほかの場所で作らない。
  * - 取り方は useApiQuery だけ。中で今の api.get を呼ぶ（通信・送り直し・401 の扱いは api.ts のまま）。
  * - 写しは出すだけ。staleTime は既定の 0 のままにし、開くたび・タブに戻るたびに取り直す。
+ *   例外は、取るのが重く他の処理を待たせる物（ChatGPT の使える AI の一覧）。呼ぶ側が staleTime を渡す。
  * - 写しはメモリだけに持つ（ブラウザの保存に書かない）。
  */
 import { useCallback, useMemo } from "react";
@@ -48,10 +49,18 @@ export function apiQueryKey(uid: string, path: string): readonly unknown[] {
  * 写しを出してから裏で取り直す取り方。ログインしていない間は取りに行かない。
  * keepPrevious: 条件（ページ・検索）を変えた時、前の条件の中身を出したまま取る。
  * queryClient を直接渡すので、QueryClientProvider の外（画面の試験）でも同じ 1 個を使う。
+ * timeoutMs: api.get の待ち時間。staleTime: 覚える時間（取れた中身で変える時は関数。0 は覚えない）。
+ * cacheName: 写しの名前を path と別にする（path の頭の言葉での取り直しに巻き込まない）。
  */
 export function useApiQuery<T>(
   path: string,
-  options?: { enabled?: boolean; keepPrevious?: boolean },
+  options?: {
+    enabled?: boolean;
+    keepPrevious?: boolean;
+    timeoutMs?: number;
+    staleTime?: number | ((data: T | undefined) => number);
+    cacheName?: string;
+  },
 ): UseQueryResult<T> {
   const { user } = useAuth();
   const uid = user?.uid ?? null;
@@ -62,10 +71,21 @@ export function useApiQuery<T>(
       previousQuery?.queryKey[1] === uid ? previousData : undefined,
     [uid],
   );
+  const timeoutMs = options?.timeoutMs;
+  const staleTime = options?.staleTime;
   return useQuery(
     {
-      queryKey: apiQueryKey(uid ?? "", path),
-      queryFn: () => api.get<T>(path),
+      queryKey: apiQueryKey(uid ?? "", options?.cacheName ?? path),
+      queryFn: () => (timeoutMs === undefined ? api.get<T>(path) : api.get<T>(path, timeoutMs)),
+      // 渡さない時は欄ごと置かない（既定の 0 のまま）
+      ...(staleTime === undefined
+        ? {}
+        : {
+            staleTime:
+              typeof staleTime === "function"
+                ? (query: { state: { data: unknown } }) => staleTime(query.state.data as T | undefined)
+                : staleTime,
+          }),
       enabled: uid !== null && (options?.enabled ?? true),
       placeholderData: options?.keepPrevious ? keepSameUser : undefined,
     },
@@ -107,6 +127,20 @@ export function useInvalidateApi(): (head: readonly string[]) => Promise<void> {
   const uid = user?.uid ?? null;
   return useCallback(
     (head: readonly string[]) => (uid === null ? Promise.resolve() : invalidateApi(uid, head)),
+    [uid],
+  );
+}
+
+/** 写しを捨てて取り直す。前の中身を出し続けてはいけない時に使う（ログインの入れ替えなど）。 */
+export function useResetApi(): (head: readonly string[]) => Promise<void> {
+  const { user } = useAuth();
+  const uid = user?.uid ?? null;
+  return useCallback(
+    (head: readonly string[]) => {
+      if (uid === null) return Promise.resolve();
+      const { words } = splitApiPath(head.join("/"));
+      return queryClient.resetQueries({ queryKey: ["api", uid, ...words] });
+    },
     [uid],
   );
 }

@@ -8,10 +8,13 @@
 
 from __future__ import annotations
 
+import json
 import os
+from typing import NamedTuple
 
 import httpx
 
+from app.services.ai_assignment import CodexModel
 from app.services.llm_budget import BILLED_TO_PLATFORM, BILLED_TO_TENANT
 
 SECRETARY_AGENT_URL = os.getenv("SECRETARY_AGENT_URL", "http://secretary-agent:8090")
@@ -138,7 +141,71 @@ async def call_accounts(
     return resp.status_code, body if isinstance(body, dict) else {}
 
 
+# ログインで使える AI の一覧（容器は順番を最大10秒待ち、最大15秒動かす）
+_MODELS_TIMEOUT_SECONDS = 30.0
+# 切り替える前の試し（順番の待ち最大5秒・実行最大40秒。読み取りの余裕を足す）
+_TEST_MAX_WAIT_SECONDS = 5
+_TEST_TIMEOUT_SECONDS = 50.0
+_TEST_TEXT = "在庫はあります。"
+
+
+class ModelList(NamedTuple):
+    plan: str | None
+    models: list[CodexModel]
+
+
+async def list_models(tenant_id: int) -> ModelList | None:
+    """会社のログイン（無ければ共通）で使える AI。取れない・形が違えば None（中身は記録しない）。"""
+    try:
+        status_code, body = await call_accounts(
+            "GET", "/accounts/models", timeout_seconds=_MODELS_TIMEOUT_SECONDS, params={"tenant_id": int(tenant_id)}
+        )
+    except AgentCallError:
+        return None
+    rows = body.get("models")
+    if status_code != 200 or not isinstance(rows, list):
+        return None
+    models: list[CodexModel] = []
+    for row in rows:
+        if not (
+            isinstance(row, dict)
+            and isinstance(row.get("id"), str)
+            and isinstance(row.get("name"), str)
+            and isinstance(row.get("hidden"), bool)
+        ):
+            return None
+        models.append(CodexModel(model=row["id"], name=row["name"], hidden=row["hidden"]))
+    plan = body.get("plan")
+    return ModelList(plan=plan if isinstance(plan, str) else None, models=models)
+
+
+async def try_model(tenant_id: int, model: str) -> None:
+    """会社のログインで model が翻訳を1回返せるかを確かめる。返せなければ AgentCallError。
+
+    使用の記録には書かず、訳した文は読み捨てる（本番の成功率に混ぜない）。
+    """
+    payload = {
+        "text": _TEST_TEXT,
+        "target_language": "en",
+        "direction": "outbound",
+        "model": model,
+        "tenant_id": int(tenant_id),
+        "max_wait_seconds": _TEST_MAX_WAIT_SECONDS,
+    }
+    answer = await post_to_agent(
+        SECRETARY_CODEX_URL, "/translate", json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        _TEST_TIMEOUT_SECONDS,
+    )
+    translation = answer.get("translation") if isinstance(answer, dict) else None
+    translated = translation.get("translated_text") if isinstance(translation, dict) else None
+    if account_of(answer) is None or not isinstance(translated, str) or not translated.strip():
+        raise AgentCallError("unreadable")
+
+
 __all__ = [
+    "ModelList",
+    "list_models",
+    "try_model",
     "ACCOUNT_SHARED",
     "ACCOUNT_TENANT",
     "BILLED_TO_UNKNOWN",

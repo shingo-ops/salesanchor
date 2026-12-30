@@ -8,10 +8,13 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
+
 import httpx
 import pytest
 
-from app.services import ai_credentials, codex_agent
+from app.services import ai_assignment, ai_credentials, codex_agent
 from app.services.ai_assignment import (
     AiAssignment,
     AiChoiceMismatch,
@@ -530,3 +533,226 @@ async def test_migration_is_idempotent_and_still_rejects_unknown_jobs(env):
             )
     finally:
         conn.close()
+
+
+# ---- ログインで使える AI を選ぶ（docs/handoff/chatgpt-model-select/design.md） -------------
+
+_MODELS_URL = f"{_BASE}/chatgpt/models"
+_NEW = "gpt-7-new"
+_SECRET_MARK = "SECRET-MAIL-OR-TOKEN-MARKER"
+
+
+def _models(*ids: str, hidden: tuple[str, ...] = (), plan: str | None = "plus") -> tuple[int, dict]:
+    """容器の GET /accounts/models の答え。余分な欄は持ち出されないことを見るための目印。"""
+    rows = [{"id": i, "name": f"名前 {i}", "hidden": False, "raw": _SECRET_MARK} for i in ids]
+    rows += [{"id": i, "name": f"名前 {i}", "hidden": True} for i in hidden]
+    return 200, {"account": "tenant", "plan": plan, "models": rows, "email": _SECRET_MARK}
+
+
+async def _choices_snapshot(env: _Env) -> tuple:
+    return (
+        await env.run("SELECT * FROM public.ai_job_choices ORDER BY id"),
+        await _snapshot(env),
+    )
+
+
+def _translate_calls(container) -> list[dict]:
+    return [b for _, p, b in container.requests if p == "/translate"]
+
+
+async def _add_count(env: _Env, model: str) -> list[tuple]:
+    return await env.run(
+        "SELECT job_key, added_by_tenant_id FROM public.ai_job_choices WHERE model = :m ORDER BY job_key", {"m": model}
+    )
+
+
+@pytest.mark.parametrize("use_key", ["translation", "secretary"])
+@pytest.mark.parametrize(
+    ("answer", "code"),
+    [
+        ((502, {"code": "cli_failed", "account": "tenant"}), "model_test_failed"),
+        ((429, {"code": "busy"}), "busy"),
+        ((200, {"account": "tenant", "translation": {}}), "model_test_failed"),
+        ((200, {"translation": {"translated_text": "x"}}), "model_test_failed"),
+    ],
+)
+async def test_k4_failed_model_test_changes_nothing(world, use_key, answer, code):
+    api, env, container, _ = world
+    container.models = _models(_NEW)
+    container.translate = answer
+    before = await _choices_snapshot(env)
+    response = await _put(api, use_key, "codex", _NEW)
+    assert (response.status_code, response.json()) == (409, {"detail": {"code": code}})
+    assert await _choices_snapshot(env) == before
+    (asked,) = _translate_calls(container)
+    assert (asked["model"], asked["tenant_id"], asked["text"]) == (_NEW, 1, "在庫はあります。")
+
+
+async def test_k4_super_admin_failed_model_test_changes_nothing(world):
+    from app.auth import dependencies as deps
+    from app.main import app
+
+    api, env, container, _ = world
+    user = type("S", (), {"id": 901, "tenant_id": 1, "is_super_admin": True})()
+    app.dependency_overrides[deps.require_super_admin] = lambda: user
+    container.translate = (502, {"code": "cli_failed", "account": "tenant"})
+    url = "/api/v1/super-admin/ai-jobs/tenants/1"
+    before = await _choices_snapshot(env)
+    response = await api.client.put(url, json={"provider": "codex"})
+    assert (response.status_code, response.json()) == (409, {"detail": {"code": "model_test_failed"}})
+    assert await _choices_snapshot(env) == before
+
+    container.translate = (200, container.translation("tenant"))
+    response = await api.client.put(url, json={"provider": "codex"})
+    assert response.status_code == 200, response.text
+    for job in _JOBS:
+        assert await _company(env, 1, job) == ("codex", "gpt-5.6-terra")
+    asked = _translate_calls(container)[-1]
+    assert (asked["model"], asked["tenant_id"]) == ("gpt-5.6-terra", 1)
+    # もう同じなら試さない
+    count = len(_translate_calls(container))
+    assert (await api.client.put(url, json={"provider": "codex"})).status_code == 200
+    assert len(_translate_calls(container)) == count
+
+
+async def test_k4_model_test_runs_without_transaction_and_login_is_rechecked(world):
+    api, env, container, _ = world
+    container.models = _models(_NEW)
+    seen: list[bool] = []
+
+    def on_translate():
+        seen.append(api.sessions[-1].in_transaction())
+        container.accounts = []  # 試している間にログインが解除された
+        container.shared_ready = False
+
+    container.on_translate = on_translate
+    before = await _choices_snapshot(env)
+    response = await _put(api, "translation", "codex", _NEW)
+    assert (response.status_code, response.json()) == (409, {"detail": {"code": "not_ready"}})
+    assert seen == [False]
+    assert await _choices_snapshot(env) == before
+
+
+async def test_k5_new_model_sets_all_three_jobs_and_adds_one_row_each(world):
+    api, env, container, _ = world
+    container.models = _models(_NEW)
+    response = await _put(api, "translation", "codex", _NEW)
+    assert response.status_code == 204, response.text
+    for job in _JOBS:
+        assert await _company(env, 1, job) == ("codex", _NEW)
+    assert await _add_count(env, _NEW) == [(job, 1) for job in _JOBS]
+    assert (await _audit(env))[-1][3] == {"use": "translation", "provider": "codex", "model": _NEW}
+    # 秘書も同じ AI を選べる。行は秘書の1行だけ増え、翻訳の行は重複しない
+    assert (await _put(api, "secretary", "codex", _NEW)).status_code == 204
+    assert await _company(env, 1, "secretary_intent") == ("codex", _NEW)
+    assert await _add_count(env, _NEW) == [("secretary_intent", 1)] + [(job, 1) for job in _JOBS]
+    # 切り替えの後、同じ物をもう一度選んでも何もしない（試しもしない）
+    calls, before = len(_translate_calls(container)), await _choices_snapshot(env)
+    assert (await _put(api, "translation", "codex", _NEW)).status_code == 204
+    assert len(_translate_calls(container)) == calls
+    assert await _choices_snapshot(env) == before
+
+
+async def test_k5_two_companies_choose_the_same_new_model_at_once(world):
+    api, env, _, _ = world
+    s1 = await env.session(1)
+    s4 = await env.session(4)
+    await ai_assignment.ensure_tenant_codex_choices(s1, 1, _JOBS, _NEW)
+    assert await change_tenant_translation(s1, 1, "codex", None, _NEW) is True
+
+    async def other():
+        await ai_assignment.ensure_tenant_codex_choices(s4, 4, _JOBS, _NEW)
+        await change_tenant_translation(s4, 4, "codex", None, _NEW)
+        await s4.commit()
+
+    task = asyncio.ensure_future(other())
+    await asyncio.sleep(0.5)
+    assert not task.done()  # 1社目の確定を待っている
+    await s1.commit()
+    await asyncio.wait_for(task, 10)
+    for tenant_id in (1, 4):
+        for job in _JOBS:
+            assert await _company(env, tenant_id, job) == ("codex", _NEW)
+    assert await _add_count(env, _NEW) == [(job, 1) for job in _JOBS]
+
+
+async def test_k6_added_model_does_not_leak_to_other_companies_or_operator(world):
+    api, env, container, _ = world
+    container.models = _models(_NEW)
+    assert (await _put(api, "translation", "codex", _NEW)).status_code == 204
+    assert (await _put(api, "secretary", "codex", _NEW)).status_code == 204
+
+    s4 = await env.session(4)
+    assert _NEW not in [c.model for c in await ai_assignment.list_job_choices(s4, "secretary_intent")]
+    targets = await ai_assignment.translation_targets(s4, "codex")
+    assert targets is not None and _NEW not in {model for _, model in targets.values()}
+    s = await _operator(env)
+    assert _NEW not in {c.model for job in await ai_assignment.list_ai_jobs(s) for c in job.choices}
+    row_id = (
+        await env.run(
+            "SELECT id FROM public.ai_job_choices WHERE job_key = 'secretary_intent' AND model = :m", {"m": _NEW}
+        )
+    )[0][0]
+    with pytest.raises(AiChoiceMismatch):
+        await ai_assignment.change_ai_assignment(s, "secretary_intent", row_id, 901)
+
+
+async def test_k8_models_answer_and_logs_have_no_mail_or_raw(world, caplog):
+    api, env, container, _ = world
+    container.models = _models("gpt-7-new", plan="pro")
+    with caplog.at_level(logging.DEBUG):
+        response = await api.client.get(_MODELS_URL)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert _SECRET_MARK not in response.text and _SECRET_MARK not in caplog.text
+    assert response.json()["plan"] == "pro"
+
+
+def _options(body: dict, use_key: str) -> list[tuple[str, bool]]:
+    use = next(u for u in body["uses"] if u["use_key"] == use_key)
+    return [(c["model"], c["verified"]) for c in use["choices"]]
+
+
+async def test_models_lists_shown_ones_and_verified_ones_in_the_list(world):
+    """hidden でない物の全部 ＋ 質を確かめた行のうち一覧にある物（hidden でも可）。"""
+    api, env, container, _ = world
+    container.models = _models(_NEW, hidden=("gpt-5.6-terra", "hidden-unverified"))
+    before = await _snapshot(env)
+    body = (await api.client.get(_MODELS_URL)).json()
+    assert body["available"] is True
+    for use_key in ("translation", "secretary"):
+        assert _options(body, use_key) == [(_NEW, False), ("gpt-5.6-terra", True)]
+    assert {c["reason"] for u in body["uses"] for c in u["choices"]} == {None}
+    assert await _snapshot(env) == before
+    # 選べるものは切り替えの口も同じ
+    assert (await _put(api, "translation", "codex", "hidden-unverified")).status_code == 422
+
+
+async def test_models_marks_current_codex_missing_from_the_list(world):
+    api, env, container, _ = world
+    container.models = _models(_NEW)
+    body = (await api.client.get(_MODELS_URL)).json()
+    # 秘書の今の担当は codex・gpt-5.6-terra（一覧に無い）。翻訳の今の担当は gemini なので足さない
+    by_use = {u["use_key"]: [(c["model"], c["reason"]) for c in u["choices"]] for u in body["uses"]}
+    assert by_use == {
+        "translation": [(_NEW, None)],
+        "secretary": [("gpt-5.6-terra", "model_unavailable"), (_NEW, None)],
+    }
+
+
+async def test_models_unavailable_shows_only_verified(world):
+    api, env, container, _ = world
+    body = (await api.client.get(_MODELS_URL)).json()
+    assert (body["available"], body["plan"]) == (False, None)
+    assert _options(body, "translation") == [("gpt-5.6-terra", True)]
+    assert sorted(m for m, _ in _options(body, "secretary")) == ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-6-luna"]
+    assert (await _put(api, "translation", "codex", _NEW)).status_code == 422
+
+
+async def test_models_is_for_admins_of_codex_companies_only(world):
+    api, env, _, _ = world
+    api.system_keys = {"sales"}
+    assert (await api.client.get(_MODELS_URL)).status_code == 403
+    api.system_keys = {"owner"}
+    await _feature(env, 1, "codex_subscription", False)
+    assert (await api.client.get(_MODELS_URL)).status_code == 403

@@ -138,6 +138,8 @@ def wired(monkeypatch):
     monkeypatch.setattr(mod, "_secretary_health", AsyncMock(return_value={"ready": True, "last_refresh": None}))
     change = AsyncMock(return_value=True)
     monkeypatch.setattr(mod, "change_ai_assignment", change)
+    # 切り替える前の試し（本物の DB の試験は test_ai_uses_pg.py）
+    monkeypatch.setattr(mod, "codex_switch_test_model", AsyncMock(return_value=None))
     history = AsyncMock(
         return_value=[
             AiJobHistoryRow(

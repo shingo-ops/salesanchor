@@ -49,6 +49,8 @@ let statusAnswers: unknown[];
 function mockApi() {
   const get = vi.spyOn(api, "get").mockImplementation((path: string) => {
     if (path === "/integrations/ai") return Promise.resolve(pageAnswer as never);
+    // 使える AI の一覧の口（このファイルの試験の対象外なので、取れないと答える）
+    if (path === "/integrations/ai/chatgpt/models") return Promise.resolve({ available: false, plan: null, uses: [] } as never);
     const next = statusAnswers.length > 1 ? statusAnswers.shift() : statusAnswers[0];
     return next instanceof Error ? Promise.reject(next) : Promise.resolve(next as never);
   });

@@ -46,6 +46,7 @@ _NEW_MIGRATIONS = (
     "20260627_120000_add_tenant_features_table.sql",
     "20261226_100000_add_openai_api_choices.sql",
     "20261228_100000_allow_secretary_tenant_assignment.sql",
+    "20261231_100000_add_ai_job_choice_added_by.sql",
 )
 _AFTER_BOOTSTRAP = (
     "20260921_110000_pipeline_tables_public.sql",
