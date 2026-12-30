@@ -154,6 +154,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
+      - name: CPU info
+        run: |
+          nproc
+          lscpu
+
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
