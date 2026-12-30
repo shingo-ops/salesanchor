@@ -6715,7 +6715,8 @@
       "yenPrefix": "￥",
       "dot": "・",
       "slash": "/",
-      "none": "(なし)"
+      "none": "(なし)",
+      "literal": "「{{text}}」"
     },
     "sampleStatus": "通常品",
     "patternQuantity": "[数量]",
