@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -49,10 +50,12 @@ from app.schemas.lead import (
 )
 from app.services import channel_masters, encryption, meta_graph
 from app.services import messaging_window as mw
+from app.services.attachment_file_serving import load_and_serve_lead_attachment
 from app.services.audit import record_audit_log
 from app.services.channel_masters import normalize_channel_type_value
 from app.services.country_codes import parse_country_code
 from app.services.customer_conversion import is_registration_completed, promote_lead_if_customer
+from app.services.inbox_attachment_url import build_signed_attachment_path
 from app.services.meta_graph import (
     MetaGraphAPIError,
     MetaGraphError,
@@ -97,6 +100,27 @@ _UPDATABLE_COLUMNS = {
     # Migration 095: ソーシャルリンク
     "instagram_link", "whatsapp_link",
 }
+
+
+# 自社ディスク保管の添付の、受信時に保存した「印」の形（attachment-storage 便4以来）。
+# attachment_url 列にはこの素の形がそのまま入っており、配信用の署名は読み出すたびに
+# ここから導出する（DB には保存しない。design.md §2-1「SSOT を崩さない」）。
+_SELF_HOSTED_ATTACHMENT_RE = re.compile(r"^/leads/(\d+)/attachments/(\d+)$")
+
+
+def _resolve_attachment_url(raw_url: str | None, *, tenant_id: int, lead_id: int) -> str | None:
+    """自社ディスク保管の添付なら署名付きの配信住所に変換し、それ以外（外部CDNや
+    None）はそのまま返す（attachment-delivery 便・design.md §2-5）。
+    """
+    if not raw_url:
+        return raw_url
+    m = _SELF_HOSTED_ATTACHMENT_RE.match(raw_url)
+    if not m:
+        return raw_url
+    attachment_id = int(m.group(2))
+    return build_signed_attachment_path(
+        tenant_id=tenant_id, lead_id=lead_id, attachment_id=attachment_id
+    )
 
 
 def compute_prospect_rank(
@@ -1102,7 +1126,11 @@ async def list_lead_messages(
             "seen_at": _meta_msg_format_dt(r["seen_at"]),
             "seen_by_staff_id": r["seen_by_staff_id"],
             "created_at": _meta_msg_format_dt(r["created_at"]),
-            "attachment_url": r["attachment_url"] if _has_attachment_cols else None,
+            "attachment_url": (
+                _resolve_attachment_url(r["attachment_url"], tenant_id=tenant_id, lead_id=lead_id)
+                if _has_attachment_cols
+                else None
+            ),
             "attachment_type": r["attachment_type"] if _has_attachment_cols else None,
             "reactions": [],  # 後続クエリで上書き
         }
@@ -1526,46 +1554,13 @@ async def serve_lead_attachment(
 
     RLS により他テナントの行は見えない。
     実体が存在しない場合は 404。
+
+    Authorization が要るため `<img src>` に直接は渡せない口（旧経路）。
+    一覧 API が返す画像の住所は、署名付きの無認証口（`app.routers.attachments_signed`）
+    を使う（attachment-delivery 便・design.md §2-5・§8 判断1）。本口は後方互換のため残す。
     """
-    from pathlib import Path as _Path
-
-    from starlette.responses import FileResponse
-
-    attachments_t = tenant_table_ref(db, tenant_id, "lead_attachments")
-    row_q = await db.execute(
-        text(
-            f"SELECT file_path, content_type, original_filename"
-            f" FROM {attachments_t}"
-            f" WHERE id = :id AND lead_id = :lead_id AND tenant_id = :tenant_id"
-        ),
-        {"id": attachment_id, "lead_id": lead_id, "tenant_id": tenant_id},
-    )
-    row = row_q.first()
-    if row is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="attachment_not_found",
-        )
-
-    import os as _os
-
-    root = _os.environ.get("ATTACHMENT_ROOT", "/data/attachments")
-    abs_path = _Path(root) / str(row[0])
-    if not abs_path.is_file():
-        logger.warning(
-            "[attachment-serve] 実体が不在 tenant=%s lead=%s id=%s path=%s",
-            tenant_id, lead_id, attachment_id, row[0],
-        )
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="attachment_file_missing",
-        )
-
-    return FileResponse(
-        path=str(abs_path),
-        media_type=row[1] or "application/octet-stream",
-        filename=row[2] or abs_path.name,
-        headers={"Cache-Control": "private, max-age=3600"},
+    return await load_and_serve_lead_attachment(
+        db, tenant_id=tenant_id, lead_id=lead_id, attachment_id=attachment_id
     )
 
 

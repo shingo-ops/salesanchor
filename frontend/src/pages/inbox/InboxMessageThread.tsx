@@ -29,6 +29,16 @@ import { toast } from "../../components/loading/Toast";
 import { InboxThreadHeaderMobile } from "./InboxThreadHeaderMobile";
 import { LoadingBlock } from "../../components/loading";
 
+// 自社配信の署名付き添付住所（attachment-delivery 便・design.md §2-5）。
+// backend/app/services/inbox_attachment_url.py の _SIGNED_PATH_PREFIX と対応。
+const SELF_HOSTED_SIGNED_URL_PREFIX = "/api/v1/attachments/signed/";
+
+/** 自社ディスク保管の添付（署名付き住所）かどうか。外部CDN画像と区別するために使う
+ * （独立審査の指摘 H1。design.md §8 判断3: 自社配信には onError を付けない）。 */
+function isSelfHostedSignedUrl(url: string): boolean {
+  return url.startsWith(SELF_HOSTED_SIGNED_URL_PREFIX);
+}
+
 interface Props {
   selectedLeadId: number | null;
   selectedConversation: Conversation | null;
@@ -206,10 +216,6 @@ export function InboxMessageThread({
   // 受信画像 URL 再取得（CDN 期限切れ対応）
   const [resolvedUrl, setResolvedUrl] = useState<Record<number, string>>({});
   const retriedRef = useRef<Set<number>>(new Set());
-  // 自社配信APIの画像は Authorization ヘッダーが要るため img src に直接渡せない。
-  // Blob で取得して objectURL に変換したものをここへ入れる（attachment-storage 便4b）。
-  const [blobUrl, setBlobUrl] = useState<Record<number, string>>({});
-  const blobFetchedRef = useRef<Set<number>>(new Set());
   // ライトボックス（原寸表示）
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const openLightbox = useCallback((url: string) => setLightboxUrl(url), []);
@@ -295,49 +301,19 @@ export function InboxMessageThread({
     retriedRef.current = new Set();
   }, [selectedLeadId]);
 
-  // 自社配信APIの添付を Blob で取得して objectURL 化する。
-  // 取得済みのものは再取得しない。アンマウント時に objectURL を解放する。
-  useEffect(() => {
-    const messages = messagesData?.messages ?? [];
-    for (const m of messages) {
-      const url = m.attachment_url;
-      if (!url || !url.startsWith("/leads/")) continue;
-      if (blobFetchedRef.current.has(m.id)) continue;
-      blobFetchedRef.current.add(m.id);
-      api
-        .getBlob(url)
-        .then((blob) => {
-          setBlobUrl((prev) => ({ ...prev, [m.id]: URL.createObjectURL(blob) }));
-        })
-        .catch(() => {
-          // 取得できなければプレースホルダのまま
-        });
-    }
-  }, [messagesData]);
-
-  useEffect(() => {
-    return () => {
-      for (const u of Object.values(blobUrl)) {
-        URL.revokeObjectURL(u);
-      }
-    };
-  }, [blobUrl]);
-
   const handleAttachmentError = useCallback(
     async (msgDbId: number, msgMetaId: string | null) => {
       if (!msgMetaId || !selectedLeadId) return;
       if (retriedRef.current.has(msgDbId)) return;
       retriedRef.current.add(msgDbId);
       try {
-        const res = await fetch(
-          `/api/v1/leads/${selectedLeadId}/messages/${encodeURIComponent(msgMetaId)}/attachment-url`,
-          { credentials: "include" },
+        // api.ts 経由（Authorization 付き）にする。素の fetch は合言葉が付かず
+        // 未認証扱いになり、60回/分の枠（IP単位）を食っていた（design.md §2-5）。
+        const data = await api.get<{ url: string }>(
+          `/leads/${selectedLeadId}/messages/${encodeURIComponent(msgMetaId)}/attachment-url`,
         );
-        if (res.ok) {
-          const data: { url: string } = await res.json();
-          setResolvedUrl((prev) => ({ ...prev, [msgDbId]: data.url }));
-        }
-        // 404 = 期限切れ → 何もしない（期限切れ表示へフォールバック）
+        setResolvedUrl((prev) => ({ ...prev, [msgDbId]: data.url }));
+        // 404 等のエラーは何もしない（期限切れ表示へフォールバック）
       } catch {
         // ネットワークエラーも同様に無視（期限切れ表示）
       }
@@ -630,21 +606,18 @@ export function InboxMessageThread({
                   </div>
                 )}
                 {msg.attachment_type === "image" && (msg.attachment_url || resolvedUrl[msg.id]) ? (
-                  msg.attachment_url?.startsWith("/leads/") ? (
-                    blobUrl[msg.id] ? (
-                      <img
-                        src={blobUrl[msg.id]}
-                        alt={t("inbox.imagePreviewAlt")}
-                        className="msg-attachment-img"
-                        style={{ cursor: "zoom-in" }}
-                        onClick={() => openLightbox(blobUrl[msg.id])}
-                      />
-                    ) : (
-                      <span className="msg-attachment-placeholder">
-                        <INBOX_ACTION_ICONS.attach size={ICON.sm} aria-hidden="true" />
-                        {t("inbox.imagePreviewAlt")}
-                      </span>
-                    )
+                  msg.attachment_url && isSelfHostedSignedUrl(msg.attachment_url) ? (
+                    // 自社配信の署名付き住所は期限が長く（design.md §8 判断4）取り直しの仕掛けが
+                    // 無いため onError は付けない。付けると期限切れ時に CDN 取り直し口を叩き、
+                    // DB の attachment_url を Discord の一時 CDN URL で上書きしてしまう
+                    // （独立審査の指摘 H1。design.md §8 判断3）
+                    <img
+                      src={msg.attachment_url}
+                      alt={t("inbox.imagePreviewAlt")}
+                      className="msg-attachment-img"
+                      style={{ cursor: "zoom-in" }}
+                      onClick={() => openLightbox(msg.attachment_url!)}
+                    />
                   ) : retriedRef.current.has(msg.id) && !resolvedUrl[msg.id] ? (
                     <span className="msg-attachment-placeholder">
                       <INBOX_ACTION_ICONS.attach size={ICON.sm} aria-hidden="true" />

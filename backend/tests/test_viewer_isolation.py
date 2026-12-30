@@ -32,6 +32,12 @@ _PUBLIC_NO_AUTH_ROUTES: frozenset[tuple[str, str]] = frozenset(
         # 閲覧者のトークンを見ない。返すのは時刻と経過分だけで顧客データを含まない
         ("GET", "/api/health/line-import"),
         ("GET", "/api/public/staff-avatars/{token}.webp"),
+        # attachment-delivery 便: 受信箱の添付画像を <img src> から直接読ませる配信口。
+        # Authorization は見ない。安全は HMAC-SHA256 の署名＋期限＋tenant_id/lead_id の
+        # 突き合わせ（app/services/inbox_attachment_url.py）が担う。閲覧者のトークンは
+        # 無視される（クエリの署名が合わなければ常に 403）ので、ここに登録してよい。
+        # 必須パラメータ（tenant_id/lead_id/expires/sig）を付けずに叩くこの試験では 422。
+        ("GET", "/api/v1/attachments/signed/{attachment_id}"),
         ("GET", "/api/v1/discord/oauth/callback"),
         ("GET", "/api/v1/google-calendar/connect/callback"),
         ("GET", "/api/v1/integrations/google-drive/connect/callback"),
