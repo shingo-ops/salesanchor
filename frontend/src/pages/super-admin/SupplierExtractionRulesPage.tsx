@@ -247,22 +247,19 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
   // フォーマットビルダー: detail ロード時にトークン配列を復元
   // ---------------------------------------------------------------------------
 
-  useEffect(() => {
-    if (detail?.extraction_order_pattern) {
-      try {
-        const parsed: unknown = JSON.parse(detail.extraction_order_pattern);
-        if (Array.isArray(parsed)) {
-          setFormatTokens(parsed as string[]);
-        } else {
-          setFormatTokens([]);
-        }
-      } catch {
-        setFormatTokens([]);
-      }
-    } else {
-      setFormatTokens([]);
+  const storedTokens = useMemo<string[]>(() => {
+    if (!detail?.extraction_order_pattern) return [];
+    try {
+      const parsed: unknown = JSON.parse(detail.extraction_order_pattern);
+      return Array.isArray(parsed) ? (parsed as string[]) : [];
+    } catch {
+      return [];
     }
   }, [detail]);
+
+  useEffect(() => {
+    setFormatTokens(storedTokens);
+  }, [storedTokens]);
 
   // ---------------------------------------------------------------------------
   // フォーマットビルダー: プレビューとパターン文字列
@@ -413,7 +410,7 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
   // フォーマットビルダー: トークン選択肢
   // ---------------------------------------------------------------------------
 
-  const tokenOptions = [
+  const knownTokenOptions = [
     { value: "quantity", label: t("supplierExtractionRules.token.quantity") },
     { value: "unit", label: t("supplierExtractionRules.token.unit") },
     { value: "price", label: t("supplierExtractionRules.token.price") },
@@ -427,6 +424,13 @@ export default function SupplierExtractionRulesPage({ embedded = false }: Suppli
     { value: "slash", label: t("supplierExtractionRules.token.slash") },
     { value: "stock_label", label: t("supplierExtractionRules.token.stockLabel") },
     { value: "none", label: t("supplierExtractionRules.token.none") },
+  ];
+  // 保存されている並びには、上の一覧に無い文字もある。選択肢に無いと、先頭の「数量」が出てしまう
+  const knownTokens = new Set(knownTokenOptions.map((option) => option.value));
+  const literalTokens = [...new Set(storedTokens)].filter((tok) => !knownTokens.has(tok));
+  const tokenOptions = [
+    ...knownTokenOptions,
+    ...literalTokens.map((tok) => ({ value: tok, label: t("supplierExtractionRules.token.literal", { text: tok }) })),
   ];
 
   // ---------------------------------------------------------------------------
