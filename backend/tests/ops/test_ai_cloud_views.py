@@ -42,6 +42,7 @@ _SELF_AUTH_SQL = "20261013_160000_add_self_hosted_auth_tables.sql"
 _WEB_PUSH_SQL = "20261102_090000_add_user_push_subscriptions.sql"
 _AI_JOB_SQL = "20261103_120000_create_ai_job_assignments.sql"
 _AI_JOB_TENANT_SQL = "20261223_100000_create_ai_job_tenant_assignments.sql"
+_AI_JOB_ADDED_BY_SQL = "20261231_100000_add_ai_job_choice_added_by.sql"
 _PIPELINE_PUBLIC_SQL = "20260921_110000_pipeline_tables_public.sql"
 _LLM_USAGE_SQL = "20260930_150000_create_llm_usage_events.sql"
 _AI_CREDENTIALS_SQL = "20261225_100000_create_tenant_ai_credentials.sql"
@@ -744,6 +745,8 @@ def test_t10_ai_job_assignment_columns_are_classified_on_bootstrapped_db(cluster
         c.execute(_read(_AI_JOB_SQL))  # 冪等
         c.execute(_read(_AI_JOB_TENANT_SQL))
         c.execute(_read(_AI_JOB_TENANT_SQL))  # 冪等
+        # added_by_tenant_id（会社の番号・int4）は型で「そのまま」になり、column_class の行は要らない（下の漏れの確かめで見る）
+        c.execute(_read(_AI_JOB_ADDED_BY_SQL))
         c.execute(_read(_AI_CREDENTIALS_SQL))
         c.execute(_read(_AI_CREDENTIALS_SQL))  # 冪等
         c.execute(_read(_LLM_BILLED_TO_SQL))

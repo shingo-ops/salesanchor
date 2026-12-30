@@ -96,9 +96,11 @@ _LIST_ASSIGNMENTS_SQL = """
     ORDER BY a.job_key
 """
 
+# added_by_tenant_id が NULL の行（migration で足した）だけが全社のもの。会社の画面から足した行は混ぜない
 _LIST_CHOICES_SQL = """
     SELECT id, job_key, provider, model
     FROM public.ai_job_choices
+    WHERE added_by_tenant_id IS NULL
     ORDER BY job_key, id
 """
 
@@ -112,7 +114,7 @@ _LOCK_ASSIGNMENT_SQL = """
 _CHOICE_OF_JOB_SQL = """
     SELECT provider
     FROM public.ai_job_choices
-    WHERE id = :choice_id AND job_key = :job_key
+    WHERE id = :choice_id AND job_key = :job_key AND added_by_tenant_id IS NULL
 """
 
 _UPDATE_ASSIGNMENT_SQL = """
@@ -221,7 +223,23 @@ _LIST_TENANT_SECRETARIES_SQL = """
 """
 
 _JOB_CHOICES_SQL = """
-    SELECT provider, model FROM public.ai_job_choices WHERE job_key = :job_key ORDER BY id
+    SELECT provider, model FROM public.ai_job_choices
+     WHERE job_key = :job_key AND added_by_tenant_id IS NULL ORDER BY id
+"""
+
+_CURATED_CODEX_SQL = """
+    SELECT model FROM public.ai_job_choices
+     WHERE job_key = ANY(:job_keys) AND provider = 'codex' AND added_by_tenant_id IS NULL
+     GROUP BY model
+    HAVING count(*) = :job_count
+     ORDER BY min(id)
+"""
+
+# 会社の画面から足す（codex だけ。同じ AI を2社が同時に足しても1行）
+_INSERT_TENANT_CODEX_CHOICE_SQL = """
+    INSERT INTO public.ai_job_choices (job_key, provider, model, added_by_tenant_id)
+    VALUES (:job_key, 'codex', :model, :tenant_id)
+    ON CONFLICT (job_key, provider, model) DO NOTHING
 """
 
 _CHOICE_ID_SQL = """
@@ -241,7 +259,7 @@ _GLOBAL_GEMINI_CHOICE_SQL = """
 _PROVIDER_CHOICE_SQL = """
     SELECT id, model
     FROM public.ai_job_choices
-    WHERE job_key = :job_key AND provider = :provider
+    WHERE job_key = :job_key AND provider = :provider AND added_by_tenant_id IS NULL
     ORDER BY id DESC
     LIMIT 1
 """
@@ -458,6 +476,72 @@ async def list_job_choices(db: AsyncSession, job_key: str) -> list[AiAssignment]
     return [AiAssignment(provider=row[0], model=row[1]) for row in rows]
 
 
+class CodexModel(NamedTuple):
+    """容器の一覧の1件（ログインで使える AI）。"""
+
+    model: str
+    name: str
+    hidden: bool
+
+
+class CodexOption(NamedTuple):
+    model: str
+    name: str
+    verified: bool  # わが社が訳の質を確かめて migration で入れた
+
+
+def codex_options(
+    listed: list[CodexModel] | None, curated: list[str], curated_when_unlisted: list[str]
+) -> list[CodexOption]:
+    """選べる codex の AI を決める唯一の所（表示の口と切り替えの口の両方が使う）。
+
+    一覧が取れた: hidden でない物の全部 ＋ 質を確かめた行のうち一覧にある物（hidden でも可）。
+    取れない（None）: 質を確かめた行だけ。
+    """
+    if listed is None:
+        return [CodexOption(model=m, name=m, verified=True) for m in curated_when_unlisted]
+    verified = set(curated)
+    return [
+        CodexOption(model=m.model, name=m.name, verified=m.model in verified)
+        for m in listed
+        if not m.hidden or m.model in verified
+    ]
+
+
+async def curated_codex_models(db: AsyncSession, job_keys: tuple[str, ...]) -> list[str]:
+    """job_keys の全部に質を確かめた codex の行がある AI（追加した順）。"""
+    params = {"job_keys": list(job_keys), "job_count": len(job_keys)}
+    return [row[0] for row in (await db.execute(text(_CURATED_CODEX_SQL), params)).all()]
+
+
+async def ensure_tenant_codex_choices(
+    db: AsyncSession, tenant_id: int, job_keys: tuple[str, ...] | list[str], model: str
+) -> None:
+    """選んだ codex の AI が選択肢に無い仕事に、会社の行として足す（切り替えと同じ取引。確定は呼び手）。"""
+    for job_key in job_keys:
+        await db.execute(
+            text(_INSERT_TENANT_CODEX_CHOICE_SQL), {"job_key": job_key, "model": model, "tenant_id": int(tenant_id)}
+        )
+
+
+async def codex_switch_test_model(db: AsyncSession, tenant_id: int) -> str | None:
+    """運営の画面が会社の翻訳を codex にする前に試すモデル。試さなくてよい時は None。
+
+    None: 月額の印が無い（切り替えが断る）・選択肢が無い・もう3つとも同じ。
+    """
+    if tenant_id not in await codex_allowed_tenants(db):
+        return None
+    targets = await translation_targets(db, "codex")
+    if targets is None:
+        return None
+    current = {}
+    for job_key in TENANT_TRANSLATION_JOB_KEYS:
+        current[job_key] = await get_company_assignment(db, job_key, tenant_id)
+    if all(c is not None and (c.provider, c.model) == ("codex", targets[k][1]) for k, c in current.items()):
+        return None
+    return targets["translation_inbound"][1]
+
+
 async def get_company_assignment(db: AsyncSession, job_key: str, tenant_id: int) -> AiAssignment | None:
     """会社の行だけを読む。無ければ None（全社の設定で動いている）。"""
     params = {"tenant_id": tenant_id, "job_key": job_key}
@@ -515,12 +599,15 @@ async def change_tenant_secretary(
     return True
 
 
-async def change_tenant_translation(db: AsyncSession, tenant_id: int, provider: str, user_id: int | None) -> bool:
+async def change_tenant_translation(
+    db: AsyncSession, tenant_id: int, provider: str, user_id: int | None, model: str | None = None
+) -> bool:
     """1社の翻訳の3つをまとめて provider へ変え、変えた仕事の数だけ履歴を書く（同じ取引。確定は呼び手）。
 
     どれか1つでも失敗したら例外を出す（呼び手は確定しないので全部戻る）。1つでも変えた時 True。
     呼び手は運営の文脈か、その会社の文脈を張っておく（印と鍵の表は FORCE RLS）。
     会社の行が無い会社は3行を作る。ただし選んだ物が今の全社の担当と3つとも同じなら何も書かない。
+    model は codex の時だけ使う（無ければ質を確かめた既定。gemini と openai は指定できない決め方のまま）。
     """
     from app.services import ai_credentials  # noqa: PLC0415  (ai_credentials がこのモジュールを読むため)
 
@@ -540,10 +627,19 @@ async def change_tenant_translation(db: AsyncSession, tenant_id: int, provider: 
     current = {row[0]: row[1] for row in rows}
     fallback = await _global_translation(db)
 
-    found = await translation_targets(db, provider)
-    if found is None:
-        raise AiChoiceMismatch(provider)
-    targets = {job_key: choice[0] for job_key, choice in found.items()}
+    if provider == "codex" and model is not None:
+        targets = {}
+        for job_key in TENANT_TRANSLATION_JOB_KEYS:
+            params = {"job_key": job_key, "provider": provider, "model": model}
+            chosen = (await db.execute(text(_CHOICE_ID_SQL), params)).first()
+            if chosen is None:
+                raise AiChoiceMismatch(model)
+            targets[job_key] = chosen[0]
+    else:
+        found = await translation_targets(db, provider)
+        if found is None:
+            raise AiChoiceMismatch(provider)
+        targets = {job_key: choice[0] for job_key, choice in found.items()}
 
     if not current and all(targets[k] == fallback.get(k, (None,))[0] for k in TENANT_TRANSLATION_JOB_KEYS):
         return False
@@ -567,6 +663,12 @@ async def change_tenant_translation(db: AsyncSession, tenant_id: int, provider: 
 
 
 __all__ = [
+    "CodexModel",
+    "CodexOption",
+    "codex_options",
+    "codex_switch_test_model",
+    "curated_codex_models",
+    "ensure_tenant_codex_choices",
     "SECRETARY_JOB_KEY",
     "SWITCHABLE_JOB_KEYS",
     "change_tenant_secretary",
