@@ -6,7 +6,7 @@
  * 鍵の値はサーバーから返らない（末尾4字だけ）。権限の無い人には読むだけで出す。
  * ChatGPT は、アドレスと短いコードを出して本人がログインし、画面は状態を3秒おきに確かめる（閉じたら止める）。
  * ChatGPT の欄は、ログインで使える AI と契約の種類も出す（chatgpt-model-select の design.md §5）。
- * 一覧は取るのが重いので画面の本体と別に取り、5分覚える。ログインの登録・解除の後は取り直す。
+ * 一覧は取るのが重いので画面の本体と別に取り、5分覚える（取れなかった答えは覚えない）。ログインの登録・解除の後は取り直す。
  * 一番上は AI の使い所の表（AiUsesSection）。
  */
 
@@ -548,7 +548,8 @@ export default function AiAccountsPage() {
   const modelsQuery = useApiQuery<components["schemas"]["AiChatgptModelsOut"]>(MODELS_PATH, {
     enabled: listable,
     timeoutMs: MODELS_TIMEOUT_MS,
-    staleTime: MODELS_STALE_MS,
+    // 取れなかった答えは覚えない（開き直すと取り直す）
+    staleTime: (answer) => (answer?.available ? MODELS_STALE_MS : 0),
     cacheName: MODELS_CACHE,
   });
   const listed = modelsQuery.data;
@@ -556,7 +557,7 @@ export default function AiAccountsPage() {
     ? { status: "off" }
     : listed?.available
       ? { status: "ready", data: listed }
-      : listed || modelsQuery.isError
+      : !modelsQuery.isFetching && (listed || modelsQuery.isError)
         ? { status: "unavailable" }
         : { status: "loading" };
 

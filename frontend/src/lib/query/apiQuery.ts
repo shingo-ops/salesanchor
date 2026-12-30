@@ -49,7 +49,7 @@ export function apiQueryKey(uid: string, path: string): readonly unknown[] {
  * 写しを出してから裏で取り直す取り方。ログインしていない間は取りに行かない。
  * keepPrevious: 条件（ページ・検索）を変えた時、前の条件の中身を出したまま取る。
  * queryClient を直接渡すので、QueryClientProvider の外（画面の試験）でも同じ 1 個を使う。
- * timeoutMs: api.get の待ち時間。staleTime: 覚える時間。
+ * timeoutMs: api.get の待ち時間。staleTime: 覚える時間（取れた中身で変える時は関数。0 は覚えない）。
  * cacheName: 写しの名前を path と別にする（path の頭の言葉での取り直しに巻き込まない）。
  */
 export function useApiQuery<T>(
@@ -58,7 +58,7 @@ export function useApiQuery<T>(
     enabled?: boolean;
     keepPrevious?: boolean;
     timeoutMs?: number;
-    staleTime?: number;
+    staleTime?: number | ((data: T | undefined) => number);
     cacheName?: string;
   },
 ): UseQueryResult<T> {
@@ -72,12 +72,20 @@ export function useApiQuery<T>(
     [uid],
   );
   const timeoutMs = options?.timeoutMs;
+  const staleTime = options?.staleTime;
   return useQuery(
     {
       queryKey: apiQueryKey(uid ?? "", options?.cacheName ?? path),
       queryFn: () => (timeoutMs === undefined ? api.get<T>(path) : api.get<T>(path, timeoutMs)),
       // 渡さない時は欄ごと置かない（既定の 0 のまま）
-      ...(options?.staleTime === undefined ? {} : { staleTime: options.staleTime }),
+      ...(staleTime === undefined
+        ? {}
+        : {
+            staleTime:
+              typeof staleTime === "function"
+                ? (query: { state: { data: unknown } }) => staleTime(query.state.data as T | undefined)
+                : staleTime,
+          }),
       enabled: uid !== null && (options?.enabled ?? true),
       placeholderData: options?.keepPrevious ? keepSameUser : undefined,
     },

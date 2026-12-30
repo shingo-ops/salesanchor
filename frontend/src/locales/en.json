@@ -5932,6 +5932,7 @@
           "codex_not_allowed": "not eligible for the monthly plan"
         },
         "switchRefused": "Could not switch: {{reason}}",
+        "switchTestFailed": "The selected AI could not be tested, so nothing was changed. Check this company's ChatGPT login, then try again",
         "tenantModalTitle": "Change the translation AI for {{company}}",
         "tenantConfirmText": "Change all three translation roles for {{company}} (inbound, inbound retry, outbound) from {{from}} to {{to}}. It takes effect from the next translation.",
         "allCompanies": "All companies",

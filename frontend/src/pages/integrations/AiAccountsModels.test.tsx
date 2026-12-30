@@ -272,6 +272,21 @@ describe("一覧を覚える時間", () => {
     expect(modelCalls(get)).toHaveLength(2);
   });
 
+  it("取れなかった答えは覚えない。開き直すと取り直し、取り直す間は読み込みの印を出す", async () => {
+    modelsAnswer = () => Promise.resolve(models({ available: false, plan: null, uses: [] }));
+    const get = mockApi();
+    (await show()).unmount();
+    expect(modelCalls(get)).toHaveLength(1);
+    let finish: () => void = () => {};
+    modelsAnswer = () => new Promise((resolve) => (finish = () => resolve(models())));
+    await show();
+    expect(modelCalls(get)).toHaveLength(2);
+    expect(within(card()).getByRole("status", { name: "aiAccounts.chatgptModelsLoading" })).toBeTruthy();
+    await act(async () => finish());
+    await tick(1);
+    expect(within(card()).getByText("Model A")).toBeTruthy();
+  });
+
   it("ログインの解除の後は取り直し、前の一覧を出し続けない", async () => {
     const get = mockApi();
     vi.spyOn(api, "delete").mockResolvedValue(undefined);

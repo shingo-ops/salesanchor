@@ -5932,6 +5932,7 @@
           "codex_not_allowed": "月額の対象外"
         },
         "switchRefused": "切り替えられませんでした: {{reason}}",
+        "switchTestFailed": "選んだ AI を試せなかったため、変えていません。この会社の ChatGPT のログインを確かめて、もう一度試してください",
         "tenantModalTitle": "{{company}} の翻訳の担当を変える",
         "tenantConfirmText": "{{company}} の翻訳3つ（受信・受信のやり直し・送信）を {{from}} から {{to}} に変えます。次の翻訳から効きます。",
         "allCompanies": "全社",
