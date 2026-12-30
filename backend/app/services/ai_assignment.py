@@ -576,8 +576,8 @@ async def change_tenant_secretary(
         raise AiSwitchNotAllowed("secretary_not_enabled")
     if provider == "codex" and not await tenant_has_feature(db, tenant_id, _CODEX_FEATURE_KEY):
         raise AiSwitchNotAllowed("codex_not_allowed")
-    params = {"job_key": SECRETARY_JOB_KEY, "provider": provider, "model": model}
-    found = (await db.execute(text(_CHOICE_ID_SQL), params)).first()
+    wanted = {"job_key": SECRETARY_JOB_KEY, "provider": provider, "model": model}
+    found = (await db.execute(text(_CHOICE_ID_SQL), wanted)).first()
     if found is None:
         raise AiChoiceMismatch(model)
     choice_id = found[0]
@@ -630,8 +630,8 @@ async def change_tenant_translation(
     if provider == "codex" and model is not None:
         targets = {}
         for job_key in TENANT_TRANSLATION_JOB_KEYS:
-            params = {"job_key": job_key, "provider": provider, "model": model}
-            chosen = (await db.execute(text(_CHOICE_ID_SQL), params)).first()
+            wanted = {"job_key": job_key, "provider": provider, "model": model}
+            chosen = (await db.execute(text(_CHOICE_ID_SQL), wanted)).first()
             if chosen is None:
                 raise AiChoiceMismatch(model)
             targets[job_key] = chosen[0]

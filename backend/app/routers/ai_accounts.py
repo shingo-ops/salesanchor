@@ -423,7 +423,7 @@ async def _check_and_test_codex(
         raise _error(422, "choice_mismatch")
     if reason is not None:
         raise _error(409, reason)
-    state = page.chatgpt.state
+    state = page.chatgpt.state if page.chatgpt else None
     await _test_codex_model(db, tenant_id, model)
     # 試している間にログインが入れ替わっていたら書かない（印は切り替えの関数が錠の中で確かめる）
     after = await _chatgpt_state(db, tenant_id, user_id)
@@ -464,7 +464,7 @@ async def put_ai_use(
     if wanted == (use.provider, use.model):
         return done
     if body.provider == "codex":
-        await _check_and_test_codex(db, tenant_id, user_id, use_key, body.model, page)
+        await _check_and_test_codex(db, tenant_id, int(user_id), use_key, body.model, page)
     else:
         choice = next((c for c in use.choices if (c.provider, c.model) == wanted), None)
         if choice is None:
@@ -868,7 +868,7 @@ async def get_chatgpt_models(
     """ログインで使える AI と契約の種類。画面の本体（GET /integrations/ai）は待たせない。"""
     response.headers.update(_NO_STORE)
     listed = await _listed_models(db, tenant_id)
-    use_keys = ["translation"]
+    use_keys: list[Literal["translation", "secretary"]] = ["translation"]
     if await tenant_has_feature(db, tenant_id, _SECRETARY_FEATURE):
         use_keys.append("secretary")
     uses: list[AiCodexUseOut] = []

@@ -491,6 +491,39 @@
         "title": "AiChatgptLogoutOut",
         "type": "object"
       },
+      "AiChatgptModelsOut": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan"
+          },
+          "uses": {
+            "items": {
+              "$ref": "#/components/schemas/AiCodexUseOut"
+            },
+            "title": "Uses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "available",
+          "plan",
+          "uses"
+        ],
+        "title": "AiChatgptModelsOut",
+        "type": "object"
+      },
       "AiChatgptStatusOut": {
         "properties": {
           "login_pending": {
@@ -542,6 +575,67 @@
           "model"
         ],
         "title": "AiChoiceOut",
+        "type": "object"
+      },
+      "AiCodexModelOut": {
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "const": "model_unavailable",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "model",
+          "name",
+          "verified",
+          "reason"
+        ],
+        "title": "AiCodexModelOut",
+        "type": "object"
+      },
+      "AiCodexUseOut": {
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/AiCodexModelOut"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "use_key": {
+            "enum": [
+              "translation",
+              "secretary"
+            ],
+            "title": "Use Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "use_key",
+          "choices"
+        ],
+        "title": "AiCodexUseOut",
         "type": "object"
       },
       "AiJobChangeIn": {
@@ -56781,6 +56875,33 @@
         ]
       }
     },
+    "/api/v1/integrations/ai/chatgpt/models": {
+      "get": {
+        "description": "ログインで使える AI と契約の種類。画面の本体（GET /integrations/ai）は待たせない。",
+        "operationId": "get_chatgpt_models_api_v1_integrations_ai_chatgpt_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiChatgptModelsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Chatgpt Models",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
     "/api/v1/integrations/ai/keys/{provider}": {
       "delete": {
         "operationId": "delete_ai_key_api_v1_integrations_ai_keys__provider__delete",
@@ -71961,7 +72082,7 @@
     },
     "/api/v1/super-admin/ai-jobs/tenants/{tenant_id}": {
       "put": {
-        "description": "1社の翻訳の3つをまとめて切り替える。1つでも失敗したら確定せず、全部戻る。",
+        "description": "1社の翻訳の3つをまとめて切り替える。1つでも失敗したら確定せず、全部戻る。\n\ncodex にする時は、先に会社のログインで1回試す。失敗は 409 で何も変えない。",
         "operationId": "put_ai_tenant_translation_api_v1_super_admin_ai_jobs_tenants__tenant_id__put",
         "parameters": [
           {
