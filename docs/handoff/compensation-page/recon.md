@@ -46,7 +46,7 @@
 | 項目（正の文書） | 今 | 判定 | 扱い |
 |---|---|---|---|
 | 粗利は全費用を引く（PO 2027-01-01） | 仕入れ代金だけ（`backend/app/services/order_sales.py:9`） | 不足 | 足す |
-| 還付は自動（`docs/adr/ADR-104-*.md`） | 手入力（`backend/app/schemas/order_financial.py:41`） | 不足 | 自動にする |
+| 還付は自動（`docs/adr/ADR-104-sa-payment-confirmation-status-pnl.md`） | 手入力（`backend/app/schemas/order_financial.py:41`） | 不足 | 自動にする |
 | 報酬は発送した月（PO） | 再計算を押した時刻の月（`backend/app/routers/order_commissions.py:506`） | 不足 | 変える |
 | 営業は2つ（PO） | 1つ（`backend/app/services/tenant.py:2132`） | 不足 | 足す |
 | 支払い状況（PO） | 記録が無い | 不足 | 足す |
