@@ -71,6 +71,7 @@ celery-worker の environment に `META_APP_ID`・`META_APP_SECRET`・`META_GRAP
   - 切った接続。
   - 理由が `token_invalid` の接続。
   - 失敗が今夜始まった接続（続いている失敗は毎晩は送らない）と、予期しない例外。
+- 会社の名前は `public.tenants` の `tenant_name` から読む（`backend/app/models.py` の `Tenant`）。
 - 中身は、会社の名前・ページの名前・起きたこと・次にすること。例: 「〇〇（ページ名）の接続が無効になっています。あと2晩続くと切れます。『連携チャネル』の画面でつなぎ直してください」。画面の呼び名は `frontend/src/locales/ja.json` の実物に合わせる。
 - 送れなくても、夜の仕事は失敗にしない。
 
@@ -112,6 +113,7 @@ celery-worker の environment に `META_APP_ID`・`META_APP_SECRET`・`META_GRAP
 | K10 本番: 同じ日の 04:30 の点検で、番号が空のための「ずれあり」が出ない | 本番の読み取り |
 | K11 本番: 2027-01-03 03:00 JST を過ぎても会社4の接続が有効 | 本番の読み取り |
 | K12 本番: 反映後の worker の記録で、Meta の URL の鍵が `***` | 値を伏せて読む |
+| K13 知らせに本物の会社の名前が出る。無い列を読んで番号だけになることがない | 本物の PostgreSQL の試験 `backend/tests/test_refresh_meta_tokens_pg.py` |
 
 ## 維持の仕組み
 

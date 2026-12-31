@@ -46,6 +46,15 @@ mode: handoff
 4. 流す物: 上の試験4ファイルと、`backend/tests/` の名前に `meta` が付く今ある試験の全部。使い捨ての PostgreSQL 16 で、1ファイルずつ。
 5. commit して、この枝だけに送る。PR は作らない。`.claude-pipeline/active-work.d` の登録ファイルは commit しない。
 
+## 3-2. 審査の後の直し（会社の名前の列）
+
+`backend/app/tasks/refresh_meta_tokens.py` の `_company_name` は `public.tenants` の `company_name` を読む。本番の表と `backend/app/models.py` の `Tenant` にこの列は無い。正しい列は `tenant_name`。試験用の表（`backend/tests/rls_bootstrap.py`）にだけ両方の列があり、試験では見つからなかった。
+
+1. 試験を先に足す。`backend/tests/test_refresh_meta_tokens_pg.py` に K13 を1件。会社1の行の `tenant_name` を「試験の会社」、`company_name` を「使わない列」にし、`_night` を1回流す。`summary["notices"]` が1件で、文が「試験の会社（test page）: 」で始まることを見る。直す前のコードで落ちることを見る。
+2. `_company_name` の SQL の列を `tenant_name` に替える。ほかの行は変えない。
+3. この直しで触るのは上の2ファイルだけ。`backend/tests/rls_bootstrap.py` は変えない。
+4. 流す物: `backend/tests/test_refresh_meta_tokens_pg.py` と `backend/tests/test_refresh_meta_tokens.py`。使い捨ての PostgreSQL 16 で。
+
 ## 4. 守ること
 
 - 続行してよい: 行番号のずれ、名前の付け方など、設計の意味が変わらないこと。違えた所は報告に書く。
@@ -58,7 +67,7 @@ mode: handoff
 
 | 基準 | 検証方法 | 担当 |
 |---|---|---|
-| K1〜K8 | 設計の表のとおり。試験の名前と結果の行を報告に書く | Sonnet |
+| K1〜K8・K13 | 設計の表のとおり。試験の名前と結果の行を報告に書く | Sonnet |
 | 差分が §1 の範囲だけ | `git diff --stat` を読む | Opus |
 
 ## 6. 報告
