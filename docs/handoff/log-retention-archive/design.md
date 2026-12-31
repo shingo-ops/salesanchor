@@ -527,7 +527,7 @@ C9:
   2. logcli で書き出す。指定は `query '{job=~".+"}' --from=<その日 0 時> --to=<翌日 0 時> --limit=0 --batch=5000 --forward --timezone=UTC --include-common-labels -o jsonl` とする（審査 M1。既定の 30 行打ち切り・同じ時刻 1,000 行超えの失敗・ラベル落ちを防ぐ）。1 時間ずつ順番に流し、同時に流すのは 1 本だけ。logcli の終わりの番号（rc）が 0 でなければ失敗で止める。
   3. 行数を数える。1. と一致しなければ失敗で止める。
   4. §2-1 の 19 本で伏せ直す。当てるのは各行の `line` の値だけ（JSON を読んでから当て、書き戻す。JSON のままの文字に当てると、`\"` などの書き方の違いで Promtail と結果がずれる。第 8.6 版）。`labels` と `timestamp` は変えない。式は `monitoring/promtail/promtail.yml` を Python で読み、monitoring/log-archive/rx.py（新規）で `re.ASCII` と `\s` の置き換えを当ててから使う（§2-1 の決まり。K18 で Promtail と同じ結果を確かめた式）。
-  5. 伏せた後の行を §2-2 の数える式で数える。**当たりがあっても止めない**（審査 2 回目 重大4）。件数を一覧に残し、許可一覧に無い当たりがあれば知らせる（§2-2）。
+  5. 伏せた後の行を §2-2 の数える式で数える。**当たりがあっても止めない**（審査 2 回目 重大4）。件数を一覧に残し、許可一覧に無い当たりがあれば知らせる（§2-2）。便2a の間は Opus が手で流すので、知らせは「Opus が作業の記録の `not_allowlisted` を読み、0 でなければ PO に伝える」で代える。pushgateway と Discord への知らせは毎日の作業と一緒に便2b で作る（第 8.6 版）。
   6. 圧縮し、age で公開鍵 2 本（主・控え）あてに暗号化する。
   7. 置き場 `/home/ubuntu/salesanchor-log-archive/YYYY/MM/YYYY-MM-DD.jsonl.gz.age` に置く（第 8.6 版で確定。便0 で `/var/lib` は書けず、`sudo` はパスワードが要った。作業係の家なら無制限の鍵も PO の同意票も要らない。置き場は権限 700。中は暗号化済みなので、同じ作業係の別の作業から見えても開けない）。書くときは同じ置き場の中の一時の名前に書いてから名前を変える（途中で止まっても壊れたファイルが正しい名前で残らない）。一覧に同じ日がすでにあれば、その日は書かずに飛ばす（上書きしない）。平文の一時ファイルは消す。
   8. 一覧（`manifest.tsv`）に 1 行足す。中身は、日付・期待の行数・書き出した行数・数える式の当たりの件数（式ごと）・許可一覧に無い当たりの件数・暗号化したファイルのハッシュ・書いた時刻・書き出し直しの回数。
@@ -706,7 +706,7 @@ limits_config:
 | 便P（済み 2026-12-31） | PO が `!` で age の鍵を 2 本作る（手順書 `docs/handoff/log-retention-archive/runbook-binp-keys.md`）。公開鍵 2 本は PO の Mac の公開鍵だけのファイルに書き出し、AI はそのファイルだけを読んで monitoring/log-archive/recipients.txt（新規）に置く（第 8.4 版。約 2,000 文字の公開鍵を手で写さないため） | PO・Opus |
 | 便2a | 書き出しの道具（monitoring/log-archive/export_day.sh（新規）・行の伏せ直しと数え monitoring/log-archive/redact_jsonl.py（新規））と、手で流す作業 .github/workflows/log-archive-export.yml（新規。日付の範囲を指定）を作る。数える道具 `monitoring/log-archive/count_suspects.py` は数える部分を関数に分けて使い回す（数え方は変えない）。§3-1 の決まりと K16 の試験 monitoring/scripts/tests/test_log_archive_workflow.py（新規）、書き出しの試験 monitoring/log-archive/test_export_day.py（新規）も作り、`.github/workflows/monitoring-check.yml` に試験の行と変更の検出の式を足す。カード `docs/handoff/log-retention-archive/card-bin2a.md`。まず 1 日だけ流して K5・K7 を測り、出力の形（ラベル）を確かめる。合格したら古い分を 1 日ずつ全部流す | クラウドの Sonnet → Opus が流す |
 | 便2a 測定 | K5・K6・K7・K8（PO の `!`）・K16・K17 | Opus・PO |
-| 便2b | 毎日の書き出し（80 日前より古い欠けを全部）、3 年より古い別保管の消し（§3-2。試験 K22）、欠けの見張り、止まりの警報（pushgateway に最後に成功した時刻 → `monitoring/prometheus/alert_rules.yml` に 36 時間の警報と試験） | クラウドの Sonnet |
+| 便2b | 毎日の書き出し（80 日前より古い欠けを全部。便2a の試験 monitoring/scripts/tests/test_log_archive_workflow.py は `schedule` が無いことを確かめているので、ここで直す）、3 年より古い別保管の消し（§3-2。試験 K22）、欠けの見張り、止まりの警報（pushgateway に最後に成功した時刻 → `monitoring/prometheus/alert_rules.yml` に 36 時間の警報と試験） | クラウドの Sonnet |
 | 便2b 測定 | K13。K12 は 14 日続けて見る。便3は K12 を待たず、§4 の 3 つの条件で始めてよい | Opus |
 | 便3の前 | 2026-09-29〜12-21 を、§4-1 の消す式と C1〜C9 で 1 日ずつ数える（recon §9）。数は §4-1 の同意票に書く | Opus |
 | 便3 | Loki の設定（§4）を合流し、同じ日に prod2 に置いて Loki を入れ直す。片付け（§4-1）。**PO の同意票（無制限の鍵・本番の入れ直し・消したら戻せない）** | Opus（同意票の後） |
@@ -942,6 +942,6 @@ limits_config:
   - 扱い: §2-2「当たりが出たときの扱い」の「鍵でなければ許可一覧に足す」に従い、表の 7〜9 行目に足した（PO 2026-12-30「確立したなら進める」）。足す前に、Loki で `tenant_[0-9]{3}__[a-z0-9_]{28,}` に当たる行を直近 7 日（2026-12-23〜12-30）分数え、この 1 回の 4 件だけだった。足した許可一覧で同じ 1 時間（13,514 行）を数え直すと `not_allowlisted` は 0 件。
   - 判定: 足す前の 24 時間の `not_allowlisted` は 4 件で、全部が上の表の名前だった。ほかの 24 回は足す前の許可一覧で 0 件（許可一覧を足しても当たりは増えない）。足した許可一覧では 24 時間で 0 件。→ **合格**。伏せ漏れ（本物の鍵の平文）は 0 件。生の出力は作業者の手元の k4_progress.tsv と h1〜h25.tsv（件数と形だけ）。
 
-- K17（第 8.6 版。2026-12-31 Opus が読んだ）: **○（変更なし）**。prod2 の空き容量の警報 `HighDiskUsage`・`CriticalDiskUsage` は `mountpoint="/"` を見ている（`monitoring/prometheus/alert_rules.yml:33`・`monitoring/prometheus/alert_rules.yml:45`）。prod2 の node-exporter は家の機械の `/` を `--path.rootfs=/rootfs` で読み、`/` として出す（`docker-compose.monitoring.yml:88`・`docker-compose.monitoring.yml:92`。prod2 は `monitoring/prometheus/prometheus.yml:27` の `instance: "mgmt-vps"`）。便0 の `df` で `/home/ubuntu` は `/` の区画にあった（区画は 1 つだけ）。だから置き場の増え方は今の警報で見える。便2a で警報は足さない。
+- K17（第 8.6 版。2026-12-31 Opus が読んだ）: **○（変更なし）**。prod2 の空き容量の警報 `HighDiskUsage`・`CriticalDiskUsage` は `mountpoint="/"` を見ている（`monitoring/prometheus/alert_rules.yml:33`・`monitoring/prometheus/alert_rules.yml:45`）。prod2 の node-exporter は家の機械の `/` を `--path.rootfs=/rootfs` で読み、`/` として出す（`docker-compose.monitoring.yml:88`・`docker-compose.monitoring.yml:92`。prod2 は `monitoring/prometheus/prometheus.yml:29` の `instance: "mgmt-vps"`）。便0 の `df` で `/home/ubuntu` は `/` の区画にあった（区画は 1 つだけ）。だから置き場の増え方は今の警報で見える。便2a で警報は足さない。
 
 - 第 8.6 版の自己審査（2026-12-31、Opus。同じ AI の自己審査で、別の人の審査ではない。マージ前の審査役が PR で見る）: **APPROVE**。確かめたこと: (1) 置き場を作業係の家にしても、無制限の鍵・sudo・PO の同意票は要らず、空き容量の警報の対象の区画のまま（K17） (2) 期待の数の問い合わせ（翌日 0 時の 1 ナノ秒前で `[1d]`）は 0 時ちょうどを含み、logcli の `--from` 含む・`--to` 含まないと同じ範囲になる (3) 道具は毎回取ってきてハッシュで確かめるので、作業係の家の書き換えに左右されない (4) 伏せ直しは JSON を読んでから `line` だけに当てるので Promtail と同じ文字に当たる (5) 作業は手で流すだけで、公開の記録には日付・数・ハッシュだけが出る（§3-1・K16）。未確認: PyYAML の有無（作業の最初の段で確かめ、無ければ止める）・1 日分の書き出しの Loki のメモリ（K5 で測る）。
