@@ -253,7 +253,7 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 - 戻し方: 試しの PR を閉じる。本番の元は何も変わらない。
 
 ## 37. 実装カード（クラウドの Sonnet へ・試し）
-- 場所: `bash scripts/new-worktree.sh release/ci-pytest-shard-trial` で作る。そのあと `git -C <wt> fetch origin` と `git -C <wt> switch -C release/ci-pytest-shard-trial origin/release/ci-pytest-shard-trial` で、Opus が先に push した台帳の札の commit に合わせる（`new-worktree.sh` は `origin/main` 起点のため・`scripts/new-worktree.sh:107`）。先頭が `origin/release/ci-pytest-shard-trial` と同じことを確かめる。
+- 場所: `bash scripts/new-worktree.sh release/ci-pytest-shard-trial` で作る。そのあと `git -C <wt> fetch origin` と `git -C <wt> switch -C release/ci-pytest-shard-trial origin/release/ci-pytest-shard-trial` で、Opus が先に push した台帳の札の commit に合わせる（`scripts/new-worktree.sh` は `origin/main` 起点のため・`scripts/new-worktree.sh:107`）。先頭が `origin/release/ci-pytest-shard-trial` と同じことを確かめる。
 - 触ってよいファイル: `.github/workflows/test.yml` だけ（§35 の（２）〜（６））。台帳の札は Opus が作り済みなので触らない。
 - 順番（比べる元の回を確実に走らせるため）:
   （１）Opus が台帳の札を push し、すぐ Draft の PR を作る。PR が開いてからクラウドに渡す。main 以外の枝は PR があるときだけ試験が走るため。
