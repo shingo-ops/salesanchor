@@ -8,6 +8,7 @@ spec.md v1.1 F2 (Sprint 2) / AC2.2 / AC2.6 / AC2.7:
 
 API:
   GET    /api/v1/super-admin/knowledge          一覧（検索 q, ページネーション）
+  GET    /api/v1/super-admin/knowledge/categories 種類の一覧（変換後が要るか）
   POST   /api/v1/super-admin/knowledge          1 件作成
   PATCH  /api/v1/super-admin/knowledge/{id}     部分更新
   DELETE /api/v1/super-admin/knowledge/{id}     削除（hard delete）
@@ -30,9 +31,14 @@ from app.database import get_db
 from app.models import User
 from app.schemas.central_masters import (
     _VALID_PATTERN_TYPES,
+    KnowledgeRuleCategoryResponse,
     KnowledgeRuleCreate,
     KnowledgeRuleResponse,
     KnowledgeRuleUpdate,
+)
+from app.services.knowledge_rule_categories import (
+    KNOWLEDGE_RULE_CATEGORIES,
+    resolve_normalized_to,
 )
 
 logger = logging.getLogger(__name__)
@@ -84,6 +90,19 @@ async def list_rules(
     return [KnowledgeRuleResponse(**dict(row)) for row in result.mappings().all()]
 
 
+@router.get(
+    "/super-admin/knowledge/categories",
+    response_model=list[KnowledgeRuleCategoryResponse],
+    dependencies=[Depends(require_super_admin)],
+)
+async def list_categories():
+    """ルールの種類の一覧。定義の順で返す。"""
+    return [
+        KnowledgeRuleCategoryResponse(value=value, normalized_to_required=required)
+        for value, required in KNOWLEDGE_RULE_CATEGORIES.items()
+    ]
+
+
 @router.post(
     "/super-admin/knowledge",
     response_model=KnowledgeRuleResponse,
@@ -96,6 +115,10 @@ async def create_rule(
     current_user: User = Depends(require_super_admin),
 ):
     try:
+        normalized_to = resolve_normalized_to(data.category, data.normalized_to)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    try:
         result = await db.execute(
             text(
                 f"INSERT INTO public.knowledge_rules "
@@ -103,7 +126,7 @@ async def create_rule(
                 f"VALUES (:category, :pattern_type, :pattern, :normalized_to, :priority, :language, :is_active, :uid) "
                 f"RETURNING {_COLS}"
             ),
-            {**data.model_dump(), "uid": current_user.id},
+            {**data.model_dump(), "normalized_to": normalized_to, "uid": current_user.id},
         )
     except IntegrityError as exc:
         await db.rollback()
@@ -135,6 +158,29 @@ async def update_rule(
     update_data = {k: v for k, v in update_data.items() if k in _UPDATABLE}
     if not update_data:
         raise HTTPException(status_code=400, detail="no_fields_to_update")
+    # 種類か変換後が変わる時だけ、今の行を押さえて合わせた値で判定する。
+    # category の null は判定せず、下の NOT NULL の道（409）に任せる。
+    judges = "category" in update_data or "normalized_to" in update_data
+    if judges and update_data.get("category", "") is not None:
+        current = (
+            await db.execute(
+                text(
+                    "SELECT category, normalized_to FROM public.knowledge_rules "
+                    "WHERE id = :id FOR UPDATE"
+                ),
+                {"id": rule_id},
+            )
+        ).mappings().first()
+        if not current:
+            raise HTTPException(status_code=404, detail="not_found:knowledge_rule")
+        merged = {**current, **update_data}
+        try:
+            normalized_to = resolve_normalized_to(merged["category"], merged["normalized_to"])
+        except ValueError as exc:
+            await db.rollback()
+            raise HTTPException(status_code=400, detail=str(exc))
+        if "normalized_to" in update_data:
+            update_data["normalized_to"] = normalized_to
     set_clauses = ", ".join(f"{k} = :{k}" for k in update_data)
     update_data["id"] = rule_id
     try:
@@ -242,7 +288,12 @@ async def import_csv(
                 "language": (raw.get("language") or "ja").strip()[:2] or "ja",
                 "is_active": str(raw.get("is_active") or "true").lower() not in {"false", "0", "no"},
             }
-            if not row["category"] or not row["pattern"] or not row["normalized_to"]:
+            if not row["category"] or not row["pattern"]:
+                errors.append(f"L{idx}: 必須列が空")
+                continue
+            try:
+                row["normalized_to"] = resolve_normalized_to(row["category"], row["normalized_to"])
+            except ValueError:
                 errors.append(f"L{idx}: 必須列が空")
                 continue
             # DB CHECK 制約 / パーサ実装と同じ集合（central_masters に一元化）。

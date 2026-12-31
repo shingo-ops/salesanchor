@@ -25,7 +25,8 @@ beforeEach(async () => {
     if (url === '/me/permissions') return { permissions };
     if (url === '/roles?scope=role_page') return [{ ...role, color: roleColor }];
     if (url === '/permissions' || url === '/roles/1/permissions') return [];
-    if (url === '/super-admin/knowledge' || url.startsWith('/super-admin/knowledge?q=')) return [rule];
+    if (url === '/super-admin/knowledge/categories') return [{ value: 'normalize', normalized_to_required: true }, { value: 'split', normalized_to_required: true }];
+    if (url === '/super-admin/knowledge?per_page=500' || url.startsWith('/super-admin/knowledge?per_page=500&q=')) return [rule];
     if (url === '/super-admin/aliases' || url.startsWith('/super-admin/aliases?q=')) return [alias];
     if (url === '/super-admin/suppliers?per_page=500') return [{ id: 7, name: 'Fixture supplier' }];
     if (url === '/super-admin/product-options?limit=2000') return [{ id: 8, name: 'Fixture product', name_en: null }];
@@ -138,7 +139,7 @@ describe('knowledge Button migration contracts', () => {
     mock.post.mockResolvedValue({}); mock.patch.mockResolvedValue({}); await renderKnowledge();
     const group = kind === 'rule' ? 'rules' : 'aliases';
     fireEvent.change(screen.getByTestId(`${group}-search`), { target: { value: 'filter value' } }); fireEvent.click(screen.getByTestId(`${group}-search-btn`));
-    const endpoint = kind === 'rule' ? 'knowledge' : 'aliases'; const reload = `/super-admin/${endpoint}?q=filter%20value`; await waitFor(() => expect(mock.get).toHaveBeenCalledWith(reload));
+    const endpoint = kind === 'rule' ? 'knowledge' : 'aliases'; const reload = kind === 'rule' ? '/super-admin/knowledge?per_page=500&q=filter%20value' : '/super-admin/aliases?q=filter%20value'; await waitFor(() => expect(mock.get).toHaveBeenCalledWith(reload));
     let { dialog } = openKnowledge(kind); fillKnowledge(kind, dialog); const reads = mock.get.mock.calls.filter(c => c[0] === reload).length; fireEvent.click(screen.getByTestId(`${kind}-save`));
     const created = kind === 'rule' ? { category: 'normalize', pattern_type: 'substring', pattern: 'pattern value', normalized_to: 'normalized value', priority: 250, language: 'ja', is_active: true } : { supplier_id: 7, alias_text: 'alias value', language: 'ja', product_id: 8, source: 'manual' };
     await waitFor(() => expect(mock.post).toHaveBeenCalledExactlyOnceWith(`/super-admin/${endpoint}`, created)); await waitFor(() => expect(mock.get.mock.calls.filter(c => c[0] === reload)).toHaveLength(reads + 1));
