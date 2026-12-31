@@ -22,7 +22,12 @@ const CATEGORIES = [
   ["followup_plural_word", false],
   ["block_delimiter", false],
   ["status_keyword", true],
-].map(([value, required]) => ({ value: value as string, normalized_to_required: required as boolean }));
+].map(([value, required]) => ({
+  value: value as string,
+  normalized_to_required: required as boolean,
+  used_in_analysis: ["message_exclude", "message_exclude_no_digit", "followup_plural_word", "block_delimiter"].includes(value as string),
+}));
+const USED = CATEGORIES.filter((c) => c.used_in_analysis).map((c) => c.value);
 
 const rule = (id: number, extra: object = {}) => ({
   id, category: "message_exclude", pattern_type: "substring", pattern: `fake pattern ${id}`,
@@ -70,7 +75,7 @@ it("(K6) offers the categories received from the server", async () => {
   render(<KnowledgeAliasesTab />);
   await screen.findByTestId("rule-row-11");
   const dialog = await openRule();
-  expect([...selects(dialog)[0].options].map((o) => o.value)).toEqual(CATEGORIES.map((c) => c.value));
+  expect([...selects(dialog)[0].options].map((o) => o.value)).toEqual(["", ...USED]);
 });
 
 describe.each([
@@ -124,16 +129,16 @@ it("(K8) sends null for an empty value of a category that does not need it", asy
 });
 
 it("(K8) switches required with the category", async () => {
+  replies.rules = ok([rule(11, { category: "normalize" })]);
   render(<KnowledgeAliasesTab />);
-  await screen.findByTestId("rule-row-11");
-  const dialog = await openRule();
+  const dialog = await openRule("rule-edit-11");
   expect(textInputs(dialog)[1].required).toBe(true);
   fireEvent.change(textInputs(dialog)[0], { target: { value: "fake" } });
   fireEvent.click(screen.getByTestId("rule-save"));
-  expect(post).not.toHaveBeenCalled();
+  expect(patch).not.toHaveBeenCalled();
   fireEvent.change(selects(dialog)[0], { target: { value: "followup_plural_word" } });
   expect(textInputs(dialog)[1].required).toBe(false);
-  fireEvent.change(selects(dialog)[0], { target: { value: "split" } });
+  fireEvent.change(selects(dialog)[0], { target: { value: "normalize" } });
   expect(textInputs(dialog)[1].required).toBe(true);
 });
 
@@ -150,7 +155,7 @@ it("(K8) shows a save failure in one place only, and clears it on close", async 
   render(<KnowledgeAliasesTab />);
   await screen.findByTestId("rule-row-11");
   const dialog = await openRule();
-  fireEvent.change(selects(dialog)[0], { target: { value: "exclude" } });
+  fireEvent.change(selects(dialog)[0], { target: { value: "followup_plural_word" } });
   fireEvent.change(textInputs(dialog)[0], { target: { value: "fake" } });
   await act(async () => { fireEvent.click(screen.getByTestId("rule-save")); });
   expect(screen.getAllByText("fake save failure")).toHaveLength(1);
@@ -175,4 +180,137 @@ it("(K9) shows active or inactive for each rule", async () => {
   expect(within(active).getByText(i18n.t("common.active"))).toBeTruthy();
   expect(within(screen.getByTestId("rule-row-12")).getByText(i18n.t("common.inactive"))).toBeTruthy();
   expect(within(active).getByText("—")).toBeTruthy();
+});
+
+const unusedText = () => i18n.t("supplierExtractionRules.usage.unused");
+
+it("(F4) starts a new rule with no category and does not send it", async () => {
+  render(<KnowledgeAliasesTab />);
+  await screen.findByTestId("rule-row-11");
+  const dialog = await openRule();
+  const category = selects(dialog)[0] as HTMLSelectElement;
+  expect(category.value).toBe("");
+  expect(category.options[0].disabled).toBe(true);
+  expect(category.options[0].textContent).toBe(i18n.t("common.pleaseSelect"));
+  expect([...category.options].slice(1).map((o) => o.value)).toEqual(USED);
+  fireEvent.change(textInputs(dialog)[0], { target: { value: "fake" } });
+  fireEvent.click(screen.getByTestId("rule-save"));
+  expect(post).not.toHaveBeenCalled();
+  fireEvent.change(category, { target: { value: "message_exclude" } });
+  fireEvent.click(screen.getByTestId("rule-save"));
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  expect(post.mock.calls[0][1]).toMatchObject({ category: "message_exclude", pattern: "fake" });
+});
+
+it("(F5) keeps an unused category of a stored rule and says it is not used", async () => {
+  replies.rules = ok([rule(11, { category: "normalize", normalized_to: "fake to" }), rule(12), rule(13, { category: "fake_category" })]);
+  render(<KnowledgeAliasesTab />);
+  const unused = await screen.findByTestId("rule-row-11");
+  expect((await within(unused).findByText(unusedText())).tagName).toBe("SMALL");
+  expect(within(screen.getByTestId("rule-row-12")).queryByText(unusedText())).toBeNull();
+  expect(within(screen.getByTestId("rule-row-13")).queryByText(unusedText())).toBeNull();
+  const dialog = await openRule("rule-edit-11");
+  const category = selects(dialog)[0] as HTMLSelectElement;
+  expect(category.value).toBe("normalize");
+  expect([...category.options].map((o) => o.value)).toEqual([...USED, "normalize"]);
+  expect(within(dialog).getByText(unusedText())).toBeTruthy();
+  // 別の種類に変えても、編集を始めた時の種類は選べるまま。
+  fireEvent.change(category, { target: { value: "message_exclude" } });
+  expect(within(dialog).queryByText(unusedText())).toBeNull();
+  expect([...category.options].map((o) => o.value)).toEqual([...USED, "normalize"]);
+});
+
+it("(F5) says nothing about usage while the category list is missing", async () => {
+  replies.categories = fail;
+  replies.rules = ok([rule(11, { category: "normalize" })]);
+  render(<KnowledgeAliasesTab />);
+  const dialog = await openRule("rule-edit-11");
+  expect(screen.queryByText(unusedText())).toBeNull();
+  expect((selects(dialog)[0] as HTMLSelectElement).value).toBe("normalize");
+});
+
+const GROUPS = {
+  rules: {
+    path: "knowledge",
+    ids: [11, 12],
+    row: (id: number) => `rule-row-${id}`,
+    box: (id: number) => `rule-select-${id}`,
+    reply: (ids: number[]) => ok(ids.map((id) => rule(id))),
+  },
+  aliases: {
+    path: "aliases",
+    ids: [21, 22],
+    row: (id: number) => `alias-row-${id}`,
+    box: (id: number) => `alias-select-${id}`,
+    reply: (ids: number[]) => ok(ids.map((id) => ({ ...alias, id, alias_text: `fake alias ${id}` }))),
+  },
+};
+
+function deferred() {
+  let resolve!: (value: unknown) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+describe.each(["rules", "aliases"] as const)("%s list actions", (group) => {
+  const g = GROUPS[group];
+  const [first, second] = g.ids;
+  const del = () => vi.mocked(api.delete);
+  const search = () => fireEvent.click(screen.getByTestId(`${group}-search-btn`));
+  const bulkButton = () => screen.getByTestId(`${group}-bulk-delete`) as HTMLButtonElement;
+  async function bulkDelete() {
+    fireEvent.click(bulkButton());
+    const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: i18n.t("common.delete") });
+    await act(async () => { fireEvent.click(confirm); });
+  }
+
+  beforeEach(() => {
+    replies[group] = g.reply(g.ids);
+  });
+
+  it("(F6) deletes only the rows still shown after a search", async () => {
+    del().mockResolvedValue({} as never);
+    render(<KnowledgeAliasesTab />);
+    await screen.findByTestId(g.row(first));
+    fireEvent.click(screen.getByTestId(g.box(first)));
+    fireEvent.click(screen.getByTestId(g.box(second)));
+    replies[group] = g.reply([first]);
+    await act(async () => { search(); });
+    expect(screen.queryByTestId(g.row(second))).toBeNull();
+    expect((screen.getByTestId(g.box(first)) as HTMLInputElement).checked).toBe(true);
+    await bulkDelete();
+    expect(del().mock.calls).toEqual([[`/super-admin/${g.path}/${first}`]]);
+  });
+
+  it.each(["success", "failure"] as const)("(F7) ignores an old %s that arrives late", async (late) => {
+    render(<KnowledgeAliasesTab />);
+    await screen.findByTestId(g.row(first));
+    const old = deferred();
+    replies[group] = () => old.promise;
+    search();
+    replies[group] = g.reply([second]);
+    await act(async () => { search(); });
+    expect(screen.queryByTestId(g.row(first))).toBeNull();
+    await act(async () => {
+      if (late === "success") old.resolve(await g.reply([first])());
+      else old.reject(new Error("server text"));
+    });
+    expect(screen.getByTestId(g.row(second))).toBeTruthy();
+    expect(screen.queryByTestId(g.row(first))).toBeNull();
+    expect(screen.queryByText(i18n.t(`superAdmin.knowledge.loadError.${group}`))).toBeNull();
+  });
+
+  it("(F8) clears the previous failure when a bulk delete starts again", async () => {
+    del().mockRejectedValueOnce(new Error("server text"));
+    render(<KnowledgeAliasesTab />);
+    await screen.findByTestId(g.row(first));
+    fireEvent.click(screen.getByTestId(g.box(first)));
+    await bulkDelete();
+    expect(await screen.findByText(i18n.t("common.deleteError"))).toBeTruthy();
+    del().mockReturnValue(new Promise(() => {}) as never);
+    fireEvent.click(screen.getByTestId(g.box(first)));
+    await bulkDelete();
+    expect(screen.queryByText(i18n.t("common.deleteError"))).toBeNull();
+  });
 });

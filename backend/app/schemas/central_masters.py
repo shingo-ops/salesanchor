@@ -85,6 +85,7 @@ class KnowledgeRuleResponse(BaseModel):
 class KnowledgeRuleCategoryResponse(BaseModel):
     value: str
     normalized_to_required: bool
+    used_in_analysis: bool
 
 
 # ============================================================================
