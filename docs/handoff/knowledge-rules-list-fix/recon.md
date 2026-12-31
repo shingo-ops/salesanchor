@@ -31,7 +31,7 @@
 
 | 種類 | 読む所 | 変換後 |
 |---|---|---|
-| message_exclude / message_exclude_no_digit | `backend/app/services/tcg_extraction.py:173` 付近 | 使わない |
+| message_exclude / message_exclude_no_digit | `backend/app/tasks/tcg_extraction.py:196` | 使わない |
 | followup_plural_word | `backend/app/services/gemini_raw_copy_v102_product_first.py:196-200`（部分一致だけを読む） | 使わない |
 | block_delimiter | 仕入元のリンク経由で AI への指示 | 使わない |
 | status_keyword | 旧版の指示文 | 使う |

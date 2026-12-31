@@ -45,7 +45,7 @@
 ## リスクと対処
 
 - 解析への影響: 解析は DB を直に読む。この PR は解析のコードもデータも触らない。
-- 今ある試験 `RoleKnowledgeButtonMigration.test.tsx` は呼ぶ URL を固定している。URL の変更と種類の口の分だけ直し、ほかの確かめは残す。
+- 今ある試験 `frontend/src/components/RoleKnowledgeButtonMigration.test.tsx` は呼ぶ URL を固定している。URL の変更と種類の口の分だけ直し、ほかの確かめは残す。
 - 戻し方: この PR を戻す。DB の変更が無いので、データの戻しは要らない。
 
 ## 受入条件
