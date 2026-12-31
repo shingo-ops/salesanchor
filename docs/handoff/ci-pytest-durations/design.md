@@ -286,11 +286,13 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
   - `backend/tests/test_lead_country_control.py:18` が、リポジトリの最上位の `scripts/migrate_20260621_020000_backfill_lead_country.py` を読む。自分では最上位を import の道に足していない。
   - 1台のときは、名前の順で先に読まれる `backend/tests/test_adr119_backfill_source_guard.py:41` が `sys.path.insert(0, str(_REPO_ROOT))` で足していた（一覧の21番目。落ちたファイルは216番目）。
   - 順番に配ると21番目は1台目に行き、2台目には足す試験が無かった。最上位を足すほかの試験（`backend/tests/test_schema_catchup_sync.py:9`・`backend/tests/test_seed_pokemon_dex.py:20`・`backend/tests/test_tenant_schema_integrity.py:39`）は、どれも216番目より後。
-- 1台目が落ちて2台目が通ったとき、まとめ役の記録は `pytest-run: failure / pytest-combine: skipped`・`FAIL: backend changed but checks did not succeed`。matrix の台が1つでも落ちると `needs.pytest-run.result` は `failure` になる（§33・§38 の【未確認】を実物で確かめた。公式資料は値の種類だけを書き、matrix のまとめ方は書いていない・Context7 で確認）。全部の台が取り消された場合はまだ見ていない。
+- 2台目が落ちて1台目が通ったとき（`pytest-run-internal (2)` が failure・`(1)` が success）、まとめ役の記録は `pytest-run: failure / pytest-combine: skipped`・`FAIL: backend changed but checks did not succeed`。matrix の台が1つでも落ちると `needs.pytest-run.result` は `failure` になる（§33・§38 の【未確認】を実物で確かめた。公式資料は値の種類だけを書き、matrix のまとめ方は書いていない・Context7 で確認）。全部の台が取り消された場合はまだ見ていない。
 
 【事実】直し（試しの枝だけ・先頭 1f46b89f7）
 - `backend/tests/test_lead_country_control.py` に、自分で最上位を足す4行を足した（`_REPO_ROOT = Path(__file__).resolve().parents[2]` と `sys.path.insert(0, str(_REPO_ROOT))`）。ほかの試験の順番に頼らない。
 - 最上位の `scripts/` を読む試験はほかに `backend/tests/test_issue_initial_passwords.py:23` の1つ。これは `backend/scripts/issue_initial_passwords.py` を読む。`scripts/` と `backend/scripts/` はどちらも __init__.py が無い（名前だけのまとまり）ので、道に足された場所の中身が合わさる。この試験は順番に頼らない。
+- §36 と §35（８）は「試しの中では試験を直さない」と決めていた。この1件だけ、試しの枝で直すことに変えた。理由: 直さないと2台目の試験が1件も走らず、時間を測れないため。直しは試験の中だけで、試す中身（どの試験が走るか・合否）は1台のときと同じ。
+- この4行は main にはまだ入っていない。本物の合流の設計で、`.github/workflows/test.yml` の変更より前に、別の PR で main に入れる（台を分けなくても害は無い）。
 - 試験ごとの時間を残すため、各台の pytest に `--junitxml` を足し、成果物 `junit-shard-<台の番号>` として上げる段を足した。
 
 【事実】2台・順番に配る分け方・直した後（先頭 1f46b89f7・run 52868586056 のやり直し）
@@ -326,7 +328,7 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 - 全部のファイルがちょうど1台に入ったことを確かめる。抜けや重なりがあれば終了コード 1。
 - 選んだ台のファイルを、名前の順で1行1つ出す。`all=`・`unknown=`・各台の合計秒を標準エラーに出す。
 - 受け入れの目安: Opus が手元で同じ決まりの計算を 543 個の一覧に流すと、2台は 281・262 個、3台は 174・195・174 個で、全部の台を合わせると一覧と一致した。台の番号が範囲の外なら終了コード 1 だった。クラウドの台本の各台の記録（`shard=` の数）がこの個数と同じなら合格。違えば止まって Opus が理由を調べる。
-（２）秒数の表は `docs/handoff/ci-pytest-durations/file-seconds-2026-12-31.tsv` を scripts/ci/test_file_durations.tsv（新しく作る） に写す（試しの枝で `git show origin/main:` から写す）。
+（２）秒数の表（1列目が秒・2列目が backend から見た道・タブ区切り・`#` の行は見出し）は、この設計の PR が main に入った後に `docs/handoff/ci-pytest-durations/file-seconds-2026-12-31.tsv` を scripts/ci/test_file_durations.tsv（新しく作る） に写す（試しの枝で `git show origin/main:` から写す）。
 （３）`.github/workflows/test.yml` の「Pick test files for this shard」の awk の行を、次の1行に替える（下の枠の中の文字そのまま）。
 
     python3 -I ../scripts/ci/split_test_files.py /tmp/all-tests.txt ../scripts/ci/test_file_durations.tsv "${{ strategy.job-total }}" "${{ matrix.shard }}" > /tmp/shard-tests.txt
@@ -338,11 +340,12 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 （７）秒数の表は古くなる。古くなっても全部のファイルは必ず走る（一覧は毎回 `find` で作る）。ずれるのは台の釣り合いだけ。本物の合流の設計で、表を作り直す手順と時期を決める。
 
 ## 43. 弊害と対処（2回目の試し）
-- 時間で配ると、どのファイルがどの台に行くかが1回目と変わる。別のファイルに頼る試験がまだあれば、ここで落ちる。落ちたら §39 と同じく原因を記録し、直しは試験の側に入れる。
+- 時間で配ると、どのファイルがどの台に行くかが1回目と変わる。別のファイルに頼る試験がまだあれば、ここで落ちる。落ちたら §39 と同じく原因を記録する。2台目以降の試験が走らなくなる場合だけ、§39 と同じく試しの枝で試験の側を直し（カードを別に出す）、本物の合流の前に別の PR で main へ入れる。
 - 3台では同時に走る job が1つ増える。job が機械を待った時間も記録する（§36）。
 - 戻し方: 試しの PR を閉じる。本番の元は何も変わらない。
 
 ## 44. 実装カード（クラウドの Sonnet へ・2回目の試し）
+- 始める時: この設計の PR が main に入った後。
 - 場所: §37 と同じ手順で作り、origin/release/ci-pytest-shard-trial に合わせる。先頭が `1f46b89f709d3476a47bdbaded5370fa163b5b30` か確かめる。違えば止まる。
 - 触ってよいファイル: scripts/ci/split_test_files.py（新しく作る）・scripts/ci/test_file_durations.tsv（新しく作る）・`.github/workflows/test.yml`（§42（３）の1行だけ）。
 - commit は1つ。push の前に `python3 -I scripts/ci/check_workflow_script_paths.py`・`python3 -I scripts/ci/check_ci_aggregators.py`・`bash scripts/dev/check-before-submit.sh` を流し、どれも 0 で終わることを確かめる。試験は手元で流さない。
