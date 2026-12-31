@@ -281,7 +281,7 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 
 【事実】2台・順番に配る分け方（§35（３））の1回目（先頭 43c8825e4・run 52864083969）
 - 一覧 543 個を 272 個と 271 個に分けた。
-- 2台目が集める段で落ちた: `ERROR tests/test_lead_country_control.py`・`ModuleNotFoundError: No module named 'scripts.migrate_20260621_020000_backfill_lead_country'`。
+- 2台目の job が failure。集める段の誤りが1件だけ出て、ほかの試験は走った（`6531 passed, 43 skipped, 1 xfailed, 1151 warnings, 1 error in 963.22s`）。誤りは `ERROR tests/test_lead_country_control.py`・`ModuleNotFoundError: No module named 'scripts.migrate_20260621_020000_backfill_lead_country'`。
 - 原因は、別のファイルが先に走ることに頼る試験（§33 の【推測】の3つ目が当たった）。
   - `backend/tests/test_lead_country_control.py:18` が、リポジトリの最上位の `scripts/migrate_20260621_020000_backfill_lead_country.py` を読む。自分では最上位を import の道に足していない。
   - 1台のときは、名前の順で先に読まれる `backend/tests/test_adr119_backfill_source_guard.py:41` が `sys.path.insert(0, str(_REPO_ROOT))` で足していた（一覧の21番目。落ちたファイルは216番目）。
@@ -289,10 +289,10 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 - 2台目が落ちて1台目が通ったとき（`pytest-run-internal (2)` が failure・`(1)` が success）、まとめ役の記録は `pytest-run: failure / pytest-combine: skipped`・`FAIL: backend changed but checks did not succeed`。matrix の台が1つでも落ちると `needs.pytest-run.result` は `failure` になる（§33・§38 の【未確認】を実物で確かめた。公式資料は値の種類だけを書き、matrix のまとめ方は書いていない・Context7 で確認）。全部の台が取り消された場合はまだ見ていない。
 
 【事実】直し（試しの枝だけ・先頭 1f46b89f7）
-- `backend/tests/test_lead_country_control.py` に、自分で最上位を足す4行を足した（`_REPO_ROOT = Path(__file__).resolve().parents[2]` と `sys.path.insert(0, str(_REPO_ROOT))`）。ほかの試験の順番に頼らない。
+- `backend/tests/test_lead_country_control.py` に、自分で最上位を足す6行を足した（import 2行・説明1行と、`_REPO_ROOT = Path(__file__).resolve().parents[2]` と `sys.path.insert(0, str(_REPO_ROOT))`）。ほかの試験の順番に頼らない。
 - 最上位の `scripts/` を読む試験はほかに `backend/tests/test_issue_initial_passwords.py:23` の1つ。これは `backend/scripts/issue_initial_passwords.py` を読む。`scripts/` と `backend/scripts/` はどちらも __init__.py が無い（名前だけのまとまり）ので、道に足された場所の中身が合わさる。この試験は順番に頼らない。
-- §36 と §35（８）は「試しの中では試験を直さない」と決めていた。この1件だけ、試しの枝で直すことに変えた。理由: 直さないと2台目の試験が1件も走らず、時間を測れないため。直しは試験の中だけで、試す中身（どの試験が走るか・合否）は1台のときと同じ。
-- この4行は main にはまだ入っていない。本物の合流の設計で、`.github/workflows/test.yml` の変更より前に、別の PR で main に入れる（台を分けなくても害は無い）。
+- §36 と §35（８）は「試しの中では試験を直さない」と決めていた。この1件だけ、試しの枝で直すことに変えた。理由: 台の job が1つでも failure になると、まとめる job（`pytest-combine`）が飛ばされ、合計の件数とカバレッジを測れない。§34 の「落ちた試験 0 件」も満たせない。直しは試験の中だけで、試す中身（どの試験が走るか・合否）は1台のときと同じ。
+- この6行（commit 00fd3978e と 1f46b89f7）は main にはまだ入っていない。本物の合流の設計で、`.github/workflows/test.yml` の変更より前に、別の PR で main に入れる（台を分けなくても害は無い）。
 - 試験ごとの時間を残すため、各台の pytest に `--junitxml` を足し、成果物 `junit-shard-<台の番号>` として上げる段を足した。
 
 【事実】2台・順番に配る分け方・直した後（先頭 1f46b89f7・run 52868586056 のやり直し）
@@ -340,7 +340,7 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 （７）秒数の表は古くなる。古くなっても全部のファイルは必ず走る（一覧は毎回 `find` で作る）。ずれるのは台の釣り合いだけ。本物の合流の設計で、表を作り直す手順と時期を決める。
 
 ## 43. 弊害と対処（2回目の試し）
-- 時間で配ると、どのファイルがどの台に行くかが1回目と変わる。別のファイルに頼る試験がまだあれば、ここで落ちる。落ちたら §39 と同じく原因を記録する。2台目以降の試験が走らなくなる場合だけ、§39 と同じく試しの枝で試験の側を直し（カードを別に出す）、本物の合流の前に別の PR で main へ入れる。
+- 時間で配ると、どのファイルがどの台に行くかが1回目と変わる。別のファイルに頼る試験がまだあれば、ここで落ちる。落ちたら §39 と同じく原因を記録する。台の job が failure になり、まとめる job が skipped になった場合は、§39 と同じく試しの枝で試験の側を直し（カードを別に出す）、本物の合流の前に別の PR で main へ入れる。
 - 3台では同時に走る job が1つ増える。job が機械を待った時間も記録する（§36）。
 - 戻し方: 試しの PR を閉じる。本番の元は何も変わらない。
 
