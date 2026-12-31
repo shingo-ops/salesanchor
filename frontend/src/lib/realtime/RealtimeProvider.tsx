@@ -56,7 +56,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       retry = Math.min(delay * BACKOFF, MAX_RETRY_MS);
       // ばらつき（ジッター）: 実際に待つのは delay/2 〜 delay の範囲の乱数（半分は固定・半分だけ乱数）。
       // useSSE.ts と同じ形（同じ理由・同じ出典）。詳細: docs/handoff/sse-jitter-and-guard/design.md 判断1
-      const jitteredDelay = delay / 2 + Math.random() * (delay / 2);
+      const jitteredDelay = delay / 2 + Math.round(Math.random()) * (delay / 2);
       timer = setTimeout(() => {
         if (!cancelled) void connect();
       }, jitteredDelay);

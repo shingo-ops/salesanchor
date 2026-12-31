@@ -4,7 +4,7 @@
 **日付**: 2027-01-01
 **対象ADR**: ADR-1016, ADR-1015
 （独立審査での訂正・2027-01-01: 当初 `ADR-137` としていたが、repo に同番号の ADR が3本あり特定できないため、
-`RealtimeProvider.tsx:2` が自ら掲げる `ADR-1016`（即時反映の合図の標準）に訂正した）
+`frontend/src/lib/realtime/RealtimeProvider.tsx:2` が自ら掲げる `ADR-1016`（即時反映の合図の標準）に訂正した）
 **担当**: architect
 
 ---

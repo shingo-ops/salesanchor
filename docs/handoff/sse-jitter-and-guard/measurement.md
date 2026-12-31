@@ -7,7 +7,7 @@
 ## 1. 直す前に測る（守り手 #9〜#11、design.md §5）
 
 コマンド: `npx vitest run --config vitest.unit.config.ts --project unit src/hooks/useSSE.test.tsx -t "#9|#10|#11"`
-（この時点では `useSSE.ts` は未修正＝固定の倍々のみ・Math.random 0件）
+（この時点では `frontend/src/hooks/useSSE.ts` は未修正＝固定の倍々のみ・Math.random 0件）
 
 ```
  RUN  v4.1.7 /root/worktrees/sa-main-ro/release-sse-jitter-and-guard/frontend
@@ -38,7 +38,7 @@ AssertionError: expected 1 not to be 1 // Object.is equality
 
 結果: **#9 は赤（想定どおり）**。#10・#11 は緑（想定どおり）。
 
-同じ3本を新設した `RealtimeProvider.test.tsx`（この時点では `RealtimeProvider.tsx` も未修正）に対しても実行:
+同じ3本を新設した `frontend/src/lib/realtime/RealtimeProvider.test.tsx`（この時点では `frontend/src/lib/realtime/RealtimeProvider.tsx` も未修正）に対しても実行:
 
 ```
  RUN  v4.1.7 /root/worktrees/sa-main-ro/release-sse-jitter-and-guard/frontend
@@ -141,13 +141,13 @@ $ node scripts/check-sse-abort-signal.js
 ✅ SSE 中断チェック PASSED（text/event-stream 使用 2 件、すべて signal と abort() あり）
 ```
 
-「2 件」＝ `useSSE.ts` と `RealtimeProvider.tsx` のみ（recon.md §1 の全数確認と一致）。
+「2 件」＝ `frontend/src/hooks/useSSE.ts` と `frontend/src/lib/realtime/RealtimeProvider.tsx` のみ（recon.md §1 の全数確認と一致）。
 
 ---
 
 ## 4. 測り直す（最終状態・design.md §5 ステップ4）
 
-`RealtimeProvider.test.tsx` を既存2本＋新設3本（#9〜#11）の5本にマージした最終状態で再実行。
+`frontend/src/lib/realtime/RealtimeProvider.test.tsx` を既存2本＋新設3本（#9〜#11）の5本にマージした最終状態で再実行。
 
 ### 4-1. `src/lib/realtime/RealtimeProvider.test.tsx` 単体（既存2本＋新設3本）
 
@@ -241,7 +241,7 @@ OK: check:all は concurrently を使用しています
 ## 5. 独立審査 REQUEST_CHANGES への対応（2027-01-01）
 
 ①（ばらつき）は指摘ゼロ。②（機械の見張り）に欠陥が集中していたため、以下を実測で確認しながら直した。
-`useSSE.ts`・`RealtimeProvider.tsx`（①の実装本体）・守り手 #4・#9〜#11 は**一切変更していない**
+`frontend/src/hooks/useSSE.ts`・`frontend/src/lib/realtime/RealtimeProvider.tsx`（①の実装本体）・守り手 #4・#9〜#11 は**一切変更していない**
 （`git diff --stat -- frontend/src/hooks/useSSE.ts frontend/src/lib/realtime/RealtimeProvider.tsx` が空であることを確認済み）。
 
 ### 5-1. B-1: 検査自身の試験がどこからも実行されない → 実測で確認してから直した
@@ -254,7 +254,7 @@ $ node scripts/check-sse-abort-signal.js
 EXIT=0
 ```
 
-骨抜きのまま `npm run test:scripts`（新設。このときはまだ `package.json` に無かったので直接 `node --test`）を実行:
+骨抜きのまま `npm run test:scripts`（新設。このときはまだ `frontend/package.json` に無かったので直接 `node --test`）を実行:
 
 ```
 # tests 42
@@ -303,7 +303,7 @@ $ node scripts/check-sse-abort-signal.js
 ✅ SSE 中断チェック PASSED（常時接続 使用 2 件、すべて signal/abort・close あり）
 ```
 
-守り手（`test-check-sse-abort-signal.js`、全11件）:
+守り手（`frontend/scripts/test-check-sse-abort-signal.js`、全11件）:
 
 ```
 # tests 11
@@ -315,7 +315,7 @@ $ node scripts/check-sse-abort-signal.js
 
 `frontend/scripts/check-concurrently-usage.js:22` は `checkAll.startsWith('concurrently ')` しか
 見ておらず、並びの中身は照合していないことを確認済み（`frontend/scripts/check-page-header-actions.js`
-が `package.json` から1度も呼ばれていない取り残しが実在することでも裏付けられる）。
+が `frontend/package.json` から1度も呼ばれていない取り残しが実在することでも裏付けられる）。
 design.md の該当行（維持の仕組み・最終行）を事実に合わせて訂正した。
 照合の追加（任意）は、既存の取り残しを即座に赤にしてしまう（他人の担当分）ため見送り、
 継続 H6 として記録した（PO・担当との合意が先）。
@@ -335,13 +335,13 @@ ok ({"checked":1,"violations":[]}  ← 本来は赤になるべきだが、現�
 ### 5-5. その他の記録の訂正
 
 - 対象ADR: `ADR-137` は repo に同番号が3本あり特定できないため `ADR-1016`
-  （`RealtimeProvider.tsx:2` が自ら掲げる「即時反映の合図の標準」）に訂正（design.md・recon.md 両方）
-- `test-check-sse-abort-signal.js` の `check-content-toolbar.js` への誤った参照を削除
+  （`frontend/src/lib/realtime/RealtimeProvider.tsx:2` が自ら掲げる「即時反映の合図の標準」）に訂正（design.md・recon.md 両方）
+- `frontend/scripts/test-check-sse-abort-signal.js` の `check-content-toolbar.js` への誤った参照を削除
 
 ### 5-6. D-7（任意）: 守り手が両端しか測っていない → 中間値のテストを追加して実測で確認
 
 審査役の実測（待ちが1000msか2000msの二択になる壊し方で#9〜#11が16件すべて緑だった）を
-自分でも再現してから直した。`useSSE.ts` の `jitteredDelay` を一時的に
+自分でも再現してから直した。`frontend/src/hooks/useSSE.ts` の `jitteredDelay` を一時的に
 `Math.random() < 0.5 ? delay / 2 : delay` という二択の壊れ方に書き換えて測定:
 
 ```
@@ -354,7 +354,7 @@ $ npx vitest run ... src/hooks/useSSE.test.tsx
 
 → **新設した D-7（中間値 rand=0.5 で 1500ms ちょうどを要求）だけが落ち、#9〜#11（既存・変更禁止）は
 11件とも緑のまま**。審査役の指摘どおり #9〜#11 は二択の壊し方を検出できず、D-7 がそれを補うことを確認。
-`useSSE.ts` を元に戻して確認済み（`git diff --stat` が空）。`RealtimeProvider.test.tsx` にも同じ D-7 を追加。
+`frontend/src/hooks/useSSE.ts` を元に戻して確認済み（`git diff --stat` が空）。`frontend/src/lib/realtime/RealtimeProvider.test.tsx` にも同じ D-7 を追加。
 
 ---
 

@@ -2,7 +2,7 @@
 
 **対象ADR**: ADR-1016, ADR-1015
 （独立審査での訂正・2027-01-01: 当初 `ADR-137` としていたが、repo に同番号の ADR が3本あり特定できないため、
-`RealtimeProvider.tsx:2` が自ら掲げる `ADR-1016`（即時反映の合図の標準）に訂正した）
+`frontend/src/lib/realtime/RealtimeProvider.tsx:2` が自ら掲げる `ADR-1016`（即時反映の合図の標準）に訂正した）
 **recon**: docs/handoff/sse-jitter-and-guard/recon.md
 **日付**: 2027-01-01
 **担当**: Planner
@@ -149,7 +149,7 @@ PO と合意した範囲は**①ばらつき**と**②機械の見張り**の2�
 
 ### 設計の抜け（実装中に判明・2027-01-01）
 
-**抜け1**: 設計は「`RealtimeProvider.tsx` 用の試験ファイルが無ければ新設」と書いていたが、
+**抜け1**: 設計は「`frontend/src/lib/realtime/RealtimeProvider.tsx` 用の試験ファイルが無ければ新設」と書いていたが、
 **実際には既存の守り手が2本あった**（PR #5963 由来。アンマウント時の中断／StrictMode 下の中断）。
 recon がこの点を確認していなかった（**私の調査の抜け**）。
 実装役が作業中に一時的に上書きして消してしまい、原本から復元したうえで
@@ -170,7 +170,7 @@ recon がこの点を確認していなかった（**私の調査の抜け**）�
 | 13 | 「`text/event-stream` を使うが `signal` を渡さない」見本を食わせると**赤になる** | 赤を検出できること |
 | 14 | 「`signal` は渡すが後片付けで中断しない」見本を食わせると**赤になる** | 同上 |
 
-独立審査 B-1・B-2 を受けて追加した守り手（`test-check-sse-abort-signal.js` に同居）:
+独立審査 B-1・B-2 を受けて追加した守り手（`frontend/scripts/test-check-sse-abort-signal.js` に同居）:
 
 | 追加分 | 測ること | 期待 |
 |---|---|---|
@@ -287,15 +287,15 @@ PO の作業は**なし**（画面の見た目も動きも変わらないため�
   **古い応答が新しい状態を上書きしうる**。今回の事故とは別型（接続は溜まらない）なので別便
 - **H3**: 受信箱の effect が36秒で22回動く件（API 回数そのものを減らすか）
 - **H4**: `recipient-language` が応答の確信度が低いと毎回呼ばれる
-- **H5**（独立審査 B-4）: `check-sse-abort-signal.js` のすり抜け型 (c)（同じファイルの無関係な
+- **H5**（独立審査 B-4）: `frontend/scripts/check-sse-abort-signal.js` のすり抜け型 (c)（同じファイルの無関係な
   fetch が `signal`・`abort()` を持つと、本当に中断の仕組みを持たない SSE 接続が同居していても
   合格してしまう）を直すか。試験は `frontend/scripts/test-check-sse-abort-signal.js` の
   「known gap (c)」で存在を固定済み。直すにはファイル単位の文字列一致ではなく、
   `text/event-stream` を含む `fetch(...)` 呼び出し単位で対応する `signal`/`abort` を
   紐づける（簡易な括弧対応括り出し等）必要があり、構文解析に近づくため別便で検討する
-- **H6**（独立審査 B-3・任意）: `check-concurrently-usage.js` に「`check:*` の各スクリプトが
+- **H6**（独立審査 B-3・任意）: `frontend/scripts/check-concurrently-usage.js` に「`check:*` の各スクリプトが
   `check:all` に並んでいるか」の照合を足すか。足すと既存の取り残し
-  （`frontend/scripts/check-page-header-actions.js` が `package.json` から未参照）が
+  （`frontend/scripts/check-page-header-actions.js` が `frontend/package.json` から未参照）が
   即座に赤になるため、**他の担当分に手を出さないよう**本便では見送った。やるなら
   その取り残しをどう扱うか（呼び出しを足す／スクリプト自体を消す）を先に PO・担当と合意してから
 
@@ -314,7 +314,7 @@ PO の作業は**なし**（画面の見た目も動きも変わらないため�
 | 上限5分の頭打ちを外す | **#11** |
 | 常時接続に中断の合図を渡さないコードを足す | **#13** |
 | 後片付けで中断しないコードを足す | **#14** |
-| `check-sse-abort-signal.js` の中身を骨抜きにする（例: 先頭で早期 return） | **test:scripts**（#12〜#14。判断7） |
+| `frontend/scripts/check-sse-abort-signal.js` の中身を骨抜きにする（例: 先頭で早期 return） | **test:scripts**（#12〜#14。判断7） |
 | 対象を0件にする（文字列を分割する等） | **B-2a**（判断8） |
 | `EventSource` で乗り換えて `close()` を呼ばない | **B-2b**（判断8） |
 
