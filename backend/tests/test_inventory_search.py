@@ -137,6 +137,7 @@ async def seed_search_dataset(engine):
 async def test_search_lizardon_ja(engine, seed_search_dataset):
     """AC7.1: 「リザードン」入力 → product 日本語名 + name_en の Charizard が候補に含まれる。"""
     from sqlalchemy.ext.asyncio import AsyncSession
+
     from app.services.inventory_search import search_inventory
 
     seed = seed_search_dataset
@@ -157,6 +158,7 @@ async def test_search_lizardon_ja(engine, seed_search_dataset):
 async def test_search_card_number_exact_top(engine, seed_search_dataset):
     """AC7.2: card_number 完全一致が rank 1 (score 最小) でトップに来る。"""
     from sqlalchemy.ext.asyncio import AsyncSession
+
     from app.services.inventory_search import search_inventory
 
     seed = seed_search_dataset
@@ -176,6 +178,7 @@ async def test_search_card_number_exact_top(engine, seed_search_dataset):
 async def test_search_zero_stock_at_tail(engine, seed_search_dataset):
     """AC7.5: 在庫 0 商品が末尾配置される (score >= 1000 ペナルティ)。"""
     from sqlalchemy.ext.asyncio import AsyncSession
+
     from app.services.inventory_search import search_inventory
 
     seed = seed_search_dataset
@@ -196,6 +199,7 @@ async def test_search_zero_stock_at_tail(engine, seed_search_dataset):
 async def test_search_and_vs_or(engine, seed_search_dataset):
     """AC7.8: AND モードは両 token 一致のみ、OR は片方一致でもヒット。"""
     from sqlalchemy.ext.asyncio import AsyncSession
+
     from app.services.inventory_search import search_inventory
 
     seed = seed_search_dataset
@@ -226,6 +230,7 @@ async def test_search_and_vs_or(engine, seed_search_dataset):
 async def test_search_visibility_mask(engine, seed_search_dataset):
     """AC7.9: mask_stock=True で stock_quantity が None になる。"""
     from sqlalchemy.ext.asyncio import AsyncSession
+
     from app.services.inventory_search import search_inventory
 
     seed = seed_search_dataset

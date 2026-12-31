@@ -20,7 +20,6 @@ from typing import Any
 
 import pytest
 
-
 # ─────────────────────────────────────────────────────────────────────
 # Local SMTP server fixture (aiosmtpd) + smtplib monkey patch fallback
 # ─────────────────────────────────────────────────────────────────────

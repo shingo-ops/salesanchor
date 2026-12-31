@@ -14,15 +14,15 @@ from __future__ import annotations
 
 import pytest
 
+from app.schemas.inventory_search import (
+    InventorySearchCandidate,
+    InventorySearchResponse,
+)
 from app.services.inventory_search import (
     MAX_QUERY_LEN,
     MAX_TOKENS,
     _tokenize,
     build_search_sql,
-)
-from app.schemas.inventory_search import (
-    InventorySearchCandidate,
-    InventorySearchResponse,
 )
 
 
