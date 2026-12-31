@@ -296,6 +296,11 @@ services:
       - GOOGLE_CALENDAR_CLIENT_ID=${GOOGLE_CALENDAR_CLIENT_ID:-}
       - GOOGLE_CALENDAR_CLIENT_SECRET=${GOOGLE_CALENDAR_CLIENT_SECRET:-}
       - GOOGLE_CALENDAR_REDIRECT_URI=${GOOGLE_CALENDAR_REDIRECT_URI:-}
+      # Meta の札の夜の点検・更新（app.tasks.refresh_meta_tokens）と接続の点検が読む。
+      # 無いと札を調べられず、以前はそのまま3日目に接続が切れた（meta-token-refresh-fix）
+      - META_APP_ID=${META_APP_ID:-}
+      - META_APP_SECRET=${META_APP_SECRET:-}
+      - META_GRAPH_API_VERSION=${META_GRAPH_API_VERSION:-v19.0}
     volumes:
       - ${TCG_SHEETS_SA_KEY_FILE:-/dev/null}:${TCG_SHEETS_SA_KEY_FILE:-/dev/null}:ro
       # 場所の元データ（DB-IP）を月次で書く。worker は GEOIP_DB_PATH を受け取らず、コードの既定 /geoip/... に書く（ADR-1055 D9）

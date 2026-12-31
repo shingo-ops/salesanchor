@@ -143,6 +143,36 @@ def notify_analysis_error_report_verified(
         return None, f"exception_{type(exc).__name__}"
 
 
+def notify_meta_token_events(lines: list[str]) -> bool:
+    """Meta の接続の知らせを、管理者用の Discord へ 1 通で送る（同期。Celery タスクから呼ぶ）。
+
+    長すぎる分は行の単位で省いて「ほか N 件」と書く。未設定・失敗は False。例外は握る。
+    """
+    url = _get_webhook_url()
+    if url is None or not lines:
+        if url is None:
+            logger.warning("[discord_notifier] 管理者用の webhook が未設定。Meta の接続の知らせ %d 件を送れない", len(lines))
+        return False
+    content = "**Meta 接続の知らせ**"
+    for index, line in enumerate(lines):
+        rest = len(lines) - index
+        # 末尾の「ほか N 件」の分を残して詰める
+        if len(content) + len(line) + 3 > _MAX_MESSAGE_CHARS - 20:
+            content += f"\nほか {rest} 件"
+            break
+        content += f"\n- {line}"
+    try:
+        with httpx.Client(timeout=10.0) as client:
+            resp = client.post(url, json={"content": content, "username": "Sales Anchor Meta 接続の見張り"})
+        if resp.status_code >= 400:
+            logger.warning("[discord_notifier] meta-token webhook returned %s", resp.status_code)
+            return False
+        return True
+    except Exception as exc:  # noqa: BLE001 - 通知失敗で夜の仕事を止めない
+        logger.warning("[discord_notifier] meta-token webhook POST failed: %s", type(exc).__name__)
+        return False
+
+
 # Sprint 5 (F5) で追加: 連投抑止の de-bounce ウィンドウ (1 時間)。
 # migration 066 で追加した `last_hard_stop_notified_at` を参照。
 _HARD_STOP_NOTIFY_DEBOUNCE_SECONDS = 60 * 60  # 1h
