@@ -4,7 +4,7 @@
 > 使い込むほど手直しが減る翻訳を、どの順番で、何を正本にして作るかを決めた設計書。
 
 親（あるべき姿＋KGI）へのリンク: [翻訳・グロッサリ README](README.md)
-兄弟文書: [ideal-state.md](ideal-state.md) / [kgi.md](kgi.md) / 現状の記録: `docs/specs/inbox/translation-glossary/recon.md`
+兄弟文書: [ideal-state.md](ideal-state.md) / [kgi.md](kgi.md) / 現状の記録: `docs/handoff/translation-growth/recon.md`
 
 状態: **第3版（2026-12-31）。設計審査は合格（6回目）。段1は PO承認済み（2026-12-31「1」。決定の記録は `docs/adr/ADR-1101-translation-term-cards-and-message-display.md`）。実装は未着手。段2から段5は未承認。**
 第1版（2026-07-06）は現状を測る前の理想形だった。第2版は現状の記録で書き直し、第3版は2回目から5回目の審査の指摘を直した。PO承認済みの KGI 9項目と、あるべき姿は変えていない。
@@ -28,7 +28,7 @@ AI本体は学び直さない。育つのは、会社ごとに貯まる4つの�
 
 ## 1. 現状
 
-`docs/specs/inbox/translation-glossary/recon.md` のとおり。要点は3つ。
+`docs/handoff/translation-growth/recon.md` のとおり。要点は3つ。
 - 用語集は表だけあり、登録0件・画面なし。
 - 「元の日本語・AIの訳・人の訳」は `outbound_translation_drafts` に残る。次の翻訳には使っていない。
 - 商品・状態・単位の日英の名前は、それぞれのマスタにもうある。
@@ -120,7 +120,7 @@ AI本体は学び直さない。育つのは、会社ごとに貯まる4つの�
 
 運営の文脈を張るのは `require_super_admin` の受け口だけ。その前に `clear_tenant_context` で会社の番号を空にする。順番は「番号を空にする → 運営の文脈を張る」。`set_operator_context` は番号を消さず、`clear_tenant_context` は運営の文脈も消すため。番号が残ると、その会社の未提案のカードが運営に見える（G19 で確かめる）。会社の受け口と翻訳の道では張らない。手本: `migrations/20261113_100000_create_secretary_rules.sql`。
 
-**語の選び方（新しいサービス `translation_terms.py` 1か所）**
+**語の選び方（新しいサービス backend/app/services/translation_terms.py 1か所）**
 
 そろえ方（`normalize_term`。文と語の両方に同じ物を使う）:
 - 半角と全角をそろえ（NFKC）、小文字にし、続く空白を1つにする。曲がった引用符（’）は ' にそろえる。
@@ -226,14 +226,14 @@ AI本体は学び直さない。育つのは、会社ごとに貯まる4つの�
 | 翻訳の用語（全社共通・提案の確認） | 運営の設定 | 同じ部品。会社の権限では入れない |
 | 送信前の画面 | 今の画面に「用語に登録」と数の印を足す | `frontend/src/pages/inbox/OutboundTranslationPreview.tsx` |
 
-使う部品: PageLayout・ContentToolbar・DataTable・TextField・SelectControl・Button・Modal・ConfirmModal・Badge。新しい部品と色の直書きは無し。文言は `ja.json` と `en.json` の両方に入れる。
+使う部品: PageLayout・ContentToolbar・DataTable・TextField・SelectControl・Button・Modal・ConfirmModal・Badge。新しい部品と色の直書きは無し。文言は `frontend/src/locales/ja.json` と `frontend/src/locales/en.json` の両方に入れる。
 
 **今ある物の片付け**
 
 - 古い用語集の受け口・画面用の関数・商品名を写す受け口は、新しい物と同じPRで外す。`backend/app/realtime/topics.py:558-561` と `frontend/api-contract/openapi.json` も合わせる。
 - 古い表 `translation_glossary` は、本番で14日使った後に別のPRで外す。表を消すPRなので**PO本人のGOが要る**。AI用の見せ物（`migrations/20261024_100300_create_ai_cloud_views.sql:310-312`）も同時に直す。
 - **先に反映後の点検を移す。** `scripts/smoke_test_post_deploy.sh` は、14-34行で古い表の見え方の決まりを数え、49-96行で会社の間の見え方と書き込みの拒否も古い表で試す。両方とも、表を消すと失敗する。新しい2表を見る形に変えるPRを、表を消すPRより前に本番へ出す。
-- 古い表を使う試験（`backend/tests/test_rls_translation_glossary.py`・`test_translation_glossary.py`・`test_rls_invariants.py` ほか、`git grep translation_glossary` の全件）は、表を消すPRで直す。流し終えた migration のファイルは書き換えない。
+- 古い表を使う試験（`backend/tests/test_rls_translation_glossary.py`・`backend/tests/test_translation_glossary.py`・`backend/tests/test_rls_invariants.py` ほか、`git grep translation_glossary` の全件）は、表を消すPRで直す。流し終えた migration のファイルは書き換えない。
 
 ### 2-3. 段2: 「短く自然に」
 
@@ -331,7 +331,7 @@ AI本体は学び直さない。育つのは、会社ごとに貯まる4つの�
 | R3 外したら、次の翻訳から効かない | 画面で1件 |
 | R4 他社に見えない | 本物のPostgreSQLの試験 |
 
-## 5. 外部事例
+## 5. 外部・過去事例の参照と我々への応用
 
 | # | 誰が・いつ | 何を・どうやって | 結果 | 使い方と限界 |
 |---|---|---|---|---|
@@ -390,11 +390,13 @@ PRは5つ。1つずつ反映し、確かめてから次へ進む。
 
 ## 9. 維持の仕組みと接触する所
 
+守り手: `backend/tests/test_translation_compose.py`（今ある物）。段1で足す試験は下の表のとおり。
+
 | 守る物 | 守り手 |
 |---|---|
-| 他社に見えない | `backend/tests/test_translation_terms_pg.py`（段1で新設） |
-| 語の選び方と、当たらない時の同一 | `backend/tests/test_translation_terms.py`（段1で新設） |
-| 表示の3通りと受信の印 | `backend/tests/test_message_display_pg.py`（段1で新設） |
+| 他社に見えない | backend/tests/test_translation_terms_pg.py（段1で新設） |
+| 語の選び方と、当たらない時の同一 | backend/tests/test_translation_terms.py（段1で新設） |
+| 表示の3通りと受信の印 | backend/tests/test_message_display_pg.py（段1で新設） |
 | 新しい2表のRLS | `backend/app/ops/tenant_rls_checks.py` |
 | 指示文の2か所の一致 | `backend/tests/test_translation_compose.py` |
 | 日英の文言の対 | 今ある自動確認（ADR-027） |

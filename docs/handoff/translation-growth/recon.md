@@ -35,7 +35,7 @@
 | C10 | 指示文を組む処理は2か所にあり、1文字も違えてはならない | `backend/app/services/translation_prompts/compose.py`、`secretary-codex/server.mjs:247`、`backend/app/services/translation_prompts/compose-cases.json` |
 | C11 | 低い自信の印と、あやしい語の一覧は、送信前の画面に出る | `frontend/src/pages/inbox/OutboundTranslationPreview.tsx:117-130` |
 | C12 | 文字のそろえ方の正本は `normalize_en`。当たったかどうかだけを返し、文の何文字目かは返さない | `backend/app/services/tcg_analyzer_svc.py:255,291,513` |
-| C13 | 承認式の表の手本がある | `migrations/20261113_100000_*.sql`、`backend/app/services/secretary_rules.py` |
+| C13 | 承認式の表の手本がある | `migrations/20261113_100000_create_secretary_rules.sql`、`backend/app/services/secretary_rules.py` |
 | C14 | 受け取った文の訳は、自信の数を保存している。受け口はそれを返さず、画面にも出ない。あやしい語の一覧は保存していない | `backend/app/services/message_translator.py:175-204`、`backend/app/routers/leads.py:1553-1559` |
 | C15 | 所有者と管理者の権限は、権限の一覧から計算される。一覧に1行足せば届く | `backend/app/auth/system_roles.py:1-5` |
 | C16 | 反映後の点検が、古い用語集の表の見え方の決まりを数え、会社の間の見え方と書き込みの拒否も同じ表で試している | `scripts/smoke_test_post_deploy.sh:14-34,49-96` |
