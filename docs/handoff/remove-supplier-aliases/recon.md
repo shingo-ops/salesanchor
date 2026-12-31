@@ -7,7 +7,7 @@
 | 事実 | 根拠 |
 |---|---|
 | 登録欄は管理画面にある | `frontend/src/pages/super-admin/KnowledgeAliasesTab.tsx`（表示は `frontend/src/pages/super-admin/AnalysisRulesPage.tsx:178`） |
-| 登録の API がある | `backend/app/routers/super_admin_aliases.py`（`backend/app/main.py:119`・`backend/app/main.py:620`） |
+| 登録の API がある | 変更前（0a16e5b04）の backend/app/routers/super_admin_aliases.py。便1で削除した（`backend/app/main.py:119`・`backend/app/main.py:620`） |
 | 本番の登録は0件 | `public.supplier_aliases` の件数を数えた。過去に登録があったかは未確認 |
 | 今の LINE の解析は、この表を読まない | `backend/app` の参照は、上の API のほかに次の2つだけ |
 | 読む所1: 古い在庫検索 | `backend/app/services/inventory_search.py` の `m_alias`。呼ぶ画面は0（部品 `frontend/src/components/InventorySearchBar.tsx` は、どの画面にも置かれていない） |
