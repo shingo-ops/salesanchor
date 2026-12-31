@@ -9,11 +9,16 @@ import type { ComponentProps } from "react";
 import { __resetBodyScrollLockForTest } from "../../hooks/useBodyScrollLock";
 import type { Message } from "../../lib/messages";
 
-const { postWithTimeoutMock, lang } = vi.hoisted(() => ({
+const { postWithTimeoutMock, lang, display } = vi.hoisted(() => ({
   postWithTimeoutMock: vi.fn(() =>
     Promise.resolve({ translated_text: "ボタンで取った訳", cached: false, engine: "test" }),
   ),
   lang: { current: "ja" },
+  display: { current: null as "ja" | "en" | "original" | null },
+}));
+
+vi.mock("../../contexts/UiPrefsContext", () => ({
+  useUiPrefs: () => ({ messageDisplay: display.current }),
 }));
 
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }));
@@ -124,12 +129,116 @@ function renderThread(messages: Message[]) {
 
 const showOriginalButton = () => screen.getByRole("button", { name: "inbox.showOriginal" });
 const translateButton = () => screen.getByRole("button", { name: "inbox.translate" });
+const translateOrOriginalButton = () =>
+  screen.getByRole("button", { name: /^inbox\.(translate|showOriginal)$/ });
 
 afterEach(() => {
   cleanup();
   __resetBodyScrollLockForTest();
   postWithTimeoutMock.mockClear();
   lang.current = "ja";
+  display.current = null;
+});
+
+describe("InboxMessageThread — 表示の3通り（translation-growth card-1）", () => {
+  const SOURCE = "在庫はありますか（送る前の文）";
+  const inboundMsg = () => message({ translations: { ja: JA, en: EN } });
+  const outboundMsg = (over: Partial<Message> = {}) =>
+    message({ direction: "outbound", translations: { ja: JA, en: EN }, source_text: SOURCE, ...over });
+  const shownText = (container: HTMLElement) =>
+    container.querySelector(".msg-translation-text")?.textContent ?? null;
+  const badges = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll(".msg-translation-badge")).map((e) => e.textContent);
+
+  it.each([
+    ["ja", "受信", inboundMsg(), JA],
+    ["ja", "送信", outboundMsg(), SOURCE],
+    ["en", "受信", inboundMsg(), EN],
+    ["en", "送信", outboundMsg({ source_text: null }), EN],
+    ["original", "受信", inboundMsg(), null],
+    ["original", "送信", outboundMsg(), null],
+  ] as const)("%s の %s", (choice, _direction, msg, expected) => {
+    display.current = choice;
+    const { container } = renderThread([msg]);
+    expect(shownText(container)).toBe(expected);
+    expect(translateOrOriginalButton()).toBeTruthy();
+    expect(postWithTimeoutMock).not.toHaveBeenCalled();
+  });
+
+  it("ja の送信文で元の文が無ければ translations.ja", () => {
+    display.current = "ja";
+    const { container } = renderThread([outboundMsg({ source_text: null })]);
+    expect(shownText(container)).toBe(JA);
+    expect(badges(container)).toEqual(["inbox.translatedBy"]);
+  });
+
+  it("選んでいない人の送信文には何も出さない", () => {
+    const { container } = renderThread([outboundMsg()]);
+    expect(container.querySelector(".msg-translation")).toBeNull();
+  });
+
+  it("元の文には AI翻訳の印を付けず、同じボタンで隠して出し直せる", () => {
+    display.current = "ja";
+    const { container } = renderThread([outboundMsg()]);
+    expect(badges(container)).toEqual(["inbox.textBeforeSending"]);
+    fireEvent.click(showOriginalButton());
+    expect(shownText(container)).toBeNull();
+    fireEvent.click(translateButton());
+    expect(shownText(container)).toBe(SOURCE);
+    expect(postWithTimeoutMock).not.toHaveBeenCalled();
+  });
+
+  it("message_id の無い送信文も、AI を呼ばずに添えた文を隠して出し直せる", () => {
+    display.current = "ja";
+    const { container } = renderThread([outboundMsg({ message_id: null })]);
+    expect(shownText(container)).toBe(SOURCE);
+    fireEvent.click(showOriginalButton());
+    expect(shownText(container)).toBeNull();
+    fireEvent.click(translateButton());
+    expect(shownText(container)).toBe(SOURCE);
+    expect(postWithTimeoutMock).not.toHaveBeenCalled();
+  });
+
+  it("送る時に直した文には直した印が付く", () => {
+    display.current = "ja";
+    const { container } = renderThread([outboundMsg({ source_edited: true })]);
+    expect(badges(container)).toEqual(["inbox.textBeforeSending", "inbox.editedBeforeSending"]);
+  });
+
+  it("元の文が本文と同じなら出さない", () => {
+    display.current = "ja";
+    const { container } = renderThread([outboundMsg({ source_text: ` ${ORIGINAL} ` })]);
+    expect(container.querySelector(".msg-translation")).toBeNull();
+  });
+
+  it.each([
+    [null, "en", "en"],
+    ["ja", "en", "ja"],
+    ["en", "ja", "en"],
+    ["original", "en", "en"],
+  ] as const)("選択 %s・画面 %s のボタンは %s の訳を頼む", async (choice, screenLang, target) => {
+    display.current = choice;
+    lang.current = screenLang;
+    renderThread([message({ translations: {} })]);
+    fireEvent.click(translateButton());
+    await waitFor(() => expect(screen.getByText("ボタンで取った訳")).toBeTruthy());
+    expect(postWithTimeoutMock).toHaveBeenCalledWith(
+      "/leads/1/messages/mid-1/translate",
+      { target_language: target },
+      expect.any(Number),
+    );
+  });
+
+  it("original で押した訳は、会話を開き直すと消える", async () => {
+    display.current = "original";
+    const { container, rerender } = renderThread([inboundMsg()]);
+    fireEvent.click(translateButton());
+    await waitFor(() => expect(shownText(container)).toBe("ボタンで取った訳"));
+    rerender(<InboxMessageThread {...buildProps([], 2)} />);
+    rerender(<InboxMessageThread {...buildProps([inboundMsg()])} />);
+    expect(shownText(container)).toBeNull();
+    expect(translateButton()).toBeTruthy();
+  });
 });
 
 describe("InboxMessageThread — 保存済みの和訳を最初から出す", () => {

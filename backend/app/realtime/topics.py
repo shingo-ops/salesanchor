@@ -397,6 +397,7 @@ NO_SIGNAL_ROUTES: dict[tuple[str, str], str] = {
     ("DELETE", "/api/v1/staff/me/avatar"): _PENDING,
     ("POST", "/api/v1/staff/me/avatar"): _PENDING,
     ("PATCH", "/api/v1/staff/me/locale"): _PENDING,
+    ("PATCH", "/api/v1/staff/me/message-display"): _PENDING,
     ("PATCH", "/api/v1/staff/me/profile"): _PENDING,
     ("PATCH", "/api/v1/staff/me/theme"): _PENDING,
     ("DELETE", "/api/v1/staff/{staff_id}"): _PENDING,

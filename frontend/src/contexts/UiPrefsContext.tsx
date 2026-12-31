@@ -22,6 +22,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   ReactNode,
 } from "react";
@@ -36,6 +37,9 @@ export interface UiPrefs {
   show_admin_menu: boolean;
   show_sidebar: boolean;
 }
+
+/** メッセージの表示の選択（受信箱で添える訳）。null はまだ選んでいない。 */
+export type MessageDisplay = "ja" | "en" | "original";
 
 export const DEFAULT_UI_PREFS: UiPrefs = {
   dark_mode: false,
@@ -66,6 +70,10 @@ interface UiPrefsContextValue {
   refresh: () => Promise<void>;
   /** ローカル即時反映（refresh より前に prefs を上書きしてチラつきを防ぐ） */
   setPrefs: (next: UiPrefs) => void;
+  /** メッセージの表示の選択。取得前・取得失敗・Provider の外は null（今の見え方のまま）。 */
+  messageDisplay: MessageDisplay | null;
+  /** 画面の中の選択だけを変える（保存は呼び出し側）。 */
+  setMessageDisplay: (next: MessageDisplay | null) => void;
 }
 
 const UiPrefsContext = createContext<UiPrefsContextValue | null>(null);
@@ -78,6 +86,7 @@ interface StaffMeResponse {
   surname_en: string | null;
   given_name_en: string | null;
   ui_preferences: UiPrefs | null;
+  message_display?: MessageDisplay | null;
 }
 
 export function UiPrefsProvider({ children }: { children: ReactNode }) {
@@ -88,23 +97,35 @@ export function UiPrefsProvider({ children }: { children: ReactNode }) {
   const [selfStaffId, setSelfStaffId] = useState<number | null>(null);
   const [staffName, setStaffName] = useState<string | null>(null);
 
+  const [messageDisplay, setMessageDisplayState] = useState<MessageDisplay | null>(null);
+  // 画面で選んだ印（選ぶたびに新しい物）。読み取りの途中で変わったら、その返事の表示の値は古い
+  const displayPickRef = useRef<object | null>(null);
+
   const fetchPrefs = useCallback(async () => {
     if (!user) {
       // 未ログイン時はデフォルトのまま、loading=false
       setPrefsState(DEFAULT_UI_PREFS);
       setSelfStaffId(null);
       setStaffName(null);
+      displayPickRef.current = null;
+      setMessageDisplayState(null);
       setPrefsFetched(false);
       setLoading(false);
       return;
     }
     setLoading(true);
+    const pickAtStart = displayPickRef.current;
+    const applyFetchedDisplay = (value: MessageDisplay | null) => {
+      const pick = displayPickRef.current;
+      if (pick === null || pick === pickAtStart) setMessageDisplayState(value);
+    };
     try {
       const me = await api.get<StaffMeResponse>("/staff/me");
       // ui_preferences が null（テーブル未投入）でもデフォルト値で動作させる
       setPrefsState(me.ui_preferences ?? DEFAULT_UI_PREFS);
       setSelfStaffId(me.id);
       setStaffName(`${me.surname_jp} ${me.given_name_jp}`.trim() || null);
+      applyFetchedDisplay(me.message_display ?? null);
     } catch (e) {
       // 404（staff 未紐づけ）や 5xx の場合はデフォルト値で動作。
       // ログには残すが UI は止めない。
@@ -113,6 +134,7 @@ export function UiPrefsProvider({ children }: { children: ReactNode }) {
       setPrefsState(DEFAULT_UI_PREFS);
       setSelfStaffId(null);
       setStaffName(null);
+      applyFetchedDisplay(null);
     } finally {
       setPrefsFetched(true);
       setLoading(false);
@@ -133,6 +155,12 @@ export function UiPrefsProvider({ children }: { children: ReactNode }) {
     setPrefsState(next);
   }, []);
 
+  // null は「未選択に戻す」（保存に失敗した時）。選んだ印を消し、読み取りの返事を受け付ける
+  const setMessageDisplay = useCallback((next: MessageDisplay | null) => {
+    displayPickRef.current = next === null ? null : {};
+    setMessageDisplayState(next);
+  }, []);
+
   const value = useMemo<UiPrefsContextValue>(
     () => ({
       prefs,
@@ -142,8 +170,10 @@ export function UiPrefsProvider({ children }: { children: ReactNode }) {
       staffName,
       refresh: fetchPrefs,
       setPrefs,
+      messageDisplay,
+      setMessageDisplay,
     }),
-    [prefs, loading, prefsFetched, selfStaffId, staffName, fetchPrefs, setPrefs],
+    [prefs, loading, prefsFetched, selfStaffId, staffName, fetchPrefs, setPrefs, messageDisplay, setMessageDisplay],
   );
 
   return (
@@ -164,6 +194,8 @@ export function useUiPrefs(): UiPrefsContextValue {
       staffName: null,
       refresh: async () => {},
       setPrefs: () => {},
+      messageDisplay: null,
+      setMessageDisplay: () => {},
     };
   }
   return ctx;

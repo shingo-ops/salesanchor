@@ -19270,6 +19270,10 @@
             "title": "Normalized To Required",
             "type": "boolean"
           },
+          "used_in_analysis": {
+            "title": "Used In Analysis",
+            "type": "boolean"
+          },
           "value": {
             "title": "Value",
             "type": "string"
@@ -19277,7 +19281,8 @@
         },
         "required": [
           "value",
-          "normalized_to_required"
+          "normalized_to_required",
+          "used_in_analysis"
         ],
         "title": "KnowledgeRuleCategoryResponse",
         "type": "object"
@@ -40542,6 +40547,23 @@
             "default": "ja",
             "title": "Locale",
             "type": "string"
+          },
+          "message_display": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ja",
+                  "en",
+                  "original"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "メッセージの表示の選択。null はまだ選んでいない（今の見え方のまま）。",
+            "title": "Message Display"
           },
           "phone": {
             "anyOf": [
@@ -71446,6 +71468,52 @@
           }
         ],
         "summary": "Update My Locale",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/api/v1/staff/me/message-display": {
+      "patch": {
+        "description": "現在ログイン中ユーザの「メッセージの表示」を更新する。null に戻す道は無い。\npayload: { \"message_display\": \"ja\" | \"en\" | \"original\" }",
+        "operationId": "update_my_message_display_api_v1_staff_me_message_display_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update My Message Display",
         "tags": [
           "staff"
         ]

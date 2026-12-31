@@ -37,7 +37,10 @@ from app.schemas.central_masters import (
     KnowledgeRuleUpdate,
 )
 from app.services.knowledge_rule_categories import (
+    CATEGORY_USED_IN_ANALYSIS,
     KNOWLEDGE_RULE_CATEGORIES,
+    PATTERN_REQUIRED,
+    require_not_blank,
     resolve_normalized_to,
 )
 
@@ -98,7 +101,11 @@ async def list_rules(
 async def list_categories():
     """ルールの種類の一覧。定義の順で返す。"""
     return [
-        KnowledgeRuleCategoryResponse(value=value, normalized_to_required=required)
+        KnowledgeRuleCategoryResponse(
+            value=value,
+            normalized_to_required=required,
+            used_in_analysis=CATEGORY_USED_IN_ANALYSIS[value],
+        )
         for value, required in KNOWLEDGE_RULE_CATEGORIES.items()
     ]
 
@@ -115,6 +122,7 @@ async def create_rule(
     current_user: User = Depends(require_super_admin),
 ):
     try:
+        require_not_blank(data.pattern, PATTERN_REQUIRED)
         normalized_to = resolve_normalized_to(data.category, data.normalized_to)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -158,6 +166,10 @@ async def update_rule(
     update_data = {k: v for k, v in update_data.items() if k in _UPDATABLE}
     if not update_data:
         raise HTTPException(status_code=400, detail="no_fields_to_update")
+    try:
+        require_not_blank(update_data.get("pattern"), PATTERN_REQUIRED)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     # 種類か変換後が変わる時だけ、今の行を押さえて合わせた値で判定する。
     # category の null は判定せず、下の NOT NULL の道（409）に任せる。
     judges = "category" in update_data or "normalized_to" in update_data

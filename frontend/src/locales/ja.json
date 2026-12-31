@@ -1554,6 +1554,8 @@
     "translationTooLong": "文が長すぎて翻訳できません。短く分けてください",
     "showOriginal": "原文を見る",
     "translatedBy": "AI翻訳",
+    "textBeforeSending": "送る前に書いた文",
+    "editedBeforeSending": "送る時に直しました",
     "settings": {
       "title": "受信箱の設定",
       "display": "表示カスタマイズ",
@@ -3133,21 +3135,21 @@
     "knowledge": {
       "title": "正規化ルール + 仕入元個別ルール",
       "rulesSection": "正規化ルール",
-      "rulesHelp": "受信通知に含まれるワードを、別のワードに自動変換するルールです。",
+      "rulesHelp": "LINEの投稿を解析する時に使う言葉のルールです。解析しない投稿の言葉、複数を指す言葉、商品の区切り記号を登録します。",
       "aliasesSection": "仕入元個別ルール",
       "aliasesHelp": "受信通知に出てくる仕入元の呼び名（別名）を、どの仕入元として解析するか登録します。",
       "newRule": "ルール新規作成",
       "newAlias": "個別ルール新規作成",
       "selectSupplier": "仕入元を選択してください",
       "bulkDeleteConfirm": "選択した {{count}} 件を削除します。よろしいですか？",
-      "categoryHelp": "このルールの種類を選びます。「メッセージ除外」はGemini呼び出し前のフィルタ、「商品の区切り記号」は商品ブロックの区切り判定に使います。「複数を指す言葉」は、一致方法が部分一致の時だけ働きます。「変換先」に * が無い種類は、空のまま保存できます。",
+      "categoryHelp": "このルールの種類を選びます。「メッセージ除外」はGemini呼び出し前のフィルタ、「商品の区切り記号」は商品ブロックの区切り判定に使います。「複数を指す言葉」は、一致方法が部分一致の時だけ働きます。「変換先」に * が無い種類は、空のまま保存できます。「商品の区切り記号」は、抽出ルール設定で選んだ仕入元だけに働きます。",
       "loadError": {
         "rules": "ルールの一覧を読み込めませんでした。通信の状態を確かめて、もう一度「検索」を押してください。",
         "aliases": "仕入元個別ルールの一覧を読み込めませんでした。通信の状態を確かめて、もう一度「検索」を押してください。",
         "suppliers": "仕入元の一覧を読み込めませんでした。通信の状態を確かめて、この画面を開き直してください。",
         "categories": "ルールの種類を読み込めませんでした。通信の状態を確かめて、この画面を開き直してください。"
       },
-      "patternTypeHelp": "受信ワードの照合方法。正規表現は高度な指定（例: 変換前『^SV1a-(\\d+)』→ 変換後『SV1a-$1』で後方参照）。",
+      "patternTypeHelp": "検索キーワードの照合方法。正規表現は高度な指定です（例:『^本日.*休み』は「本日」で始まり、その後に「休み」がある文に一致）。",
       "categories": {
         "normalize": "正規化（表記統一）",
         "split": "行の分割",
@@ -4123,6 +4125,13 @@
     "secretaryVoiceLabel": "秘書の声",
     "secretaryVoiceLoadFailed": "秘書の声を読み込めませんでした。画面を開き直してください",
     "secretaryVoiceSaveFailed": "秘書の声を保存できませんでした。もう一度選んでください",
+    "messageDisplayLabel": "メッセージの表示",
+    "messageDisplayUnset": "選んでいません（今の見え方のまま）",
+    "messageDisplayJa": "日本語",
+    "messageDisplayEn": "英語",
+    "messageDisplayOriginal": "原文のまま",
+    "messageDisplayHelp": "受信箱で、受け取った文と送った文に何を添えるかを選びます。",
+    "messageDisplaySaveFailed": "表示の設定を保存できませんでした。もう一度選んでください。",
     "avatarLabel": "アイコン",
     "avatarChoose": "画像を選ぶ",
     "avatarChange": "画像を変更",
@@ -7194,7 +7203,9 @@
     "paypalNotConnectedForCancel": "PayPal の接続が外れています。設定でつなぎ直してから、取り消してください。",
     "paypalAlreadyPaid": "PayPal で支払いが済んでいます。入金済みにしました。",
     "paypalStatusNotAllowed": "PayPal で特別な状態になっているため、この操作はできません。PayPal の画面で確かめてください。",
-    "knowledgeNormalizedToRequired": "この種類のルールには「変換先」が必要です。入力して、もう一度保存してください。"
+    "knowledgeNormalizedToRequired": "この種類のルールには「変換先」が必要です。入力して、もう一度保存してください。",
+    "knowledgePatternRequired": "「検索キーワード」が空白だけです。言葉を入力して、もう一度保存してください。",
+    "supplierAliasTextRequired": "「受信通知のワード」が空白だけです。言葉を入力して、もう一度保存してください。"
   },
   "paymentMethods": {
     "sectionTitle": "振込先",
