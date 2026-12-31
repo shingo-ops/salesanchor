@@ -80,6 +80,8 @@ export interface Message {
   reactions?: MessageReaction[];
   /** 保存済みの訳（言語 → 訳文）。受信文に入る。表示の選択が日本語か英語の人には送った文にも入る */
   translations?: Record<string, string>;
+  /** 保存済みの訳のうち、印が要る言語（言語 → 印） */
+  translation_marks?: Record<string, TranslationMark>;
   /** 送る前に書いた文。表示の選択が日本語の人の、下書きから送った文だけに入る */
   source_text?: string | null;
   /** 送る時に訳を直したか */
@@ -277,6 +279,8 @@ export interface TranslateMessageResponse {
   translated_text: string;
   cached: boolean;
   engine: string;
+  needs_review?: boolean;
+  flagged_terms?: FlaggedTerm[];
 }
 
 /**
@@ -303,6 +307,12 @@ export async function translateMessage(
 export interface FlaggedTerm {
   term: string;
   reason: string;
+}
+
+/** 訳の印。出すかどうかはサーバーが決める */
+export interface TranslationMark {
+  needs_review: boolean;
+  flagged_terms: FlaggedTerm[];
 }
 
 export interface OutboundPreviewResponse {
