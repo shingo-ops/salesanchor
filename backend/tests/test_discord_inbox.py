@@ -151,8 +151,11 @@ async def engine():
             lambda: datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S+00:00"),
         )
         dbapi_conn.execute("PRAGMA foreign_keys = ON")
+        # 会話の一覧は本人の public.users.message_display を読む
+        dbapi_conn.execute("ATTACH DATABASE ':memory:' AS public")
 
     async with eng.begin() as conn:
+        await conn.execute(text("CREATE TABLE public.users (id INTEGER PRIMARY KEY, message_display VARCHAR(10))"))
         await conn.execute(text(_LEAD_DDL))
         await conn.execute(text(_META_MESSAGES_DDL))
         await conn.execute(text(ms._META_MESSAGES_MSGID_INDEX_DDL))

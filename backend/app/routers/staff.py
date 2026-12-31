@@ -154,6 +154,16 @@ async def _fetch_theme(db: AsyncSession, user_id: int | None) -> str:
     return row["theme"] if row and row["theme"] else "light"
 
 
+async def _fetch_message_display(db: AsyncSession, user_id: int | None) -> str | None:
+    """public.users の message_display カラムを取得。null はまだ選んでいない。users.id で引く（ADR-1008）。"""
+    result = await db.execute(
+        text("SELECT message_display FROM public.users WHERE id = :uid LIMIT 1"),
+        {"uid": user_id},
+    )
+    row = result.mappings().first()
+    return row["message_display"] if row and row["message_display"] else None
+
+
 async def _compose(db: AsyncSession, main_row: dict) -> StaffResponse:
     sid = main_row["id"]
     row = {k: v for k, v in main_row.items() if k != "avatar_token"}
@@ -164,6 +174,7 @@ async def _compose(db: AsyncSession, main_row: dict) -> StaffResponse:
         ui_preferences=await _fetch_ui_prefs(db, sid),
         locale=await _fetch_locale(db, main_row["user_id"]),
         theme=await _fetch_theme(db, main_row["user_id"]),
+        message_display=await _fetch_message_display(db, main_row["user_id"]),
     )
 
 
@@ -253,6 +264,32 @@ async def update_my_theme(
     await clear_tenant_context(db)
     await db.commit()
     return {"theme": theme}
+
+
+@router.patch("/staff/me/message-display", status_code=200)
+async def update_my_message_display(
+    payload: dict,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    現在ログイン中ユーザの「メッセージの表示」を更新する。null に戻す道は無い。
+    payload: { "message_display": "ja" | "en" | "original" }
+    """
+    value = payload.get("message_display")
+    if value not in ("ja", "en", "original"):
+        raise HTTPException(status_code=400, detail="invalid_message_display")
+    await set_tenant_context(db, current_user.tenant_id)
+    result = await db.execute(
+        text("UPDATE public.users SET message_display = :v WHERE id = :uid AND tenant_id = :tid"),
+        {"v": value, "uid": current_user.id, "tid": current_user.tenant_id},
+    )
+    await clear_tenant_context(db)
+    if result.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(status_code=404, detail="not_found:user")
+    await db.commit()
+    return {"message_display": value}
 
 
 _PROFILE_UPDATABLE = {

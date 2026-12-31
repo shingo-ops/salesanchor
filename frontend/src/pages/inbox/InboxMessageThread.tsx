@@ -22,6 +22,7 @@ import { Modal } from "../../components/Modal";
 import { SelectControl } from "../../components/Select";
 import { TextareaControl } from "../../components/Textarea";
 import { usePermissions } from "../../hooks/usePermissions";
+import { useUiPrefs } from "../../contexts/UiPrefsContext";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { useBodyScrollLock } from "../../hooks/useBodyScrollLock";
 import { DISCORD_CONFIG_PERMISSION, getDiscordSendErrorGuide } from "./discordSendError";
@@ -100,6 +101,13 @@ interface Props {
   onOpenSettings: () => void;
 }
 
+/** 吹き出しの下に出す物。fromSource は訳でなく「送る前に書いた文」 */
+interface ShownTranslation {
+  text: string;
+  fromSource: boolean;
+  edited: boolean;
+}
+
 /** Per-message translation state. */
 interface TranslationState {
   text: string | null;
@@ -123,6 +131,7 @@ export function InboxMessageThread({
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { hasPermission } = usePermissions();
+  const { messageDisplay } = useUiPrefs();
   // 第6便: スマホでは会話ヘッダーを別ファイル（InboxThreadHeaderMobile）に出す。
   // PC・タブレットの JSX（下の <header className="inbox-center-header"> 以下）は変更しない。
   const isMobile = useIsMobile();
@@ -335,19 +344,28 @@ export function InboxMessageThread({
     [selectedLeadId],
   );
 
-  /** 画面の言語の、出せる保存済みの訳（受信文で、原文と違うものだけ） */
-  const getSavedTranslation = useCallback((msg: Message): string | null => {
-    if (msg.direction !== "inbound") return null;
-    const saved = msg.translations?.[i18n.language ?? "ja"];
-    if (!saved || saved.trim() === (msg.message_text ?? "").trim()) return null;
-    return saved;
-  }, [i18n.language]);
+  /** 何も押さずに出せる物（表示の選択で決める。原文と同じ文は出さない） */
+  const getSavedTranslation = useCallback((msg: Message): ShownTranslation | null => {
+    if (messageDisplay === "original") return null;
+    const sent = msg.direction !== "inbound";
+    // まだ選んでいない人: 受信文に画面の言語の訳だけ（今と同じ見え方）
+    if (messageDisplay === null && sent) return null;
+    const usable = (value: string | null | undefined): value is string =>
+      !!value && value.trim() !== (msg.message_text ?? "").trim();
+    if (messageDisplay === "ja" && sent && msg.source_text) {
+      return usable(msg.source_text)
+        ? { text: msg.source_text, fromSource: true, edited: !!msg.source_edited }
+        : null;
+    }
+    const saved = msg.translations?.[messageDisplay ?? i18n.language ?? "ja"];
+    return usable(saved) ? { text: saved, fromSource: false, edited: false } : null;
+  }, [messageDisplay, i18n.language]);
 
-  /** いま出す訳。訳の欄とボタンの両方がこの結果を使う */
-  const getShownTranslation = useCallback((msg: Message): string | null => {
-    if (!msg.message_id) return null;
+  /** いま出す物。訳の欄とボタンの両方がこの結果を使う */
+  const getShownTranslation = useCallback((msg: Message): ShownTranslation | null => {
+    if (!msg.message_id) return getSavedTranslation(msg);
     const fetched = translations[msg.message_id]?.text;
-    if (fetched) return fetched;
+    if (fetched) return { text: fetched, fromSource: false, edited: false };
     return hiddenTranslations.has(msg.message_id) ? null : getSavedTranslation(msg);
   }, [translations, hiddenTranslations, getSavedTranslation]);
 
@@ -374,8 +392,9 @@ export function InboxMessageThread({
     // 隠していた保存済みの訳は、API を呼ばずに出し直す
     if (getSavedTranslation(msg)) return;
 
-    // 翻訳先は常に UI 言語（ADR-088: オペレーターが読める言語に揃える）
-    const targetLanguage = i18n.language ?? "ja";
+    // 翻訳先は、日本語か英語を選んだ人はその言語。それ以外は UI 言語（ADR-088: オペレーターが読める言語に揃える）
+    const targetLanguage =
+      messageDisplay === "ja" || messageDisplay === "en" ? messageDisplay : (i18n.language ?? "ja");
 
     setTranslations((prev) => ({
       ...prev,
@@ -395,7 +414,7 @@ export function InboxMessageThread({
         [messageId]: { text: null, loading: false, error: errorMsg },
       }));
     }
-  }, [selectedLeadId, getShownTranslation, getSavedTranslation, i18n.language, t]);
+  }, [selectedLeadId, getShownTranslation, getSavedTranslation, messageDisplay, i18n.language, t]);
 
   if (selectedLeadId === null) {
     return (
@@ -712,8 +731,17 @@ export function InboxMessageThread({
                 )}
                 {shownTranslation && (
                   <div className="msg-translation">
-                    <span className="msg-translation-text">{shownTranslation}</span>
-                    <span className="msg-translation-badge">{t("inbox.translatedBy")}</span>
+                    <span className="msg-translation-text">{shownTranslation.text}</span>
+                    {shownTranslation.fromSource ? (
+                      <>
+                        <span className="msg-translation-badge">{t("inbox.textBeforeSending")}</span>
+                        {shownTranslation.edited && (
+                          <span className="msg-translation-badge">{t("inbox.editedBeforeSending")}</span>
+                        )}
+                      </>
+                    ) : (
+                      <span className="msg-translation-badge">{t("inbox.translatedBy")}</span>
+                    )}
                   </div>
                 )}
               </ChatBubble>

@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "../../contexts/ThemeContext";
 import { useLocale } from "../../contexts/LocaleContext";
+import { useUiPrefs, type MessageDisplay } from "../../contexts/UiPrefsContext";
+import { api } from "../../lib/api";
 import { SelectControl } from "../../components/Select";
 import { Toggle } from "../../components/Toggle";
 import { ACCOUNT_ICONS } from "../../constants/icons";
@@ -14,6 +16,9 @@ export default function PreferencesSection() {
   const { theme, changeTheme } = useTheme();
   const { locale, changeLanguage } = useLocale();
   const { allowed } = useSecretaryAccess();
+  const { messageDisplay, setMessageDisplay } = useUiPrefs();
+  const [displaySaveFailed, setDisplaySaveFailed] = useState(false);
+  const [displaySaving, setDisplaySaving] = useState(false);
   // 秘書の声（秘書の窓が出る人だけ。読めるまでは行を出さない）
   const [voice, setVoice] = useState<VoiceSettings | null>(null);
   const [voiceLoadFailed, setVoiceLoadFailed] = useState(false);
@@ -50,6 +55,21 @@ export default function PreferencesSection() {
     }
   };
 
+  const onDisplayChange = async (next: MessageDisplay) => {
+    const previous = messageDisplay;
+    setDisplaySaveFailed(false);
+    setDisplaySaving(true);
+    setMessageDisplay(next);
+    try {
+      await api.patch("/staff/me/message-display", { message_display: next });
+    } catch {
+      setMessageDisplay(previous);
+      setDisplaySaveFailed(true);
+    } finally {
+      setDisplaySaving(false);
+    }
+  };
+
   return (
     <section className="account-settings-section">
       <div className="account-settings-section-title">
@@ -83,6 +103,31 @@ export default function PreferencesSection() {
           <option value="en">{t("language.en")}</option>
         </SelectControl>
       </div>
+
+      <div className="account-settings-pref-row">
+        <div>
+          <label htmlFor="message-display-select" className="account-settings-pref-label">
+            {t("accountSettings.messageDisplayLabel")}
+          </label>
+          <div className="account-settings-note">{t("accountSettings.messageDisplayHelp")}</div>
+        </div>
+        <SelectControl
+          size="sm"
+          id="message-display-select"
+          value={messageDisplay ?? ""}
+          disabled={displaySaving}
+          onChange={(e) => void onDisplayChange(e.target.value as MessageDisplay)}
+          className="account-settings-lang-select"
+        >
+          {messageDisplay === null && <option value="">{t("accountSettings.messageDisplayUnset")}</option>}
+          <option value="ja">{t("accountSettings.messageDisplayJa")}</option>
+          <option value="en">{t("accountSettings.messageDisplayEn")}</option>
+          <option value="original">{t("accountSettings.messageDisplayOriginal")}</option>
+        </SelectControl>
+      </div>
+      {displaySaveFailed && (
+        <div className="error-message">{t("accountSettings.messageDisplaySaveFailed")}</div>
+      )}
 
       {allowed && voice && (
         <div className="account-settings-pref-row">
