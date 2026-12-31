@@ -21,7 +21,7 @@ from app.routers import leads as leads_router
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
-from scripts.migrate_20260621_020000_backfill_lead_countryimport backfill_schema
+from scripts.migrate_20260621_020000_backfill_lead_country import backfill_schema
 from tests.rls_bootstrap import bootstrap_public_countries
 
 ADMIN_PG_URL = os.getenv("RLS_ADMIN_DATABASE_URL") or os.getenv("TEST_PG_URL")
