@@ -377,7 +377,7 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 - `backend/tests/test_real_redis_lockout.py` が読み込み時に `CELERY_BROKER_URL`・`CELERY_RESULT_BACKEND` を REDIS_URL の値で setdefault する（戻さない）。1台ではどの worker もこのファイルを読むので、Celery は CI の Redis に向く。
 - 台に分けると、このファイルの無い台では `backend/app/celery_app.py` の既定 `redis://redis:6379/1`・`/2`（CI では引けない名前）に向く。`.delay()` 1回ごとに結果の置き場へのつなぎ直しが1秒おき20回（約19秒）続く（記録2）。
 - 待っていた呼び出し: `backend/app/routers/webhook.py` の `fetch_avatar_for_lead.delay(`・`backend/app/services/inbound_translation.py` の `translate_inbound_message.delay(`・`backend/app/services/tcg_line_import_svc.py` の `extract_source_message_task.delay(`。38秒の試験は2回呼ぶ（記録2）。
-- CI の記録10回: 台2で Instagram の試験12件が毎回19秒か38秒、台1で `test_line_source_names.py::test_android_upload_uses_alias_but_preserves_unknown_review_gate` が毎回約38秒。
+- CI の記録10回: 台2で Instagram の試験12件が毎回19秒か38秒、台1で `backend/tests/test_line_source_names.py::test_android_upload_uses_alias_but_preserves_unknown_review_gate` が毎回約38秒。
 - 直しの効き目（記録2・同じ2ファイル60件・全部合格）: 直しなし 382.94秒 → 直しあり・REDIS_URL なし 0.92秒 → 直しあり・使い捨て Redis 0.90秒。
 
 ### （３）変更（`backend/tests/conftest.py` だけ）
@@ -389,7 +389,7 @@ os.environ.setdefault("CELERY_BROKER_URL", os.environ.get("REDIS_URL") or "memor
 os.environ.setdefault("CELERY_RESULT_BACKEND", os.environ.get("REDIS_URL") or "cache+memory://")
 ```
 - conftest は試験ファイルより先に読まれるので、どの台でも同じ値になる。
-- 触らない: `test_real_redis_lockout.py`（CI では同じ値なので setdefault は何もしなくなる）・`.github/workflows/test.yml`・製品コード。危険なパス（migrations/deploy.yml/本番 scripts）は含まない。
+- 触らない: `backend/tests/test_real_redis_lockout.py`（CI では同じ値なので setdefault は何もしなくなる）・`.github/workflows/test.yml`・製品コード。危険なパス（migrations/deploy.yml/本番 scripts）は含まない。
 
 ### （４）代替案と選ばない理由
 - memory:// に固定: 今の合格条件（CI の Redis）から変わり、全件への影響が未確認。
@@ -397,7 +397,7 @@ os.environ.setdefault("CELERY_RESULT_BACKEND", os.environ.get("REDIS_URL") or "c
 - lockout ファイルの setdefault を外すだけ: 1台でも待つようになる（記録1）。
 
 ### （５）影響範囲
-- `CELERY_BROKER_URL` を読む所: `backend/app/celery_app.py`・`backend/app/services/celery_health.py`（試験は差し替え）・`backend/app/routers/health.py`（`test_p1_fixes.py` は patch.dict で空にする）・`backend/app/main.py`（未設定の警告だけ）。
+- `CELERY_BROKER_URL` を読む所: `backend/app/celery_app.py`・`backend/app/celery_health.py`（試験は差し替え）・`backend/app/routers/health.py`（`backend/tests/test_p1_fixes.py` は patch.dict で空にする）・`backend/app/main.py`（未設定の警告だけ）。
 - CI: 値は今と同じ（REDIS_URL の値）。K1 で実測する。本番: 試験のファイルだけなので変わらない。
 
 ### （６）受入条件
