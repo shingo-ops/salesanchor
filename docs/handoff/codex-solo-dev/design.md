@@ -591,3 +591,86 @@ developer_instructions = """（設計・カードとの一致、CLAUDE.md の決
 ### 27-6. 戻し方
 
 - models.env を前の2行に戻す PR を作り、install.sh を流す。または `bash tools/codex-cli/install.sh --restore <退避フォルダ名>`。
+
+## 28. 第18版: Codex 単体の止まり3件と見張りの不具合2件を直す（2027-01-01）
+
+### 28-1. 起きたこと（観測事実）
+
+Codex 単体（cxsa）で PR 6101 を作って合流するまで（2026-12-31 06:10Z〜16:26Z）に、命令が失敗・拒否された所は18件あった。記録は次の Codex の会話の記録（Mac の `~/.codex/sessions/`）から Python で全件抜き出して読んだ。
+
+- 設計担当: `2026/12/31/rollout-2026-12-31T15-09-10-01a2cab7-75b1-7251-b01c-e5e0cd7b39c6.jsonl`
+- 審査役: `2027/01/01/rollout-2027-01-01T00-12-17-01a2cca8-…`（Hubble）、`rollout-2027-01-01T00-28-38-01a2ccb7-…`（Singer）ほか
+
+PO に聞いて止まったのは3件。
+
+| # | 時刻(UTC) | 原文 | 原因（事実） |
+|---|---|---|---|
+| S1 | 06:12:09 | gh pr create が「PR本文に「### 標準ワークフロー確認」セクションがありません」で止められた | PR 本文を `.github/PULL_REQUEST_TEMPLATE.md` から作らなかった。指示（`tools/codex-cli/salesanchor-lead.md`）に雛形の決まりが無い |
+| S2 | 07:48:03 | 「この会話の作業場所の外（/private/tmp/codex-design-review-fixes-pr-body.md）は書き換えられません。」 | 本文の下書きを作業場所の外に置こうとした。adapter.py の apply_patch の境界検査が正しく止めた。指示に「一時ファイルは作業場所の中」が無い |
+| S3 | 08:35:18 | `fatal: Unable to create '…/salesanchor/.git/worktrees/release-codex-design-review-fixes/index.lock': Operation not permitted`（exit 128） | git の記録先（本店の `.git/worktrees/<名前>`）は囲いの書き込み先に入っていない（その回の turn_context の file_system_sandbox_policy で、書けるのは作業場所・/tmp・TMPDIR だけ）。`sandbox_permissions:"require_escalated"` を付けずに流した。15:09Z 以後、付けて流した commit・push・merge は全部成功した |
+
+S1〜S3 は、指示 `tools/codex-cli/salesanchor-lead.md:15`「止められたら言い換えません。迂回しません。PO に1件だけ聞きます。」のとおりに止まった。見張りの文が直し方を示していても、指示がそれを「迂回」と区別していないため、PO に聞いた。
+
+自分で直して進んだのは15件。うち2件は見張りの側の不具合・分かりにくさ。
+
+| # | 時刻(UTC) | 原文 | 原因（事実） |
+|---|---|---|---|
+| B1 | 15:15:56（審査役 Hubble） | `PR command contains invalid quoting` | **見張りの不具合**。命令は python3 の heredoc で、中の Python の文字列に `\'` があった。PR の命令ではない。adapter.py は Bash の命令を全部 `extract_pr_body`（`tools/codex-cli/adapter.py:612`）に通し、その中の `tokenize_single_command`（`tools/codex-cli/adapter.py:553-565`、shlex posix・punctuation_chars=";&|<>"）が区切れずに ValueError を出し、`Denied("PR command contains invalid quoting.")`（`tools/codex-cli/adapter.py:564`）で止めた。同じ命令を adapter の関数だけに通して同じ文で止まるのを再現した。`ls -la`・`python3 -c 'print(1)'`・`echo 'it'\''s'` は通った。Mac に取り付け済みの `~/.codex/salesanchor/adapter.py` は origin/main の `tools/codex-cli/adapter.py` と diff 0 |
+| B2 | 15:31:23（審査役 Singer） | `[Errno 2] No such file or directory: '/Users/tanizawashingo/worktrees/salesanchor/release-codex-design-fixes'` | 審査役が workdir を打ち間違えた（正しくは release-codex-design-review-fixes）。`require_absolute_directory`（`tools/codex-cli/adapter.py:110-115`）の `Path(value).resolve(strict=True)`（同 113行）が FileNotFoundError を出し、`main` の `except (… OSError …)`（同 803行）が生の文のまま断りにした。止めたことは正しい。文が分かりにくい |
+| R1 | 07:47:33・15:10:04・15:10:41 | 「宣言外のファイルから行を削除しています」・validate-pr-body.sh exit 1「design.md → 「削除するファイル:」に追記」 | 本文の「削除するファイル:」欄は「行を消したファイル」のこと（ファイルごとの削除ではない）を読み違えた。1回目は本文のファイルを消す誤った直しをし、15:10:41 に欄へ design.md を書いて通った |
+| R2 | 15:41:36 | 「宣言外のファイルを変更しています」 | review-opus.md を「触るファイル」欄に書いていなかった。足して通った |
+| R3 | 15:18:02 | check-before-submit exit 2「commit していない変更があります」＋ `.git/check-before-submit.log: Operation not permitted` | commit の前に流した。S3 と同じ囲いで本店の .git に書けなかった。require_escalated で commit したあと流し直して合格 |
+| R4 | 16:10:06 | gh pr checks exit 1（4件 fail、BEHIND） | PR の土台が古かった。require_escalated で `git merge origin/main` をし、差分が3ファイルに戻ったのを確かめ、push の時の検査 exit 0 のあと再審査 |
+| R5 | 16:12:31 | `collab spawn failed: agent thread limit reached` | 終わった審査役の会話を閉じずに残していた。close_agent で5つ閉じて起こし直した |
+| R6 | 15:16:52・15:17:02・15:30:47 | `git grep -E "…\|…"` が0件 exit 1 | 設計書 K9 の命令の誤り（-E の中の `\|` は文字の「|」）。`-e … -e …` に直した（§27-5 M2 は直した形） |
+| R7 | 07:46:31・07:47:06・15:22:50 | apply_patch の同じファイルの Delete と Add・recon 行の形・rg の無いファイル | その場の打ち間違い。直して続けた |
+
+ほかに、合流の前の「確認済み」のコメントが PR 6101 に無い（`gh pr view 6101 --json comments` で確かめた）。CLAUDE.md「マージ前に「確認済み：〇〇」コメントを残すこと」に当たる決まりが、指示にも role_gate にも無い（`tools/codex-cli/role_gate.py:574-607` の `check_form1` は HEAD・審査役の記録・CI だけを見る）。
+
+【未確認】06:10:43Z の1回目の commit は require_escalated なしで exit 0、08:35:16Z の2回目は同じ形で exit 128 だった。2回の turn_context の設定は回の番号以外すべて同じで、実行の記録もどちらも source=unified_exec_startup。Codex の動作記録（`~/.codex/logs_2.sqlite`）にその秒の行が無い。1回目が通った理由は確かめられなかった。下の D2 で「最初から require_escalated」と決めれば、どちらの場合も S3 は起きない。
+
+### 28-2. 決めたこと（直す7つ）
+
+- D1（S1・R1・R2 の型）指示: PR 本文は `.github/PULL_REQUEST_TEMPLATE.md` を写して作る。「触るファイル:」「削除するファイル:」（行を消したファイルも書く）欄は `git diff origin/main...HEAD --name-only` と `--numstat` から全部書く。見張りが欄の名前・足すファイル名を示して止めたときは、PO に聞かずに示されたとおり直して流し直す。
+- D2（S3・R3 の型）指示: 自分の作業場所での `git add`・`git commit`・`git merge`・`git push`・`git fetch` と、check-before-submit・pre-push の台本は、最初から `sandbox_permissions:"require_escalated"` と justification「作業場所の変更を git に記録するため」で流す。ほかの命令には付けない。
+- D3（S2 の型）指示: 本文の下書きなどの一時ファイルは作業場所の中（例: `<作業場所>/.codex-tmp/`）に置き、commit に入れない（`git add` は名指しで流す）。
+- D4（6101 の抜け）指示と role_gate: 合流の前に `gh pr comment <番号> --repo shingo-ops/salesanchor --body-file <作業場所の中のファイル>` で「確認済み：」で始まり、審査した40桁の HEAD の sha を含むコメントを書く。role_gate の `check_form1` は、CI の確かめの後に、`gh pr view <番号> --repo shingo-ops/salesanchor --json comments` を読み、本文が「確認済み：」で始まり今の HEAD の40桁の sha を含むコメントが1つも無ければ「role_gate: PR #N に今の HEAD の「確認済み：」のコメントがないため止めます。」で止める。gh が読めないときも止める（閉じる側に倒す）。
+- D5（R5 の型）指示: 審査役から VERDICT を受け取ったら、その会話を close_agent で閉じる。
+- D6（B1）adapter.py: `extract_pr_body` は、`tokenize_single_command` が区切れない（ValueError）ときに、命令の文字から `'`・`"`・`\` を除いた小文字の文に、語 `gh`（前後が英数字・`_`・`-`・`.` でない）も `gh-pr-create-safe` も無ければ、止めずに `None`（PR の命令ではない）を返す。どちらかがあれば今までどおり `Denied("PR command contains invalid quoting.")` で止める。区切れたときの道は変えない。
+- D7（B2）adapter.py: `require_absolute_directory` は、`resolve(strict=True)` が OSError を出したら `Denied(f"作業場所 {value} がありません。workdir を確かめてください。")` を出す。
+
+指示 `tools/codex-cli/salesanchor-lead.md:15` は次に置き換える: 「止められたら言い換えません。迂回しません。ただし、見張りの文が直し方（欄の名前・足すファイル・作業場所の名前・commit してから流す）を示しているときは、そのとおり直して1回だけ流し直します。D2 の命令が囲いで止まったときは、require_escalated を付けて1回だけ流し直します。それでも止まったら、PO に1件だけ聞きます。」
+
+### 28-3. 代替案
+
+- D6 を「命令の文字に gh や gh-pr-create-safe が無ければ区切る前に通す」にする: `g''h pr create …` のように引用符で語を割ると、shlex は `gh` に戻すのに文字の検査を素通りし、本文の検査を抜けられる。採らない。D6 は「区切れたときは今までどおり」「区切れないときだけ、引用符と `\` を除いた文で語を探す」ので、この抜け道を作らない。
+- D2 を囲いの書き込み先に本店の `.git/worktrees` を足す設定にする: 本店の .git 全体（ほかの作業場所の記録を含む）を書けるようにすることになる。Codex の設定でこの1か所だけを足せるかは確かめていない。採らない。
+- D4 を指示だけにする: PR 6101 は決まり（CLAUDE.md）があっても抜けた。no_repeat_mistake_rule（同じ種類のミスは機械の見張りまで作る）に合わない。採らない。
+
+### 28-4. リスクと対処
+
+- D6 で、heredoc の中に gh の文字があり引用符が区切れない命令は、今までどおり止まる → 受け入れる（閉じる側）。止まったら命令を台本のファイルにして流す、を指示の5の後ろに足す。
+- D4 で、gh の答えが遅いと合流が止まる → role_gate の gh の呼び出しに既存と同じ待ち時間の上限を付け、超えたら止める（閉じる側）。再実行で済む。
+- D2 の require_escalated は auto_review の判定を通る。判定が断ったら → 言い換えず PO に1件だけ聞く（28-2 の置き換えた15行目のとおり）。
+- 指示の変更は Codex の振る舞いの変更で、試験では確かめきれない → K5〜K7 の実機の確かめで見る。
+
+### 28-5. 受入条件（第18版の分）
+
+| 基準 | 検証方法 |
+|---|---|
+| K1: B1 の命令（28-1 の原文のまま）を adapter に通すと断りが出ない | 試験 `tools/codex-cli/tests/test_adapter_messages.py` に原文の命令を入れ、`adapter.extract_pr_body(原文, 作業場所)` が例外を出さずに None を返す（`test_k16_bash_path_calls_cw_guard_and_denies` と同じ差し替えで `process_event` の Bash の道も None になること）。クラウドで `python3 -m pytest -q tools/codex-cli/tests` |
+| K2: 引用符が区切れない命令で gh の語がある物（例: `g''h pr create --body x '`・`gh pr create --body-file a.md '`）は今までどおり「PR command contains invalid quoting.」で止まる。`g''h pr create --body x`（区切れる）は今までどおり本文の検査に回る | 同じ試験ファイルに3つ足す |
+| K3: 無い作業場所を workdir にした Bash は「作業場所 … がありません。workdir を確かめてください。」で止まる | 試験に足す |
+| K4: role_gate の形1は、今の HEAD の「確認済み：」のコメントが無いと止め、あると今までどおり通す。gh が失敗したときも止める | `tools/codex-cli/tests/test_role_gate.py` に3つ足す（gh の答えは既存の試験の差し替えの形に合わせる）。既存の54件も失敗0件 |
+| K5: 指示に D1〜D5 と置き換えた15行目がある | `git diff origin/main -- tools/codex-cli/salesanchor-lead.md` |
+| K6: 合流後、Mac の install.sh → `--check` が差分0件 | Mac の生出力 |
+| K7: cxsa で起動した設計担当で、文書だけの小さな PR を1つ作って合流するまでに、PO に聞いた回数が0回・S1〜S3 と同じ文の失敗が0件・確認済みのコメントがある | Codex の会話の記録を 28-1 と同じ台本で数える |
+
+### 28-6. 触るファイルと触らない範囲
+
+- 触る: `tools/codex-cli/salesanchor-lead.md`・`tools/codex-cli/adapter.py`・`tools/codex-cli/role_gate.py`・`tools/codex-cli/tests/test_adapter_messages.py`・`tools/codex-cli/tests/test_role_gate.py`・この設計書。
+- 触らない: Claude 側の見張り（`~/.claude/scripts/` の下・review-gate）・install.sh・models.env・cxastrago.zsh・本番。
+
+### 28-7. 戻し方
+
+- この PR を戻す PR を作り、Mac で install.sh を流す。または `bash tools/codex-cli/install.sh --restore <退避フォルダ名>`。
