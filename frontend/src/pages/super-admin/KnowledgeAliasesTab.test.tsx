@@ -105,7 +105,8 @@ describe.each([
     replies[group] = () => new Promise(() => {});
     render(<KnowledgeAliasesTab />);
     await screen.findByTestId(group === "rules" ? "alias-row-21" : "rule-row-11");
-    expect(screen.getByRole("status", { name: i18n.t("common.loading") })).toBeTruthy();
+    // 画面の言語は en（beforeEach）。LoadingBlock の読み上げ名を JSON の値で確かめる。
+    expect(screen.getByRole("status", { name: en.common.loading })).toBeTruthy();
     expect(noData()).toHaveLength(0);
   });
 });
