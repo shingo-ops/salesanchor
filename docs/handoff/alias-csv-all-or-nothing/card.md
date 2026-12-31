@@ -66,7 +66,7 @@ commit をまとめ直さない（squash・amend をしない）。
 
 ## 確かめ（`backend/`。A と B は同時に流す）
 
-- 先に `uv venv --python 3.12` で場所を作り、`uv pip install --python <その場所> -r requirements.txt -r requirements-dev.txt`。
+- 先に `uv venv --python 3.12 /tmp/aliasenv` で場所を作り、`backend/` で `uv pip install --python /tmp/aliasenv/bin/python -r requirements.txt -r requirements-dev.txt`。
 - A: `python -m pytest tests/test_supplier_alias_rules.py tests/test_supplier_alias_import_pg.py tests/test_super_admin_aliases.py tests/test_error_detail_guard.py tests/test_api_error_reason_sync.py -q`。
 - B: 触ったファイルの `ruff check`。
 - 本物の DB の試験は skip でよい（GitHub の自動確認が流す）。PostgreSQL を自分で立てない。`GITHUB_ACTIONS` などの印を手で付けて skip を外さない。
