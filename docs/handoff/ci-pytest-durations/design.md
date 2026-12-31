@@ -358,3 +358,61 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 - 分ける台本は、Opus が手元で同じ一覧に流して、抜けと重なりが無いことを確かめた。
 - 未解決: まとめ役の job が長い回の理由・全部の台が取り消された場合の結果。どちらも本物の合流の設計で扱う。2回目の試しを始めることは妨げない。
 - 判定: APPROVE（試しの設計として）。
+
+## 46. 3台の試しの結果と、待っていた試験の直し（2027-01-01・Opus）
+
+状態: 設計案作成済み・自己審査済み（同一AIの自己審査。独立した第二者審査ではない）。PO の「確立したなら進める」（2027-01-01）と GO 委任（ADR-1003）にもとづき進める。
+
+### （１）測った結果（試しの PR 6080・最初の pytest の job の始まり〜まとめる job の終わり）
+| 流し方 | 中央値 | 600秒以内の回 |
+|---|---|---|
+| main（1台） | 944秒 | 0/11 |
+| 時間で配る2台 | 838秒 | 0/10 |
+| 時間で配る3台 | 637秒 | 2/10 |
+3台の10回は毎回すべて合格（11520 passed・79 skipped・1 xfailed）。KGI（600秒以下）には中央値で届かなかった。
+
+### （２）原因（観測事実）
+- 記録1: origin/release/ci-wait-cause-report 26a247c7338e7f218caeaf0d5a62b7230bc8f1c2 `docs/handoff/ci-pytest-durations/wait-cause-2027-01-01.md`
+- 記録2: origin/release/ci-wait-cause-detail 1dab07273658411decfb139147a252b78472fa8e `docs/handoff/ci-pytest-durations/wait-cause-detail-2027-01-01.md`
+- `backend/tests/test_real_redis_lockout.py` が読み込み時に `CELERY_BROKER_URL`・`CELERY_RESULT_BACKEND` を REDIS_URL の値で setdefault する（戻さない）。1台ではどの worker もこのファイルを読むので、Celery は CI の Redis に向く。
+- 台に分けると、このファイルの無い台では `backend/app/celery_app.py` の既定 `redis://redis:6379/1`・`/2`（CI では引けない名前）に向く。`.delay()` 1回ごとに結果の置き場へのつなぎ直しが1秒おき20回（約19秒）続く（記録2）。
+- 待っていた呼び出し: `backend/app/routers/webhook.py` の `fetch_avatar_for_lead.delay(`・`backend/app/services/inbound_translation.py` の `translate_inbound_message.delay(`・`backend/app/services/tcg_line_import_svc.py` の `extract_source_message_task.delay(`。38秒の試験は2回呼ぶ（記録2）。
+- CI の記録10回: 台2で Instagram の試験12件が毎回19秒か38秒、台1で `test_line_source_names.py::test_android_upload_uses_alias_but_preserves_unknown_review_gate` が毎回約38秒。
+- 直しの効き目（記録2・同じ2ファイル60件・全部合格）: 直しなし 382.94秒 → 直しあり・REDIS_URL なし 0.92秒 → 直しあり・使い捨て Redis 0.90秒。
+
+### （３）変更（`backend/tests/conftest.py` だけ）
+`os.environ.setdefault("ADMIN_DATABASE_URL", os.environ["DATABASE_URL"])` の直後（origin/main e218a6c06 の20行目）に4行を足す。
+```python
+# 試験を台に分けても Celery の送り先を同じにする（docs/handoff/ci-pytest-durations/wait-cause-detail-2027-01-01.md）。
+# CI は REDIS_URL があるので今の1台の流し方と同じ値、無い場所では memory を使う。
+os.environ.setdefault("CELERY_BROKER_URL", os.environ.get("REDIS_URL") or "memory://")
+os.environ.setdefault("CELERY_RESULT_BACKEND", os.environ.get("REDIS_URL") or "cache+memory://")
+```
+- conftest は試験ファイルより先に読まれるので、どの台でも同じ値になる。
+- 触らない: `test_real_redis_lockout.py`（CI では同じ値なので setdefault は何もしなくなる）・`.github/workflows/test.yml`・製品コード。危険なパス（migrations/deploy.yml/本番 scripts）は含まない。
+
+### （４）代替案と選ばない理由
+- memory:// に固定: 今の合格条件（CI の Redis）から変わり、全件への影響が未確認。
+- test.yml の env に足す: CI だけで、手元・クラウドの待ちが残る。test.yml は別の GO が要る。
+- lockout ファイルの setdefault を外すだけ: 1台でも待つようになる（記録1）。
+
+### （５）影響範囲
+- `CELERY_BROKER_URL` を読む所: `backend/app/celery_app.py`・`backend/app/services/celery_health.py`（試験は差し替え）・`backend/app/routers/health.py`（`test_p1_fixes.py` は patch.dict で空にする）・`backend/app/main.py`（未設定の警告だけ）。
+- CI: 値は今と同じ（REDIS_URL の値）。K1 で実測する。本番: 試験のファイルだけなので変わらない。
+
+### （６）受入条件
+| 基準 | 検証方法 |
+|---|---|
+| K1 1台の CI で passed・skipped・xfailed の数が直前の main と同じで failed 0 | 直しの PR の pytest の最後の行と main の最新の行を比べる |
+| K2 Instagram の12件と line_source の1件が台に分けても各2秒未満 | 試しの枝に直しを入れ、台ごとの `--durations` の行を読む |
+| K3 3台の全体の時間の中央値が637秒より短い（KGI は600秒以下） | 試しの枝で10回流し、§46（１）と同じ測り方で数える |
+| K4 Redis の無いクラウドで関係する7ファイルが直しの前と同じ件数で合格し、待ちが消える | クラウドで直しの前後を1回ずつ流し、生の出力を記録 |
+
+### （７）戻し方と維持
+- 戻し方: conftest の4行を消す PR を出す（試験だけなので本番への影響なし）。
+- 維持: conftest の中の説明の行が記録2を指す。新しい試験が Celery を呼んでも、conftest が先に送り先を決めるので台の分け方に左右されない。
+
+### （８）審査（Opus 自己審査）
+- 根拠: 記録1・記録2・CI の記録10回・ファイルの行で裏付けた。
+- 未確認: 全件を直しありで流した結果（K1 で確かめる）・3台の時間（K3）。どちらも実測で決まり、設計の可否は変えない。K1 が合わなければ止めて PO へ。
+- 判定: APPROVE。
