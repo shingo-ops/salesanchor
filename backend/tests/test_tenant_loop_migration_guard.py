@@ -259,6 +259,11 @@ _REVIEWED: dict[str, tuple[str, str, frozenset[str]]] = {
         "試験ごとに使い捨ての DB を作り、その中の tenant_975 / 976、977（orders の無い部屋）にも流す",
         frozenset({"20261229_120000_add_orders_trouble_reason.sql"}),
     ),
+    "test_message_translations_flagged_terms_migration_pg.py": (
+        "own_database",
+        "試験ごとに使い捨ての DB を作り、その中の tenant_992 / 993、994（message_translations の無い部屋）にも流す",
+        frozenset({"20270101_100000_add_message_translations_flagged_terms.sql"}),
+    ),
     "test_inventory_sprint8_migrations.py": (
         "pg_url_only",
         "TEST_PG_URL があるときだけ動く（CI では skip）",

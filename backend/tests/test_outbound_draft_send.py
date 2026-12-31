@@ -192,6 +192,8 @@ _MESSAGE_TRANSLATIONS_DDL = """
         original_text TEXT,
         translated_text TEXT,
         model VARCHAR(100),
+        confidence REAL,
+        flagged_terms TEXT,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
 """

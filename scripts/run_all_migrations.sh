@@ -1555,6 +1555,8 @@ run_sql migrations/20261231_100000_add_ai_job_choice_added_by.sql
 
 # translation-growth PR1: メッセージの表示の選択の列（列と制約だけ・冪等）
 run_sql migrations/20261231_200000_add_users_message_display.sql
+# translation-growth PR2: 受信の訳にあやしい語を入れる列（列だけ・冪等）
+run_sql migrations/20270101_100000_add_message_translations_flagged_terms.sql
 
 # 実行済みの記録の集計（段5 5-3）。新しい手順は、この集計の行より上（上の run_ の並びの末尾）に足す。
 mr_report_summary
