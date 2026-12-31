@@ -18,8 +18,9 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.auth.dependencies import set_tenant_context
-from app.routers.leads import list_lead_messages
+from app.routers.leads import _TranslateRequest, list_lead_messages, translate_message_endpoint
 from app.routers.staff import get_my_staff, update_my_message_display
+from app.services.message_translator import FlaggedTerm, _save_translation
 from tests.rls_bootstrap import _apply_migration, _ensure_public_users, bootstrap_tenant_schema
 from tests.test_users_rls import _GRANT_DDL, _with_db
 from tests.test_users_rls import _MIGRATIONS as USERS_RLS_MIGRATIONS
@@ -82,6 +83,7 @@ async def _tenants():
             await raw.driver_connection.execute(
                 "GRANT USAGE ON SCHEMA tenant_999 TO salesanchor_app;"
                 "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA tenant_999 TO salesanchor_app;"
+                "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA tenant_999 TO salesanchor_app;"
             )
         yield admin, app
 
@@ -242,3 +244,97 @@ async def test_message_list_per_display_choice():
             assert messages[key]["translations"] == both(key)
         for message in messages.values():
             assert (message["source_text"], message["source_edited"]) == (None, False)
+
+
+async def _seed_marks(admin) -> None:
+    """受信文。自信の高低×あやしい語の有無、この列ができる前の行（flagged_terms が空）、基準値と同じ数。"""
+    term = '[{"term": "slab", "reason": "r"}]'
+    await _exec(
+        admin,
+        "INSERT INTO tenant_999.leads (id, tenant_id, customer_name, lead_code) VALUES (1, 999, 'Customer', 'LD-1')",
+    )
+    rows = (
+        # (key, confidence, flagged_terms)
+        ("high", 0.99, "[]"),
+        ("low", 0.10, "[]"),
+        ("highterm", 0.99, term),
+        ("lowterm", 0.10, term),
+        ("oldhigh", 0.99, None),
+        ("oldlow", 0.10, None),
+        ("threshold", 0.70, "[]"),  # 基準値と同じ数は印を出さない（列は real）
+    )
+    for key, confidence, flagged in rows:
+        await _exec(
+            admin,
+            "INSERT INTO tenant_999.meta_messages "
+            "(tenant_id, lead_id, platform, sender_id, message_text, direction, message_id) "
+            "VALUES (999, 1, 'messenger', 'S', :body, 'inbound', :mid)",
+            {"body": f"text {key}", "mid": f"mid-{key}"},
+        )
+        await _exec(
+            admin,
+            "INSERT INTO tenant_999.message_translations "
+            "(message_id, target_language, translated_text, tenant_id, confidence, flagged_terms) "
+            "VALUES (:mid, 'ja', 'ja', 999, :c, CAST(:f AS jsonb))",
+            {"mid": f"mid-{key}", "c": confidence, "f": flagged},
+        )
+    # 別の会社の印の付く訳（同じ message_id。別の会社の表の行と、自社の表に紛れた行）
+    for schema in ("tenant_998", "tenant_999"):
+        await _exec(
+            admin,
+            f"INSERT INTO {schema}.message_translations "
+            "(message_id, target_language, translated_text, tenant_id, confidence, flagged_terms) "
+            "VALUES ('mid-high', 'en', 'other', 998, 0.1, CAST(:f AS jsonb))",
+            {"f": term},
+        )
+
+
+async def _marks(app) -> dict:
+    body = await _call(app, list_lead_messages, lead_id=1, before=None, limit=50, tenant_id=999, current_user=_ME)
+    return {m["message_id"].removeprefix("mid-"): m["translation_marks"] for m in body["messages"]}
+
+
+@needs_pg
+@pytest.mark.asyncio
+async def test_message_list_translation_marks():
+    async with _tenants() as (admin, app):
+        await _seed_marks(admin)
+        terms = [{"term": "slab", "reason": "r"}]
+
+        assert await _marks(app) == {
+            "high": {},
+            "low": {"ja": {"needs_review": True, "flagged_terms": []}},
+            "highterm": {"ja": {"needs_review": True, "flagged_terms": terms}},
+            "lowterm": {"ja": {"needs_review": True, "flagged_terms": terms}},
+            "oldhigh": {},
+            "oldlow": {"ja": {"needs_review": True, "flagged_terms": []}},
+            "threshold": {},
+        }
+
+
+@needs_pg
+@pytest.mark.asyncio
+async def test_saved_terms_give_same_mark_in_list_and_translate_endpoint():
+    async with _tenants() as (admin, app):
+        await _seed_marks(admin)
+
+        async def _save_and_read(term: str):
+            async with AsyncSession(app, expire_on_commit=False) as db:
+                await set_tenant_context(db, 999)
+                await _save_translation(
+                    db, "tenant_999.message_translations", 999, "mid-high", "ja",
+                    "ja", "test", 0.99, "en", [FlaggedTerm(term=term, reason="r")],
+                )
+                await db.commit()
+            answer = await _call(
+                app, translate_message_endpoint,
+                lead_id=1, message_id="mid-high", body=_TranslateRequest(target_language="ja"),
+                tenant_id=999, current_user=_ME,
+            )
+            expected = {"needs_review": True, "flagged_terms": [{"term": term, "reason": "r"}]}
+            assert answer["cached"] is True
+            assert {key: answer[key] for key in expected} == expected
+            assert (await _marks(app))["high"] == {"ja": expected}
+
+        await _save_and_read("first")
+        await _save_and_read("second")  # 同じ文を保存し直すと語も替わる
