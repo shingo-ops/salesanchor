@@ -2380,7 +2380,7 @@ CREATE TABLE tenant_001.meta_message_reactions (
     emoji_name TEXT NOT NULL, reactor_discord_user_id TEXT NOT NULL);
 CREATE TABLE tenant_001.message_translations (
     id SERIAL PRIMARY KEY, message_id TEXT NOT NULL, target_language VARCHAR(10) NOT NULL,
-    translated_text TEXT NOT NULL, UNIQUE (message_id, target_language));
+    translated_text TEXT NOT NULL, confidence real, flagged_terms jsonb, UNIQUE (message_id, target_language));
 CREATE TABLE tenant_001.customer_scores (id SERIAL PRIMARY KEY, lead_id INTEGER NOT NULL);
 CREATE TABLE tenant_001.message_labels (id SERIAL PRIMARY KEY, lead_id INTEGER);
 CREATE TABLE tenant_001.quotes (id SERIAL PRIMARY KEY, lead_id INTEGER REFERENCES tenant_001.leads(id));
@@ -2450,7 +2450,9 @@ CONV_UNIFY_MESSAGE_TRANSLATIONS_DDL = """
         tenant_id INTEGER,
         message_id TEXT NOT NULL,
         target_language VARCHAR(10),
-        translated_text TEXT
+        translated_text TEXT,
+        confidence REAL,
+        flagged_terms TEXT
     )
 """
 

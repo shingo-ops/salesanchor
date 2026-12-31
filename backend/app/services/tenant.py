@@ -2055,9 +2055,11 @@ CREATE TABLE IF NOT EXISTS {schema}.message_translations (
     tenant_id integer,
     confidence real,
     original_language character varying(10),
+    flagged_terms jsonb,
     CONSTRAINT message_translations_pkey PRIMARY KEY (id),
     CONSTRAINT uq_message_translations UNIQUE (message_id, target_language)
 );
+COMMENT ON COLUMN {schema}.message_translations.flagged_terms IS 'AIがあやしいと答えた語の並び（term・reason）。空は、この列ができる前の訳';
 CREATE INDEX IF NOT EXISTS idx_message_translations_message_id ON {schema}.message_translations USING btree (message_id);
 
 -- 登録の移行: migrations/20260927_100000_create_meta_message_reactions.sql

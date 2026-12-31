@@ -798,6 +798,7 @@ tenant_*	message_labels	direction	allow	値の決まり message_labels_direction
 tenant_*	message_labels	label	mask		character varying
 tenant_*	message_labels	source	mask		character varying
 tenant_*	message_translations	engine	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying
+tenant_*	message_translations	flagged_terms	mask		jsonb
 tenant_*	message_translations	message_id	mask		text
 tenant_*	message_translations	original_language	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying
 tenant_*	message_translations	target_language	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying
