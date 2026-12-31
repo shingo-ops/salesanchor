@@ -290,7 +290,7 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 
 【事実】直し（試しの枝だけ・先頭 1f46b89f7）
 - `backend/tests/test_lead_country_control.py` に、自分で最上位を足す4行を足した（`_REPO_ROOT = Path(__file__).resolve().parents[2]` と `sys.path.insert(0, str(_REPO_ROOT))`）。ほかの試験の順番に頼らない。
-- 最上位の `scripts/` を読む試験はほかに `backend/tests/test_issue_initial_passwords.py:23` の1つ。これは `backend/scripts/issue_initial_passwords.py` を読む。`scripts/` と `backend/scripts/` はどちらも `__init__.py` が無い（名前だけのまとまり）ので、道に足された場所の中身が合わさる。この試験は順番に頼らない。
+- 最上位の `scripts/` を読む試験はほかに `backend/tests/test_issue_initial_passwords.py:23` の1つ。これは `backend/scripts/issue_initial_passwords.py` を読む。`scripts/` と `backend/scripts/` はどちらも __init__.py が無い（名前だけのまとまり）ので、道に足された場所の中身が合わさる。この試験は順番に頼らない。
 - 試験ごとの時間を残すため、各台の pytest に `--junitxml` を足し、成果物 `junit-shard-<台の番号>` として上げる段を足した。
 
 【事実】2台・順番に配る分け方・直した後（先頭 1f46b89f7・run 52868586056 のやり直し）
@@ -310,7 +310,7 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 ## 40. 試験ファイルごとの時間（2026-12-31）
 - 元: 上の1回目の junit（2台分・11485 件）。testcase の time は準備・本体・片付けの合計（pytest の既定 `junit_duration_report = "total"`・Context7 で確認。`backend/pyproject.toml` に junit の設定は無い）。
 - ファイルごとに足した表: `docs/handoff/ci-pytest-durations/file-seconds-2026-12-31.tsv`（543 行・合計 3025.2 秒）。一覧の 543 個すべてに値がある。
-- 長い順: `tests/test_tcg_product_import_atomicity_pg.py` 339.7 秒・`tests/test_openai_translation_pg.py` 197.4 秒・`tests/test_ai_credentials_pg.py` 155.5 秒・`tests/test_order_flow_pg.py` 130.2 秒・`tests/test_own_inventory_pg.py` 122.7 秒。
+- 長い順: `backend/tests/test_tcg_product_import_atomicity_pg.py` 339.7 秒・`backend/tests/test_openai_translation_pg.py` 197.4 秒・`backend/tests/test_ai_credentials_pg.py` 155.5 秒・`backend/tests/test_order_flow_pg.py` 130.2 秒・`backend/tests/test_own_inventory_pg.py` 122.7 秒。
 - 順番に配った2台の合計は 1284.6 秒と 1740.6 秒。長い順にいちばん軽い台へ配ると、2台で 1512.6 秒ずつ、3台で 1008.4 秒ずつになる（手元で計算）。
 - 【推測】台の中は4つの係が同時に走る（`-n auto`・4 CPU）。同じファイルは同じ係で走る（`--dist=loadfile`）ので、3台では 339.7 秒のファイルが1つの係を長く使い、台の時間の下限になる。
 
@@ -319,15 +319,19 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 - 件数・カバレッジ・打ち切り・落ちた試験の基準は、4回とも満たした。
 
 ## 42. 2回目の試し: 時間で配る（§35（３）の後半）
-（１）分ける台本 `scripts/ci/split_test_files.py` を足す。標準ライブラリだけ。クラウドの Sonnet が次の決まりのとおりに書く。
+（１）分ける台本 scripts/ci/split_test_files.py（新しく作る） を足す。標準ライブラリだけ。クラウドの Sonnet が次の決まりのとおりに書く。
 - 引数は「全ファイルの一覧・秒数の表・台の数・台の番号（1 から）」。
 - 秒数の表の `#` で始まる行と空の行は飛ばす。表に無いファイルは、表にある値の中央値で数える。
 - 秒数の長い順（同じ秒数は道の名前の順）に、合計がいちばん軽い台（同じなら番号の小さい台）へ1つずつ配る。毎回同じ結果になる。
 - 全部のファイルがちょうど1台に入ったことを確かめる。抜けや重なりがあれば終了コード 1。
 - 選んだ台のファイルを、名前の順で1行1つ出す。`all=`・`unknown=`・各台の合計秒を標準エラーに出す。
 - 受け入れの目安: Opus が手元で同じ決まりの計算を 543 個の一覧に流すと、2台は 281・262 個、3台は 174・195・174 個で、全部の台を合わせると一覧と一致した。台の番号が範囲の外なら終了コード 1 だった。クラウドの台本の各台の記録（`shard=` の数）がこの個数と同じなら合格。違えば止まって Opus が理由を調べる。
-（２）秒数の表は `docs/handoff/ci-pytest-durations/file-seconds-2026-12-31.tsv` を `scripts/ci/test_file_durations.tsv` に写す（試しの枝で `git show origin/main:` から写す）。
-（３）`.github/workflows/test.yml` の「Pick test files for this shard」の awk の行を、次の1行に替える。`python3 -I ../scripts/ci/split_test_files.py /tmp/all-tests.txt ../scripts/ci/test_file_durations.tsv "${{ strategy.job-total }}" "${{ matrix.shard }}" > /tmp/shard-tests.txt`。この段の作業場所は `backend`。`scripts/ci/check_workflow_script_paths.py` は作業場所からの道を確かめるので、`../scripts/ci/split_test_files.py` は実在の確認を通る（同ファイル冒頭の説明で確認）。
+（２）秒数の表は `docs/handoff/ci-pytest-durations/file-seconds-2026-12-31.tsv` を scripts/ci/test_file_durations.tsv（新しく作る） に写す（試しの枝で `git show origin/main:` から写す）。
+（３）`.github/workflows/test.yml` の「Pick test files for this shard」の awk の行を、次の1行に替える（下の枠の中の文字そのまま）。
+
+    python3 -I ../scripts/ci/split_test_files.py /tmp/all-tests.txt ../scripts/ci/test_file_durations.tsv "${{ strategy.job-total }}" "${{ matrix.shard }}" > /tmp/shard-tests.txt
+
+この段の作業場所は `backend`。`scripts/ci/check_workflow_script_paths.py` は作業場所からの道を確かめるので、../scripts/ci/split_test_files.py は実在の確認を通る（同ファイル冒頭の説明で確認）。
 （４）変えないもの: §35（７）（８）と同じ。台の数は先に2台。
 （５）回し方: 2台で10回、そのあと3台に変えて10回。§35（10）と同じく1回ずつ流し直す。
 （６）順番に配る分け方のやり直しは、時間で配る版を push するまでに終わった回で止める。この分け方は §41 で基準に届かず、§35（３）の配り直しに当たったため。止めた回数を記録に残す。
@@ -339,8 +343,8 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 - 戻し方: 試しの PR を閉じる。本番の元は何も変わらない。
 
 ## 44. 実装カード（クラウドの Sonnet へ・2回目の試し）
-- 場所: §37 と同じ（`bash scripts/new-worktree.sh release/ci-pytest-shard-trial` のあと、`origin/release/ci-pytest-shard-trial` に合わせる）。先頭が `1f46b89f709d3476a47bdbaded5370fa163b5b30` か確かめる。違えば止まる。
-- 触ってよいファイル: `scripts/ci/split_test_files.py`（新しく作る）・`scripts/ci/test_file_durations.tsv`（新しく作る）・`.github/workflows/test.yml`（§42（３）の1行だけ）。
+- 場所: §37 と同じ手順で作り、origin/release/ci-pytest-shard-trial に合わせる。先頭が `1f46b89f709d3476a47bdbaded5370fa163b5b30` か確かめる。違えば止まる。
+- 触ってよいファイル: scripts/ci/split_test_files.py（新しく作る）・scripts/ci/test_file_durations.tsv（新しく作る）・`.github/workflows/test.yml`（§42（３）の1行だけ）。
 - commit は1つ。push の前に `python3 -I scripts/ci/check_workflow_script_paths.py`・`python3 -I scripts/ci/check_ci_aggregators.py`・`bash scripts/dev/check-before-submit.sh` を流し、どれも 0 で終わることを確かめる。試験は手元で流さない。
 - 終わりの報告: 先頭の SHA・差分の全文・3つの終了番号。
 - 止まる条件: §37 と同じ。
