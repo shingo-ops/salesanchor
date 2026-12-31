@@ -75,17 +75,17 @@
 判断3で effect の依存を `endpoint` だけにしたことで、**この effect は実質一度しか動かなくなった**。
 それにより、もともと影響の小さかった2つの早期 return が、**実質ただ一度きりの機会を無駄にする**
 形に変わっていた。どちらも設計の抜けであり、社内の手本 `frontend/src/lib/realtime/RealtimeProvider.tsx`
-（`useSSE.ts` と同じ fetch + ReadableStream + 指数バックオフの型）に揃えて直す。
+（useSSE.ts と同じ fetch + ReadableStream + 指数バックオフの型）に揃えて直す。
 
 - **H1**: `if (stopped || !hasSession()) return;`（直す前）は、ログイン状態が**まだ復帰していないだけ**でも
   黙って戻り、再接続を予約しない。依存が `endpoint` だけなので、ここで空振りすると**画面を開いている間
-  ずっとつながらない**。`RealtimeProvider.tsx:62-64` と同じ形（`hasSession()` が偽でも
+  ずっとつながらない**。`frontend/src/lib/realtime/RealtimeProvider.tsx:62-64` と同じ形（`hasSession()` が偽でも
   `scheduleReconnect()` を予約する）に直す。`stopped` の判定とは分ける（`stopped` のときは予約しない・
   `hasSession()` が偽のときは予約する）
 - **H2**: 読み取りループの `catch` で `AbortError` 以外を `throw err;` していたため、
   その下の `if (!stopped) scheduleReconnect();` に届かず、**ストリーム途中の通信エラーから
   回復しなくなる**（`connect()` は裸で呼ばれているため未処理の拒否にもなる）。
-  `RealtimeProvider.tsx:123-125` と同じ形（握りつぶして下の `scheduleReconnect()` に流す）に直す。
+  `frontend/src/lib/realtime/RealtimeProvider.tsx:123-125` と同じ形（握りつぶして下の `scheduleReconnect()` に流す）に直す。
   中断（`isAbortError`）のときだけ早期 return する形はそのまま残す
 
 ---
@@ -97,12 +97,12 @@
   `frontend/src/components/DesktopShell.tsx`・`frontend/src/pages/inbox/useInboxState.ts`・
   `frontend/src/pages/leads/LeadsPage.tsx:130`（訂正R2: 独立審査で判明した4つめの呼び出し元。
   `/api/v1/leads/stream`。同じ10本制限が `backend/app/routers/leads.py:3020` にあり、
-  同じ漏れ方をしていた）の4か所。本便は `useSSE.ts` 側だけを直すことに絞るが、
-  判断1〜3は呼び出し元を問わず `useSSE.ts` 全体に効くため、**呼び出し側を変えなくても
+  同じ漏れ方をしていた）の4か所。本便は useSSE.ts 側だけを直すことに絞るが、
+  判断1〜3は呼び出し元を問わず useSSE.ts 全体に効くため、**呼び出し側を変えなくても
   leads 側の漏れにも効く**（良い副次効果なので記録しておく）
 - **`frontend/src/pages/inbox/useInboxState.ts:725-756` の effect が22回動く件自体（API呼び出し回数）を
   減らす直しはしない。** 引き金は判明した（recon §4 の #6・#8・解消済み＝会話の切り替えが22回あったため。
-  これは useSSE とは別の effect の挙動）。本便の対象は `useSSE.ts` のみであり、
+  これは useSSE とは別の effect の挙動）。本便の対象は useSSE.ts のみであり、
   22回切り替えても**接続が1本に収まるようにする**のが本便の範囲。22回自体を減らすかは別便で判断する
 - **同一ミリ秒の二重発行を直さない。** 原因は判明した（recon §4 の #7・解消済み＝`React.StrictMode` の
   二重実行ではなく、外枠用と受信箱用の設計どおりの2本が重なっているだけ）が、不具合ではないため直さない
@@ -215,7 +215,7 @@ PO の作業は**1つだけ**・声で答えられること。
 | 3 | 守り手を流し直して5本とも緑。受信箱配下の単体テスト全部・`tsc`・`check:all` | Generator |
 | 3.5 | 本番の追加実測で引き金（会話切り替え22回）が判明 → 守り手 #6 を追加し赤/緑を実測 | Generator |
 | 4 | 独立審査（敵対的に粗探し。**ゾンビが本当に止まるか**を変異試験で確かめさせる） | Reviewer |
-| 4.5 | **REQUEST_CHANGES**（H1・H2）。`RealtimeProvider.tsx` に揃えて直し、守り手 #7・#8 を追加して
+| 4.5 | **REQUEST_CHANGES**（H1・H2）。`frontend/src/lib/realtime/RealtimeProvider.tsx` に揃えて直し、守り手 #7・#8 を追加して
   赤/緑を実測。recon・design の記録を訂正（R1〜R4） | Generator |
 | 5 | GO 記録 → マージ → 本番配備 | Planner |
 | 6 | **本番で測り直し**（§4 の表）。直す前の数字と並べて記録 | Planner |
@@ -230,7 +230,7 @@ PO の作業は**1つだけ**・声で答えられること。
   22回自体を減らすかは別便で判断する（引き金は recon §6 で判明済み＝会話の切り替え22回）
 - 次フェーズへの引き継ぎ:
   - **G1**: `frontend/src/pages/inbox/useInboxState.ts:725-756` の effect が36秒で22回動く件自体を
-    減らすか（引き金は判明済み＝会話の切り替え22回・recon §4 の #6・#8。本便は `useSSE.ts` 側だけ直すので、
+    減らすか（引き金は判明済み＝会話の切り替え22回・recon §4 の #6・#8。本便は useSSE.ts 側だけ直すので、
     この22回自体は本便の対象外）
   - **G2**: 同一ミリ秒の二重発行は不具合ではないと判明した（設計どおりの2本・recon §4 の #7・recon §7）ため、
     この項目は取り下げ。念のため残すなら「不具合ではないことの確認で済み」と明記する

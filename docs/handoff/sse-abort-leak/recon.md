@@ -168,7 +168,7 @@ PO が実際に開いていた本番の画面から `performance.getEntriesByTyp
 
 ## §7 同一ミリ秒の二重発行の決着（未解明 #7）
 
-- **本番の React は製品版**。配信物 `/assets/Radio-Dqi-CRRJ.js` に
+- **本番の React は製品版**。配信物 /assets/Radio-Dqi-CRRJ.js（本番の配信物・リポジトリ外） に
   `Minified React error #` が含まれる（圧縮された製品版の印）。
   → **`React.StrictMode` による effect の二重実行は本番では起きない**。この説は**否定された**
 - 実際に同一ミリ秒で重なっていたものを 113 回ぶん数えた内訳:

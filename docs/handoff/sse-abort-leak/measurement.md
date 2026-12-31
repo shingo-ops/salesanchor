@@ -28,7 +28,7 @@
 
 ---
 
-## 1. 直す前（新設した守り手をまだ直していない `useSSE.ts` に対して実行）
+## 1. 直す前（新設した守り手をまだ直していない useSSE.ts に対して実行）
 
 コマンド:
 ```
@@ -186,7 +186,7 @@ cd frontend && npx vitest run --config vitest.unit.config.ts --project unit src/
       Tests  104 passed (104)
 ```
 （1回目の実行では `useFocusTrap.test.tsx` の C11（`frontend/src` 全体を同期的に読み歩く既存の無関係な試験）が
-5000ms でタイムアウトしたが、単独実行でも・再実行でも通った。`useSSE.ts`／`useSSE.test.tsx` に無関係な
+5000ms でタイムアウトしたが、単独実行でも・再実行でも通った。useSSE.ts／useSSE.test.tsx に無関係な
 一過性の遅延と判断した。）
 
 `src/pages/inbox/` 配下:
@@ -230,7 +230,7 @@ cd frontend && npm run check:all
 design.md §4 の守り手に #6 を追加した。本番実測の「22回切り替え→10本漏れて503」の回数（22）を
 そのまま再現する形にした。
 
-### 3-1. 直す前（#6 だけを測り直す。既に直した `useSSE.ts` を一時的に HEAD の直す前の版に戻して実行）
+### 3-1. 直す前（#6 だけを測り直す。既に直した useSSE.ts を一時的に HEAD の直す前の版に戻して実行）
 
 `git show HEAD:frontend/src/hooks/useSSE.ts` を一時的に `src/hooks/useSSE.ts` に書き戻して実行（直した版は退避してから戻した）。
 
