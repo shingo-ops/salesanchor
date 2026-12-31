@@ -21,7 +21,7 @@
 
 **取り方**: 端末の Chrome に `adb forward tcp:9222 localabstract:chrome_devtools_remote` でつなぎ、
 PO が実際に開いていた本番の画面から `performance.getEntriesByType('resource')` を直接読み出した。
-全文の控え: リポジトリ外の `/root/evidence-inbox-429/2026-12-31-production-measurement.md`。
+全文の控え: リポジトリ外の /root/evidence-inbox-429/2026-12-31-production-measurement.md（リポジトリ外）。
 
 | 項目 | 実測 |
 |---|---|
@@ -60,24 +60,24 @@ PO が実際に開いていた本番の画面から `performance.getEntriesByTyp
 | `frontend/src/components/MobileShell.tsx:111-118` | 外枠側の `onUpdate`（`loadUnreadCount`）は `useCallback(..., [])`＝**安定**（churn の原因ではない） |
 | `frontend/src/App.tsx:158-171` | スマホ用と PC 用の外枠は**三項演算子で排他**（ADR-137）。**同時に動くことはない** |
 | `frontend/src/pages/leads/LeadsPage.tsx:130` | **独立審査で判明（訂正R2）**。`useSSE` の4つめの呼び出し元（`/api/v1/leads/stream`）。`onUpdate` は `useCallback(() => { loadLeads(); }, [loadLeads])` で、`loadLeads` の同一性が変わればここも同じ理由で接続が作り直される |
-| `backend/app/routers/leads.py:3020` | `if not await increment_connection("leads", tenant_id):`＝`leads` ストリームにも同じ10本制限（`sse_pubsub.py:23`）がある。**こちらも同じ漏れ方をする** |
+| `backend/app/routers/leads.py:3020` | `if not await increment_connection("leads", tenant_id):`＝`leads` ストリームにも同じ10本制限（`backend/app/services/sse_pubsub.py:23`）がある。**こちらも同じ漏れ方をする** |
 
 ---
 
 ## §3 仕組み（確定した因果）
 
-1. 画面側の後片付けが**開いている通信を止めない**（`useSSE.ts:45`・`:104`）。
+1. 画面側の後片付けが**開いている通信を止めない**（`frontend/src/hooks/useSSE.ts:45`・`:104`）。
 2. しかも「やめた印」は**次の実行で false に戻される**（`:24`・`:29`・`:70`）ので、
    **取り残されたループが生き続け、独自に再接続まで続ける**（`:90`・`:93-100`）。
 3. 1本の接続は**30秒**生きる（実測）。よって effect が作り直されるたびに接続が積み上がる。
 4. **10本**に達した時点（実測 t=8.1 秒）で、サーバーが以降すべて **503** を返す
-   （`sse_pubsub.py:23`・`meta_inbox.py:1074-1078`）。
-5. サーバーが接続数を減らすのは**ストリームの終了を知ったときだけ**（`meta_inbox.py:1098`）なので、
+   （`backend/app/services/sse_pubsub.py:23`・`backend/app/routers/meta_inbox.py:1074-1078`）。
+5. サーバーが接続数を減らすのは**ストリームの終了を知ったときだけ**（`backend/app/routers/meta_inbox.py:1098`）なので、
    クライアントが切らない限り**枠が空かない**。
 6. 取り残された複数のループが毎秒3回つなぎ直し続け（実測 334ms）、
    アプリ全体の上限（毎分300）を数十秒で使い切る → **他の通信が 429**＝PO が見た赤帯。
 
-**この上限はテナント単位**（`sse_pubsub.py:25` のキーが `(stream, tenant_id)`）。
+**この上限はテナント単位**（`backend/app/services/sse_pubsub.py:25` のキーが `(stream, tenant_id)`）。
 **1人の1タブが漏らした10本で、同じ会社の全員の通知が止まる。**
 
 ---

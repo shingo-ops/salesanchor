@@ -7,7 +7,7 @@
 
 ## 0. 本番の実測（コーディネーター（Opus・設計担当）が追加で実測したもの）
 
-出どころ: `/root/evidence-inbox-429/2026-12-31-production-measurement.md`（recon.md §1 と同じ控え）、
+出どころ: /root/evidence-inbox-429/2026-12-31-production-measurement.md（リポジトリ外）（recon.md §1 と同じ控え）、
 および本便の作業中にコーディネーターから届いた追加の実測（90秒の測り直し）。
 自分（implementer）はこれらの数値を直接測っていないため、一次情報としてではなく
 **引き継がれた実測結果**として、出どころ付きでそのまま引用する。
