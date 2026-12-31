@@ -45,7 +45,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.time import jst_date_text
 
-logger =logging.getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 # ─────────────────────────────────────────────────────────────────────
 # フォント登録 (モジュール ロード時に 1 回だけ)

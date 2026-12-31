@@ -37,7 +37,7 @@ from reportlab.pdfgen import canvas
 
 from app.services.time import jst_date_text
 
-logger =logging.getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 # ─────────────────────────────────────────────────────────────────────
 # フォント登録（モジュールロード時に 1 回だけ）
