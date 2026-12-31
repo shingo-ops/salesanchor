@@ -51,6 +51,7 @@ from app.schemas.central_masters import (
     SupplierKnowledgeLinkResponse,
     SupplierSourceMessagesResponse,
 )
+from app.services.knowledge_rule_categories import PATTERN_REQUIRED, require_not_blank
 from app.services.supplier_rule_usage import (
     FIELD_USAGE,
     ORDER_PATTERN_FIELD,
@@ -899,6 +900,10 @@ async def create_knowledge_rule(
 ) -> KnowledgeRuleSimpleResponse:
     if data.category not in _EXTRACTION_KNOWLEDGE_CATEGORIES:
         raise HTTPException(status_code=400, detail=f"Invalid category: {data.category}")
+    try:
+        require_not_blank(data.pattern, PATTERN_REQUIRED)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     result = await db.execute(
         text(
             "INSERT INTO public.knowledge_rules"

@@ -9,7 +9,7 @@
  *   - 両セクションとも編集・削除を商品マスタと同じ方式に統一:
  *     最左チェックボックス + 一括削除 + 編集/新規はポップアップ。検索窓は広め。
  */
-import { useEffect, useMemo, useState, FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../../lib/api";
 import { Modal } from "../../components/Modal";
@@ -25,6 +25,7 @@ import { LoadingBlock } from "../../components/loading";
 interface RuleCategory {
   value: string;
   normalized_to_required: boolean;
+  used_in_analysis: boolean;
 }
 
 interface KnowledgeRule {
@@ -55,7 +56,7 @@ const PATTERN_TYPES = ["exact", "prefix", "substring", "regex"];
 const LANGS = ["ja", "en", "ko", "zh"];
 
 const emptyRule = {
-  category: "normalize",
+  category: "",
   pattern_type: "substring",
   pattern: "",
   normalized_to: "",
@@ -95,6 +96,11 @@ export default function KnowledgeAliasesTab() {
   const [showRuleForm, setShowRuleForm] = useState(false);
   const [ruleForm, setRuleForm] = useState(emptyRule);
   const [ruleEditId, setRuleEditId] = useState<number | null>(null);
+  // 編集を始めた時の種類（新規は空）。使われない種類でも選択肢に残す。
+  const [ruleStartCategory, setRuleStartCategory] = useState("");
+  // 読み込みの番号。最後に頼んだ読み込みの返事だけを使う。
+  const rulesGeneration = useRef(0);
+  const aliasesGeneration = useRef(0);
 
   // ---- 仕入元個別ルール（旧 仕入元別名） ----
   const [aliases, setAliases] = useState<SupplierAlias[] | null>(null);
@@ -152,14 +158,20 @@ export default function KnowledgeAliasesTab() {
   };
 
   const loadRules = async (q?: string) => {
+    const current = ++rulesGeneration.current;
     setRuleLoadError("");
     try {
       const data = await api.get<KnowledgeRule[]>(
         `/super-admin/knowledge?per_page=500${q ? `&q=${encodeURIComponent(q)}` : ""}`,
       );
+      if (current !== rulesGeneration.current) return;
       setRules(data);
       setRuleLoadError("");
+      // 見えなくなった行は選択から外す。
+      const ids = new Set(data.map((r) => r.id));
+      setRuleSelected((prev) => new Set(Array.from(prev).filter((id) => ids.has(id))));
     } catch {
+      if (current !== rulesGeneration.current) return;
       setRuleLoadError(t("superAdmin.knowledge.loadError.rules"));
       setRules(null);
       setRuleSelected(new Set());
@@ -167,14 +179,19 @@ export default function KnowledgeAliasesTab() {
   };
 
   const loadAliases = async (q?: string) => {
+    const current = ++aliasesGeneration.current;
     setAliasLoadError("");
     try {
       const data = await api.get<SupplierAlias[]>(
         `/super-admin/aliases${q ? `?q=${encodeURIComponent(q)}` : ""}`,
       );
+      if (current !== aliasesGeneration.current) return;
       setAliases(data);
       setAliasLoadError("");
+      const ids = new Set(data.map((a) => a.id));
+      setAliasSelected((prev) => new Set(Array.from(prev).filter((id) => ids.has(id))));
     } catch {
+      if (current !== aliasesGeneration.current) return;
       setAliasLoadError(t("superAdmin.knowledge.loadError.aliases"));
       setAliases(null);
       setAliasSelected(new Set());
@@ -191,9 +208,11 @@ export default function KnowledgeAliasesTab() {
   }, []);
 
   // ---- 正規化ルール: 作成/編集（ポップアップ） ----
-  // 保存済みの値が種類の一覧に無くても、選択肢から落とさない。
-  const categoryOptions = ruleCategories.map((c) => c.value);
-  if (!categoryOptions.includes(ruleForm.category)) categoryOptions.push(ruleForm.category);
+  // 新しく選べるのは今の解析で使う種類だけ。編集を始めた時の種類は落とさない。
+  const categoryOptions = ruleCategories.filter((c) => c.used_in_analysis).map((c) => c.value);
+  if (ruleStartCategory && !categoryOptions.includes(ruleStartCategory)) categoryOptions.push(ruleStartCategory);
+  const isUnusedCategory = (category: string) =>
+    ruleCategories.find((c) => c.value === category)?.used_in_analysis === false;
   const normalizedToRequired =
     ruleCategories.find((c) => c.value === ruleForm.category)?.normalized_to_required ?? false;
   const closeRuleForm = () => {
@@ -203,6 +222,7 @@ export default function KnowledgeAliasesTab() {
   const openCreateRule = () => {
     setRuleEditId(null);
     setRuleForm(emptyRule);
+    setRuleStartCategory("");
     setRuleError("");
     setShowRuleForm(true);
   };
@@ -217,6 +237,7 @@ export default function KnowledgeAliasesTab() {
       language: r.language,
       is_active: r.is_active,
     });
+    setRuleStartCategory(r.category);
     setRuleError("");
     setShowRuleForm(true);
   };
@@ -251,6 +272,7 @@ export default function KnowledgeAliasesTab() {
   };
   const bulkDeleteRules = async () => {
     setRuleConfirmDelete(false);
+    setRuleError("");
     const results = await Promise.allSettled(
       Array.from(ruleSelected).map((id) => api.delete(`/super-admin/knowledge/${id}`)),
     );
@@ -315,6 +337,7 @@ export default function KnowledgeAliasesTab() {
   };
   const bulkDeleteAliases = async () => {
     setAliasConfirmDelete(false);
+    setAliasError("");
     const results = await Promise.allSettled(
       Array.from(aliasSelected).map((id) => api.delete(`/super-admin/aliases/${id}`)),
     );
@@ -393,7 +416,15 @@ export default function KnowledgeAliasesTab() {
                       data-testid={`rule-select-${r.id}`}
                     />
                   </td>
-                  <td>{t(`superAdmin.knowledge.categories.${r.category}`, { defaultValue: r.category })}</td>
+                  <td>
+                    {t(`superAdmin.knowledge.categories.${r.category}`, { defaultValue: r.category })}
+                    {isUnusedCategory(r.category) && (
+                      <>
+                        <br />
+                        <small style={{ color: "var(--text-muted)", fontSize: "var(--font-xs)" }}>{t("supplierExtractionRules.usage.unused")}</small>
+                      </>
+                    )}
+                  </td>
                   <td>{t(`superAdmin.knowledge.patternTypes.${r.pattern_type}`, { defaultValue: r.pattern_type })}</td>
                   <td><code>{r.pattern}</code></td>
                   <td>{r.normalized_to ? <code>{r.normalized_to}</code> : "—"}</td>
@@ -502,10 +533,17 @@ export default function KnowledgeAliasesTab() {
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3) var(--space-4)" }}>
                 <div className="form-group"><label>{t(`${f}.category`)} *</label>
                   <SelectControl fullWidth required value={ruleForm.category} onChange={(e) => setRuleForm({ ...ruleForm, category: e.target.value })}>
+                    {ruleForm.category === "" && <option value="" disabled>{t("common.pleaseSelect")}</option>}
                     {categoryOptions.map((cat) => (
                       <option key={cat} value={cat}>{t(`superAdmin.knowledge.categories.${cat}`, { defaultValue: cat })}</option>
                     ))}
                   </SelectControl>
+                  {isUnusedCategory(ruleForm.category) && (
+                    <>
+                      <small style={{ color: "var(--text-muted)", fontSize: "var(--font-xs)" }}>{t("supplierExtractionRules.usage.unused")}</small>
+                      <br />
+                    </>
+                  )}
                   <small style={{ color: "var(--text-muted)", fontSize: "var(--font-xs)" }}>{t("superAdmin.knowledge.categoryHelp")}</small>
                   {ruleCategoriesError && <div className="error-message" role="alert">{ruleCategoriesError}</div>}
                 </div>

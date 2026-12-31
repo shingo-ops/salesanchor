@@ -19270,6 +19270,10 @@
             "title": "Normalized To Required",
             "type": "boolean"
           },
+          "used_in_analysis": {
+            "title": "Used In Analysis",
+            "type": "boolean"
+          },
           "value": {
             "title": "Value",
             "type": "string"
@@ -19277,7 +19281,8 @@
         },
         "required": [
           "value",
-          "normalized_to_required"
+          "normalized_to_required",
+          "used_in_analysis"
         ],
         "title": "KnowledgeRuleCategoryResponse",
         "type": "object"
