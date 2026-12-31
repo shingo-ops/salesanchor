@@ -15,7 +15,7 @@
 | ⑤ | 文字数や整数の範囲を超えると、捕まえない例外になる | `except` は `IntegrityError` だけ（`:316`） |
 | ⑥ | 作成の API で登録元を省くと、NULL を明示して 409 になる | `:127`。型は省略を許す（`backend/app/schemas/central_masters.py:101`） |
 
-①〜③が合わさると「先の行が消え、件数には残る」。これはコードと表の決まりから導いた形で、実際に動かした結果は `docs/handoff/alias-csv-all-or-nothing/result.md` に書く。
+①〜③が合わさると「先の行が消え、件数には残る」。2027-01-01 に、直す前のコードを本物の PostgreSQL で動かし、返事は1件・表は0行になることを確かめた（`docs/handoff/alias-csv-all-or-nothing/result.md`）。
 
 ## 2. 影響の範囲
 
