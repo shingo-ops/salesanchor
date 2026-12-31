@@ -253,7 +253,7 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 - 戻し方: 試しの PR を閉じる。本番の元は何も変わらない。
 
 ## 37. 実装カード（クラウドの Sonnet へ・試し）
-- 場所: `bash scripts/new-worktree.sh release/ci-pytest-shard-trial` で作る。そのあと `git -C <wt> fetch origin` と `git -C <wt> switch -C release/ci-pytest-shard-trial origin/release/ci-pytest-shard-trial` で、Opus が先に push した台帳の札の commit に合わせる（`new-worktree.sh` は `origin/main` 起点のため・`scripts/new-worktree.sh:107`）。先頭が `origin/release/ci-pytest-shard-trial` と同じことを確かめる。
+- 場所: `bash scripts/new-worktree.sh release/ci-pytest-shard-trial` で作る。そのあと `git -C <wt> fetch origin` と `git -C <wt> switch -C release/ci-pytest-shard-trial origin/release/ci-pytest-shard-trial` で、Opus が先に push した台帳の札の commit に合わせる（`scripts/new-worktree.sh` は `origin/main` 起点のため・`scripts/new-worktree.sh:107`）。先頭が `origin/release/ci-pytest-shard-trial` と同じことを確かめる。
 - 触ってよいファイル: `.github/workflows/test.yml` だけ（§35 の（２）〜（６））。台帳の札は Opus が作り済みなので触らない。
 - 順番（比べる元の回を確実に走らせるため）:
   （１）Opus が台帳の札を push し、すぐ Draft の PR を作る。PR が開いてからクラウドに渡す。main 以外の枝は PR があるときだけ試験が走るため。
@@ -273,3 +273,88 @@ CI で本当に遅い試験を、毎回の記録で読めるようにする。�
 - 審査役（Opus・新しく起動）の1回目は REQUEST_CHANGES（先頭 7687c7b1b）。直す点1件: 試験ファイルの一覧が `tests/ops/` を落とすか `tests/sandbox/` を拾う。§35（３）を直した。軽い点（まとめ役の検査との両立・成果物の名前とファイル名・比べる元・10回の回し方・時間の範囲・古い注記）は §34・§35（４）（５）（９）〜（11）・§37 に足した。
 - 審査役の2回目は REQUEST_CHANGES（先頭 a3c6ebd7a）。直す点2件: 隠しファイルが成果物に上がらない・比べる元の main の実行が無いことがある。§35（４）（９）・§37 を直した。行番号 :61→:62 も直した。
 - 審査役の3回目は REQUEST_CHANGES（先頭 a996cec98）。直す点2件: 作業場所が `origin/main` 起点で先に push した台帳の札と食い違う・PR を作る時と1つ目の push の順番が決まっていない。§35（９）・§37 を直した。
+
+## 39. 試しの1回目の結果（2026-12-31・Opus が手元で GitHub の記録を読んだ・試しの PR 6080）
+【事実】比べる元（1台・先頭 db5ec0d0f・run 52862641433）
+- 11405 passed・79 skipped・1 xfailed・試験の段 1230.92 秒。カバレッジ 75.45%。`pytest-run-internal` の job は 1277 秒。run 全体（作られてから終わるまで）は 1513 秒。
+- CPU は `AMD EPYC 7763 64-Core`・`nproc` 4。
+
+【事実】2台・順番に配る分け方（§35（３））の1回目（先頭 43c8825e4・run 52864083969）
+- 一覧 543 個を 272 個と 271 個に分けた。
+- 2台目の job が failure。集める段の誤りが1件だけ出て、ほかの試験は走った（`6531 passed, 43 skipped, 1 xfailed, 1151 warnings, 1 error in 963.22s`）。誤りは `ERROR tests/test_lead_country_control.py`・`ModuleNotFoundError: No module named 'scripts.migrate_20260621_020000_backfill_lead_country'`。
+- 原因は、別のファイルが先に走ることに頼る試験（§33 の【推測】の3つ目が当たった）。
+  - `backend/tests/test_lead_country_control.py:18` が、リポジトリの最上位の `scripts/migrate_20260621_020000_backfill_lead_country.py` を読む。自分では最上位を import の道に足していない。
+  - 1台のときは、名前の順で先に読まれる `backend/tests/test_adr119_backfill_source_guard.py:41` が `sys.path.insert(0, str(_REPO_ROOT))` で足していた（一覧の21番目。落ちたファイルは216番目）。
+  - 順番に配ると21番目は1台目に行き、2台目には足す試験が無かった。最上位を足すほかの試験（`backend/tests/test_schema_catchup_sync.py:9`・`backend/tests/test_seed_pokemon_dex.py:20`・`backend/tests/test_tenant_schema_integrity.py:39`）は、どれも216番目より後。
+- 2台目が落ちて1台目が通ったとき（`pytest-run-internal (2)` が failure・`(1)` が success）、まとめ役の記録は `pytest-run: failure / pytest-combine: skipped`・`FAIL: backend changed but checks did not succeed`。matrix の台が1つでも落ちると `needs.pytest-run.result` は `failure` になる（§33・§38 の【未確認】を実物で確かめた。公式資料は値の種類だけを書き、matrix のまとめ方は書いていない・Context7 で確認）。全部の台が取り消された場合はまだ見ていない。
+
+【事実】直し（試しの枝だけ・先頭 1f46b89f7）
+- `backend/tests/test_lead_country_control.py` に、自分で最上位を足す6行を足した（import 2行・説明1行と、`_REPO_ROOT = Path(__file__).resolve().parents[2]` と `sys.path.insert(0, str(_REPO_ROOT))`）。ほかの試験の順番に頼らない。
+- 最上位の `scripts/` を読む試験はほかに `backend/tests/test_issue_initial_passwords.py:23` の1つ。これは `backend/scripts/issue_initial_passwords.py` を読む。`scripts/` と `backend/scripts/` はどちらも __init__.py が無い（名前だけのまとまり）ので、道に足された場所の中身が合わさる。この試験は順番に頼らない。
+- §36 と §35（８）は「試しの中では試験を直さない」と決めていた。この1件だけ、試しの枝で直すことに変えた。理由: 台の job が1つでも failure になると、まとめる job（`pytest-combine`）が飛ばされ、合計の件数とカバレッジを測れない。§34 の「落ちた試験 0 件」も満たせない。直しは試験の中だけで、試す中身（どの試験が走るか・合否）は1台のときと同じ。
+- この6行（commit 00fd3978e と 1f46b89f7）は main にはまだ入っていない。本物の合流の設計で、`.github/workflows/test.yml` の変更より前に、別の PR で main に入れる（台を分けなくても害は無い）。
+- 試験ごとの時間を残すため、各台の pytest に `--junitxml` を足し、成果物 `junit-shard-<台の番号>` として上げる段を足した。
+
+【事実】2台・順番に配る分け方・直した後（先頭 1f46b89f7・run 52868586056 のやり直し）
+| 回 | 台1 CPU・試験の段 | 台2 CPU・試験の段 | 最初の台の開始→まとめる job の終わり | まとめ役の job |
+|---|---|---|---|---|
+| 1 | Intel 8573C・452 秒 | AMD 9V45・535 秒 | 609 秒 | 378 秒 |
+| 2 | AMD 9V74・467 秒 | Intel 6975P-C・513 秒 | 622 秒 | 179 秒 |
+| 3 | AMD 9V45・402 秒 | AMD 9V45・626 秒 | 710 秒 | 377 秒 |
+| 4 | AMD 9V45・414 秒 | AMD 9V45・678 秒 | 762 秒 | 253 秒 |
+- 4回とも全部の job が success。各回 台1 4873 passed・35 skipped、台2 6532 passed・44 skipped・1 xfailed。合計 11405 passed・79 skipped・1 xfailed で、比べる元と差 0 件。
+- まとめたカバレッジは 58092 行のうち外れ 14258・14257・14264・14262 行（75.46%・75.46%・75.45%・75.45%）。比べる元との差は 0.01 点以内。
+- 打ち切り 0 回。落ちた試験 0 件。
+- 3回目と4回目は2台とも同じ CPU（AMD 9V45）で、402 秒と 626 秒（差 56%）、414 秒と 678 秒（差 64%）。§35（３）の「差が 20% を超えたら試験ごとの時間で配り直す」に当たる。
+- run 全体（1回目）は 1032 秒。比べる元の 1513 秒より 481 秒短い。
+- まとめ役の job（`pytest (SQLite + PostgreSQL RLS)`）は 179〜378 秒で、比べる元（168 秒）より長い回がある。中身は2つの検査（`scripts/tests/test_check_ci_aggregators.py` と `scripts/ci/check_ci_aggregators.py`）で、1回目は各 185 秒と 184 秒、2回目は各 85 秒と 86 秒、比べる元は 86 秒と 77 秒。検査の組の数は 192 から 768 に増えた（`OK test.yml:pytest 組 768 外れ 0`）。この job には CPU の記録が無いので、長い回の理由は【未確認】。
+
+## 40. 試験ファイルごとの時間（2026-12-31）
+- 元: 上の1回目の junit（2台分・11485 件）。testcase の time は準備・本体・片付けの合計（pytest の既定 `junit_duration_report = "total"`・Context7 で確認。`backend/pyproject.toml` に junit の設定は無い）。
+- ファイルごとに足した表: `docs/handoff/ci-pytest-durations/file-seconds-2026-12-31.tsv`（543 行・合計 3025.2 秒）。一覧の 543 個すべてに値がある。
+- 長い順: `backend/tests/test_tcg_product_import_atomicity_pg.py` 339.7 秒・`backend/tests/test_openai_translation_pg.py` 197.4 秒・`backend/tests/test_ai_credentials_pg.py` 155.5 秒・`backend/tests/test_order_flow_pg.py` 130.2 秒・`backend/tests/test_own_inventory_pg.py` 122.7 秒。
+- 順番に配った2台の合計は 1284.6 秒と 1740.6 秒。長い順にいちばん軽い台へ配ると、2台で 1512.6 秒ずつ、3台で 1008.4 秒ずつになる（手元で計算）。
+- 【推測】台の中は4つの係が同時に走る（`-n auto`・4 CPU）。同じファイルは同じ係で走る（`--dist=loadfile`）ので、3台では 339.7 秒のファイルが1つの係を長く使い、台の時間の下限になる。
+
+## 41. 目標との照らし合わせ（途中）
+- §34 の時間の基準（中央値 600 秒以下）に対し、順番に配る分け方は 609・622・710・762 秒。4回とも届いていない。
+- 件数・カバレッジ・打ち切り・落ちた試験の基準は、4回とも満たした。
+
+## 42. 2回目の試し: 時間で配る（§35（３）の後半）
+（１）分ける台本 scripts/ci/split_test_files.py（新しく作る） を足す。標準ライブラリだけ。クラウドの Sonnet が次の決まりのとおりに書く。
+- 引数は「全ファイルの一覧・秒数の表・台の数・台の番号（1 から）」。
+- 秒数の表の `#` で始まる行と空の行は飛ばす。表に無いファイルは、表にある値の中央値で数える。
+- 秒数の長い順（同じ秒数は道の名前の順）に、合計がいちばん軽い台（同じなら番号の小さい台）へ1つずつ配る。毎回同じ結果になる。
+- 全部のファイルがちょうど1台に入ったことを確かめる。抜けや重なりがあれば終了コード 1。
+- 選んだ台のファイルを、名前の順で1行1つ出す。`all=`・`unknown=`・各台の合計秒を標準エラーに出す。
+- 受け入れの目安: Opus が手元で同じ決まりの計算を 543 個の一覧に流すと、2台は 281・262 個、3台は 174・195・174 個で、全部の台を合わせると一覧と一致した。台の番号が範囲の外なら終了コード 1 だった。クラウドの台本の各台の記録（`shard=` の数）がこの個数と同じなら合格。違えば止まって Opus が理由を調べる。
+（２）秒数の表（1列目が秒・2列目が backend から見た道・タブ区切り・`#` の行は見出し）は、この設計の PR が main に入った後に `docs/handoff/ci-pytest-durations/file-seconds-2026-12-31.tsv` を scripts/ci/test_file_durations.tsv（新しく作る） に写す（試しの枝で `git show origin/main:` から写す）。
+（３）`.github/workflows/test.yml` の「Pick test files for this shard」の awk の行を、次の1行に替える（下の枠の中の文字そのまま）。
+
+    python3 -I ../scripts/ci/split_test_files.py /tmp/all-tests.txt ../scripts/ci/test_file_durations.tsv "${{ strategy.job-total }}" "${{ matrix.shard }}" > /tmp/shard-tests.txt
+
+この段の作業場所は `backend`。`scripts/ci/check_workflow_script_paths.py` は作業場所からの道を確かめるので、../scripts/ci/split_test_files.py は実在の確認を通る（同ファイル冒頭の説明で確認）。
+（４）変えないもの: §35（７）（８）と同じ。台の数は先に2台。
+（５）回し方: 2台で10回、そのあと3台に変えて10回。§35（10）と同じく1回ずつ流し直す。
+（６）順番に配る分け方のやり直しは、時間で配る版を push するまでに終わった回で止める。この分け方は §41 で基準に届かず、§35（３）の配り直しに当たったため。止めた回数を記録に残す。
+（７）秒数の表は古くなる。古くなっても全部のファイルは必ず走る（一覧は毎回 `find` で作る）。ずれるのは台の釣り合いだけ。本物の合流の設計で、表を作り直す手順と時期を決める。
+
+## 43. 弊害と対処（2回目の試し）
+- 時間で配ると、どのファイルがどの台に行くかが1回目と変わる。別のファイルに頼る試験がまだあれば、ここで落ちる。落ちたら §39 と同じく原因を記録する。台の job が failure になり、まとめる job が skipped になった場合は、§39 と同じく試しの枝で試験の側を直し（カードを別に出す）、本物の合流の前に別の PR で main へ入れる。
+- 3台では同時に走る job が1つ増える。job が機械を待った時間も記録する（§36）。
+- 戻し方: 試しの PR を閉じる。本番の元は何も変わらない。
+
+## 44. 実装カード（クラウドの Sonnet へ・2回目の試し）
+- 始める時: この設計の PR が main に入った後。
+- 場所: §37 と同じ手順で作り、origin/release/ci-pytest-shard-trial に合わせる。先頭が `1f46b89f709d3476a47bdbaded5370fa163b5b30` か確かめる。違えば止まる。
+- 触ってよいファイル: scripts/ci/split_test_files.py（新しく作る）・scripts/ci/test_file_durations.tsv（新しく作る）・`.github/workflows/test.yml`（§42（３）の1行だけ）。
+- commit は1つ。push の前に `python3 -I scripts/ci/check_workflow_script_paths.py`・`python3 -I scripts/ci/check_ci_aggregators.py`・`bash scripts/dev/check-before-submit.sh` を流し、どれも 0 で終わることを確かめる。試験は手元で流さない。
+- 終わりの報告: 先頭の SHA・差分の全文・3つの終了番号。
+- 止まる条件: §37 と同じ。
+
+## 45. 審査（Opus 自己審査・2026-12-31）
+- §39〜§40 の事実は、GitHub の job の記録・成果物・ファイルの行・pytest の公式資料（Context7）で裏付けた。推測と未確認は分けた。
+- 2回目の試しも Draft の PR の中だけで、本番と本番の元は変わらない。
+- 分ける台本は、Opus が手元で同じ一覧に流して、抜けと重なりが無いことを確かめた。
+- 未解決: まとめ役の job が長い回の理由・全部の台が取り消された場合の結果。どちらも本物の合流の設計で扱う。2回目の試しを始めることは妨げない。
+- 判定: APPROVE（試しの設計として）。
