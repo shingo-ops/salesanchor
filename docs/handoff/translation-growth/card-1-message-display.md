@@ -43,6 +43,11 @@ mode: handoff
 
 ## 2. 触るファイル（これ以外は触らない）
 
+**2つのPRに分けて出す（2026-12-31 追加。理由は design.md §8）。** 本番は、新しいコードが先に動き、列は後からできる。
+
+- 先のPR（枝 `release/message-display-column`）: 列の移行・登録・分類と、その試験の土台（`backend/tests/rls_bootstrap.py`・`backend/tests/conftest.py`・`backend/tests/ops/test_ai_cloud_views.py`）。アプリのコードは入れない。
+- 後のPR（枝 `release/message-display-choice`）: 残り全部。本番に列ができたことを読み取りで確かめてから合流する。
+
 | ファイル | 何をする |
 |---|---|
 | migrations/20261231_200000_add_users_message_display.sql（新規） | `public.users` に列を1つ足す |

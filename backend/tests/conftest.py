@@ -1612,6 +1612,7 @@ async def setup_test_db(test_engine):
                 is_active BOOLEAN DEFAULT TRUE,
                 locale VARCHAR(10) NOT NULL DEFAULT 'ja',
                 theme VARCHAR(10) NOT NULL DEFAULT 'light',
+                message_display VARCHAR(10),
                 is_super_admin BOOLEAN NOT NULL DEFAULT FALSE,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
