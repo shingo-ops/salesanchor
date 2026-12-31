@@ -484,7 +484,7 @@ def _company_name(session: Session, tenant_id: int) -> str:
     """知らせに載せる会社の名前。引けなければ番号で書く。"""
     try:
         name = session.execute(
-            text("SELECT company_name FROM public.tenants WHERE id = :id"), {"id": tenant_id}
+            text("SELECT tenant_name FROM public.tenants WHERE id = :id"), {"id": tenant_id}
         ).scalar()
     except Exception:  # noqa: BLE001 - 名前が引けなくても知らせは出す
         session.rollback()

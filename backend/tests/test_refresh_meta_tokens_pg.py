@@ -178,3 +178,17 @@ def test_checked_record_fits_audit_logs_and_keeps_token(db):
     assert summary["checked"] == 1
     assert _state(db) == (True, True, [task.ACTION_CHECKED])
     assert db.run("SELECT page_access_token_encrypted::text FROM tenant_001.tenant_meta_config") == before
+
+
+def test_k13_notice_carries_real_company_name(db):
+    """知らせの会社の名前は tenant_name から読む（本番の表に company_name の列は無い）。"""
+    updated = db.run(
+        "UPDATE public.tenants SET tenant_name = '試験の会社', company_name = '使わない列'"
+        " WHERE id = 1 RETURNING id"
+    )
+    assert updated == [(1,)]
+
+    summary = _night(db)
+
+    assert len(summary["notices"]) == 1
+    assert summary["notices"][0].startswith("試験の会社（test page）: ")
