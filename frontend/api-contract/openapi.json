@@ -19264,6 +19264,24 @@
         "title": "KarteIn",
         "type": "object"
       },
+      "KnowledgeRuleCategoryResponse": {
+        "properties": {
+          "normalized_to_required": {
+            "title": "Normalized To Required",
+            "type": "boolean"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "normalized_to_required"
+        ],
+        "title": "KnowledgeRuleCategoryResponse",
+        "type": "object"
+      },
       "KnowledgeRuleCreate": {
         "properties": {
           "category": {
@@ -19285,10 +19303,16 @@
             "type": "string"
           },
           "normalized_to": {
-            "maxLength": 500,
-            "minLength": 1,
-            "title": "Normalized To",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Normalized To"
           },
           "pattern": {
             "maxLength": 500,
@@ -19313,8 +19337,7 @@
         "required": [
           "category",
           "pattern_type",
-          "pattern",
-          "normalized_to"
+          "pattern"
         ],
         "title": "KnowledgeRuleCreate",
         "type": "object"
@@ -19322,8 +19345,6 @@
       "KnowledgeRuleResponse": {
         "properties": {
           "category": {
-            "maxLength": 50,
-            "minLength": 1,
             "title": "Category",
             "type": "string"
           },
@@ -19348,39 +19369,33 @@
             "type": "integer"
           },
           "is_active": {
-            "default": true,
             "title": "Is Active",
             "type": "boolean"
           },
           "language": {
-            "default": "ja",
-            "maxLength": 2,
-            "minLength": 2,
             "title": "Language",
             "type": "string"
           },
           "normalized_to": {
-            "maxLength": 500,
-            "minLength": 1,
-            "title": "Normalized To",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Normalized To"
           },
           "pattern": {
-            "maxLength": 500,
-            "minLength": 1,
             "title": "Pattern",
             "type": "string"
           },
           "pattern_type": {
-            "maxLength": 20,
-            "minLength": 1,
             "title": "Pattern Type",
             "type": "string"
           },
           "priority": {
-            "default": 100,
-            "maximum": 10000.0,
-            "minimum": 0.0,
             "title": "Priority",
             "type": "integer"
           }
@@ -19389,7 +19404,9 @@
           "category",
           "pattern_type",
           "pattern",
-          "normalized_to",
+          "priority",
+          "language",
+          "is_active",
           "id",
           "created_at"
         ],
@@ -19508,6 +19525,7 @@
             "anyOf": [
               {
                 "maxLength": 50,
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -19555,6 +19573,7 @@
             "anyOf": [
               {
                 "maxLength": 500,
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -74444,6 +74463,37 @@
           }
         ],
         "summary": "共用Knowledgeルール追加",
+        "tags": [
+          "super-admin"
+        ]
+      }
+    },
+    "/api/v1/super-admin/knowledge/categories": {
+      "get": {
+        "description": "ルールの種類の一覧。定義の順で返す。",
+        "operationId": "list_categories_api_v1_super_admin_knowledge_categories_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/KnowledgeRuleCategoryResponse"
+                  },
+                  "title": "Response List Categories Api V1 Super Admin Knowledge Categories Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Categories",
         "tags": [
           "super-admin"
         ]

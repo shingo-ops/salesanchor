@@ -3140,7 +3140,13 @@
       "newAlias": "個別ルール新規作成",
       "selectSupplier": "仕入元を選択してください",
       "bulkDeleteConfirm": "選択した {{count}} 件を削除します。よろしいですか？",
-      "categoryHelp": "このルールの種類を選びます。「メッセージ除外」はGemini呼び出し前のフィルタ、「商品の区切り記号」は商品ブロックの区切り判定に使います。",
+      "categoryHelp": "このルールの種類を選びます。「メッセージ除外」はGemini呼び出し前のフィルタ、「商品の区切り記号」は商品ブロックの区切り判定に使います。「複数を指す言葉」は、一致方法が部分一致の時だけ働きます。「変換先」に * が無い種類は、空のまま保存できます。",
+      "loadError": {
+        "rules": "ルールの一覧を読み込めませんでした。通信の状態を確かめて、もう一度「検索」を押してください。",
+        "aliases": "仕入元個別ルールの一覧を読み込めませんでした。通信の状態を確かめて、もう一度「検索」を押してください。",
+        "suppliers": "仕入元の一覧を読み込めませんでした。通信の状態を確かめて、この画面を開き直してください。",
+        "categories": "ルールの種類を読み込めませんでした。通信の状態を確かめて、この画面を開き直してください。"
+      },
       "patternTypeHelp": "受信ワードの照合方法。正規表現は高度な指定（例: 変換前『^SV1a-(\\d+)』→ 変換後『SV1a-$1』で後方参照）。",
       "categories": {
         "normalize": "正規化（表記統一）",
@@ -3149,6 +3155,7 @@
         "exclude": "除外（無視する行）",
         "message_exclude": "メッセージ除外（即除外）",
         "message_exclude_no_digit": "メッセージ除外（数字なし条件）",
+        "followup_plural_word": "複数を指す言葉",
         "block_delimiter": "商品の区切り記号",
         "status_keyword": "ステータス判定"
       },
@@ -7186,7 +7193,8 @@
     "paypalCancelFailed": "PayPal の請求を取り下げられませんでした。もう一度押してください。",
     "paypalNotConnectedForCancel": "PayPal の接続が外れています。設定でつなぎ直してから、取り消してください。",
     "paypalAlreadyPaid": "PayPal で支払いが済んでいます。入金済みにしました。",
-    "paypalStatusNotAllowed": "PayPal で特別な状態になっているため、この操作はできません。PayPal の画面で確かめてください。"
+    "paypalStatusNotAllowed": "PayPal で特別な状態になっているため、この操作はできません。PayPal の画面で確かめてください。",
+    "knowledgeNormalizedToRequired": "この種類のルールには「変換先」が必要です。入力して、もう一度保存してください。"
   },
   "paymentMethods": {
     "sectionTitle": "振込先",
