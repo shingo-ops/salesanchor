@@ -234,7 +234,7 @@ jobs:
         working-directory: backend
         run: |
           find tests -name 'test_*.py' -not -path 'tests/sandbox/*' | sort > /tmp/all-tests.txt
-          awk -v n="${{ strategy.job-total }}" -v k="${{ matrix.shard }}" '(NR-1)%n==k-1' /tmp/all-tests.txt > /tmp/shard-tests.txt
+          python3 -I ../scripts/ci/split_test_files.py /tmp/all-tests.txt ../scripts/ci/test_file_durations.tsv "${{ strategy.job-total }}" "${{ matrix.shard }}" > /tmp/shard-tests.txt
           echo "all=$(wc -l < /tmp/all-tests.txt) shard=$(wc -l < /tmp/shard-tests.txt)"
 
       - name: Run pytest (full suite + PostgreSQL RLS)
