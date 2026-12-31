@@ -4,7 +4,7 @@
 > 翻訳を育てる仕組みを設計する前に、今のコードと本番のデータを確かめた記録。
 
 調べた日: 2026-12-31。コードは origin/main `08711d340`。本番DBは読み取り専用の道で数えた（本文は読まず、件数だけ）。
-親: [README](README.md) ／ 使う側: [design.md](design.md) ／ 合格基準: [kgi.md](kgi.md)
+親: [README](../../specs/inbox/translation-glossary/README.md) ／ 使う側: [design.md](../../specs/inbox/translation-glossary/design.md) ／ 合格基準: [kgi.md](../../specs/inbox/translation-glossary/kgi.md)
 
 ## 1. 着手前に探した既存の決まり
 

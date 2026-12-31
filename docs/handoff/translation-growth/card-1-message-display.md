@@ -59,7 +59,7 @@ mode: handoff
 | `frontend/src/lib/messages.ts` | 型 |
 | `frontend/src/pages/inbox/InboxMessageThread.tsx` | 出し分け |
 | `frontend/src/locales/ja.json`・`frontend/src/locales/en.json` | 文言（両方に同じキー） |
-| `backend/tests/rls_bootstrap.py` | 試験の users に列を足す |
+| `backend/tests/rls_bootstrap.py`・`backend/tests/conftest.py` | 試験の users に列を足す |
 | 試験（§3-5） | 受入条件を確かめる |
 
 `InboxMessageThread.tsx` の訳の欄の見た目に CSS が要る時は、今ある `msg-translation` 系のクラスを使う。新しい色・余白・部品は作らない。
@@ -147,10 +147,10 @@ mode: handoff
   - 会話の一覧: null と original では送った文に `translations` も `source_text` も入らない。ja では `source_text` と `source_edited` が入る。en では送った文の保存済みの英語訳が入り、`source_text` は null。
   - 下書きが無い送った文は `source_text` が null。下書きが2件ある時は新しい方。別の会社の下書きは出ない。
 - 許さない値・値なしで 400（既存の locale の試験と同じ場所か、上のファイル）。
-- `backend/tests/ops/test_ai_cloud_views.py`: `message_display` の分類が allow で1行あること。手本は同じファイルの `test_t10_secretary_rules_columns_are_classified_on_bootstrapped_db`。
+- `backend/tests/ops/test_ai_cloud_views.py`: `message_display` の分類が allow で1行あること。手本は同じファイルの `test_t10_secretary_rules_columns_are_classified_on_bootstrapped_db`。同じファイルに直書きの行数 1204 があるので 1205 に直す。
 - `frontend/src/pages/inbox/InboxMessageThread.savedTranslation.test.tsx`: 今ある試験は変えずに全部通す。足すのは、3通り×受信と送信の6つ、null で送った文に何も出ない、直した印、`source_text` に「AI翻訳」が付かない、ボタンで頼む言語が4通りとも表のとおり、original で押した訳が開き直しで消える。
 - `frontend/src/pages/account-settings/PreferencesSection.test.tsx`: 未選択の表示、選ぶと受け口に送る、失敗で元に戻り文が出る。
-- `backend/tests/rls_bootstrap.py` の users に `message_display` を足す。会話の一覧を通る既存の試験（`backend/tests/test_messages.py`・`backend/tests/test_message_send.py`・`backend/tests/test_discord_inbox.py` ほか）が、読み取りが1回増えたことで落ちたら、試験の土台だけを直す。確かめている中身は弱めない。直した試験の名前と理由を報告に書く。
+- `backend/tests/rls_bootstrap.py` と `backend/tests/conftest.py`（SQLite）の users に `message_display` を足す。会話の一覧を通る既存の試験（`backend/tests/test_messages.py`・`backend/tests/test_message_send.py`・`backend/tests/test_discord_inbox.py` ほか）が、読み取りが1回増えたことで落ちたら、試験の土台だけを直す。確かめている中身は弱めない。直した試験の名前と理由を報告に書く。
 
 ## 4. 作業の決まり
 
@@ -184,7 +184,7 @@ mode: handoff
     cd 作業場所/frontend && npm run generate:api-types
 
 手順6 試験を流す（互いに独立した物は同時に流してよい）
-    cd 作業場所/backend && python -m pytest tests/test_message_display_pg.py tests/test_secretary_voice_pg.py tests/test_messages.py tests/test_message_send.py tests/test_discord_inbox.py tests/test_outbound_draft_send.py tests/test_realtime_topics.py tests/ops/test_ai_cloud_views.py -q
+    cd 作業場所/backend && python -m pytest tests/test_message_display_pg.py tests/test_secretary_voice_pg.py tests/test_messages.py tests/test_message_send.py tests/test_discord_inbox.py tests/test_outbound_draft_send.py tests/test_realtime_topics.py tests/test_staff_me.py tests/test_staff_avatar.py tests/ops/test_ai_cloud_views.py -q
     期待する出力: 全部 passed。PostgreSQL が無くて skipped になったら、数と理由を報告に書いて続ける。
     cd 作業場所/frontend && npx vitest run src/pages/inbox src/pages/account-settings src/contexts
     cd 作業場所/frontend && npx tsc --noEmit

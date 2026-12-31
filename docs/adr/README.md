@@ -276,7 +276,7 @@
 | [ADR-1098](./ADR-1098-invoice-order-allocation-link.md) | ADR-1098: 請求書の発行で注文を作り、仕入元の割り当て・取り置き・利益まで1本につなぐ | Proposed | — | 2026-12-28 |
 | [ADR-1099](./ADR-1099-tenant-unit-shared-word-block.md) | ADR-1099: 会社独自の単位で、全社共通の単位と同じ語を登録させない | Accepted | — | 2026-12-29 |
 | [ADR-1100](./ADR-1100-no-reuse-of-gemini-readings.md) | ADR-1100: 同じ文面の再投稿でも、AI の読み取りを使い回さない | Accepted | — | 2026-12-31 |
-| [ADR-1101](./ADR-1101-translation-term-cards-and-message-display.md) | ADR-1101: 翻訳は「認めた用語カード」で育て、メッセージの表示は人ごとに3通りから選ぶ | Accepted | — | 2026-12-31 |
+| [ADR-1101](./ADR-1101-translation-term-cards-and-message-display.md) | ADR-1101: 翻訳は「認めた用語カード」で育て、メッセージの表示は人ごとに3通りから選ぶ | Proposed | — | 2026-12-31 |
 
 ## ステータス凡例
 
