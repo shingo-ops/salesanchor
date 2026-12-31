@@ -1,6 +1,6 @@
 -- ADR-1052 段1: 相談係用の伏せたビュー ai_cloud を作る（冪等・1 トランザクション）。
 -- 一覧には載せない。run_all_migrations.sh の EXIT trap が、毎回の実行の最後に流す（ai_ro と同じ形）。
--- 1) 分類表 ai_cloud_meta.column_class を空にして下の 1206 行を入れ直す（このファイルが正本。行の足し引きはこの SQL の変更で行う）。
+-- 1) 分類表 ai_cloud_meta.column_class を空にして下の 1215 行を入れ直す（このファイルが正本。行の足し引きはこの SQL の変更で行う）。
 -- 2) ai_cloud を作り直す。3) ai_cloud_meta.build_views() で全ビューを作り、build_log に 1 行書く。
 -- 4) ai_reader_cloud に ai_cloud の USAGE と SELECT だけを付ける。
 -- 分類表の元: docs/handoff/cloud-case-ai/stage1-column-class.tsv（表ごと・class ごとにまとめて unnest で入れる）。
@@ -310,6 +310,14 @@ FROM (VALUES
   ('public','translation_glossary',ARRAY['language_pair'],'mask','テナントの利用者が画面から書ける表のため伏せる（初期は最小）'),
   ('public','translation_glossary',ARRAY['notes','source_ref','source_term','target_text'],'mask',''),
   ('public','translation_glossary',ARRAY['term_type'],'mask','テナントの利用者が画面から書ける表のため伏せる（初期は最小）'),
+  ('public','translation_term_cards',ARRAY['note'],'mask',''),
+  ('public','translation_term_cards',ARRAY['kind'],'allow','値の決まり ck_translation_term_cards_kind で値が限られる'),
+  ('public','translation_term_cards',ARRAY['share_status'],'allow','値の決まり ck_translation_term_cards_share_status で値が限られる'),
+  ('public','translation_term_cards',ARRAY['status'],'allow','値の決まり ck_translation_term_cards_status で値が限られる'),
+  ('public','translation_term_words',ARRAY['word','word_norm'],'mask',''),
+  ('public','translation_term_words',ARRAY['card_status'],'allow','値の決まり ck_translation_term_words_card_status で値が限られる'),
+  ('public','translation_term_words',ARRAY['lang'],'allow','値の決まり ck_translation_term_words_lang で値が限られる'),
+  ('public','translation_term_words',ARRAY['role'],'allow','値の決まり ck_translation_term_words_role で値が限られる'),
   ('public','type_master',ARRAY['code'],'allow','共用マスタ（運営が入れる一覧）。共用の一覧表の記号（tenant 側も一覧表だけに出る）'),
   ('public','type_master',ARRAY['name_en'],'allow','【名前を含む】共用マスタ（運営が入れる一覧）。作品のタイプ名'),
   ('public','type_master',ARRAY['name_ja'],'allow','【名前を含む】共用マスタ（運営が入れる一覧）。同上'),
