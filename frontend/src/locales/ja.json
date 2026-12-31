@@ -2516,7 +2516,6 @@
     "subtitle": "スタッフ情報とUI設定を管理します。",
     "join": {
       "createButton": "招待リンクを作る",
-      "listButton": "招待リンクの一覧",
       "createTitle": "招待リンクを作る",
       "create": "作成",
       "inviteUrl": "招待リンク",
@@ -2525,18 +2524,10 @@
       "copy": "コピー",
       "copied": "コピーしました",
       "copyFailed": "コピーできませんでした。リンクを選んで手でコピーしてください。",
-      "listTitle": "招待リンクの一覧",
-      "colStatus": "状態",
-      "colRole": "役割",
-      "colExpires": "期限",
-      "colCreatedBy": "作った人",
-      "status_open": "受付中",
-      "status_submitted": "申込済み",
-      "reissue": "作り直す",
       "revoke": "取り消す",
       "revokeTitle": "招待リンクを取り消す",
       "revokeMessage": "この招待リンクを取り消します。取り消すと、このリンクは使えなくなります。",
-      "empty": "招待リンクはありません"
+      "revoked": "この招待リンクを取り消しました。もう使えません。"
     }
   },
   "staffJoin": {

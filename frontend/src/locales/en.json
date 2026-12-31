@@ -2516,7 +2516,6 @@
     "subtitle": "Manage staff accounts and UI preferences.",
     "join": {
       "createButton": "Create invite link",
-      "listButton": "Invite links",
       "createTitle": "Create invite link",
       "create": "Create",
       "inviteUrl": "Invite link",
@@ -2525,18 +2524,10 @@
       "copy": "Copy",
       "copied": "Copied",
       "copyFailed": "Could not copy. Please select the link and copy it manually.",
-      "listTitle": "Invite links",
-      "colStatus": "Status",
-      "colRole": "Role",
-      "colExpires": "Expires",
-      "colCreatedBy": "Created by",
-      "status_open": "Open",
-      "status_submitted": "Submitted",
-      "reissue": "Reissue",
       "revoke": "Revoke",
       "revokeTitle": "Revoke invite link",
       "revokeMessage": "This invite link will be revoked and can no longer be used.",
-      "empty": "No invite links"
+      "revoked": "This invite link has been revoked and can no longer be used."
     }
   },
   "staffJoin": {
