@@ -2,6 +2,7 @@
 
 - 状態: 起案（Planner: Web Claude）
 - 日付: 2026-06-05
+- 改訂: 2026-12-31。用語集を「用語カード」に作り直す決定（`docs/adr/ADR-1101-translation-term-cards-and-message-display.md`）に合わせ、本文を直した。直した所に（2026-12-31 改訂）と書いた。実装は段1で行う
 - **本ADRは ADR-110（`docs/adr/ADR-110-translation-subsystem`）を改訂・上書きする**
 - 関連: ADR-110（翻訳サブシステム 初版）, ADR-025（外部連携 3点セット）, ADR-072（テナントコンテキスト）, ADR-107（顧客優先度: RBAC パターン参照）
 
@@ -27,7 +28,7 @@
 
 - メッセージの言語を判定し、反対側へ訳す：**日本語→英語／日本語以外（英語・中国語等）→日本語**。
 - 送受信の区別ではなく「原文の言語」で訳す向きを決める。
-- 表示は従来どおり**原文＋訳の併記**。原文は不変。
+- 表示は**原文＋訳の併記**。原文は不変。人が「原文のまま」を選んだ時だけ、訳を並べない（2026-12-31 改訂）。
 - 言語判定で日本語/英語以外が来た場合の target は日本語（非日本語はすべて日本語へ）。
 
 #### 2. 即時翻訳
@@ -40,25 +41,25 @@
 #### 3. 辞書2層
 
 - **Layer1 共有ベース辞書**：operator（HIGH LIFE JPN）管理。**全テナント読み取り専用**。業界共通の固有名詞（カード名・セット略号・グレード・状態用語等）。
-- **Layer2 テナント私有辞書**：各テナント **RLS 分離**。テナントが CRUD。商品名は商品マスタから自動 seed。誤訳補正もここ。
+- **Layer2 テナント私有辞書**：各テナント **RLS 分離**。送る人が案を出し、`translation.terms.manage` を持つ人が認めた語だけが効く。商品名は写さず、訳す時に商品マスタから引く。誤訳補正もここ（2026-12-31 改訂）。
 - **翻訳時の優先順位：テナント私有 → 共有ベース → モデル**（私有が勝つ）。
-- glossary 登録語は「訳さない／登録訳を使う」をモデルより優先。
+- 物の名前の登録語は「登録訳を使う」をモデルより優先。状態の語とマスタの語は「文がその物・その状態を指している時だけ使う」で渡す。否定の文で逆の意味に訳さないため（2026-12-31 改訂）。
 
-##### translation_glossary RLS ポリシー（DB 層強制）
+##### 用語カードの RLS ポリシー（DB 層強制。2026-12-31 改訂）
 
-`public.translation_glossary` には **ENABLE ROW LEVEL SECURITY + FORCE ROW LEVEL SECURITY** を適用し、アプリ層フィルタに依存せず DB 層で隔離する。
+`public.translation_term_cards` と `public.translation_term_words` には **ENABLE ROW LEVEL SECURITY + FORCE ROW LEVEL SECURITY** を適用し、アプリ層フィルタに依存せず DB 層で隔離する。
 
 | 操作 | 許可条件 |
 |------|---------|
-| SELECT | `tenant_id IS NULL`（共有行）または `tenant_id = app.tenant_id`（自テナント行） |
+| SELECT | `tenant_id IS NULL`（共有行）または `tenant_id = app.tenant_id`（自テナント行）。運営の文脈では、共有行と、会社が共有を提案した行だけ |
 | INSERT | テナント行: `tenant_id = app.tenant_id` ／ 共有行(`tenant_id IS NULL`): `app.is_operator = 'true'` のみ |
-| UPDATE | 同上（USING + WITH CHECK 両方） |
+| UPDATE | 同上（USING + WITH CHECK 両方）。運営の文脈では、提案された行も更新できる。変える列は、サービスが提案の状態と決めた日時だけに限る |
 | DELETE | 同上 |
 
 **セッション変数の責務**：
 - `app.tenant_id` — 既存。`auth/dependencies.py` が認証時に `SET`
-- `app.is_operator` — **新規追加必須**。`is_super_admin = true` のユーザーがログインした際に `SET app.is_operator = 'true'`。未設定は `''`（false 相当）とする
-- migration: `migrations/20260605_010000_rls_translation_glossary.sql`
+- `app.is_operator` — 運営の権限が要る受け口（`require_super_admin`）ごとに、会社の番号を空にしてから張り、終わったら戻す。ログインした時には張らない。未設定は `''`（false 相当）とする
+- migration: 段1で新設する。古い表 `public.translation_glossary`（`migrations/20260605_010000_rls_translation_glossary.sql`）は、新しい表に移った後、PO本人のGOで消す
 
 #### 4. 昇格フロー（誤訳→共有辞書の成長／漏洩・汚染なし）
 
@@ -68,7 +69,7 @@
 
 #### 5. 管理UI（2ページ）
 
-- **テナント辞書ページ**：**管理センターのサブメニュー**。tenant_admin / tenant_staff のみ。Layer2 の CRUD。
+- **テナント辞書ページ**：**管理センターのサブメニュー**。見るのは `messaging.view`、案を出すのは `messaging.send`、認める・直す・外す・提案するのは `translation.terms.manage` を持つ人（2026-12-31 改訂）。
 - **共有辞書ページ**：**SaaS管理者のサブメニュー**。operator 専用。Layer1 の CRUD ＋ 昇格レビューキュー（承認／却下）。
 
 ### Scope外
@@ -79,14 +80,14 @@
 
 ### 受け入れ条件（invariants — 守れているかで適合判定）
 
-- **I-1** 原文の言語判定で 日本語→英語・非日本語→日本語 に訳され、原文も併記される。
+- **I-1** 原文の言語判定で 日本語→英語・非日本語→日本語 に訳され、原文も併記される。人が「原文のまま」を選んだ時は、訳を並べない（2026-12-31 改訂）。
 - **I-2** 受信 webhook は翻訳完了を待たずに即 200 を返す（ブロッキングしない）。
 - **I-3** 即時翻訳に失敗したメッセージは sweeper バッチが後追いで翻訳し、失敗/滞留は operator へ通知される。
 - **I-4** 翻訳結果は message_translations に保存（言語・確信度・status 含む）。**冪等**（同一メッセージを二重に訳さない）。
 - **I-5** 翻訳優先順位は テナント私有 → 共有 → モデル。
-- **I-6** glossary 登録語はモデル訳より優先（固有名詞・型番・カード名を勝手に訳さない）。
+- **I-6** glossary 登録語はモデル訳より優先（固有名詞・型番・カード名を勝手に訳さない）。例外: 状態の語とマスタの語は、文がそれを指している時だけ使う（2026-12-31 改訂）。
 - **I-7【最重要・機密保護】** 共有辞書ページ（Layer1 ＋ 昇格レビュー）は **SaaS管理者のみ到達可**。いかなるテナント権限でも到達不可。
-- **I-8** テナント私有辞書（Layer2）は他テナントから **DB 層 RLS で不可視**（アプリ層フィルタのみでは不十分）。SELECT は自テナント行＋共有行のみ返る。書き込みは自テナント行のみ許可。
+- **I-8** テナント私有辞書（Layer2）は他テナントから **DB 層 RLS で不可視**（アプリ層フィルタのみでは不十分）。会社の SELECT は自テナント行＋共有行のみ返る。運営には、共有行と、会社が提案した行だけが返る（2026-12-31 改訂）。書き込みは自テナント行のみ許可。
 - **I-9** 昇格は operator 承認必須・匿名コピー（提供テナント非開示）・非破壊。自動昇格しない。
 - **I-10** 確信度が閾値未満の訳はフラグ表示（受信/送信の閾値は初版踏襲・config）。
 
@@ -107,7 +108,7 @@
 - **権限キー（新規）**：テナント辞書 view/edit、共有辞書 manage/promote
 - **i18n ラベル**（新メニュー・ページ）
 - **受信パスのモデル config**（Gemini）
-- **`app.is_operator` セット箇所**：`auth/dependencies.py` の `is_super_admin=true` 判定後に `SET app.is_operator = 'true'`（RLS の共有行書き込みガードに必須）
+- **`app.is_operator` セット箇所**：運営の受け口ごとに `clear_tenant_context` → `set_operator_context` の順で張り、終わったら戻す（RLS の共有行書き込みガードに必須。手本 `backend/app/routers/ops.py`。2026-12-31 改訂）
 
 ### 3点セット（ADR-025）
 

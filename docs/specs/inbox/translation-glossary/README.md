@@ -13,8 +13,10 @@
 ## 構成
 - [ideal-state.md](ideal-state.md) — あるべき姿（PO自筆・書き換え禁止）
 - [kgi.md](kgi.md) — KGI 9項目（PO承認済み 2026-07-05）・運用方針・設計送り事項
-- [design.md](design.md) — To-Be設計（recon依存欄は④で実測・2026-07-06）
+- [design.md](design.md) — 使うほど手直しが減る翻訳の設計（第3版 2026-12-31・段1はPO承認済み・段2から段5は未承認）
+- [recon.md](../../../handoff/translation-growth/recon.md) — 設計の前に確かめた現状（2026-12-31）
 - [翻訳を ChatGPT に頼む設計](../../../handoff/inbox-translation-chatgpt/design.md) — テナント001・004だけの試し（PO 設計承認 2026-12-22・便1を作成中・本番は未反映）
 
 ## ステータス
 - 2026-07-05: ideal-state・KGI をPO承認。recon（ADR-110ほか）・design は未着手。
+- 2026-12-31: PO が全体の設計の開始を選んだ。recon と design（草案）を作成。実装は未着手。審査を6回受け、design は第3版。同じ日に PO が段1（用語カードと表示の3通り）の実装・試験・本番反映を承認。
