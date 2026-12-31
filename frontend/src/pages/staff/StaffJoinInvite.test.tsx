@@ -155,6 +155,19 @@ describe("StaffPage invite link modals (ADR-1068)", () => {
     expect(await within(dialog).findByText(tr("staff.join.revoked"))).toBeTruthy();
   });
 
+  it("Escape on the revoke confirmation closes only the confirmation", async () => {
+    const dialog = await createInvite();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: tr("staff.join.revoke") }));
+    expect(screen.getByRole("dialog", { name: tr("staff.join.revokeTitle") })).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(screen.queryByRole("dialog", { name: tr("staff.join.revokeTitle") })).toBeNull();
+    expect(screen.getByRole("dialog", { name: tr("staff.join.createTitle") })).toBeTruthy();
+    expect((within(dialog).getByLabelText(tr("staff.join.inviteUrl")) as HTMLInputElement).value).toBe(URL_1);
+    expect(revokePosts()).toHaveLength(0);
+  });
+
   it("people without staff.create do not see the invite buttons", async () => {
     permissions = ["staff.view"];
     mount();

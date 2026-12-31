@@ -71,8 +71,8 @@ export function StaffJoinInviteCreateModal({ open, onClose, roles }: CreateProps
   const [revoked, setRevoked] = useState(false);
 
   const close = () => {
-    // 取り消しの送信中は閉じない（次に開いた時に前の結果が出るため）
-    if (busy && result) return;
+    // 取り消しの送信中は閉じない（次に開いた時に前の結果が出るため）。確認画面が開いている間も閉じない（Esc が外側にも届き、リンクが消えるため）
+    if (confirmRevoke || (busy && result)) return;
     setRoleId("");
     setResult(null);
     setError("");
