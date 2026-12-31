@@ -266,7 +266,7 @@ developer_instructions = """（設計・カードとの一致、CLAUDE.md の決
 | K6: `cxsa --dry-run`・`--status` が G1 の表示を出す | Mac の生出力 |
 | K7: 実機で reviewer を呼ぶと review-verdicts.jsonl に1行増える | Mac で使い捨ての作業場所から `codex exec` を1回流し、行数の前後を比べる。spawn_agent が free で動かなければ止めて PO へ |
 | K8: role_gate.py に、記録の無い合流の命令を合成の入力で渡すと deny が返る | Mac で role_gate.py に JSON を1つ渡した生出力 |
-| K9: モデル名が models.env の外に無い | `git grep -n -E 'gpt-5.6-terra|gpt-reserve' -- tools/codex-cli ':!tools/codex-cli/tests'` が models.env だけ（第17版では models.env の3行が gpt-reserve で、terra は0件） |
+| K9: モデル名が models.env の外に無い | `git grep -n -E 'gpt-5.6-terra\|gpt-reserve' -- tools/codex-cli ':!tools/codex-cli/tests'` が models.env だけ（第17版では models.env の3行が gpt-reserve で、terra は0件） |
 | K10: GO 名義の点検が新しい名義を通し、例外の PR では落とす | クラウドで `node scripts/tests/test-process-artifacts.js` を流し、失敗0件。新しい名義の試験を2件足す（ふつうの PR で通る・例外の PR では本人扱いにならず落ちる。既存の ADR-1003 の試験の並び。審査3回目の任意8） |
 | K11: 合流の抜け道（審査2回目の必須1の1〜5、`;`・`&`・`&&` でつなぐ・`-R`・空白2つ・`=true`・`gh api`・graphql・`api.github.com`・`gh alias`・記録のファイル名、審査3回目の必須1の5つの宛先の書き方、必須2の台本・入れ子の shell・eval・全パスの gh・引用符付きの gh・`#` を含む命令、確かめ（CI）が緑でない PR、審査4回目の §15 の形〔`(cd …); gh pr merge …`・`cd` のあとの合流・`&&` のあとの aeon-release.sh・大文字の Merge だけの graphql・curl の graphql〕、審査5回目の §16 の形〔必須1の6つと相乗り・必須2の4つ〕、審査6回目の §17 の形〔必須1の7つ・必須2の5つ・任意3・任意4〕、審査7回目の §18 の形〔必須1の8つ・必須2の5つ・任意1・2・6〕、審査8回目の §19 の形〔必須1の折り返し6つと書き方違い4つ・必須2の4つ・任意2・4の3つ〕、審査9回目の §20 の形〔必須1の7つと書き方違い2つ・必須2の6つと書き方違い6つ・任意5の4通りの表〕、審査10回目の §21 の形〔必須1の6つと書き方違い4つ（`git commit -q -m 'wip' && uv run python - <<'PY'` など、行の頭が commit で受け手が別の命令の heredoc）・任意1の12語・任意2〜4・5通りの表〕、審査11回目の §22 の形〔必須1の5つ（Python で折り返した gh api の合流）と書き方違い1つ・任意1〜4の6つ〕、審査12回目の §23 の形〔必須1の1〜9（`f'merge {n}'` で折る形・`/` や `pulls` の後ろで折る形）を3つの受け手で書いた27個・書いて動かす形・任意1〜4の7つ・比べた形〕。審査13回目の止まるはずの19個〔必須1の1〜6（5・6は受け手 `uv run python -`・`timeout 60 python3 -` の2つで書く）・`printf 'gh pr merge\n' | timeout 60 bash`、必須2の1・2（同じく2つの受け手）、任意1の3つ〔`cat > "${F}"`・`F=…⏎cat > "$F"`・`git show :m.py > /tmp/n.py`〕、任意2の `--subject 'feat(ui): x'`、任意5の変数 `pr`、受け入れる誤った止めの `gh pr checkout 5 && npm test; git merge origin/main -m 'sync, merge main'`〕と、包み方の表の2通りの10個。審査14回目の止まるはずの18個〔必須1の4つ（Python の文字の中の `\n` を越えて gh pr を外していた形）を受け手違い・`bash -lc`・`timeout`・`npx tsx`・if/else で書いた9個、必須2の2つ（`\` が2つ以上挟まる前置きの字）、任意1の3つ、任意2の全体の形、受け入れる誤った止め3つ〕。§4-7 の 2 の止まる280個。同じ文字を1つと数える。第16版の7個を含む）が全部止まり、誤って止めない形（§4-7 の 2 の通る121個。第16版の2個を含む。審査14回目の通るはずの9個〔`git merge origin/main -m 'sync, merge main'` 単独・`git add docs/x.md 2>&1` など〕を含む。審査13回目の通るはずの5個〔`printf 'a\npr view\n'; git merge origin/main`・`python3.12 -c "print(\"pr \" + f\"{5} is merged\")"`・`-F` で渡す `git merge`・`$F` に動かない本文を書く形・`git show --stat HEAD`〕と包み方の表の2通りの6個を含む。審査12回目の任意5の `env GIT_EDITOR=true git merge` を含む。前置きの付いた commit の heredoc・`git fetch origin release/merge-guard-fix` を含む。審査11回目の任意6の9つ〔`|| { git merge --abort; … }`・`timeout 60 git merge`・`bash -lc 'git merge …'`・`gh pr diff 5 2>&1 | grep -n merge`・`git -C /w commit -F - <<'EOF'` など〕を含む。任意1の4つと4通りの表の12個を含む。`gh pr checkout 5⏎git merge origin/main`・`bash -lc 'gh pr checkout 5; git merge origin/main'` を含む。`2>&1` の4つ・`git diff` などの4つを含む）は通る | test_role_gate.py の該当の試験。1つでも食い違えば× |
 | K12: 実機で、cxsa から起動した設計担当の見張りが信頼済みで動き、`CXSA_ROLE=lead` を受け取る | install.sh と信頼の手順（§4-8）のあと、使い捨ての作業場所を `cxsa` で開き、実在しない PR 番号（例 999999）の合流の命令を1回流させる。○は「命令が止まり、止めた理由の文が `role_gate:` で始まり、merge-gate.jsonl に `role` が `lead`・`decision` が deny の行が1行増える」（理由の文で、ほかの見張りの止めと見分ける。審査3回目の任意5）。同じ回で `tools/` の下への apply_patch を1回させ、止まることを見る（G3 の実機の確かめ）。どちらか×なら止めて設計を見直す |
@@ -308,6 +308,7 @@ developer_instructions = """（設計・カードとの一致、CLAUDE.md の決
 
 - 守り手: role_gate.py（見張り・合流の命令を止める）と install.sh --check（入れ先の違いを数える）。人の役割は Claude Opus 設計担当（gate.py・role_gate.py を直す PR を作る）。
 - モデルの差し替えは models.env の1行と install.sh。手で ~/.codex を直さない（`--check` で差分が出る）。
+- cxsa で gpt-reserve が断られたら、K6 の表示と `codex exec -m <名前>` の1問で確かめ、models.env を見直す。
 - role_gate の記録（merge-gate.jsonl）で、30日間の「記録なしの合流」の回数を数える。
 - Codex の版が上がって SubagentStop の形が変わると、記録が書かれず合流が止まる側に倒れる（安全側）。止まったら K7 を流し直す。
 - 合流の命令の見つけ方の正本は `scripts/agent-hooks/review-gate/gate.py`。gate.py を直す PR では、クラウドで `python3 -m pytest -q tools/codex-cli/tests` も流し、PR 本文に結果を書く（README に書く）。CI に tools/codex-cli/tests を足すことは、`.github/workflows/` を変える別の便として台帳に残す（この便の対象外）。
@@ -563,7 +564,7 @@ developer_instructions = """（設計・カードとの一致、CLAUDE.md の決
 - PO の選択「1」（2026-12-30）: 3つの役を全部 gpt-reserve にする。
 - 変えるのは `tools/codex-cli/models.env` の2行だけ（LEAD_MODEL・REVIEWER_MODEL）。台本・見張り・試験は変えない（§4-1 の作りのとおり、名前は models.env にしか無い）。
 - 同じ名前が2つの役に入っても、`cxastrago.zsh` の判定は「役割:モデル」の組で見るので、`lead:gpt-reserve` と `sol:gpt-reserve` は別の組として通る（`tools/codex-cli/cxastrago.zsh:103`〜112）。
-- 試験は実物の models.env の値に頼らない（`tools/codex-cli/tests/test_install_check.py:65`・77 は自分で書いた写しを使う）。
+- 試験は実物の models.env の値を固定値として頼らない（`tools/codex-cli/tests/test_install_check.py:30-56`・`85-97` は実物を読み、読んだ値から期待する値を作る）。
 
 ### 27-3. 代替案
 
