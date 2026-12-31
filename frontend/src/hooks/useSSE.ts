@@ -4,8 +4,13 @@
  * 接続失敗・切断時は自動再接続（指数バックオフ）。
  *
  * useInboxSSE はこのフックのラッパーとして実装。
+ *
+ * Phase 3 直し（docs/handoff/sse-abort-leak/design.md）: 画面を離れる（effect が作り直される）
+ * たびに、開いている接続を実際に中断する（AbortController）。「やめた印」は effect の実行ごとに
+ * 持ち（共有の useRef をやめる）、一度やめた実行は二度と動かない。渡す関数は ref で最新を呼び、
+ * effect の依存は endpoint だけにして、関数の同一性が変わるたびに接続が作り直されないようにする。
  */
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 
 import { getAccessToken, hasSession } from "../lib/auth/selfAuth";
 
@@ -20,17 +25,25 @@ interface UseSSEOptions {
   onUpdate: () => void;
 }
 
+function isAbortError(err: unknown): boolean {
+  return err instanceof DOMException && err.name === "AbortError";
+}
+
 export function useSSE({ endpoint, onUpdate }: UseSSEOptions): void {
-  const cancelledRef = useRef(false);
-  const retryRef = useRef(SSE_INIT_RETRY_MS);
-  const stableOnUpdate = useCallback(onUpdate, [onUpdate]);
+  // 最新の onUpdate を ref で持つ。effect の依存にしない（関数の同一性が変わっても接続を作り直さない）。
+  const onUpdateRef = useRef(onUpdate);
+  onUpdateRef.current = onUpdate;
 
   useEffect(() => {
-    cancelledRef.current = false;
-    retryRef.current = SSE_INIT_RETRY_MS;
+    // 「やめた印」はこの effect の実行だけで閉じたローカル変数。次の実行には引き継がれない
+    // （＝一度やめた実行は二度と動かない。取り残されたループが復活しない）。
+    let stopped = false;
+    let retry = SSE_INIT_RETRY_MS;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
     async function connect(): Promise<void> {
-      if (!hasSession() || cancelledRef.current) return;
+      if (stopped || !hasSession()) return;
 
       let token: string;
       try {
@@ -39,6 +52,7 @@ export function useSSE({ endpoint, onUpdate }: UseSSEOptions): void {
         scheduleReconnect();
         return;
       }
+      if (stopped) return;
 
       let response: Response;
       try {
@@ -48,11 +62,14 @@ export function useSSE({ endpoint, onUpdate }: UseSSEOptions): void {
             Accept: "text/event-stream",
             "Cache-Control": "no-cache",
           },
+          signal: controller.signal,
         });
-      } catch {
+      } catch (err) {
+        if (isAbortError(err)) return; // 中断は再接続を起こさない
         scheduleReconnect();
         return;
       }
+      if (stopped) return;
 
       if (!response.ok || !response.body) {
         scheduleReconnect();
@@ -60,16 +77,16 @@ export function useSSE({ endpoint, onUpdate }: UseSSEOptions): void {
       }
 
       // 接続成功 → バックオフリセット
-      retryRef.current = SSE_INIT_RETRY_MS;
+      retry = SSE_INIT_RETRY_MS;
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buf = "";
 
       try {
-        while (!cancelledRef.current) {
+        while (!stopped) {
           const { done, value } = await reader.read();
-          if (done) break;
+          if (stopped || done) break;
 
           buf += decoder.decode(value, { stream: true });
           // SSE イベントは "\n\n" で区切られる
@@ -78,31 +95,38 @@ export function useSSE({ endpoint, onUpdate }: UseSSEOptions): void {
 
           for (const ev of events) {
             if (ev.includes("event: update")) {
-              stableOnUpdate();
+              onUpdateRef.current();
             }
             // ": ping" ハートビートは無視
           }
         }
+      } catch (err) {
+        if (isAbortError(err)) return; // 中断は再接続を起こさない
+        throw err;
       } finally {
-        reader.cancel();
+        reader.cancel().catch(() => {
+          // 中断済み・既に閉じている場合のエラーは無視
+        });
       }
 
-      if (!cancelledRef.current) scheduleReconnect();
+      if (!stopped) scheduleReconnect();
     }
 
     function scheduleReconnect(): void {
-      if (cancelledRef.current) return;
-      const delay = retryRef.current;
-      retryRef.current = Math.min(delay * SSE_BACKOFF, SSE_MAX_RETRY_MS);
-      setTimeout(() => {
-        if (!cancelledRef.current) connect();
+      if (stopped) return;
+      const delay = retry;
+      retry = Math.min(delay * SSE_BACKOFF, SSE_MAX_RETRY_MS);
+      timer = setTimeout(() => {
+        if (!stopped) connect();
       }, delay);
     }
 
     connect();
 
     return () => {
-      cancelledRef.current = true;
+      stopped = true;
+      controller.abort();
+      if (timer) clearTimeout(timer);
     };
-  }, [endpoint, stableOnUpdate]);
+  }, [endpoint]);
 }
