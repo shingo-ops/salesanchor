@@ -15,7 +15,7 @@
 | ⑤ | 文字数や整数の範囲を超えると、捕まえない例外になる | `except` は `IntegrityError` だけ（`:316`） |
 | ⑥ | 作成の API で登録元を省くと、NULL を明示して 409 になる | `:127`。型は省略を許す（`backend/app/schemas/central_masters.py:101`） |
 
-①〜③が合わさると「先の行が消え、件数には残る」。これはコードと表の決まりから導いた形で、実際に動かした結果は `result.md` に書く。
+①〜③が合わさると「先の行が消え、件数には残る」。これはコードと表の決まりから導いた形で、実際に動かした結果は `docs/handoff/alias-csv-all-or-nothing/result.md` に書く。
 
 ## 2. 影響の範囲
 
@@ -25,7 +25,7 @@
 
 ## 3. 同じ形の間違い
 
-`backend/app` の、ループの中で rollback して続ける所を全部見た。`services/tcg_review_csv_svc.py`・`tasks/refresh_meta_tokens.py`・`tasks/verify_meta_subscriptions.py`・`tasks/tcg_extraction_recovery.py`・`tasks/google_calendar_sync.py`・`tools/prompt_ab.py` は1件ごとに確定してから数えるので、起きない。`services/google_webhook.py` の rollback はループの外にあり、件数を数えない。
+`backend/app` の、ループの中で rollback して続ける所を全部見た。`backend/app/services/tcg_review_csv_svc.py`・`backend/app/tasks/refresh_meta_tokens.py`・`backend/app/tasks/verify_meta_subscriptions.py`・`backend/app/tasks/tcg_extraction_recovery.py`・`backend/app/tasks/google_calendar_sync.py`・`backend/app/tools/prompt_ab.py` は1件ごとに確定してから数えるので、起きない。`backend/app/services/google_webhook.py` の rollback はループの外にあり、件数を数えない。
 
 正規化ルール側の取り込み（`backend/app/routers/super_admin_knowledge.py:264-`）は、失敗すると全部取り消しになり、件数の食い違いは起きない。言語の点検は無い。
 
