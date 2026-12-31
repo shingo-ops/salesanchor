@@ -656,7 +656,7 @@ S1〜S3 は、指示 `tools/codex-cli/salesanchor-lead.md:15`「止められた�
 
 - D6 の後も「PR command contains invalid quoting.」で止まるのは、引用符と `\` を除くと語 gh か gh-pr-create-safe が出てくる命令だけになる（D6 (b)）。こうした命令は PR を作る命令の形かもしれないので、止まったままにする → 受け入れる（閉じる側）。止まったら、指示の今の15行目（置き換えた後の文）どおり、言い換えず PO に1件だけ聞く。台本のファイルに書いて `bash <台本>` で流す許しは置かない（審査5回目の指摘1）。台本にすると、adapter.py の本文の検査（`tools/codex-cli/adapter.py:765`）も、role_gate の見張りの語・GH_REPO・eval・合流の道の名前の検査（`tools/codex-cli/role_gate.py:625-645`、命令の文字だけを見る）も、台本の中身を見ない。止まった命令は、生の文字に gh が無くても `g''h pr create …` のように引用符で語を割った PR を作る命令でありうる（28-5-2 の1）。このため、生の文字で gh の有無を見て許す形にしても、抜け道になる。28-1 の18件のうち、この文で止まったのは B1 の1件だけ（28-1 の表）。B1 の型（gh の語が無い heredoc）は D6 で止まらなくなる。この文での止まりが実機で何件残るかは K7 で数える。
   - これに合わせて、指示の5（`tools/codex-cli/salesanchor-lead.md:13`）の「名前を替えられないときは台本のファイルに書いてから流します。」の1文を消す。理由は、変数の名前を `pr` 以外に替えれば済むことと、語 pr と語 merge の並びを台本に入れる道を残さないこと。指示の2（同:7）の「台本は generator に頼みます」は変えない（設計担当が自分で台本を書いて流す例外を作らない）。
-  - 前からある抜け: 設計担当は `.claude-pipeline/` の下に書ける（`tools/codex-cli/role_gate.py:719-724`）ので、そこに書いたファイルを `bash <ファイル>` で流すと、中身は adapter.py と role_gate の文字の検査を受けない。この版はこの道を指示で使わせないだけで、機械では閉じない。閉じるには、設計担当が書いた物を動かす命令を全部止めることになり、別のテーマにする（受け入れるリスク）。
+  - 前からある抜け: 設計担当が書ける場所を `docs/` と `.claude-pipeline/` に限る検査は、apply_patch の見張り `decide_patch` の中にしかない（`tools/codex-cli/role_gate.py:718-724`。`is_lead(` を呼ぶのはこの1か所だけと grep で確かめた）。このため、設計担当は Bash の heredoc やリダイレクトでも、cxsa の書ける場所（作業場所・/tmp・TMPDIR）にファイルを書ける（指示の5の heredoc の使い方。`tools/codex-cli/salesanchor-lead.md:13`）。書いたファイルを `bash <ファイル>` で流すと、中身は adapter.py と role_gate の文字の検査を受けない。generator が作ったファイルを設計担当が `bash` で流しても同じく検査を抜ける。この版はこの道を指示で使わせないだけで、機械では閉じない。閉じるには、ファイルを動かす命令（`bash <ファイル>`・`sh`・`source`・`.`・実行の印の付いたファイルの直接の呼び出し）を設計担当について全部止めることになり、check-before-submit などリポジトリの台本（D2）も止める範囲に入る。止める範囲が広いので別のテーマにする（受け入れるリスク。審査6回目の指摘1）。
 - D4 で、gh の答えが遅いと合流が止まる → role_gate の gh の呼び出しに既存と同じ待ち時間の上限を付け、超えたら止める（閉じる側）。止める文に「再実行してください」とあるので、置き換えた15行目の5種目に当たり、PO に聞かずに1回だけ流し直す。2回目も止まったら PO に1件だけ聞く。
 - D2 の require_escalated は auto_review の判定を通る。判定が断ったら → 言い換えず PO に1件だけ聞く（28-2 の置き換えた15行目のとおり）。
 - 指示の変更は Codex の振る舞いの変更で、試験では確かめきれない → K5〜K7 の実機の確かめで見る。
@@ -669,7 +669,7 @@ S1〜S3 は、指示 `tools/codex-cli/salesanchor-lead.md:15`「止められた�
 | K2: 下の 28-5-2 の13個が、表の「呼ぶ物」で「期待」のとおりになる | `tools/codex-cli/tests/test_adapter_messages.py` に13個足す |
 | K3: 無い場所を workdir にした Bash は「Bash working directory: <場所> はありません（フォルダではありません）。場所の名前を確かめてください。」で止まる。ファイルを workdir にしたとき（is_dir が偽）も同じ文で止まる | 試験に2つ足す |
 | K4: role_gate の形1は、(ア) 「確認済み：」のコメントが1つも無いと止め、(イ) 古い HEAD の「確認済み：」だけのときも止め、(ウ) コメントを読む gh だけが失敗したときも止め、(エ) 今の HEAD の物があると今までどおり通す。(ア)(イ) の止める文はどちらも「role_gate: PR #N に今の HEAD の「確認済み：」のコメントがないため止めます。」、(ウ) は「role_gate: PR #N のコメントを gh で読めないため止めます（再実行してください）。」（`FAKE_GH_FAIL` は使わない。先に HEAD を読む所で止まり、コメントの道を通らないため） | `tools/codex-cli/tests/test_role_gate.py` に4つ足す（(ア)(イ) は `FAKE_COMMENTS_JSON` で答えを変え、(ウ) は `FAKE_COMMENTS_FAIL` で起こし、(エ) は既定の答え。止まる3つの場面は、それぞれ上の止める文と全文が一致することを照らす）。クラウドで `python3 -m pytest -q tools/codex-cli/tests` を流し、失敗0件（流れた件数は生出力の最後の行で記録する。def の数54とは違う） |
-| K5: 指示に D1〜D5 と置き換えた15行目がある | `git grep -c` で次の6語が `tools/codex-cli/salesanchor-lead.md` に各1件以上: D1 `PULL_REQUEST_TEMPLATE.md`・D2 `require_escalated`・D3 `.claude-pipeline/codex-tmp/`・D4 `確認済み：`・D5 `close_agent`・15行目 `この5種のほかは当たりません`。1つでも0件なら×。また、次の3語が0件であること（1件でもあれば×）: 消した文 `名前を替えられないときは台本`・置かない例外 `1回きりの台本`・置かない許し `bash <その台本>` |
+| K5: 指示に D1〜D5 と置き換えた15行目がある | 1語ずつ `git grep -c -F -e '<語>' -- tools/codex-cli/salesanchor-lead.md` で数える（`-F` で `.` などを字のまま読む。0件のときは何も出ずに終わりの番号1で終わるので、それを0件と読む。審査6回目の指摘4）。次の6語が `tools/codex-cli/salesanchor-lead.md` に各1件以上: D1 `PULL_REQUEST_TEMPLATE.md`・D2 `require_escalated`・D3 `.claude-pipeline/codex-tmp/`・D4 `確認済み：`・D5 `close_agent`・15行目 `この5種のほかは当たりません`。1つでも0件なら×。また、次の3語が0件であること（1件でもあれば×）: 消した文 `名前を替えられないときは台本`・置かない例外 `1回きりの台本`・置かない許し `bash <その台本>` |
 | K6: 合流後、Mac の install.sh → `--check` が差分0件 | Mac の生出力 |
 | K7: cxsa で起動した設計担当で、文書だけの小さな PR を1つ作って合流するまでに、PO に聞いた回数が0回・S1〜S3 と同じ文の失敗が0件・確認済みのコメントがある | 数え方は下の 28-5-1。PR の確認済みのコメントは `gh pr view <番号> --json comments` で見る |
 
@@ -694,7 +694,7 @@ S1〜S3 は、指示 `tools/codex-cli/salesanchor-lead.md:15`「止められた�
 | 2 | 本文 | `gh pr create --body-file a.md '` | 1と同じ |
 | 3 | 本文 | `g''h pr create --body x` | `PrBody("x", "inline")` |
 | 4 | 本文 | `g\` + `\n` + `h pr create --body x` | `PrBody("x", "inline")` |
-| 5 | 区切り | `cd $HOME && gh pr create --body x` | `Denied`（文は「PR command has an unsupported leading cd.」）。`process_event` では先に adapter.py:250-253 の「Bash leading cd could not be resolved safely.」が出るので、ここでは区切りを直接呼ぶ |
+| 5 | 区切り | `cd $HOME && gh pr create --body x` | `Denied`（文は「PR command has an unsupported leading cd.」）。`process_event` では先に adapter.py:251-254 の「Bash leading cd could not be resolved safely.」が出る（`cd $HOME` は LEADING_CD（同:31-34）に合わないので 254 の断り。審査6回目の指摘3）ので、ここでは区切りを直接呼ぶ |
 | 6 | 本文 | `echo 'a` （閉じない単引用符・gh の語なし） | None |
 | 7 | 関数 | `g\` + `\n` + `h` | `gh` |
 | 8 | 関数 | `'a\` + `\n` + `b'` | 入れた文のまま |
@@ -773,8 +773,8 @@ command -v markdown || true
 | 2 | 「今通っている命令で新たに止まる物は無い」は誤り。`gh pr edit 1 \`改行`--body x` などは今は検査を受けずに通り、直した後は検査に回る | adapter.py:553-565 の区切りと 765行の呼び出し | D6 (c) の文を「前からの抜けが閉じる」に・28-5-2 の13 |
 | 3 | `$'\x67\x68'` などで gh を符号にすると語 gh が見えず、前から検査を抜ける。「抜け道を作らない」は言い過ぎ | adapter.py:31-34・553-565 | 28-3 に前からある抜けとして書き、受け入れるリスクにした |
 | 4 | K4 の gh の失敗を `FAKE_GH_FAIL` で起こすと、先に HEAD を読む所（role_gate.py:576-578）で止まり、コメントを読む道を通らない | test_role_gate.py:27-46・role_gate.py:574-607 | D4 の偽 gh に `FAKE_COMMENTS_FAIL` と既定の答えの作り方を書いた・K4 |
-| 5 | 指示の5の「名前を替えられないときは台本のファイルに書いてから流します」と指示の2の「台本は generator に頼みます」が、28-4 の1回きりの台本と食い違う | salesanchor-lead.md:7・13 | 28-4 に2か所の直しを書いた・K5 の語 |
-| 6 | K1 の「K16 と同じ差し替え」をそのまま写すと、K16 の cw は止める答えを返すので None にならない | test_adapter_messages.py:56-73・adapter.py:240-262 | K1 の本文に、cw にも quiet.sh を渡すと書いた。K2 の13個を 28-5-2 の表にした（5番は process_event では adapter.py:250-253 の断りが先に出るので区切りを直接呼ぶ） |
+| 5 | 指示の5の「名前を替えられないときは台本のファイルに書いてから流します」と指示の2の「台本は generator に頼みます」が、28-4 の1回きりの台本と食い違う | salesanchor-lead.md:7・13 | 28-4 に2か所の直しを書いた・K5 の語（この直しの台本の許しは、審査5回目の指摘1で消した。28-12） |
+| 6 | K1 の「K16 と同じ差し替え」をそのまま写すと、K16 の cw は止める答えを返すので None にならない | test_adapter_messages.py:56-73・adapter.py:240-262 | K1 の本文に、cw にも quiet.sh を渡すと書いた。K2 の13個を 28-5-2 の表にした（5番は process_event では adapter.py:251-254 の断りが先に出るので区切りを直接呼ぶ。行番号は審査6回目の指摘3で直した） |
 
 審査の4回目では、28-10 の直しと、記録が切れて読めなかった3回目の残りの指摘があればそれを見る。
 
@@ -784,7 +784,7 @@ command -v markdown || true
 
 | # | 指摘（要点） | 照らした実物 | 直した所 |
 |---|---|---|---|
-| 1 | 28-4 の「台本にして流してよい」が止めた見張りを限っておらず、CW08 の `--no-verify` などほかの止まりも台本で抜けられる | adapter.py:759-765（3つの見張りの後に本文の検査）・428-462 | 28-4 を「止まった文が `PR command contains invalid quoting.` のときだけ・命令は変えない」に限った・K5 にその文 |
+| 1 | 28-4 の「台本にして流してよい」が止めた見張りを限っておらず、CW08 の `--no-verify` などほかの止まりも台本で抜けられる | adapter.py:759-765（3つの見張りの後に本文の検査）・428-462 | 28-4 を「止まった文が `PR command contains invalid quoting.` のときだけ・命令は変えない」に限った・K5 にその文（この台本の許しそのものを、審査5回目の指摘1で消した。28-12） |
 | 2 | K1 の cw に `quiet.sh` を渡すと、cw は `sys.executable` で動くので SyntaxError で Denied になる | adapter.py:761・tests/test_adapter_messages.py:56-73 | K1 の cw を `pass` だけの `quiet_cw.py` に |
 | 3 | 15行目の「4種のほかは当たりません」と、D4 と既存の HEAD の止める文の「再実行してください」（role_gate.py:578）が食い違う | role_gate.py:578・28-4 | 15行目を5種にし「再実行してください」を5種目に・28-4 の D4 の項・K5 の語を「この5種」に |
 | 4 | K4 の「止まる4つの場面」は、止まる3つと通る1つの誤り。(ア)(イ) は同じ止める文 | 28-2 の D4 | K4 を (ア)〜(エ) に書き分け、止める文を全文で書いた |
@@ -804,3 +804,16 @@ command -v markdown || true
 | 3 | D7 と 28-8 の10が引く 723/730 は、実物では 724/731 | adapter.py:715・724・731（grep で確かめた） | D7 と 28-8 の10を直した |
 
 審査の6回目では、28-12 の直しを見る。
+
+### 28-13. 審査6回目（62428a907）の結果と直し
+
+審査役は止まらずに終わり、APPROVE を返した。28-12 の3件は本文で実物どおりに直っている、と確かめた。直した 28-4 は新しい抜け道を作らず、D2・D3・置き換える15行目とも食い違わない、とも確かめた。K5 は○×が付く。「直すとよい」の指摘4件を、設計担当が実物と照らして全部採った。
+
+| # | 指摘（要点） | 照らした実物 | 直した所 |
+|---|---|---|---|
+| 1 | 28-4 の3つ目の項は抜けを狭く書いている。書ける場所の制限は apply_patch の見張りの中だけで、Bash の heredoc なら作業場所や /tmp にも書ける。generator が作ったファイルも同じ | role_gate.py:697-724（`decide_patch`）・`is_lead(` は718の1か所だけ（grep）・salesanchor-lead.md:13 | 28-4 の3つ目の項を書き直し、閉じるときに止める範囲も書いた |
+| 2 | 28-10 の5と 28-11 の1が、消した台本の許しを今も有効な直しのように書いている | design.md の 28-10・28-11 の表 | 両方の行に「審査5回目の指摘1で消した」と注を付けた |
+| 3 | `cd $HOME` の断りは adapter.py:254 で出る。250-253 は誤り | adapter.py:31-34（LEADING_CD）・251-254 | 28-5-2 の5と 28-10 の6を 251-254 に直した |
+| 4 | `git grep -c` は0件だと何も出さず終わりの番号1で終わる。`.` は正規表現として読まれる | K5 | 1語ずつ `-F` で数え、何も出ないときを0件と読む、と書いた |
+
+設計は審査6回目で合格した。実装カードはこの版（28-2〜28-5 と 28-13 の直し）から作る。
