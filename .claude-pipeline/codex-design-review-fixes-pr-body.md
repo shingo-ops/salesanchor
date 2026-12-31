@@ -10,7 +10,7 @@
 
 ## 変更規模
 
-小（2ファイル）
+中（3ファイル）
 
 ## 概要
 
@@ -32,9 +32,8 @@
 - 対象ADR: ADR-1029
 - 対象ADR: ADR-1033
 - 設計仕様書（あるべき姿）: 対象外（既存設計書の書類修正）
-- 触るファイル: docs/handoff/codex-solo-dev/design.md, docs/handoff/codex-solo-dev/review-opus.md, .claude-pipeline/codex-design-review-fixes-pr-body.md
-- 削除するファイル: docs/handoff/codex-solo-dev/design.md
-（ファイル自体は削除せず、差分で削除・変更した行があるファイルを列挙）
+触るファイル: docs/handoff/codex-solo-dev/design.md, docs/handoff/codex-solo-dev/review-opus.md, .claude-pipeline/codex-design-review-fixes-pr-body.md
+削除するファイル: docs/handoff/codex-solo-dev/design.md
 - 区分: B-3
 - PO承認: 不要（B）
 - Opus 審査記録: docs/handoff/codex-solo-dev/review-opus.md
