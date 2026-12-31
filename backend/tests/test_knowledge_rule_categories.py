@@ -12,12 +12,19 @@ import pytest
 
 from app.schemas.central_masters import KnowledgeRuleResponse
 from app.services.knowledge_rule_categories import (
+    CATEGORY_USED_IN_ANALYSIS,
     KNOWLEDGE_RULE_CATEGORIES,
     NORMALIZED_TO_REQUIRED,
+    PATTERN_REQUIRED,
+    require_not_blank,
     resolve_normalized_to,
 )
+from app.services.supplier_rule_usage import LINK_CATEGORY_USAGE
 
 LOCALES = Path(__file__).resolve().parents[2] / "frontend" / "src" / "locales"
+APP_DIR = Path(__file__).resolve().parents[1] / "app"
+# 今の解析でルールを直に読むファイル（リンクを通らない種類）。
+ANALYSIS_SOURCES = ["tasks/tcg_extraction.py", "services/gemini_raw_copy_v102_product_first.py"]
 
 REQUIRED = ["normalize", "split", "alias_normalize", "status_keyword"]
 NOT_REQUIRED = [
@@ -94,3 +101,32 @@ def test_k6_every_category_has_a_name(lang):
     locale = json.loads((LOCALES / f"{lang}.json").read_text(encoding="utf-8"))
     names = locale["superAdmin"]["knowledge"]["categories"]
     assert not [c for c in KNOWLEDGE_RULE_CATEGORIES if not names.get(c)]
+
+
+def test_f1_used_flags_cover_every_category_in_order():
+    assert list(CATEGORY_USED_IN_ANALYSIS) == list(KNOWLEDGE_RULE_CATEGORIES)
+    assert [c for c, used in CATEGORY_USED_IN_ANALYSIS.items() if used] == [
+        "message_exclude",
+        "message_exclude_no_digit",
+        "followup_plural_word",
+        "block_delimiter",
+    ]
+
+
+def test_f1_used_flags_match_the_analysis_sources():
+    sources = "\n".join((APP_DIR / p).read_text(encoding="utf-8") for p in ANALYSIS_SOURCES)
+    direct = [c for c in KNOWLEDGE_RULE_CATEGORIES if c not in LINK_CATEGORY_USAGE]
+    assert len(direct) == 7
+    found = {c for c in direct if f"'{c}'" in sources or f'"{c}"' in sources}
+    assert found == {c for c in direct if CATEGORY_USED_IN_ANALYSIS[c]}
+
+
+@pytest.mark.parametrize("value", ["", "   ", "\u3000", "\n", " \u3000\n "])
+def test_f1_blank_text_is_rejected(value):
+    with pytest.raises(ValueError, match=PATTERN_REQUIRED):
+        require_not_blank(value, PATTERN_REQUIRED)
+
+
+@pytest.mark.parametrize("value", [None, " fake word ", "\u3000fake\n"])
+def test_f1_none_and_words_pass(value):
+    assert require_not_blank(value, PATTERN_REQUIRED) is None

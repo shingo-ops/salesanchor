@@ -32,6 +32,7 @@ from app.schemas.central_masters import (
     SupplierAliasResponse,
     SupplierAliasUpdate,
 )
+from app.services.knowledge_rule_categories import ALIAS_TEXT_REQUIRED, require_not_blank
 
 router = APIRouter()
 
@@ -116,6 +117,10 @@ async def create_alias(
     current_user: User = Depends(require_super_admin),
 ):
     try:
+        require_not_blank(data.alias_text, ALIAS_TEXT_REQUIRED)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    try:
         result = await db.execute(
             text(
                 f"INSERT INTO public.supplier_aliases "
@@ -152,6 +157,10 @@ async def update_alias(
     update_data = {k: v for k, v in update_data.items() if k in _UPDATABLE}
     if not update_data:
         raise HTTPException(status_code=400, detail="no_fields_to_update")
+    try:
+        require_not_blank(update_data.get("alias_text"), ALIAS_TEXT_REQUIRED)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     set_clauses = ", ".join(f"{k} = :{k}" for k in update_data)
     update_data["id"] = alias_id
     try:

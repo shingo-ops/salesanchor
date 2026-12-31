@@ -25,6 +25,11 @@ CODE = "knowledge_normalized_to_required"
 REQUIRED = [c for c, required in KNOWLEDGE_RULE_CATEGORIES.items() if required] + ["unknown_category"]
 NOT_REQUIRED = [c for c, required in KNOWLEDGE_RULE_CATEGORIES.items() if not required]
 CSV_HEADER = "category,pattern_type,pattern,normalized_to\n"
+ALIASES = "/api/v1/super-admin/aliases"
+SIMPLE = "/api/v1/super-admin/knowledge-rules"
+PATTERN_CODE = "knowledge_pattern_required"
+ALIAS_CODE = "supplier_alias_text_required"
+BLANKS = ["   ", "\u3000", "\n"]
 
 
 def _prepare_world(pg_fixture):
@@ -188,3 +193,100 @@ def test_k5_empty_pattern_is_rejected(pg):
     resp = _call(url, "PATCH", f"{BASE}/{rule_id}", json={"pattern": ""})
     assert resp.status_code == 422, resp.text
     assert _rows(cur) == before
+
+
+def _prepare_aliases(cur):
+    """別名の表も本番の定義を流し、仕入元を1件作る。"""
+    cur.execute((MIGRATIONS / "057_create_supplier_aliases.sql").read_text(encoding="utf-8"))
+    cur.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON public.supplier_aliases TO salesanchor_app")
+    cur.execute("GRANT USAGE, SELECT ON SEQUENCE public.supplier_aliases_id_seq TO salesanchor_app")
+    cur.execute("INSERT INTO public.suppliers (name, is_active) VALUES ('fake supplier', TRUE) RETURNING id")
+    return cur.fetchone()[0]
+
+
+def _alias_rows(cur):
+    cur.execute("SELECT id, supplier_id, alias_text, language FROM public.supplier_aliases ORDER BY id")
+    return cur.fetchall()
+
+
+def _insert_alias(cur, supplier_id, alias_text):
+    cur.execute(
+        "INSERT INTO public.supplier_aliases (supplier_id, alias_text) VALUES (%s, %s) RETURNING id",
+        (supplier_id, alias_text),
+    )
+    return cur.fetchone()[0]
+
+
+def _assert_rejected(resp, code):
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == code
+
+
+@needs_ci_pg
+def test_f1_categories_tell_which_are_used(pg):
+    _, url = _prepare_world(pg)
+    resp = _call(url, "GET", f"{BASE}/categories")
+    assert resp.status_code == 200, resp.text
+    assert [c["value"] for c in resp.json()] == list(KNOWLEDGE_RULE_CATEGORIES)
+    assert [c["value"] for c in resp.json() if c["used_in_analysis"]] == [
+        "message_exclude",
+        "message_exclude_no_digit",
+        "followup_plural_word",
+        "block_delimiter",
+    ]
+
+
+@needs_ci_pg
+def test_f2_blank_pattern_is_rejected_on_every_rule_path(pg):
+    cur, url = _prepare_world(pg)
+    rule_id = _insert(cur, "message_exclude", None)
+    before = _rows(cur)
+    for value in BLANKS:
+        _assert_rejected(_call(url, "POST", BASE, json=_body("message_exclude", pattern=value)), PATTERN_CODE)
+        _assert_rejected(_call(url, "PATCH", f"{BASE}/{rule_id}", json={"pattern": value}), PATTERN_CODE)
+        for category in ("block_delimiter", "status_keyword"):
+            _assert_rejected(_call(url, "POST", SIMPLE, json={"category": category, "pattern": value}), PATTERN_CODE)
+        assert _rows(cur) == before
+
+
+@needs_ci_pg
+def test_f2_blank_alias_text_is_rejected(pg):
+    cur, url = _prepare_world(pg)
+    supplier_id = _prepare_aliases(cur)
+    alias_id = _insert_alias(cur, supplier_id, "fake alias")
+    before = _alias_rows(cur)
+    for value in BLANKS:
+        resp = _call(url, "POST", ALIASES, json={"supplier_id": supplier_id, "alias_text": value})
+        _assert_rejected(resp, ALIAS_CODE)
+        _assert_rejected(_call(url, "PATCH", f"{ALIASES}/{alias_id}", json={"alias_text": value}), ALIAS_CODE)
+        assert _alias_rows(cur) == before
+
+
+@needs_ci_pg
+def test_f3_surrounding_spaces_are_kept(pg):
+    cur, url = _prepare_world(pg)
+    supplier_id = _prepare_aliases(cur)
+
+    def _saved(table, column, row_id):
+        cur.execute(f"SELECT {column} FROM public.{table} WHERE id = %s", (row_id,))
+        return cur.fetchone()[0]
+
+    resp = _call(url, "POST", BASE, json=_body("message_exclude", pattern=" fake a "))
+    assert resp.status_code == 201, resp.text
+    rule_id = resp.json()["id"]
+    assert _saved("knowledge_rules", "pattern", rule_id) == " fake a "
+    resp = _call(url, "PATCH", f"{BASE}/{rule_id}", json={"pattern": "\u3000fake b\u3000"})
+    assert resp.status_code == 200, resp.text
+    assert _saved("knowledge_rules", "pattern", rule_id) == "\u3000fake b\u3000"
+
+    resp = _call(url, "POST", SIMPLE, json={"category": "block_delimiter", "pattern": " fake c "})
+    assert resp.status_code == 201, resp.text
+    assert _saved("knowledge_rules", "pattern", resp.json()["id"]) == " fake c "
+
+    resp = _call(url, "POST", ALIASES, json={"supplier_id": supplier_id, "alias_text": " fake d "})
+    assert resp.status_code == 201, resp.text
+    alias_id = resp.json()["id"]
+    assert _saved("supplier_aliases", "alias_text", alias_id) == " fake d "
+    resp = _call(url, "PATCH", f"{ALIASES}/{alias_id}", json={"alias_text": "\u3000fake e\u3000"})
+    assert resp.status_code == 200, resp.text
+    assert _saved("supplier_aliases", "alias_text", alias_id) == "\u3000fake e\u3000"
