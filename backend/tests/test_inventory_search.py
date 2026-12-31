@@ -2,7 +2,6 @@
 
 AC7.1: 「リザードン」入力 → pokemon_dex 経由で日本語名 + 英名 Charizard ヒット
 AC7.2: 「SV1a-001」入力 → card_number ヒット商品が候補トップ (rank 1)
-AC7.3: supplier alias「リザ eX SAR」入力 → supplier_aliases 解決経由で標準名候補
 AC7.4: 標準名 (public.products.name) が返ること (フロント側の onSelect → line_item へ)
 AC7.5: 在庫 0 商品は候補末尾、stock_quantity = 0 を含む
 AC7.8: AND モード「リザードン SV1a」両方ヒットのみ / OR モード片方でもヒット
@@ -52,7 +51,6 @@ async def seed_search_dataset(engine):
 
     - public.products: リザードン (在庫 5)、ピカチュウ (在庫 0)、SV1a-001 card_number 一致 (在庫 3)
     - public.pokemon_dex: リザードン / Charizard / ピカチュウ / Pikachu
-    - public.supplier_aliases: supplier + alias_text 「リザ eX SAR」→ product_id = リザードン
 
     Returns: dict with all created ids and cleanup helper.
     """
@@ -61,20 +59,9 @@ async def seed_search_dataset(engine):
     from tests.rls_bootstrap import public_bootstrap_lock
 
     tag = uuid.uuid4().hex[:8]
-    sup_name = f"sprint7_sup_{tag}"
 
     async with engine.begin() as conn:
-        # 既存 seed と衝突しないよう uniq tag を product_code / alias に混ぜる
-        sup_id = (
-            await conn.execute(
-                text(
-                    "INSERT INTO public.suppliers (name, supplier_type, default_language) "
-                    "VALUES (:n, 'corporate', 'ja') RETURNING id"
-                ),
-                {"n": sup_name},
-            )
-        ).scalar_one()
-
+        # 既存 seed と衝突しないよう uniq tag を product_code に混ぜる
         rid = (
             await conn.execute(
                 text(
@@ -133,38 +120,17 @@ async def seed_search_dataset(engine):
             {"n": 9000 + int(tag[:4], 16) % 800, "ja": f"リザードン {tag}", "en": f"Charizard {tag}"},
         )
 
-        # supplier_aliases
-        alias_text = f"リザ eX SAR {tag}"
-        await conn.execute(
-            text(
-                "INSERT INTO public.supplier_aliases "
-                "(product_id, supplier_id, alias_text, language, confidence, source) "
-                "VALUES (:pid, :sup, :alias, 'ja', 0.95, 'manual')"
-            ),
-            {"pid": rid, "sup": sup_id, "alias": alias_text},
-        )
-
     yield {
         "tag": tag,
-        "supplier_id": sup_id,
         "lizardon_id": rid,
         "pika_zero_id": pid_zero,
-        "alias_text": alias_text,
     }
 
     # 共有 DB の後片付けは public_bootstrap_lock の中で commit まで終える
     async with public_bootstrap_lock(engine), engine.begin() as conn:
         await conn.execute(
-            text("DELETE FROM public.supplier_aliases WHERE supplier_id = :s"),
-            {"s": sup_id},
-        )
-        await conn.execute(
             text("DELETE FROM public.products WHERE id IN (:a, :b)"),
             {"a": rid, "b": pid_zero},
-        )
-        await conn.execute(
-            text("DELETE FROM public.suppliers WHERE id = :s"),
-            {"s": sup_id},
         )
 
 
@@ -205,23 +171,6 @@ async def test_search_card_number_exact_top(engine, seed_search_dataset):
     assert cands
     assert cands[0].product_id == seed["lizardon_id"]
     assert cands[0].matched_via.startswith("products_card_number")
-
-
-async def test_search_supplier_alias(engine, seed_search_dataset):
-    """AC7.3: supplier alias 一致経由で標準名 product が候補に出る。"""
-    from sqlalchemy.ext.asyncio import AsyncSession
-    from app.services.inventory_search import search_inventory
-
-    seed = seed_search_dataset
-    async with AsyncSession(engine) as db:
-        cands = await search_inventory(
-            db,
-            query=seed["alias_text"],
-            op="or",
-            limit=20,
-            mask_stock=False,
-        )
-    assert any(c.product_id == seed["lizardon_id"] for c in cands)
 
 
 async def test_search_zero_stock_at_tail(engine, seed_search_dataset):

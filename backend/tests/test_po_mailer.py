@@ -115,7 +115,7 @@ def test_send_po_email_captures_attachment_pdf(smtp_capture, pdf_bytes_sample):
     result = send_po_email_sync(
         to_addr="ops@example.com",
         subject="【発注書】QA テナント株式会社 PO-00001",
-        body_text="リザ eX SAR × 3\nお願いします",
+        body_text="架空カード eX × 3\nお願いします",
         pdf_bytes=pdf_bytes_sample,
         pdf_filename="PO-00001.pdf",
         smtp_overrides={
@@ -149,10 +149,10 @@ def test_send_po_email_captures_attachment_pdf(smtp_capture, pdf_bytes_sample):
     assert "attachment" in cd
     assert "PO-00001.pdf" in cd
 
-    # 本文に alias_text が含まれる (AC8.2)
+    # 本文の商品名がそのまま届く (AC8.2)
     body_parts = [p for p in parts if p.get_content_type() == "text/plain"]
     body_text = "\n".join(p.get_payload(decode=True).decode("utf-8") for p in body_parts)
-    assert "リザ eX SAR" in body_text
+    assert "架空カード eX" in body_text
 
 
 def test_send_po_email_returns_failure_on_unreachable_smtp(pdf_bytes_sample):

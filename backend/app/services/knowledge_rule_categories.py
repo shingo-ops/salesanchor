@@ -37,7 +37,6 @@ CATEGORY_USED_IN_ANALYSIS: dict[str, bool] = {
 # 理由コード（画面の文は frontend/src/lib/apiErrorReason.ts）。
 NORMALIZED_TO_REQUIRED = "knowledge_normalized_to_required"
 PATTERN_REQUIRED = "knowledge_pattern_required"
-ALIAS_TEXT_REQUIRED = "supplier_alias_text_required"
 
 
 def require_not_blank(value: str | None, reason: str) -> None:

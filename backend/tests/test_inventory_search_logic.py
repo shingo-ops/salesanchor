@@ -57,7 +57,7 @@ class TestBuildSearchSql:
     def test_contains_seven_ctes(self):
         params: dict = {}
         sql = build_search_sql(["リザードン", "SV1a"], "and", 20, params)
-        # 7 種横断 = m_products / m_card / m_jan / m_exp / m_pokemon / m_trainer / m_tcg / m_alias
+        # 7 種横断 = m_products / m_card / m_jan / m_exp / m_pokemon / m_trainer / m_tcg
         for cte in (
             "m_products",
             "m_card",
@@ -66,15 +66,14 @@ class TestBuildSearchSql:
             "m_pokemon",
             "m_trainer",
             "m_tcg",
-            "m_alias",
         ):
             assert cte in sql, f"CTE {cte} missing from generated SQL"
 
     def test_union_all(self):
         params: dict = {}
         sql = build_search_sql(["X"], "or", 5, params)
-        # UNION ALL で 7 CTE をまとめる
-        assert sql.count("UNION ALL") >= 7
+        # UNION ALL で 7 CTE をまとめる (区切りは 6 個)
+        assert sql.count("UNION ALL") >= 6
 
     def test_and_uses_AND_connector(self):
         params: dict = {}
