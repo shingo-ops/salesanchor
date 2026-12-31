@@ -3140,7 +3140,13 @@
       "newAlias": "New Per-Supplier Rule",
       "selectSupplier": "Please select a supplier",
       "bulkDeleteConfirm": "Delete the {{count}} selected items. Are you sure?",
-      "categoryHelp": "Choose the rule type. \"Message Exclude\" filters before Gemini is called; \"Product Block Delimiter\" determines how product blocks are split.",
+      "categoryHelp": "Choose the rule type. \"Message Exclude\" filters before Gemini is called; \"Product Block Delimiter\" determines how product blocks are split. \"Words for Multiple Items\" works only with the \"Substring\" match method. You can leave \"Convert To\" blank for types where it has no *.",
+      "loadError": {
+        "rules": "Could not load the rules. Please check your connection and press \"Search\" again.",
+        "aliases": "Could not load the per-supplier rules. Please check your connection and press \"Search\" again.",
+        "suppliers": "Could not load the suppliers. Please check your connection and open this page again.",
+        "categories": "Could not load the rule types. Please check your connection and open this page again."
+      },
       "patternTypeHelp": "How the inbound word is matched. Regex is an advanced pattern (e.g. From \"^SV1a-(\\d+)\" -> To \"SV1a-$1\" with backreference).",
       "categories": {
         "normalize": "Normalize",
@@ -3149,6 +3155,7 @@
         "exclude": "Exclude (ignore line)",
         "message_exclude": "Message Exclude (Immediate)",
         "message_exclude_no_digit": "Message Exclude (No Digit)",
+        "followup_plural_word": "Words for Multiple Items",
         "block_delimiter": "Product Block Delimiter",
         "status_keyword": "Status Keyword"
       },
@@ -7186,7 +7193,8 @@
     "paypalCancelFailed": "Could not withdraw the PayPal invoice. Please try again.",
     "paypalNotConnectedForCancel": "PayPal is disconnected. Reconnect it in Settings, then void the invoice.",
     "paypalAlreadyPaid": "Payment is already complete in PayPal. The invoice has been marked as paid.",
-    "paypalStatusNotAllowed": "This action is not available because of a special status in PayPal. Please check in PayPal."
+    "paypalStatusNotAllowed": "This action is not available because of a special status in PayPal. Please check in PayPal.",
+    "knowledgeNormalizedToRequired": "This rule type needs a \"Convert To\" value. Enter one and save again."
   },
   "paymentMethods": {
     "sectionTitle": "Payment accounts",

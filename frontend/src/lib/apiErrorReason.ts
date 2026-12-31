@@ -93,6 +93,7 @@ export const API_ERROR_REASON_KEYS: Readonly<Record<string, string>> = {
   paypal_not_connected_for_cancel: "apiError.paypalNotConnectedForCancel",
   paypal_already_paid: "apiError.paypalAlreadyPaid",
   paypal_status_not_allowed: "apiError.paypalStatusNotAllowed",
+  knowledge_normalized_to_required: "apiError.knowledgeNormalizedToRequired",
 };
 
 /** detail が表のコードなら文言キー、そうでなければ null */
