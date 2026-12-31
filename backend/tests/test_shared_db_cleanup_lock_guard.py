@@ -214,6 +214,14 @@ _REVIEWED: dict[str, tuple[str, str]] = {
         "own_database",
         "pg fixture（:17 の import → test_tcg_work_matching_integration.py:398）。削除は拒否の確認（:211 42501）",
     ),
+    "test_translation_term_tables_pg.py::test_visibility_by_tenant_and_operator": (
+        "own_database",
+        "pg fixture（:18 の import → test_tcg_work_matching_integration.py:474）。削除はアプリの役割で同じ使い捨て DB へ",
+    ),
+    "test_translation_term_tables_pg.py::test_deleting_tenant_and_user": (
+        "own_database",
+        "pg fixture（:18 の import → test_tcg_work_matching_integration.py:474）。削除は pg[0] の接続",
+    ),
     "test_tcg_condition_review.py::set_max_age_hours": (
         "own_database",
         "pg fixture が CREATE DATABASE（:60）",
