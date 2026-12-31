@@ -1,0 +1,168 @@
+name: Log archive export
+
+# 記録の保管 便2a（ADR-1097・docs/handoff/log-retention-archive/design.md §3）
+# prod2 の作業係で、指定した日の記録を 1 日ずつ書き出し、伏せ直して暗号化し、別の置き場にしまう
+# 公開リポジトリの self-hosted runner なので workflow_dispatch だけで動かす
+# 記録に出すのは日付・件数・ハッシュ・式の番号だけ（design.md §3-1）
+on:
+  workflow_dispatch:
+    inputs:
+      from_date:
+        description: "最初の日（UTC、YYYY-MM-DD）"
+        required: true
+        type: string
+      to_date:
+        description: "最後の日（UTC、YYYY-MM-DD。今日の 80 日前まで、1 回に 31 日まで）"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: log-archive
+  cancel-in-progress: false
+
+jobs:
+  export:
+    name: 古い記録を書き出して暗号化する
+    runs-on: [self-hosted, salesanchor-vps]
+    timeout-minutes: 360
+    env:
+      ARCHIVE_DIR: /home/ubuntu/salesanchor-log-archive
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: 日付の確かめ
+        env:
+          FROM_DATE: ${{ inputs.from_date }}
+          TO_DATE: ${{ inputs.to_date }}
+        run: |
+          python3 - <<'PY'
+          import datetime, os, re, sys
+
+          values = [os.environ["FROM_DATE"], os.environ["TO_DATE"]]
+          if not all(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value) for value in values):
+              sys.exit("bad_date_format")
+          try:
+              start, end = (datetime.date.fromisoformat(value) for value in values)
+          except ValueError:
+              sys.exit("bad_date_value")
+          today = datetime.datetime.now(datetime.timezone.utc).date()
+          days = (end - start).days + 1
+          if start > end:
+              sys.exit("from_after_to")
+          if end > today - datetime.timedelta(days=80):
+              sys.exit("to_date_too_new")
+          if days > 31:
+              sys.exit("too_many_days")
+          with open(os.path.join(os.environ["RUNNER_TEMP"], "log-archive-dates.txt"), "w") as handle:
+              for offset in range(days):
+                  handle.write((start + datetime.timedelta(days=offset)).isoformat() + "\n")
+          print(f"dates from={start} to={end} days={days}")
+          PY
+
+      - name: PyYAML の確かめ
+        run: |
+          if ! python3 -c "import yaml" >/dev/null 2>&1; then
+            echo "pyyaml_missing"
+            exit 1
+          fi
+
+      - name: age と logcli を取ってきて確かめる
+        run: |
+          tools="$(mktemp -d -p "$RUNNER_TEMP")"
+          curl -fsSL -o "$tools/age.tar.gz" https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz
+          curl -fsSL -o "$tools/logcli.zip" https://github.com/grafana/loki/releases/download/v3.7.2/logcli-linux-amd64.zip
+          echo "63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd  $tools/age.tar.gz" | sha256sum -c -
+          echo "7850d566d2af10d7adf255ed9452de632ab20c0f269dc61fac7f70bed4d99e48  $tools/logcli.zip" | sha256sum -c -
+          python3 -m tarfile -e "$tools/age.tar.gz" "$tools/age-dist"
+          python3 -m zipfile -e "$tools/logcli.zip" "$tools/logcli-dist"
+          age_bin="$tools/age-dist/age/age"
+          logcli_bin="$tools/logcli-dist/logcli-linux-amd64"
+          chmod +x "$logcli_bin"
+          age_version="$("$age_bin" --version 2>&1)"
+          if [ "$age_version" != "v1.4.0" ]; then
+            echo "age_version_mismatch"
+            exit 1
+          fi
+          logcli_version="$("$logcli_bin" --version 2>&1)"
+          if [[ "$logcli_version" != *3.7.2* ]]; then
+            echo "logcli_version_mismatch"
+            exit 1
+          fi
+          echo "AGE=$age_bin" >> "$GITHUB_ENV"
+          echo "LOGCLI=$logcli_bin" >> "$GITHUB_ENV"
+
+      - name: 1 日ずつ書き出す
+        run: |
+          k7_file=""
+          while read -r day; do
+            rc=0
+            out="$(bash monitoring/log-archive/export_day.sh "$day" < /dev/null)" || rc=$?
+            printf '%s\n' "$out"
+            if [ "$rc" -ne 0 ]; then
+              echo "export_failed date=$day rc=$rc"
+              exit 1
+            fi
+            if [[ "$out" == "ok "* ]]; then
+              k7_file="$ARCHIVE_DIR/${day:0:4}/${day:5:2}/$day.jsonl.gz.age"
+            fi
+          done < "$RUNNER_TEMP/log-archive-dates.txt"
+          echo "K7_FILE=$k7_file" >> "$GITHUB_ENV"
+
+      - name: K7 秘密の鍵なしでは開けないことと、秘密の鍵が無いことを確かめる
+        run: |
+          file="${K7_FILE:-}"
+          if [ -z "$file" ]; then
+            # この回でできた日が無い: 置き場の中の、名前の日付が一番新しいファイル
+            file="$(find "$ARCHIVE_DIR" -type f -name '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].jsonl.gz.age' -printf '%f\t%p\n' | sort | tail -n 1 | cut -f2)"
+          fi
+          if [ -z "$file" ]; then
+            echo "k7_no_file"
+            exit 1
+          fi
+          if [ ! -s "$file" ]; then
+            echo "k7_failed place=file reason=missing_or_empty"
+            exit 1
+          fi
+          if "$AGE" -d "$file" < /dev/null > /dev/null 2>&1; then
+            echo "k7_failed place=file reason=decrypted_without_key"
+            exit 1
+          fi
+          echo "k7_decrypt_without_key=refused"
+
+          work="$(mktemp -d -p "$RUNNER_TEMP")"
+          pattern='AGE-SECRET-KEY-(PQ-)?1[0-9A-Z]{50,}'
+          check_place() {
+            name="$1"
+            place="$2"
+            set +e
+            timeout 600 grep -rlIE "$pattern" "$place" > "$work/k7_$name.txt" 2>/dev/null
+            rc=$?
+            set -e
+            count=$(($(wc -l < "$work/k7_$name.txt")))
+            echo "k7_hits place=$name count=$count"
+            if [ "$count" -ge 1 ]; then
+              echo "k7_failed place=$name reason=hits"
+              exit 1
+            fi
+            if [ "$rc" -eq 124 ]; then
+              echo "k7_failed place=$name reason=timeout"
+              exit 1
+            fi
+            if [ "$rc" -eq 2 ]; then
+              echo "k7_unreadable place=$name"
+            elif [ "$rc" -ne 1 ]; then
+              echo "k7_failed place=$name reason=rc_$rc"
+              exit 1
+            fi
+          }
+          check_place archive "$ARCHIVE_DIR"
+          check_place home "$HOME"
+          check_place repo "$GITHUB_WORKSPACE"
