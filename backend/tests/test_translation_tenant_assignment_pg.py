@@ -311,7 +311,13 @@ async def test_codex_button_inbound(env, monkeypatch, gemini):
     agent = _Agent(monkeypatch, _ok())
     got = await _translate_button(env, agent, language="ja-JP")
 
-    assert got == {"translated_text": "訳した文", "cached": False, "engine": _CODEX_MODEL}
+    assert got == {
+        "translated_text": "訳した文",
+        "cached": False,
+        "engine": _CODEX_MODEL,
+        "needs_review": True,
+        "flagged_terms": [{"term": "stock", "reason": "r"}],
+    }
     gemini.assert_not_awaited()
     assert agent.calls[0]["url"].endswith("/translate")
     assert agent.calls[0]["body"] == {

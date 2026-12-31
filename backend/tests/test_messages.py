@@ -510,6 +510,7 @@ async def test_get_messages_returns_saved_translations_by_language(app_client, d
     assert [m["translations"] for m in resp.json()["messages"]] == [
         {"ja": "和訳", "en": "english"}, {}, {}, {},
     ]
+    assert [m["translation_marks"] for m in resp.json()["messages"]] == [{}, {}, {}, {}]
 
 
 @pytest.mark.asyncio
