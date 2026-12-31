@@ -25,7 +25,7 @@ beforeEach(async () => {
     if (url === '/me/permissions') return { permissions };
     if (url === '/roles?scope=role_page') return [{ ...role, color: roleColor }];
     if (url === '/permissions' || url === '/roles/1/permissions') return [];
-    if (url === '/super-admin/knowledge/categories') return [{ value: 'normalize', normalized_to_required: true }, { value: 'split', normalized_to_required: true }];
+    if (url === '/super-admin/knowledge/categories') return [{ value: 'normalize', normalized_to_required: true, used_in_analysis: true }, { value: 'split', normalized_to_required: true, used_in_analysis: true }];
     if (url === '/super-admin/knowledge?per_page=500' || url.startsWith('/super-admin/knowledge?per_page=500&q=')) return [rule];
     if (url === '/super-admin/aliases' || url.startsWith('/super-admin/aliases?q=')) return [alias];
     if (url === '/super-admin/suppliers?per_page=500') return [{ id: 7, name: 'Fixture supplier' }];
@@ -56,6 +56,7 @@ function openKnowledge(kind: Kind, edit = false) {
 function fillKnowledge(kind: Kind, dialog: HTMLElement) {
   if (kind === 'rule') {
     const inputs = dialog.querySelectorAll<HTMLInputElement>('input');
+    fireEvent.change(dialog.querySelector('select')!, { target: { value: 'normalize' } });
     fireEvent.change(inputs[0], { target: { value: 'pattern value' } }); fireEvent.change(inputs[1], { target: { value: 'normalized value' } }); fireEvent.change(inputs[2], { target: { value: '250' } });
   } else {
     fireEvent.change(screen.getByTestId('alias-supplier-select'), { target: { value: '7' } }); fireEvent.change(screen.getByTestId('alias-text-input'), { target: { value: 'alias value' } }); fireEvent.change(screen.getByTestId('alias-product-select'), { target: { value: '8' } });
@@ -149,7 +150,7 @@ describe('knowledge Button migration contracts', () => {
   });
 
   it('keeps rule required and alias supplier guards at zero writes', async () => {
-    await renderKnowledge(); let { dialog } = openKnowledge('rule'); expect(dialog.querySelectorAll('[required]')).toHaveLength(3); fireEvent.click(screen.getByTestId('rule-save')); expect(mock.post).not.toHaveBeenCalled(); fireEvent.click(within(dialog).getByRole('button', { name: tr('common.cancel') }));
+    await renderKnowledge(); let { dialog } = openKnowledge('rule'); fireEvent.change(dialog.querySelector('select')!, { target: { value: 'normalize' } }); expect(dialog.querySelectorAll('[required]')).toHaveLength(3); fireEvent.click(screen.getByTestId('rule-save')); expect(mock.post).not.toHaveBeenCalled(); fireEvent.click(within(dialog).getByRole('button', { name: tr('common.cancel') }));
     ({ dialog } = openKnowledge('alias')); fireEvent.change(screen.getByTestId('alias-text-input'), { target: { value: 'alias without supplier' } }); fireEvent.submit(dialog.querySelector('form')!); expect(mock.post).not.toHaveBeenCalled();
   });
 
