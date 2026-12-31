@@ -124,6 +124,7 @@ def test_table_rows_are_read():
         "paypal_not_connected_for_cancel",
         "paypal_already_paid",
         "paypal_status_not_allowed",
+        "knowledge_normalized_to_required",
     ]
 
 
