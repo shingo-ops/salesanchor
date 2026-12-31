@@ -45,7 +45,10 @@ from app.auth.dependencies import (
 )
 from app.database import get_db
 from app.routers import leads as leads_router
-from tests.conftest import CONV_UNIFY_MESSAGE_TRANSLATIONS_DDL
+from tests.conftest import (
+    CONV_UNIFY_MESSAGE_TRANSLATIONS_DDL,
+    INBOX_MESSAGE_DISPLAY_USERS_DDL,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -160,7 +163,7 @@ async def engine():
         dbapi_conn.execute("ATTACH DATABASE ':memory:' AS public")
 
     async with eng.begin() as conn:
-        await conn.execute(text("CREATE TABLE public.users (id INTEGER PRIMARY KEY, message_display VARCHAR(10))"))
+        await conn.execute(text(INBOX_MESSAGE_DISPLAY_USERS_DDL))
         await conn.execute(text(_LEAD_DDL))
         await conn.execute(text(_META_MESSAGES_DDL))
         await conn.execute(text(_STAFF_DDL))

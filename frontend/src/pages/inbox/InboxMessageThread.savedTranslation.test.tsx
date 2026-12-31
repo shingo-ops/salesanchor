@@ -188,6 +188,17 @@ describe("InboxMessageThread — 表示の3通り（translation-growth card-1）
     expect(postWithTimeoutMock).not.toHaveBeenCalled();
   });
 
+  it("message_id の無い送信文も、AI を呼ばずに添えた文を隠して出し直せる", () => {
+    display.current = "ja";
+    const { container } = renderThread([outboundMsg({ message_id: null })]);
+    expect(shownText(container)).toBe(SOURCE);
+    fireEvent.click(showOriginalButton());
+    expect(shownText(container)).toBeNull();
+    fireEvent.click(translateButton());
+    expect(shownText(container)).toBe(SOURCE);
+    expect(postWithTimeoutMock).not.toHaveBeenCalled();
+  });
+
   it("送る時に直した文には直した印が付く", () => {
     display.current = "ja";
     const { container } = renderThread([outboundMsg({ source_edited: true })]);

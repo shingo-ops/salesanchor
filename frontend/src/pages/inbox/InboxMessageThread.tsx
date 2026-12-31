@@ -108,6 +108,9 @@ interface ShownTranslation {
   edited: boolean;
 }
 
+/** 隠した覚えの鍵。message_id の無い送信文は行の id で覚える */
+const hideKey = (msg: Message): string => msg.message_id ?? `row:${msg.id}`;
+
 /** Per-message translation state. */
 interface TranslationState {
   text: string | null;
@@ -226,7 +229,7 @@ export function InboxMessageThread({
 
   // Translation state: keyed by message_id
   const [translations, setTranslations] = useState<Record<string, TranslationState>>({});
-  // ボタンで訳を隠した文（message_id）。読み直しでは消さない
+  // ボタンで訳を隠した文（hideKey）。読み直しでは消さない
   const [hiddenTranslations, setHiddenTranslations] = useState<Set<string>>(new Set());
 
   // 受信画像 URL 再取得（CDN 期限切れ対応）
@@ -363,34 +366,37 @@ export function InboxMessageThread({
 
   /** いま出す物。訳の欄とボタンの両方がこの結果を使う */
   const getShownTranslation = useCallback((msg: Message): ShownTranslation | null => {
-    if (!msg.message_id) return getSavedTranslation(msg);
-    const fetched = translations[msg.message_id]?.text;
+    const fetched = msg.message_id ? translations[msg.message_id]?.text : null;
     if (fetched) return { text: fetched, fromSource: false, edited: false };
-    return hiddenTranslations.has(msg.message_id) ? null : getSavedTranslation(msg);
+    return hiddenTranslations.has(hideKey(msg)) ? null : getSavedTranslation(msg);
   }, [translations, hiddenTranslations, getSavedTranslation]);
 
   const handleTranslate = useCallback(async (msg: Message) => {
     const messageId = msg.message_id;
-    if (!messageId || !selectedLeadId) return;
+    if (!selectedLeadId) return;
+    const key = hideKey(msg);
 
     // 訳が出ていれば隠す（ボタンで取った訳は捨てて、隠したことを覚える）
     if (getShownTranslation(msg)) {
-      setTranslations((prev) => {
-        const updated = { ...prev };
-        delete updated[messageId];
-        return updated;
-      });
-      setHiddenTranslations((prev) => new Set(prev).add(messageId));
+      if (messageId) {
+        setTranslations((prev) => {
+          const updated = { ...prev };
+          delete updated[messageId];
+          return updated;
+        });
+      }
+      setHiddenTranslations((prev) => new Set(prev).add(key));
       return;
     }
 
     setHiddenTranslations((prev) => {
       const next = new Set(prev);
-      next.delete(messageId);
+      next.delete(key);
       return next;
     });
     // 隠していた保存済みの訳は、API を呼ばずに出し直す
-    if (getSavedTranslation(msg)) return;
+    // message_id の無い文は AI の翻訳を頼まない
+    if (getSavedTranslation(msg) || !messageId) return;
 
     // 翻訳先は、日本語か英語を選んだ人はその言語。それ以外は UI 言語（ADR-088: オペレーターが読める言語に揃える）
     const targetLanguage =
@@ -645,7 +651,7 @@ export function InboxMessageThread({
                   <>
                   {relativeTime(msg.created_at, t, i18n.language)}
                   {/* Translate button */}
-                  {msg.message_id && msg.message_text && !failed && (
+                  {(msg.message_id || getSavedTranslation(msg)) && msg.message_text && !failed && (
                     <button
                       type="button"
                       className="msg-translate-btn"

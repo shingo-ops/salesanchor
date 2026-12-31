@@ -189,6 +189,15 @@ INBOX_BADGE_USERS_DDL = """
     )
 """
 
+# 会話の一覧が本人の public.users.message_display を読むための最小形。
+# 使う側で ATTACH DATABASE ':memory:' AS public をしてから流す。
+INBOX_MESSAGE_DISPLAY_USERS_DDL = """
+    CREATE TABLE public.users (
+        id INTEGER PRIMARY KEY,
+        message_display VARCHAR(10)
+    )
+"""
+
 # update_lead が is_registration_completed で読む companies / company_addresses の最小形
 # （ADR-1091・既定の請求先の有無だけを見る）。
 INBOX_BADGE_COMPANIES_DDL = """

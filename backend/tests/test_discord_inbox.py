@@ -39,6 +39,7 @@ from app.routers import leads as leads_router
 from app.services import discord_webhook_sender
 from app.services.discord_sender import DiscordSendError, send_discord_dm
 from tests import test_message_send as ms
+from tests.conftest import INBOX_MESSAGE_DISPLAY_USERS_DDL
 
 # ---------------------------------------------------------------------------
 # DDL (SQLite in-memory)
@@ -155,7 +156,7 @@ async def engine():
         dbapi_conn.execute("ATTACH DATABASE ':memory:' AS public")
 
     async with eng.begin() as conn:
-        await conn.execute(text("CREATE TABLE public.users (id INTEGER PRIMARY KEY, message_display VARCHAR(10))"))
+        await conn.execute(text(INBOX_MESSAGE_DISPLAY_USERS_DDL))
         await conn.execute(text(_LEAD_DDL))
         await conn.execute(text(_META_MESSAGES_DDL))
         await conn.execute(text(ms._META_MESSAGES_MSGID_INDEX_DDL))

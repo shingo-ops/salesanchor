@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../i18n";
 
@@ -91,6 +91,20 @@ describe("PreferencesSection message display", () => {
     expect(mock.apiPatch).toHaveBeenCalledWith("/staff/me/message-display", { message_display: "ja" });
     expect(displaySelect().value).toBe("ja");
     expect(optionValues()).toEqual(["ja", "en", "original"]);
+  });
+
+  it("keeps the choice when the first /staff/me answers afterwards with the old value", async () => {
+    let answer: (value: unknown) => void = () => {};
+    mock.apiGet.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    render(
+      <UiPrefsProvider>
+        <PreferencesSection />
+      </UiPrefsProvider>,
+    );
+    fireEvent.change(displaySelect(), { target: { value: "ja" } });
+    await waitFor(() => expect(displaySelect().disabled).toBe(false));
+    await act(async () => answer({ ...ME, message_display: "en" }));
+    expect(displaySelect().value).toBe("ja");
   });
 
   it("goes back to the previous value and says so when saving fails", async () => {
