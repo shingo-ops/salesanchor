@@ -638,7 +638,7 @@ limits_config:
 | K12 毎日の書き出しが 14 日続けて成功し、欠けは 0 日 | 作業の記録と、pushgateway の欠けの日数の値 |
 | K13 欠けがあると知らせが来る。止まっても、値が無くても、数える式の当たりがあっても知らせが来る | 試しの置き場で 1 日分を抜いて見張りを流し、Discord に届くこと。Prometheus の警報の試験（`monitoring/prometheus/tests/alert_rules_test.yml` に、36 時間古い場合・値が無い場合（`or absent(...)`。審査 2 回目 中2）・当たり 1 件の場合の試験を足す）が CI で通ること |
 | K14 片付けの後、90 日以内で、数える式 C1〜C9 の当たりのうち許可一覧に無いものが 0 件（§4-1 で消さないと決めた形は、件数が減り続けていれば○。91 日目に 0 件） | monitoring/log-archive/count_suspects.py（新規）を 1 日ずつ 90 日 |
-| K15 compactor を入れた後 8 日、Loki のメモリが 214,748,364 バイト以下で、再起動 0 回（測る日数は 8 日、書き出しが止まったときに戻すのは 7 日止まったら、に設計書と ADR-1097 をそろえた。審査 2 回目 軽2） | Prometheus の `max_over_time(process_resident_memory_bytes{job="loki"}[8d])` と、`process_start_time_seconds{job="loki"}` の変化の回数（Prometheus の保管は 30 日なので、8 日分はそこに残る） |
+| K15 compactor を入れた後 8 日、Loki のメモリが 429,496,729 バイト（上限 512M の 80%。第 8.7 版で K5 とそろえた。前は 214,748,364 バイト）以下で、再起動 0 回（測る日数は 8 日、書き出しが止まったときに戻すのは 7 日止まったら、に設計書と ADR-1097 をそろえた。審査 2 回目 軽2） | Prometheus の `max_over_time(process_resident_memory_bytes{job="loki"}[8d])` と、`process_start_time_seconds{job="loki"}` の変化の回数（Prometheus の保管は 30 日なので、8 日分はそこに残る） |
 | K16 作業の定義に、中身を出す形が無い | CI: monitoring/scripts/tests/test_log_archive_workflow.py（新規）（§3-1 の禁止の形が 0 件） |
 | K17 別保管の置き場の区画が、空き容量の警報の対象に入っている | 便0で、今の空き容量の警報の式（`monitoring/prometheus/alert_rules.yml`）が置き場の区画を見ているかを読む。見ていなければ便2aで足す（審査 L6） |
 | K18 伏せる式 19 本を、Promtail（Go）と書き出しの道具（Python。§2-1 の `re.ASCII` と `\s` の置き換えの決まりを monitoring/log-archive/rx.py（新規）で当てたもの）に同じ見本で流すと、全部の行で出力が 1 文字も違わない。見本に日本語・全角の空白・NBSP・`\x0b` を含む行を入れる | CI: monitoring/scripts/tests/test_promtail_redact.py（新規）で、K1・K2 の見本を両方に流して比べる（Promtail 側は K1 と同じ受け取り口で受けた本文。長い s・ケルビン記号を含む行も入れる。審査 4 回目 中3・軽1） |
@@ -676,7 +676,7 @@ limits_config:
 - 伏せ字で、障害の調べに要る文字まで消える。→ 対策: 値の部分だけを伏せ、名前・URL の場所・ホストは残す。普通の行 200 行で変わらないことを試験する（K2）。password 系の名前のすぐ後ろの 1 語は、普通の語でも伏せる（伏せ過ぎを選ぶ）。変わってよい行は §2-1 で固定する。
 - 伏せる式が、新しい形の鍵を取り逃す。→ 対策: 数える式（§2-2）で毎週 90 日以内を数える（便4）。新しい形が出たら式を足す。
 - 位置の控えを移す 1 回目（便1a）で失敗すると、記録ファイルを最初から読み直す（今の `.github/workflows/deploy.yml:570` のままだと、引っ越しの前に作り直されて必ず起きる。審査 2 回目 重大2）。読み直した行は「今の時刻」で入り、古い監査の記録が新しい日付で並ぶ。そこからさらに 90 日残る（審査 H2）。→ 対策: `.github/workflows/deploy.yml:570` と戻しの段から promtail を外し、専用の段（§1-3）で「止める → 写す → 行の数を確かめる → 置き場へ写す → 作り直す」の順にする。写せなければ今の promtail を起こし直して作り直さない。K0 で 2 倍を超えたら、便1b に進まずに設計へ戻す。
-- compactor でメモリが増える（F5）。→ 対策: K15。214,748,364 バイトを超えたら `retention_enabled: false` に戻す（戻し方 §8）。
+- compactor でメモリが増える（F5）。→ 対策: K15。429,496,729 バイト（第 8.7 版）を超えたら `retention_enabled: false` に戻す（戻し方 §8）。
 - 書き出しの間に Loki が重くなる。→ 対策: 1 時間ずつ・同時 1 本で流す。K5 で測り、超えたら 30 分ずつにする。
 - 毎日の書き出しが 10 日止まると、書き出す前に消える。→ 対策は 3 つ。
   - 欠けの見張り（1 日でも欠けたら当日知らせる）。
@@ -951,7 +951,7 @@ limits_config:
   - 1 時間ごとの最大で 2 億バイトを超えたのは、12-28 20:54・21:54、12-29 07:54・08:54・18:54・19:54、12-30 20:54・21:54、12-31 08:54・09:54（JST）。朝と夜の 8〜9 時台に寄っている。なぜこの時間に増えるかは**未確認**。
   - Loki の起動時刻は 12-28 12:21・12-30 20:42・12-31 08:44（JST）。`changes(process_start_time_seconds{job="loki"}[3d])` = 4。
   - prod2（`mgmt-vps`）の `node_vmstat_oom_kill` は 12-30 20:45 に 54→55、12-31 08:45 に 55→60 と増えた。Loki の起動時刻と同じ時間。同じ時間に GitHub の作業の実行は無かった（`gh run list` で 0 件）。→ Loki はメモリ不足で強制終了され、`restart: unless-stopped` で立ち直っている。便2a の作業は一度も流していない。
-  - prod2 の `docker stats`: Loki 105.6MiB / 256MiB。`free -h`: 全体 3.8Gi・使える分 2.3Gi。512M に上げても使える分は約 2.0Gi 残る。
+  - prod2 の `docker stats`: Loki 105.6MiB / 256MiB。`free -h`: 全体 3.8Gi・使える分 2.3Gi。512M に上げ、Loki が 105.6MiB から上限の 512MiB まで増えても、使える分は約 1.9Gi 残る。
   - 置き忘れの見張り `monitoring_config_drift_files` = 0（prod2 の 6 本は main と同じ）。だから置き直しで変わるのは Loki の上限だけ。
   - 落ちている間に記録が抜けたかは**未確認**（K23 の後に確かめる）。
 
