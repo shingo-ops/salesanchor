@@ -58,7 +58,7 @@ mode: handoff
 | `backend/app/routers/staff.py` | 読む関数と、変える受け口 |
 | `backend/app/realtime/topics.py` | 新しい受け口を1行登録 |
 | `backend/app/routers/leads.py` | 会話の一覧の受け口だけ |
-| `frontend/api-contract/openapi.json`・`frontend/src/api/generated/schema.d.ts` | §5 手順5 の命令で作り直す（手で書かない） |
+| `frontend/api-contract/openapi.json`・`frontend/src/api/generated/schema.d.ts` | §5 手順5 の命令で作り直す（手で書かない）。後の1つは git の対象外（`.gitignore`）なので commit には入らない |
 | `frontend/src/contexts/UiPrefsContext.tsx` | 選んだ表示を配る |
 | `frontend/src/pages/account-settings/PreferencesSection.tsx` | 選ぶ欄 |
 | `frontend/src/lib/messages.ts` | 型 |
@@ -169,6 +169,8 @@ mode: handoff
 
 ## 5. 手順
 
+**2つのPRの分担（§2）。** 手順3 の列・登録・分類は、先のPRの枝で行う。手順4・5 は後のPRの枝で行う。後のPRの枝は、先のPRが合流した後の main を取り込む。
+
 手順1 作業場所を作る
     cd "$(git rev-parse --show-toplevel)" && git fetch origin main
     cd "$(git rev-parse --show-toplevel)" && bash scripts/new-worktree.sh release/message-display-choice --claude
@@ -179,9 +181,9 @@ mode: handoff
     cd 作業場所 && git diff --stat 6db07adf7 origin/main -- backend/app/routers/leads.py backend/app/routers/staff.py backend/app/realtime/topics.py frontend/src/pages/inbox/InboxMessageThread.tsx frontend/src/contexts/UiPrefsContext.tsx migrations/20261024_100300_create_ai_cloud_views.sql
     期待する出力: 空。差分があれば記録して続ける。
 
-手順3 §3-1 の列・登録・分類を作る。
+手順3 §3-1 の列・登録・分類を作る（先のPRの枝 `release/message-display-column`）。
 
-手順4 §3-2・§3-3 の受け口と、§3-4 の画面と、§3-5 の試験を書く。
+手順4 §3-2・§3-3 の受け口と、§3-4 の画面と、§3-5 の試験を書く（後のPRの枝 `release/message-display-choice`）。
 
 手順5 API の形と型を作り直す
     cd 作業場所/backend && ENVIRONMENT=test python -m tools.export_openapi ../frontend/api-contract/openapi.json
@@ -200,7 +202,7 @@ mode: handoff
     commit 文は Write でファイルに書き（1行目 `feat: メッセージの表示を3通りから選べるようにする`、末尾に `Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>`）、`git commit -F` で流す。
     cd 作業場所 && git log -1 --stat
     cd 作業場所 && git diff origin/main --numstat
-    期待する出力: §2 の表と §3-5 のファイルだけ。表に無いファイルがあれば、名前と理由を報告に書く。
+    期待する出力: §2 の表と §3-5 のうち、その枝の分のファイルだけ。表に無いファイルがあれば、名前と理由を報告に書く。
     cd 作業場所 && python3 scripts/check-migration-value-writes.py diff origin/main HEAD --check 7
     cd 作業場所 && python3 scripts/check-migration-value-writes.py diff origin/main HEAD --check 8
     cd 作業場所 && python3 scripts/check-migration-value-writes.py repo
