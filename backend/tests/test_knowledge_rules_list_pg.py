@@ -283,7 +283,8 @@ def test_f3_surrounding_spaces_are_kept(pg):
     assert resp.status_code == 201, resp.text
     assert _saved("knowledge_rules", "pattern", resp.json()["id"]) == " fake c "
 
-    resp = _call(url, "POST", ALIASES, json={"supplier_id": supplier_id, "alias_text": " fake d "})
+    alias_body = {"supplier_id": supplier_id, "alias_text": " fake d ", "source": "manual"}
+    resp = _call(url, "POST", ALIASES, json=alias_body)
     assert resp.status_code == 201, resp.text
     alias_id = resp.json()["id"]
     assert _saved("supplier_aliases", "alias_text", alias_id) == " fake d "
