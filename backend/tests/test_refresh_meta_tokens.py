@@ -101,6 +101,7 @@ class TestConfiguration:
         assert m.ACTION_REFRESHED == "meta_token_refreshed"
         assert m.ACTION_REFRESH_FAILED == "meta_token_refresh_failed"
         assert m.ACTION_DEACTIVATED == "meta_token_auto_deactivated"
+        assert m.ACTION_CHECKED == "meta_token_checked"
 
     def test_beat_schedule_registered_in_celery_app(self):
         """celery_app.beat_schedule に refresh-meta-page-tokens が登録されている。"""
@@ -126,246 +127,411 @@ class TestConfiguration:
 # -------------------------------------------------------------------------
 
 
+_SECRET_TOKEN = "test-token-current-AAAA"
+_NEW_TOKEN = "test-token-new-BBBB"
+
+
+def _info(*, valid=True, type_="PAGE", expires_at=None, profile_id="page-1") -> dict:
+    """inspect_token の返りを模す。expires_at を省くと 5 日後（更新する側）。"""
+    if expires_at is None:
+        expires_at = int((datetime.now(timezone.utc) + timedelta(days=5)).timestamp())
+    return {"is_valid": valid, "type": type_, "expires_at": expires_at, "profile_id": profile_id}
+
+
+def _api_error(code: int = 190, message: str = "Invalid OAuth access token."):
+    from app.services.meta_graph import MetaGraphAPIError
+
+    return MetaGraphAPIError(message, status_code=400, error_type="OAuthException", error_code=code)
+
+
+class _Run:
+    """_refresh_one_row を、Meta と DB を差し替えて 1 回流す。呼ばれた中身を覚える。"""
+
+    def __init__(self, *, inspect, apps=None, refresh=None, failures=0, continuing=False,
+                 expires_in_db=None, record_id=10, token=_SECRET_TOKEN):
+        from app.services import encryption
+
+        self.inspect = AsyncMock(side_effect=inspect if isinstance(inspect, list) else [inspect])
+        self.apps = AsyncMock(side_effect=[apps if apps is not None else []])
+        self.refresh = AsyncMock(side_effect=[refresh if refresh is not None else {"access_token": _NEW_TOKEN}])
+        self.failures = failures
+        self.continuing = continuing
+        self.audits: list[dict] = []
+        self.row = _make_row(
+            record_id=record_id,
+            encrypted_token=encryption.encrypt(token).encode("ascii"),
+            page_token_expires_at=expires_in_db,
+        )
+
+    def go(self) -> dict:
+        from app.tasks import refresh_meta_tokens as m
+
+        def _audit(s, schema, *, tenant_id, record_id, action, new_data=None):
+            self.audits.append({"action": action, "record_id": record_id, "new_data": new_data})
+
+        with patch.object(m, "_record_audit", _audit), \
+             patch.object(m, "_count_recent_failures", return_value=self.failures), \
+             patch.object(m, "_previous_outcome_was_failure", return_value=self.continuing), \
+             patch.object(m, "_deactivate_config") as deactivate, \
+             patch.object(m, "_update_token") as update, \
+             patch.object(m, "_update_expiry") as update_expiry, \
+             patch("app.services.meta_graph.inspect_token", new=self.inspect), \
+             patch("app.services.meta_graph.get_page_subscribed_apps", new=self.apps), \
+             patch("app.services.meta_graph.refresh_page_access_token", new=self.refresh):
+            self.deactivate, self.update, self.update_expiry = deactivate, update, update_expiry
+            self.result = m._refresh_one_row(MagicMock(), "tenant_999", self.row)
+        return self.result
+
+    def reasons(self) -> list:
+        return [a["new_data"].get("reason") for a in self.audits]
+
+
 class TestRefreshOneRowSuccess:
     """単一行の成功フローを検証。"""
 
     def test_happy_path_encrypts_and_updates(self, fernet_env):
-        """Meta API 成功 → encrypt して _update_token 呼び出し → audit に refreshed 記録。"""
+        """期限が近い → 新しい札を調べて合格 → 暗号化して保存 → refreshed 記録。"""
         from app.services import encryption
         from app.tasks import refresh_meta_tokens as m
 
-        # 既存暗号化トークン
-        original_plain = "long-token-original"
-        original_enc_str = encryption.encrypt(original_plain)
-        original_enc_bytes = original_enc_str.encode("ascii")
-
-        row = _make_row(
-            encrypted_token=original_enc_bytes,
-            page_token_expires_at=datetime.now(timezone.utc) + timedelta(days=5),
-        )
-
-        session = MagicMock()
-        captured_update: dict = {}
-        captured_audit: list = []
-
-        def _update(s, schema, *, record_id, encrypted_token_bytes, new_expires_at):
-            captured_update["record_id"] = record_id
-            captured_update["encrypted_token_bytes"] = encrypted_token_bytes
-            captured_update["new_expires_at"] = new_expires_at
-
-        def _audit(s, schema, *, tenant_id, record_id, action, new_data=None):
-            captured_audit.append({
-                "tenant_id": tenant_id, "record_id": record_id,
-                "action": action, "new_data": new_data,
-            })
-
-        async def _refresh_async(token):
-            assert token == original_plain  # 復号成功
-            return {
-                "access_token": "long-token-refreshed",
-                "expires_in": 5183944,
-                "token_type": "bearer",
-            }
-
-        with patch.object(m, "_update_token", _update), \
-             patch.object(m, "_record_audit", _audit), \
-             patch.object(m, "_count_recent_failures", return_value=0), \
-             patch("app.services.meta_graph.refresh_page_access_token",
-                   new=AsyncMock(side_effect=_refresh_async)):
-            result = m._refresh_one_row(session, "tenant_999", row)
+        new_expiry = int((datetime.now(timezone.utc) + timedelta(days=60)).timestamp())
+        run = _Run(inspect=[_info(), _info(expires_at=new_expiry)])
+        result = run.go()
 
         assert result["status"] == "refreshed"
         assert result["page_id"] == "page-1"
+        run.refresh.assert_called_once_with(_SECRET_TOKEN)
+        assert run.inspect.call_args_list[1].args == (_NEW_TOKEN,)
+        kwargs = run.update.call_args.kwargs
+        assert kwargs["record_id"] == 10
+        assert encryption.decrypt(kwargs["encrypted_token_bytes"].decode("ascii")) == _NEW_TOKEN
+        assert int(kwargs["new_expires_at"].timestamp()) == new_expiry
+        assert [a["action"] for a in run.audits] == [m.ACTION_REFRESHED]
 
-        # update が呼ばれた
-        assert captured_update["record_id"] == 10
-        # 新トークンが Fernet 復号できる（= 正しく暗号化されている）
-        new_enc_str = captured_update["encrypted_token_bytes"].decode("ascii")
-        decrypted = encryption.decrypt(new_enc_str)
-        assert decrypted == "long-token-refreshed"
-        # expires_at が future（5183944 秒 ≒ 60 日後）
-        assert captured_update["new_expires_at"] is not None
-        diff = captured_update["new_expires_at"] - datetime.now(timezone.utc)
-        assert diff > timedelta(days=59)
-
-        # audit が refreshed で記録されている
-        assert any(a["action"] == m.ACTION_REFRESHED for a in captured_audit)
-        # commit が呼ばれた
-        session.commit.assert_called()
+    def test_new_token_without_expiry_is_saved_with_null(self, fernet_env):
+        run = _Run(inspect=[_info(), _info(expires_at=0)])
+        assert run.go()["status"] == "refreshed"
+        assert run.update.call_args.kwargs["new_expires_at"] is None
 
     def test_handles_memoryview_encrypted_token(self, fernet_env):
         """psycopg2 の bytea が memoryview で来ても正しく復号できる。"""
+        run = _Run(inspect=[_info(), _info()])
+        run.row["page_access_token_encrypted"] = memoryview(run.row["page_access_token_encrypted"])
+        assert run.go()["status"] == "refreshed"
+        run.refresh.assert_called_once_with(_SECRET_TOKEN)
+
+
+class TestNoReplaceWhenNotNeeded:
+    """K5: 期限なし・まだ先の札は替えない。"""
+
+    def test_k5_no_expiry_is_not_refreshed_and_db_expiry_is_cleared(self, fernet_env):
+        from app.tasks import refresh_meta_tokens as m
+
+        run = _Run(inspect=_info(expires_at=0),
+                   expires_in_db=datetime.now(timezone.utc) + timedelta(days=3))
+        assert run.go()["status"] == "checked"
+        assert run.refresh.call_count == 0
+        run.update.assert_not_called()
+        assert run.update_expiry.call_args.kwargs["new_expires_at"] is None
+        assert [a["action"] for a in run.audits] == [m.ACTION_CHECKED]
+        assert run.audits[0]["new_data"]["type"] == "PAGE"
+
+    def test_k5_no_expiry_with_empty_db_expiry_writes_nothing_else(self, fernet_env):
+        run = _Run(inspect=_info(expires_at=0))
+        assert run.go()["status"] == "checked"
+        assert run.refresh.call_count == 0
+        run.update_expiry.assert_not_called()
+
+    def test_far_expiry_syncs_db_when_off_by_a_day_or_more(self, fernet_env):
+        expiry = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(days=40)
+        run = _Run(inspect=_info(expires_at=int(expiry.timestamp())),
+                   expires_in_db=expiry - timedelta(days=2))
+        assert run.go()["status"] == "checked"
+        assert run.refresh.call_count == 0
+        assert run.update_expiry.call_args.kwargs["new_expires_at"] == expiry
+
+        same = _Run(inspect=_info(expires_at=int(expiry.timestamp())),
+                    expires_in_db=expiry - timedelta(hours=1))
+        same.go()
+        same.update_expiry.assert_not_called()
+
+    @pytest.mark.parametrize("value", ["soon", True, [1]])
+    def test_non_numeric_expiry_changes_nothing(self, fernet_env, value):
+        run = _Run(inspect={**_info(), "expires_at": value},
+                   expires_in_db=datetime.now(timezone.utc) + timedelta(days=3))
+        assert run.go()["status"] == "checked"
+        assert run.refresh.call_count == 0
+        run.update_expiry.assert_not_called()
+
+
+class TestNeverDeactivateWithoutInvalidToken:
+    """K2: 設定漏れ・通信の失敗・混雑・190 以外のエラーは、何回続いても切らない。"""
+
+    @staticmethod
+    def _cases():
+        from app.services import meta_graph as g
+
+        return {
+            "config_missing": (g.MetaGraphConfigError("missing"), "app_config_missing"),
+            "api_error": (_api_error(100), "meta_api_error"),
+            "rate_limit": (g.MetaGraphRateLimitError("slow", status_code=429, error_code=4), "meta_api_error"),
+            "timeout": (g.MetaGraphTimeoutError("timeout"), "meta_transport_error"),
+            "transport": (g.MetaGraphTransportError("down"), "meta_transport_error"),
+            "base_error": (g.MetaGraphError("other"), "meta_transport_error"),
+        }
+
+    @pytest.mark.parametrize(
+        "case", ["config_missing", "api_error", "rate_limit", "timeout", "transport", "base_error"]
+    )
+    @pytest.mark.parametrize("stage", ["inspect", "refresh", "inspect_new"])
+    def test_k2_errors_do_not_deactivate(self, fernet_env, case, stage):
+        error, reason = self._cases()[case]
+        kwargs = {
+            "inspect": {"inspect": error},
+            "refresh": {"inspect": _info(), "refresh": error},
+            "inspect_new": {"inspect": [_info(), error]},
+        }[stage]
+        run = _Run(failures=10, **kwargs)
+        result = run.go()
+        assert result["status"] == "failed"
+        assert result["reason"] == reason
+        assert run.reasons() == [reason]
+        run.deactivate.assert_not_called()
+        run.update.assert_not_called()
+
+    def test_k2_missing_app_secret_is_config_missing(self, fernet_env, monkeypatch):
+        """差し替えずに流す: 秘密の鍵が無ければ Meta を呼ぶ前に app_config_missing。"""
         from app.services import encryption
         from app.tasks import refresh_meta_tokens as m
 
-        original_enc_str = encryption.encrypt("plain-x")
-        mv = memoryview(original_enc_str.encode("ascii"))
+        monkeypatch.delenv("META_APP_SECRET")
+        row = _make_row(encrypted_token=encryption.encrypt(_SECRET_TOKEN).encode("ascii"))
+        with patch.object(m, "_record_audit") as audit, \
+             patch.object(m, "_previous_outcome_was_failure", return_value=False), \
+             patch.object(m, "_deactivate_config") as deactivate:
+            result = m._refresh_one_row(MagicMock(), "tenant_999", row)
+        assert result["reason"] == "app_config_missing"
+        assert audit.call_args.kwargs["new_data"]["reason"] == "app_config_missing"
+        deactivate.assert_not_called()
 
-        row = _make_row(encrypted_token=mv)
+    @pytest.mark.parametrize("second", ["success", "other_error", "transport"])
+    def test_invalid_but_second_check_not_190_is_inconsistent(self, fernet_env, second):
+        from app.services.meta_graph import MetaGraphTransportError
 
-        async def _refresh_async(token):
-            assert token == "plain-x"
-            return {"access_token": "new-token", "expires_in": 100, "token_type": "bearer"}
-
-        session = MagicMock()
-        with patch.object(m, "_update_token"), \
-             patch.object(m, "_record_audit"), \
-             patch.object(m, "_count_recent_failures", return_value=0), \
-             patch("app.services.meta_graph.refresh_page_access_token",
-                   new=AsyncMock(side_effect=_refresh_async)):
-            result = m._refresh_one_row(session, "tenant_999", row)
-        assert result["status"] == "refreshed"
+        apps = {"success": [], "other_error": _api_error(100),
+                "transport": MetaGraphTransportError("down")}[second]
+        run = _Run(inspect=_info(valid=False), apps=apps, failures=10)
+        result = run.go()
+        assert result["reason"] == "token_check_inconsistent"
+        assert run.reasons() == ["token_check_inconsistent"]
+        run.deactivate.assert_not_called()
 
 
 class TestRefreshOneRowFailure:
     """失敗フローのロジック検証。"""
 
-    def test_meta_api_error_audits_and_does_not_deactivate_below_threshold(self, fernet_env):
-        from app.services import encryption
-        from app.services.meta_graph import MetaGraphAPIError
+    def test_invalid_token_below_threshold_is_recorded_only(self, fernet_env):
         from app.tasks import refresh_meta_tokens as m
 
-        original_enc = encryption.encrypt("plain").encode("ascii")
-        row = _make_row(encrypted_token=original_enc)
-
-        captured_audit: list = []
-
-        def _audit(s, schema, *, tenant_id, record_id, action, new_data=None):
-            captured_audit.append({"action": action, "new_data": new_data})
-
-        # 1 回失敗（連続失敗カウント = 1 → 閾値 3 未満）
-        with patch.object(m, "_record_audit", _audit), \
-             patch.object(m, "_count_recent_failures", return_value=1), \
-             patch.object(m, "_deactivate_config") as mock_deactivate, \
-             patch.object(m, "_update_token") as mock_update, \
-             patch("app.services.meta_graph.refresh_page_access_token",
-                   new=AsyncMock(side_effect=MetaGraphAPIError(
-                       "Invalid token",
-                       status_code=400, error_type="OAuthException",
-                       error_code=190,
-                   ))):
-            session = MagicMock()
-            result = m._refresh_one_row(session, "tenant_999", row)
-
+        run = _Run(inspect=_info(valid=False), apps=_api_error(190), failures=2)
+        result = run.go()
         assert result["status"] == "failed"
-        assert result["reason"] == "meta_api_error"
-        # is_active は変更しない
-        mock_deactivate.assert_not_called()
-        mock_update.assert_not_called()
-        # 失敗の audit は記録された
-        assert any(a["action"] == m.ACTION_REFRESH_FAILED for a in captured_audit)
-        # meta_error が dict で記録されている
-        failed_entry = next(a for a in captured_audit if a["action"] == m.ACTION_REFRESH_FAILED)
-        assert failed_entry["new_data"]["reason"] == "meta_api_error"
-        assert failed_entry["new_data"]["meta_error"]["error_code"] == 190
+        assert result["reason"] == "token_invalid"
+        run.apps.assert_called_once_with("page-1", _SECRET_TOKEN)
+        run.deactivate.assert_not_called()
+        run.update.assert_not_called()
+        assert [a["action"] for a in run.audits] == [m.ACTION_REFRESH_FAILED]
+        assert run.audits[0]["new_data"]["meta_error"]["error_code"] == 190
 
-    def test_transport_error_audits_and_skips(self, fernet_env):
-        from app.services import encryption
-        from app.services.meta_graph import MetaGraphTransportError
+    def test_three_consecutive_failures_deactivates(self, fernet_env):
+        """token_invalid が 3 回 → is_active=false に倒し、deactivated audit を記録。"""
         from app.tasks import refresh_meta_tokens as m
 
-        original_enc = encryption.encrypt("plain").encode("ascii")
-        row = _make_row(encrypted_token=original_enc)
-
-        captured_audit: list = []
-
-        def _audit(s, schema, *, tenant_id, record_id, action, new_data=None):
-            captured_audit.append({"action": action, "new_data": new_data})
-
-        with patch.object(m, "_record_audit", _audit), \
-             patch.object(m, "_count_recent_failures", return_value=1), \
-             patch.object(m, "_deactivate_config") as mock_deactivate, \
-             patch("app.services.meta_graph.refresh_page_access_token",
-                   new=AsyncMock(side_effect=MetaGraphTransportError("network down"))):
-            session = MagicMock()
-            result = m._refresh_one_row(session, "tenant_999", row)
-
-        assert result["status"] == "failed"
-        assert result["reason"] == "meta_transport_error"
-        mock_deactivate.assert_not_called()
+        run = _Run(record_id=42, inspect=_info(valid=False), apps=_api_error(190),
+                   failures=m.CONSECUTIVE_FAILURE_THRESHOLD)
+        result = run.go()
+        assert result["status"] == "deactivated"
+        assert result["consecutive_failure_count"] == m.CONSECUTIVE_FAILURE_THRESHOLD
+        assert run.deactivate.call_args.args[1:] == ("tenant_999", 42)
+        assert any(a["action"] == m.ACTION_DEACTIVATED for a in run.audits)
 
     def test_decrypt_failure_audits_without_calling_meta(self, fernet_env):
         """暗号化トークンが現在の鍵で復号できない場合、Meta API は呼ばない。"""
-        from app.tasks import refresh_meta_tokens as m
-
-        # わざと別鍵で暗号化したものを渡す
-        other_key = Fernet.generate_key()
-        other_enc = Fernet(other_key).encrypt(b"plain").decode("ascii")
-
-        row = _make_row(encrypted_token=other_enc.encode("ascii"))
-
-        captured_audit: list = []
-
-        def _audit(s, schema, *, tenant_id, record_id, action, new_data=None):
-            captured_audit.append({"action": action, "new_data": new_data})
-
-        meta_mock = AsyncMock()
-        with patch.object(m, "_record_audit", _audit), \
-             patch.object(m, "_update_token") as mock_update, \
-             patch("app.services.meta_graph.refresh_page_access_token", new=meta_mock):
-            session = MagicMock()
-            result = m._refresh_one_row(session, "tenant_999", row)
-
+        other_enc = Fernet(Fernet.generate_key()).encrypt(b"test-token-plain")
+        run = _Run(inspect=_info())
+        run.row["page_access_token_encrypted"] = other_enc
+        result = run.go()
         assert result["status"] == "failed"
         assert result["reason"] == "decrypt_failed"
-        meta_mock.assert_not_called()
-        mock_update.assert_not_called()
-        assert any(a["new_data"]["reason"] == "decrypt_failed" for a in captured_audit)
-
-    def test_three_consecutive_failures_deactivates(self, fernet_env):
-        """連続 3 回失敗 → is_active=false に倒し、deactivated audit を記録。"""
-        from app.services import encryption
-        from app.services.meta_graph import MetaGraphAPIError
-        from app.tasks import refresh_meta_tokens as m
-
-        original_enc = encryption.encrypt("plain").encode("ascii")
-        row = _make_row(record_id=42, encrypted_token=original_enc)
-
-        captured_audit: list = []
-
-        def _audit(s, schema, *, tenant_id, record_id, action, new_data=None):
-            captured_audit.append({"action": action, "record_id": record_id,
-                                    "new_data": new_data})
-
-        # _count_recent_failures が CONSECUTIVE_FAILURE_THRESHOLD を返す
-        with patch.object(m, "_record_audit", _audit), \
-             patch.object(m, "_count_recent_failures",
-                          return_value=m.CONSECUTIVE_FAILURE_THRESHOLD), \
-             patch.object(m, "_deactivate_config") as mock_deactivate, \
-             patch("app.services.meta_graph.refresh_page_access_token",
-                   new=AsyncMock(side_effect=MetaGraphAPIError(
-                       "Token expired", status_code=400,
-                       error_type="OAuthException", error_code=190,
-                   ))):
-            session = MagicMock()
-            result = m._refresh_one_row(session, "tenant_999", row)
-
-        assert result["status"] == "deactivated"
-        assert result["consecutive_failure_count"] == m.CONSECUTIVE_FAILURE_THRESHOLD
-        mock_deactivate.assert_called_once_with(session, "tenant_999", 42)
-        # deactivated audit が記録された
-        assert any(a["action"] == m.ACTION_DEACTIVATED for a in captured_audit)
+        run.inspect.assert_not_called()
+        run.update.assert_not_called()
+        run.deactivate.assert_not_called()
+        assert run.reasons() == ["decrypt_failed"]
 
     def test_unexpected_token_type_audits_failed(self, fernet_env):
         """encrypted カラムが想定外型（int 等）なら復号せず failed audit。"""
-        from app.tasks import refresh_meta_tokens as m
-
-        row = _make_row(encrypted_token=12345)  # 想定外
-
-        captured_audit: list = []
-
-        def _audit(s, schema, *, tenant_id, record_id, action, new_data=None):
-            captured_audit.append({"action": action, "new_data": new_data})
-
-        with patch.object(m, "_record_audit", _audit), \
-             patch("app.services.meta_graph.refresh_page_access_token",
-                   new=AsyncMock()) as meta_mock:
-            session = MagicMock()
-            result = m._refresh_one_row(session, "tenant_999", row)
-
+        run = _Run(inspect=_info())
+        run.row["page_access_token_encrypted"] = 12345
+        result = run.go()
         assert result["status"] == "failed"
         assert result["reason"] == "encrypted_token_unexpected_type"
-        meta_mock.assert_not_called()
+        run.inspect.assert_not_called()
+
+
+class TestUnusableNewToken:
+    """K6: 違うページ・違う種類・無効の札が返ったら、今の札を変えない。"""
+
+    @pytest.mark.parametrize(
+        "bad",
+        [{"profile_id": "page-other"}, {"type_": "USER"}, {"valid": False}],
+        ids=["other_page", "other_type", "invalid"],
+    )
+    def test_k6_current_token_is_untouched(self, fernet_env, bad):
+        run = _Run(inspect=[_info(), _info(**bad)], failures=10)
+        before = bytes(run.row["page_access_token_encrypted"])
+        result = run.go()
+        assert result["reason"] == "new_token_unusable"
+        assert run.reasons() == ["new_token_unusable"]
+        run.update.assert_not_called()
+        run.update_expiry.assert_not_called()
+        run.deactivate.assert_not_called()
+        assert run.row["page_access_token_encrypted"] == before
+
+
+class TestNotification:
+    """K7: 知らせは 1 回の実行で 1 通まで。続いている失敗では送らない。文に札と鍵が無い。"""
+
+    @staticmethod
+    def _run_all(rows, *, inspect, continuing=False, failures=1, send=None):
+        from app.tasks import refresh_meta_tokens as m
+
+        session = MagicMock()
+        session.execute.return_value.__iter__.side_effect = lambda: iter([(999,)])
+        session.execute.return_value.scalar.return_value = "テスト商事"
+        cm = MagicMock()
+        cm.__enter__.return_value = session
+        cm.__exit__.return_value = None
+        send = send or MagicMock(return_value=True)
+        with patch.object(m, "_get_sync_engine", return_value=MagicMock()), \
+             patch("app.tasks.refresh_meta_tokens.sessionmaker", return_value=lambda: cm), \
+             patch.object(m, "_select_refresh_targets", return_value=rows), \
+             patch.object(m, "_record_audit"), \
+             patch.object(m, "_count_recent_failures", return_value=failures), \
+             patch.object(m, "_previous_outcome_was_failure", return_value=continuing), \
+             patch.object(m, "_deactivate_config"), \
+             patch("app.services.meta_graph.inspect_token", new=AsyncMock(side_effect=inspect)), \
+             patch("app.services.meta_graph.get_page_subscribed_apps",
+                   new=AsyncMock(side_effect=_api_error(190))), \
+             patch("app.services.discord_notifier.notify_meta_token_events", new=send):
+            result = m.refresh_all_meta_page_tokens()
+        return result, send
+
+    @staticmethod
+    def _rows(n=2):
+        from app.services import encryption
+
+        return [
+            _make_row(record_id=i, page_id=f"page-{i}", page_name=f"ページ{i}",
+                      encrypted_token=encryption.encrypt(_SECRET_TOKEN).encode("ascii"))
+            for i in range(1, n + 1)
+        ]
+
+    def test_k7_one_message_for_many_rows_without_secrets(self, fernet_env):
+        from app.services.meta_graph import MetaGraphTransportError
+
+        leak = MetaGraphTransportError(f"url?access_token={_SECRET_TOKEN}&client_secret=test-secret")
+        result, send = self._run_all(self._rows(), inspect=[leak, leak])
+        assert result["failed"] == 2
+        assert send.call_count == 1
+        text_ = "\n".join(send.call_args.args[0])
+        assert "テスト商事" in text_ and "ページ1" in text_ and "ページ2" in text_
+        assert _SECRET_TOKEN not in text_ and "test-secret" not in text_
+        assert _SECRET_TOKEN not in str(result) and "test-secret" not in str(result)
+
+    def test_k7_continuing_failure_is_not_sent(self, fernet_env):
+        from app.services.meta_graph import MetaGraphTransportError
+
+        down = MetaGraphTransportError("down")
+        _, send = self._run_all(self._rows(), inspect=[down, down], continuing=True)
+        send.assert_not_called()
+
+    def test_k7_token_invalid_is_sent_every_night(self, fernet_env):
+        _, send = self._run_all(self._rows(1), inspect=[_info(valid=False)], continuing=True)
+        text_ = "\n".join(send.call_args.args[0])
+        assert "あと2晩" in text_
+        assert "チャンネル (Meta連携)" in text_
+
+    def test_deactivation_is_sent(self, fernet_env):
+        _, send = self._run_all(self._rows(1), inspect=[_info(valid=False)], continuing=True, failures=3)
+        assert "切りました" in "\n".join(send.call_args.args[0])
+
+    def test_unexpected_exception_is_sent_without_detail(self, fernet_env):
+        _, send = self._run_all(self._rows(1), inspect=[RuntimeError(_SECRET_TOKEN)])
+        text_ = "\n".join(send.call_args.args[0])
+        assert "RuntimeError" in text_ and _SECRET_TOKEN not in text_
+
+    def test_nothing_to_tell_sends_nothing(self, fernet_env):
+        _, send = self._run_all(self._rows(1), inspect=[_info(expires_at=0)])
+        send.assert_not_called()
+
+    def test_send_failure_does_not_fail_the_task(self, fernet_env):
+        send = MagicMock(side_effect=RuntimeError("discord down"))
+        result, _ = self._run_all(self._rows(1), inspect=[_info(valid=False)], send=send)
+        assert result["failed"] == 1
+
+    def test_notifier_posts_once_and_skips_without_url(self, monkeypatch):
+        from app.services import discord_notifier as d
+
+        monkeypatch.delenv("ADMIN_NOTIFICATION_DISCORD_WEBHOOK", raising=False)
+        with patch.object(d.httpx, "Client") as client:
+            assert d.notify_meta_token_events(["a"]) is False
+            client.assert_not_called()
+
+        monkeypatch.setenv("ADMIN_NOTIFICATION_DISCORD_WEBHOOK", "https://example.invalid/hook")
+        with patch.object(d.httpx, "Client") as client:
+            post = client.return_value.__enter__.return_value.post
+            post.return_value.status_code = 204
+            assert d.notify_meta_token_events(["x" * 500 for _ in range(10)]) is True
+        assert post.call_count == 1
+        content = post.call_args.kwargs["json"]["content"]
+        assert len(content) <= d._MAX_MESSAGE_CHARS and "ほか" in content
+
+
+class TestInspectToken:
+    """meta_graph.inspect_token の返り。"""
+
+    @staticmethod
+    async def _call(payload):
+        import httpx
+        from app.services import meta_graph
+
+        captured: dict = {}
+
+        def handler(req):
+            captured["path"] = req.url.path
+            captured["params"] = dict(req.url.params)
+            return httpx.Response(200, json=payload)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await meta_graph.inspect_token("test-token-x", client=client), captured
+
+    @pytest.mark.asyncio
+    async def test_returns_only_four_keys(self, fernet_env):
+        result, captured = await self._call({"data": {
+            "is_valid": True, "type": "PAGE", "expires_at": 0, "profile_id": "p1", "scopes": ["a"],
+        }})
+        assert result == {"is_valid": True, "type": "PAGE", "expires_at": 0, "profile_id": "p1"}
+        assert captured["path"].endswith("/debug_token")
+        assert captured["params"] == {"input_token": "test-token-x",
+                                      "access_token": "test-app-id|test-secret"}
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("payload", [{}, {"data": {}}, {"data": {"is_valid": "true"}}, {"data": []}])
+    async def test_non_boolean_is_valid_raises_transport_error(self, fernet_env, payload):
+        from app.services.meta_graph import MetaGraphTransportError
+
+        with pytest.raises(MetaGraphTransportError):
+            await self._call(payload)
 
 
 # -------------------------------------------------------------------------
@@ -582,33 +748,44 @@ class TestCountRecentFailures:
         assert params["record_id"] == 42
         assert params["failed_action"] == m.ACTION_REFRESH_FAILED
         assert params["success_action"] == m.ACTION_REFRESHED
+        assert params["checked_action"] == m.ACTION_CHECKED
 
     def test_counts_consecutive_until_success(self, fernet_env):
         """直近順に走査し、success が出たらそれ以降はカウントしない。"""
         from app.tasks import refresh_meta_tokens as m
 
-        # 直近順: failed, failed, refreshed, failed
-        # → 直近 2 件 failed のみカウント（refreshed でリセット）
         session = MagicMock()
         session.execute.return_value = iter([
-            (m.ACTION_REFRESH_FAILED,),
-            (m.ACTION_REFRESH_FAILED,),
-            (m.ACTION_REFRESHED,),
-            (m.ACTION_REFRESH_FAILED,),
+            (m.ACTION_REFRESH_FAILED, "token_invalid"),
+            (m.ACTION_REFRESH_FAILED, "token_invalid"),
+            (m.ACTION_REFRESHED, None),
+            (m.ACTION_REFRESH_FAILED, "token_invalid"),
         ])
-        n = m._count_recent_failures(session, "tenant_999", record_id=1)
-        assert n == 2
+        assert m._count_recent_failures(session, "tenant_999", record_id=1) == 2
 
-    def test_counts_only_failed_with_no_success(self, fernet_env):
+    def test_checked_record_also_stops_the_count(self, fernet_env):
         from app.tasks import refresh_meta_tokens as m
 
         session = MagicMock()
         session.execute.return_value = iter([
-            (m.ACTION_REFRESH_FAILED,),
-            (m.ACTION_REFRESH_FAILED,),
-            (m.ACTION_REFRESH_FAILED,),
+            (m.ACTION_REFRESH_FAILED, "token_invalid"),
+            (m.ACTION_CHECKED, None),
+            (m.ACTION_REFRESH_FAILED, "token_invalid"),
         ])
-        assert m._count_recent_failures(session, "tenant_999", 1) == 3
+        assert m._count_recent_failures(session, "tenant_999", record_id=1) == 1
+
+    def test_counts_only_token_invalid(self, fernet_env):
+        from app.tasks import refresh_meta_tokens as m
+
+        session = MagicMock()
+        session.execute.return_value = iter([
+            (m.ACTION_REFRESH_FAILED, "token_invalid"),
+            (m.ACTION_REFRESH_FAILED, "meta_transport_error"),
+            (m.ACTION_REFRESH_FAILED, "meta_api_error"),
+            (m.ACTION_REFRESH_FAILED, None),
+            (m.ACTION_REFRESH_FAILED, "token_invalid"),
+        ])
+        assert m._count_recent_failures(session, "tenant_999", 1) == 2
 
     def test_zero_when_no_records(self, fernet_env):
         from app.tasks import refresh_meta_tokens as m

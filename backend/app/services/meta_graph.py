@@ -19,6 +19,7 @@ Phase 1-D で必要な Graph API 呼び出しを薄いラッパとして提供�
       MetaGraphError                      … 全 Graph API 例外の基底
         ├─ MetaGraphAPIError              … Meta から返ったエラー（type/code/message を保持）
         ├─ MetaGraphTimeoutError          … タイムアウト
+        ├─ MetaGraphConfigError           … アプリの番号・秘密の鍵が無い（Meta を呼ぶ前）
         └─ MetaGraphTransportError        … ネットワーク / 5xx / JSON parse 失敗
   - "happy path" は dict / 構造体 (TypedDict 風 dict) で返却
   - Page Access Token などの secret 値は **str のまま** 返却。呼び出し側で
@@ -142,6 +143,10 @@ class MetaGraphTransportError(MetaGraphError):
     """ネットワーク失敗 / 5xx / JSON parse 失敗 など、Meta が形式上のエラーを返さなかったケース。"""
 
 
+class MetaGraphConfigError(MetaGraphError):
+    """こちらの設定漏れ（番号・秘密の鍵が無い）。Meta は呼んでいない。"""
+
+
 # ---------------------------------------------------------------------------
 # 設定
 # ---------------------------------------------------------------------------
@@ -160,14 +165,14 @@ def graph_base_url() -> str:
 def _app_id() -> str:
     value = os.getenv("META_APP_ID", "")
     if not value:
-        raise MetaGraphError("環境変数 META_APP_ID が未設定です")
+        raise MetaGraphConfigError("環境変数 META_APP_ID が未設定です")
     return value
 
 
 def _app_secret() -> str:
     value = os.getenv("META_APP_SECRET", "")
     if not value:
-        raise MetaGraphError("環境変数 META_APP_SECRET が未設定です")
+        raise MetaGraphConfigError("環境変数 META_APP_SECRET が未設定です")
     return value
 
 
@@ -343,29 +348,26 @@ async def refresh_page_access_token(
     *,
     client: Optional[httpx.AsyncClient] = None,
 ) -> dict[str, Any]:
-    """既存の長期 Page Access Token を再延長する（Phase 1-E F1-S2）。
+    """今の Page Access Token を `grant_type=fb_exchange_token` に渡して、新しい札をもらう。
 
-    Meta の Graph API では `grant_type=fb_exchange_token` を使うことで、
-    まだ有効な長期トークンをもう一度長期化（≒ 60 日延長）できる。仕組みとしては
-    `exchange_short_token_for_long_token` と同じエンドポイントを叩くが、用途が
-    「短期 → 長期」ではなく「長期 → 長期（再延長）」である点だけが違う。
+    Meta の文書の `fb_exchange_token` はユーザー札を替える説明で、ページ札を渡した時に
+    何が返るかは書かれていない（未確認）。返った札が同じページの使える札だとは限らない。
 
     呼び出し側（`app.tasks.refresh_meta_tokens`）の責務:
-      - DB から Fernet 復号した平文 token を渡す
-      - 戻り値の `access_token` を再び Fernet 暗号化して保存する
-      - `expires_in` から `page_token_expires_at` を計算して保存する
+      - 返った `access_token` を保存する前に `inspect_token` で確かめる
+      - 期限は `inspect_token` の `expires_at` を使う
       - 失敗時の audit_logs 記録 / is_active 制御
 
     Returns:
         {
-            "access_token": "<refreshed-long-token>",
+            "access_token": "<new-token>",
             "expires_in": 5183944 | None,
             "token_type": "bearer" | None,
         }
 
     Raises:
         ValueError: current_token が空
-        MetaGraphError サブクラス: Meta 側エラー（呼び出し側で audit すること）
+        MetaGraphError サブクラス: 設定漏れ・Meta 側エラー（呼び出し側で audit すること）
     """
     if not current_token:
         raise ValueError("current_token is required")
@@ -392,6 +394,31 @@ async def refresh_page_access_token(
         "expires_in": expires_in if isinstance(expires_in, int) else None,
         "token_type": body.get("token_type"),
     }
+
+
+async def inspect_token(
+    token: str,
+    *,
+    client: Optional[httpx.AsyncClient] = None,
+) -> dict[str, Any]:
+    """`GET /debug_token` で札の状態を調べる。
+
+    Returns:
+        {"is_valid": bool, "type": str | None, "expires_at": int | None, "profile_id": str | None}
+        `expires_at` は 0 なら期限なし。
+    """
+    if not token:
+        raise ValueError("token is required")
+    body = await _request(
+        "GET",
+        f"{graph_base_url()}/debug_token",
+        params={"input_token": token, "access_token": f"{_app_id()}|{_app_secret()}"},
+        client=client,
+    )
+    data = body.get("data")
+    if not isinstance(data, dict) or not isinstance(data.get("is_valid"), bool):
+        raise MetaGraphTransportError("Meta /debug_token did not return is_valid")
+    return {key: data.get(key) for key in ("is_valid", "type", "expires_at", "profile_id")}
 
 
 async def list_user_pages(
