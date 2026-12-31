@@ -36,7 +36,8 @@ class KnowledgeRuleBase(BaseModel):
     category: str = Field(min_length=1, max_length=50)
     pattern_type: str = Field(min_length=1, max_length=20)
     pattern: str = Field(min_length=1, max_length=500)
-    normalized_to: str = Field(min_length=1, max_length=500)
+    # 変換後が要るかは種類で決まるので、口（resolve_normalized_to）で判定する。
+    normalized_to: Optional[str] = Field(default=None, max_length=500)
     priority: int = Field(default=100, ge=0, le=10000)
     language: str = Field(default="ja", min_length=2, max_length=2)
     is_active: bool = True
@@ -56,21 +57,34 @@ class KnowledgeRuleCreate(KnowledgeRuleBase):
 
 
 class KnowledgeRuleUpdate(BaseModel):
-    category: Optional[str] = Field(default=None, max_length=50)
+    category: Optional[str] = Field(default=None, min_length=1, max_length=50)
     pattern_type: Optional[str] = Field(default=None, max_length=20)
-    pattern: Optional[str] = Field(default=None, max_length=500)
+    pattern: Optional[str] = Field(default=None, min_length=1, max_length=500)
     normalized_to: Optional[str] = Field(default=None, max_length=500)
     priority: Optional[int] = Field(default=None, ge=0, le=10000)
     language: Optional[str] = Field(default=None, max_length=2)
     is_active: Optional[bool] = None
 
 
-class KnowledgeRuleResponse(KnowledgeRuleBase):
+# 返事の型は入力の型を継がない。入力の検査を継ぐと、1行のせいで一覧の全部が落ちる。
+class KnowledgeRuleResponse(BaseModel):
+    category: str
+    pattern_type: str
+    pattern: str
+    normalized_to: Optional[str] = None
+    priority: int
+    language: str
+    is_active: bool
     id: int
     created_by: Optional[int] = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class KnowledgeRuleCategoryResponse(BaseModel):
+    value: str
+    normalized_to_required: bool
 
 
 # ============================================================================

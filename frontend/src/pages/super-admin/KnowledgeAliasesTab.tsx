@@ -19,13 +19,20 @@ import { Button } from "../../components/Button";
 import { SelectControl } from "../../components/Select";
 import ConfirmModal from "../../components/ConfirmModal";
 import { TextFieldControl } from "../../components/TextField";
+import { Badge } from "../../components/Badge";
+import { LoadingBlock } from "../../components/loading";
+
+interface RuleCategory {
+  value: string;
+  normalized_to_required: boolean;
+}
 
 interface KnowledgeRule {
   id: number;
   category: string;
   pattern_type: string;
   pattern: string;
-  normalized_to: string;
+  normalized_to: string | null;
   priority: number;
   language: string;
   is_active: boolean;
@@ -43,11 +50,6 @@ interface SupplierAlias {
 
 // パーサ実装 + DB CHECK 制約と一致する値のみ（部分一致 = substring）。
 const PATTERN_TYPES = ["exact", "prefix", "substring", "regex"];
-
-// カテゴリはパーサが解釈する処理段階の固定値（inventory_parser）。
-// message_exclude / message_exclude_no_digit は Gemini 呼び出し前の事前フィルタ用カテゴリ。
-// block_delimiter / status_keyword は DB に存在する追加カテゴリ。
-const RULE_CATEGORIES = ["normalize", "split", "alias_normalize", "exclude", "message_exclude", "message_exclude_no_digit", "block_delimiter", "status_keyword"];
 
 // 言語コード（日本語/英語ラベルは i18n の langs.* で表示）。
 const LANGS = ["ja", "en", "ko", "zh"];
@@ -81,7 +83,11 @@ export default function KnowledgeAliasesTab() {
   const [suppliersError, setSuppliersError] = useState("");
 
   // ---- 正規化ルール ----
-  const [rules, setRules] = useState<KnowledgeRule[]>([]);
+  // 一覧の null は「まだ読んでいない」か「読み込みに失敗した」。0件（[]）とは分ける。
+  const [rules, setRules] = useState<KnowledgeRule[] | null>(null);
+  const [ruleLoadError, setRuleLoadError] = useState("");
+  const [ruleCategories, setRuleCategories] = useState<RuleCategory[]>([]);
+  const [ruleCategoriesError, setRuleCategoriesError] = useState("");
   const [ruleSearch, setRuleSearch] = useState("");
   const [ruleError, setRuleError] = useState("");
   const [ruleSelected, setRuleSelected] = useState<Set<number>>(new Set());
@@ -91,7 +97,8 @@ export default function KnowledgeAliasesTab() {
   const [ruleEditId, setRuleEditId] = useState<number | null>(null);
 
   // ---- 仕入元個別ルール（旧 仕入元別名） ----
-  const [aliases, setAliases] = useState<SupplierAlias[]>([]);
+  const [aliases, setAliases] = useState<SupplierAlias[] | null>(null);
+  const [aliasLoadError, setAliasLoadError] = useState("");
   const [aliasSearch, setAliasSearch] = useState("");
   const [aliasError, setAliasError] = useState("");
   const [aliasSelected, setAliasSelected] = useState<Set<number>>(new Set());
@@ -129,34 +136,53 @@ export default function KnowledgeAliasesTab() {
         "/super-admin/suppliers?per_page=500",
       );
       setSuppliers(data);
-    } catch (e) {
-      setSuppliersError(e instanceof Error ? e.message : t("common.fetchError"));
+    } catch {
+      setSuppliersError(t("superAdmin.knowledge.loadError.suppliers"));
+    }
+  };
+
+  const loadRuleCategories = async () => {
+    try {
+      const data = await api.get<RuleCategory[]>("/super-admin/knowledge/categories");
+      setRuleCategories(data);
+      setRuleCategoriesError("");
+    } catch {
+      setRuleCategoriesError(t("superAdmin.knowledge.loadError.categories"));
     }
   };
 
   const loadRules = async (q?: string) => {
+    setRuleLoadError("");
     try {
       const data = await api.get<KnowledgeRule[]>(
-        `/super-admin/knowledge${q ? `?q=${encodeURIComponent(q)}` : ""}`,
+        `/super-admin/knowledge?per_page=500${q ? `&q=${encodeURIComponent(q)}` : ""}`,
       );
       setRules(data);
-    } catch (e) {
-      setRuleError(e instanceof Error ? e.message : t("common.fetchError"));
+      setRuleLoadError("");
+    } catch {
+      setRuleLoadError(t("superAdmin.knowledge.loadError.rules"));
+      setRules(null);
+      setRuleSelected(new Set());
     }
   };
 
   const loadAliases = async (q?: string) => {
+    setAliasLoadError("");
     try {
       const data = await api.get<SupplierAlias[]>(
         `/super-admin/aliases${q ? `?q=${encodeURIComponent(q)}` : ""}`,
       );
       setAliases(data);
-    } catch (e) {
-      setAliasError(e instanceof Error ? e.message : t("common.fetchError"));
+      setAliasLoadError("");
+    } catch {
+      setAliasLoadError(t("superAdmin.knowledge.loadError.aliases"));
+      setAliases(null);
+      setAliasSelected(new Set());
     }
   };
 
   useEffect(() => {
+    loadRuleCategories();
     loadRules();
     loadAliases();
     loadSuppliers();
@@ -165,6 +191,15 @@ export default function KnowledgeAliasesTab() {
   }, []);
 
   // ---- 正規化ルール: 作成/編集（ポップアップ） ----
+  // 保存済みの値が種類の一覧に無くても、選択肢から落とさない。
+  const categoryOptions = ruleCategories.map((c) => c.value);
+  if (!categoryOptions.includes(ruleForm.category)) categoryOptions.push(ruleForm.category);
+  const normalizedToRequired =
+    ruleCategories.find((c) => c.value === ruleForm.category)?.normalized_to_required ?? false;
+  const closeRuleForm = () => {
+    setShowRuleForm(false);
+    setRuleError("");
+  };
   const openCreateRule = () => {
     setRuleEditId(null);
     setRuleForm(emptyRule);
@@ -177,7 +212,7 @@ export default function KnowledgeAliasesTab() {
       category: r.category,
       pattern_type: r.pattern_type,
       pattern: r.pattern,
-      normalized_to: r.normalized_to,
+      normalized_to: r.normalized_to ?? "",
       priority: r.priority,
       language: r.language,
       is_active: r.is_active,
@@ -188,11 +223,15 @@ export default function KnowledgeAliasesTab() {
   const submitRule = async (e: FormEvent) => {
     e.preventDefault();
     setRuleError("");
+    const payload = {
+      ...ruleForm,
+      normalized_to: ruleForm.normalized_to.trim() === "" ? null : ruleForm.normalized_to,
+    };
     try {
       if (ruleEditId !== null) {
-        await api.patch(`/super-admin/knowledge/${ruleEditId}`, ruleForm);
+        await api.patch(`/super-admin/knowledge/${ruleEditId}`, payload);
       } else {
-        await api.post("/super-admin/knowledge", ruleForm);
+        await api.post("/super-admin/knowledge", payload);
       }
       setShowRuleForm(false);
       setRuleForm(emptyRule);
@@ -223,6 +262,10 @@ export default function KnowledgeAliasesTab() {
   };
 
   // ---- 仕入元個別ルール: 作成/編集（ポップアップ） ----
+  const closeAliasForm = () => {
+    setShowAliasForm(false);
+    setAliasError("");
+  };
   const openCreateAlias = () => {
     setAliasEditId(null);
     setAliasForm(emptyAlias);
@@ -293,7 +336,8 @@ export default function KnowledgeAliasesTab() {
         <p style={{ color: "var(--text-secondary)", fontSize: "var(--font-sm)" }}>
           {t("superAdmin.knowledge.rulesHelp")}
         </p>
-        {ruleError && <div className="error-message">{ruleError}</div>}
+        {ruleError && !showRuleForm && <div className="error-message" role="alert">{ruleError}</div>}
+        {ruleLoadError && <div className="error-message" role="alert">{ruleLoadError}</div>}
         <div style={{ display: "flex", gap: "var(--space-2)", margin: "0.5rem 0", alignItems: "center", flexWrap: "wrap" }}>
           <TextFieldControl
             placeholder={t("common.search")}
@@ -329,12 +373,15 @@ export default function KnowledgeAliasesTab() {
               <th>{t(`${f}.normalizedTo`)}</th>
               <th>{t(`${f}.priority`)}</th>
               <th>{t(`${f}.language`)}</th>
+              <th>{t("common.status")}</th>
               <th></th>
             </tr>
           </thead>
           <tbody>
-            {rules.length === 0 ? (
-              <tr><td colSpan={8} className="empty">{t("common.noData")}</td></tr>
+            {ruleLoadError ? null : rules === null ? (
+              <tr><td colSpan={9}><LoadingBlock /></td></tr>
+            ) : rules.length === 0 ? (
+              <tr><td colSpan={9} className="empty">{t("common.noData")}</td></tr>
             ) : (
               rules.map((r) => (
                 <tr key={r.id} data-testid={`rule-row-${r.id}`}>
@@ -349,9 +396,14 @@ export default function KnowledgeAliasesTab() {
                   <td>{t(`superAdmin.knowledge.categories.${r.category}`, { defaultValue: r.category })}</td>
                   <td>{t(`superAdmin.knowledge.patternTypes.${r.pattern_type}`, { defaultValue: r.pattern_type })}</td>
                   <td><code>{r.pattern}</code></td>
-                  <td><code>{r.normalized_to}</code></td>
+                  <td>{r.normalized_to ? <code>{r.normalized_to}</code> : "—"}</td>
                   <td>{r.priority}</td>
                   <td>{t(`superAdmin.knowledge.langs.${r.language}`, { defaultValue: r.language })}</td>
+                  <td>
+                    <Badge variant={r.is_active ? "success" : "neutral"}>
+                      {r.is_active ? t("common.active") : t("common.inactive")}
+                    </Badge>
+                  </td>
                   <td style={{ textAlign: "right" }}>
                     <Button variant="secondary" size="sm" onClick={() => openEditRule(r)} data-testid={`rule-edit-${r.id}`}>
                       {t("common.edit")}
@@ -370,8 +422,9 @@ export default function KnowledgeAliasesTab() {
         <p style={{ color: "var(--text-secondary)", fontSize: "var(--font-sm)" }}>
           {t("superAdmin.knowledge.aliasesHelp")}
         </p>
-        {aliasError && <div className="error-message">{aliasError}</div>}
-        {suppliersError && <div className="error-message">{suppliersError}</div>}
+        {aliasError && !showAliasForm && <div className="error-message" role="alert">{aliasError}</div>}
+        {aliasLoadError && <div className="error-message" role="alert">{aliasLoadError}</div>}
+        {suppliersError && <div className="error-message" role="alert">{suppliersError}</div>}
         <div style={{ display: "flex", gap: "var(--space-2)", margin: "0.5rem 0", alignItems: "center", flexWrap: "wrap" }}>
           <TextFieldControl
             placeholder={t("common.search")}
@@ -408,7 +461,9 @@ export default function KnowledgeAliasesTab() {
             </tr>
           </thead>
           <tbody>
-            {aliases.length === 0 ? (
+            {aliasLoadError ? null : aliases === null ? (
+              <tr><td colSpan={5}><LoadingBlock /></td></tr>
+            ) : aliases.length === 0 ? (
               <tr><td colSpan={5} className="empty">{t("common.noData")}</td></tr>
             ) : (
               aliases.map((a) => (
@@ -439,7 +494,7 @@ export default function KnowledgeAliasesTab() {
       {/* ============ 正規化ルール 編集/新規 ポップアップ ============ */}
       <Modal
         open={showRuleForm}
-        onClose={() => setShowRuleForm(false)}
+        onClose={closeRuleForm}
         title={ruleEditId !== null ? t("common.edit") : t("superAdmin.knowledge.newRule")}
         size="md"
       >
@@ -447,11 +502,12 @@ export default function KnowledgeAliasesTab() {
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3) var(--space-4)" }}>
                 <div className="form-group"><label>{t(`${f}.category`)} *</label>
                   <SelectControl fullWidth required value={ruleForm.category} onChange={(e) => setRuleForm({ ...ruleForm, category: e.target.value })}>
-                    {RULE_CATEGORIES.map((cat) => (
+                    {categoryOptions.map((cat) => (
                       <option key={cat} value={cat}>{t(`superAdmin.knowledge.categories.${cat}`, { defaultValue: cat })}</option>
                     ))}
                   </SelectControl>
                   <small style={{ color: "var(--text-muted)", fontSize: "var(--font-xs)" }}>{t("superAdmin.knowledge.categoryHelp")}</small>
+                  {ruleCategoriesError && <div className="error-message" role="alert">{ruleCategoriesError}</div>}
                 </div>
                 <div className="form-group"><label>{t(`${f}.patternType`)}</label>
                   <SelectControl fullWidth value={ruleForm.pattern_type} onChange={(e) => setRuleForm({ ...ruleForm, pattern_type: e.target.value })}>
@@ -464,8 +520,8 @@ export default function KnowledgeAliasesTab() {
                 <div className="form-group"><label>{t(`${f}.pattern`)} *</label>
                   <TextFieldControl required value={ruleForm.pattern} onChange={(e) => setRuleForm({ ...ruleForm, pattern: e.target.value })} />
                 </div>
-                <div className="form-group"><label>{t(`${f}.normalizedTo`)} *</label>
-                  <TextFieldControl required value={ruleForm.normalized_to} onChange={(e) => setRuleForm({ ...ruleForm, normalized_to: e.target.value })} />
+                <div className="form-group"><label>{t(`${f}.normalizedTo`)}{normalizedToRequired ? " *" : ""}</label>
+                  <TextFieldControl required={normalizedToRequired} value={ruleForm.normalized_to} onChange={(e) => setRuleForm({ ...ruleForm, normalized_to: e.target.value })} />
                 </div>
                 <div className="form-group"><label>{t(`${f}.priority`)}</label>
                   <TextFieldControl type="number" min="0" value={ruleForm.priority} onChange={(e) => setRuleForm({ ...ruleForm, priority: Number(e.target.value) || 0 })} />
@@ -483,8 +539,9 @@ export default function KnowledgeAliasesTab() {
                   onChange={(e) => setRuleForm({ ...ruleForm, is_active: e.target.checked })}
                 />
               </div>
+              {ruleError && <div className="error-message" role="alert">{ruleError}</div>}
               <div className="form-actions">
-                <Button type="button" variant="secondary" size="md" onClick={() => setShowRuleForm(false)}>{t("common.cancel")}</Button>
+                <Button type="button" variant="secondary" size="md" onClick={closeRuleForm}>{t("common.cancel")}</Button>
                 <Button type="submit" variant="primary" size="md" data-testid="rule-save">{ruleEditId !== null ? t("common.update") : t("common.create")}</Button>
               </div>
         </form>
@@ -493,7 +550,7 @@ export default function KnowledgeAliasesTab() {
       {/* ============ 仕入元個別ルール 編集/新規 ポップアップ ============ */}
       <Modal
         open={showAliasForm}
-        onClose={() => setShowAliasForm(false)}
+        onClose={closeAliasForm}
         title={aliasEditId !== null ? t("common.edit") : t("superAdmin.knowledge.newAlias")}
         size="md"
       >
@@ -538,8 +595,9 @@ export default function KnowledgeAliasesTab() {
                   <small style={{ color: "var(--text-muted)", fontSize: "var(--font-xs)" }}>{t("superAdmin.knowledge.resolvedProductHelp")}</small>
                 </div>
               </div>
+              {aliasError && <div className="error-message" role="alert">{aliasError}</div>}
               <div className="form-actions">
-                <Button type="button" variant="secondary" size="md" onClick={() => setShowAliasForm(false)}>{t("common.cancel")}</Button>
+                <Button type="button" variant="secondary" size="md" onClick={closeAliasForm}>{t("common.cancel")}</Button>
                 <Button type="submit" variant="primary" size="md" data-testid="alias-save">{aliasEditId !== null ? t("common.update") : t("common.create")}</Button>
               </div>
         </form>
