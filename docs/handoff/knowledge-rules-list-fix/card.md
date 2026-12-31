@@ -76,7 +76,7 @@
 5. 一覧の URL は `/super-admin/knowledge?per_page=500`、検索の時は `/super-admin/knowledge?per_page=500&q=…`。
 6. `rules`・`aliases` の初期値は `null`（まだ読んでいない）。表の中身は次の順で決める。
    - 失敗の文がある: 表の行を出さない（「データなし」も出さない）。前の一覧も出さない。
-   - `null`: 1行で `common.loading`
+   - `null`: 1行の `<td colSpan={…}>` の中に `<LoadingBlock />`（`components/loading`。`docs/CC_UI_GOVERNANCE.md:27`。文字だけの表示は自動確認が止める。名前は部品の既定の `common.loading` を使う）
    - 0件: 今と同じ `common.noData`
    - ほか: 一覧
 7. 読み込みの失敗は `ruleLoadError`・`aliasLoadError` に分ける。読み始めに消し、失敗したら文を入れて一覧を `null`、選択を空にする。成功したら文を空にする。文は下の `loadError` の文を使い、サーバーの文は使わない。
@@ -105,7 +105,7 @@
 
 - `test_knowledge_rules_list_pg.py`（本物の PostgreSQL。型は `backend/tests/test_super_admin_sa_products_pg.py` の冒頭。表は `migrations/058_create_knowledge_rules.sql` を流す。前例 `backend/tests/test_supplier_extraction_overview_pg.py:27`）: K1・K2・K3・K4・K5。K2 と K3 は種類を全部回す。断られた時は DB の行が変わっていないことも見る。更新の無い id は 404。書き出した CSV に空の行があっても、そのまま取り込めることも見る。
 - `test_knowledge_rule_categories.py`（DB なし）: K1 の型の試験（変換後 None・空文字・言語や長さが変わった行でも返事の型が作れる）、`resolve_normalized_to` の全部の種類と表に無い種類、K6（9種類と、ja・en の `categories` に全部の名前がある）。
-- `KnowledgeAliasesTab.test.tsx`: K6・K7・K8・K9。K7 は、ルールと個別ルールのそれぞれで「失敗→データなしが無い→検索で成功→文が消えて行が出る」「成功→失敗で前の一覧が残らない」「読んでいる間は読み込み中」。K8 は、要らない種類の空→`null`、要る種類の必須、種類を替えると必須が替わる、一覧に無い保存値が残る。窓の中の失敗文が1か所だけに出ることも見る。
+- `KnowledgeAliasesTab.test.tsx`: K6・K7・K8・K9。K7 は、ルールと個別ルールのそれぞれで「失敗→データなしが無い→検索で成功→文が消えて行が出る」「成功→失敗で前の一覧が残らない」「読んでいる間は `LoadingBlock` の読み込み中が出て、データなしが無い」。K8 は、要らない種類の空→`null`、要る種類の必須、種類を替えると必須が替わる、一覧に無い保存値が残る。窓の中の失敗文が1か所だけに出ることも見る。
 - `RoleKnowledgeButtonMigration.test.tsx`: 固定の URL と `categories` の返事だけを直す。ほかの確かめを弱めない。
 - 試験に日本語を直に書くと、commit の前の検査（ADR-027）で止まる。`i18n.t` か JSON から作る。
 - K10: commit の後、`central_masters.py`・`super_admin_knowledge.py`・`KnowledgeAliasesTab.tsx` を `git checkout origin/main --` で戻し、K1 と K7 が赤になる出力を残す。その後 `git checkout HEAD --` で戻し、`git status` が空なことを見る。
@@ -117,6 +117,7 @@ A と B は同時に流す。C は B の後に流す。
 
 - A（`backend/`）: `python -m pytest tests/test_knowledge_rule_categories.py tests/test_knowledge_rules_list_pg.py tests/test_super_admin_knowledge.py tests/test_api_error_reason_sync.py -q` と、触ったファイルの `ruff check`。本物の DB が無くて skip になったら、その数を書く（CI が流す）。
 - B（`frontend/`）: `npx vitest run --config vitest.unit.config.ts --project unit src/pages/super-admin/KnowledgeAliasesTab.test.tsx src/pages/super-admin/AnalysisRulesPage.test.tsx src/components/RoleKnowledgeButtonMigration.test.tsx src/lib/apiErrorReason.test.ts` と、触ったファイルの `npx eslint --max-warnings=0`。
+- A の前に `backend/` で `uv pip install --system -r requirements.txt -r requirements-dev.txt` を流す（試験の道具は dev の側にある）。
 - C（`frontend/`）: `npm run prebuild` の後に、`npx tsc -b` と `npm run check:all` を同時に流す（`*.tsbuildinfo`・`vite.config.js`・`vite.config.d.ts` は commit しない）。
 - `git diff --stat origin/main...HEAD` に、上のファイルと設計の文書・台帳のほかが無い。
 
