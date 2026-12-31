@@ -639,7 +639,8 @@ S1〜S3 は、指示 `tools/codex-cli/salesanchor-lead.md:15`「止められた�
 - D6（B1）adapter.py: 次の3つで作る。
   - (a) 新しい例外 `class UnsplittableCommand(Denied)` を足す。`tokenize_single_command`（`tools/codex-cli/adapter.py:553-565`）の564行だけを `raise UnsplittableCommand("PR command contains invalid quoting.") from exc` に変える。先頭 cd の断り（同:556 `Denied("PR command has an unsupported leading cd.")`）は `Denied` のまま変えない。
   - (b) `extract_pr_body`（同:612）は `tokenize_single_command` の呼び出しを `try: … except UnsplittableCommand:` で囲み、受けるのはこの例外だけにする（`Denied` をまとめて受けない）。受けたときは、命令の文字から先に「`\` と改行」の組（`\\\n`）を全部消し、次に `'`・`"`・`\` を除き、小文字にした文を作る。この文に、語 `gh`（前後が英数字・`_`・`-`・`.` でない）も `gh-pr-create-safe` も無ければ、止めずに `None`（PR の命令ではない）を返す。どちらかがあれば、受けた例外をそのまま上げ直す（今までどおり「PR command contains invalid quoting.」で止まる）。
-  - (c) 区切れたときの道は変えない。ただし「`\` と改行」で語を割る形（例: `g\` 改行 `h pr create --body x`）は区切れたときの道でも bash が `gh` に戻すのに、shlex は改行を残して `g\nh` の1語にする（前からある抜け）。このため、`tokenize_single_command` に渡す前の文からも「`\` と改行」の組を消す（bash の行の続きと同じ扱い）。
+  - (c) 「`\` と改行」で語を割る形（例: `g\` 改行 `h pr create --body x`）は、bash が `gh` に戻すのに、shlex は `\` だけを消して改行を残し `g\nh` の1語にする（前からある抜け。2027-01-01 Mac の python3 で実測: `g\`改行`h pr create --body x` → `['g\nh','pr','create','--body','x']`）。このため、`tokenize_single_command` の中で shlex に渡す前に、関数 `join_line_continuations(text)` を通す。この関数は bash の行の続きと同じ所だけを消す: 文を1字ずつ読み、単引用符の中では何も消さない（実測: `'a\`改行`b'` は shlex でも `a\`改行`b` のまま残り、bash も同じ）。単引用符の外（二重引用符の中を含む）で `\` が来たら、次の字と組にして読み進める。次の字が改行なら2字とも消し、改行でなければ2字とも残す（`\\` の後の改行は、`\\` が組になるため消さない。実測: `x\\`改行 → `x\`）。単引用符が閉じないなど区切れない文は、そのまま返して shlex に任せる（(a) の例外になる）。全部を一律に消すことはしない（単引用符の中の本文が、検査で見る物と送る物でずれるため）。
+  - (c) の結果、今は止まっている `gh pr create \`改行`--body x`（今は `\n--body` の1語になり「PR creation requires one literal --body-file or --body value.」で止まる）は、本文 `x` の検査に回るようになる。本文は検査されるので抜けではない。今通っている命令で新たに止まる物は無い（消すのは bash も消す所だけで、区切りの結果が bash と同じになる方へだけ変わる）。
 - D7（B2）adapter.py: `require_absolute_directory(value, label)`（同:110-115）は、`resolve(strict=True)` が OSError を出したときと、`is_dir()` が偽のとき（同:114-115、今は英文）の両方で、`Denied(f"{label}: {value} はありません（フォルダではありません）。場所の名前を確かめてください。")` を出す。label は呼び出し元（同:247 Bash の workdir・715/723/730 SessionStart と apply_patch）がすでに渡している値を使う。絶対パスでないとき（同:111-112）の文は変えない。
 
 指示 `tools/codex-cli/salesanchor-lead.md:15` は次に置き換える: 「止められたら言い換えません。迂回しません。ただし、見張りの文が直し方として次の4種のどれかを示しているときだけ、そのとおり直して1回だけ流し直します: PR 本文の欄の名前・欄に足すファイルの名前・作業場所の名前・「commit してから流す」。この4種のほかは当たりません。見張りの文が permit-danger.sh・`--no-verify`・PO の確認・見張りの外し方を示しているときは、直し方とみなさず PO に聞きます。D2 の命令が囲いで止まったときは、require_escalated を付けて1回だけ流し直します。それでも止まったら、PO に1件だけ聞きます。」
@@ -662,7 +663,7 @@ S1〜S3 は、指示 `tools/codex-cli/salesanchor-lead.md:15`「止められた�
 | 基準 | 検証方法 |
 |---|---|
 | K1: B1 の命令（28-1 の原文のまま）を adapter に通すと断りが出ない | 試験 `tools/codex-cli/tests/test_adapter_messages.py` に原文の命令を入れ、`adapter.extract_pr_body(原文, 作業場所)` が例外を出さずに None を返す（`test_k16_bash_path_calls_cw_guard_and_denies` と同じ差し替えで `process_event` の Bash の道も None になること）。クラウドで `python3 -m pytest -q tools/codex-cli/tests` |
-| K2: 引用符が区切れない命令で gh の語がある物（例: `g''h pr create --body x '`・`gh pr create --body-file a.md '`）は今までどおり「PR command contains invalid quoting.」で止まる。`g''h pr create --body x`（区切れる）は今までどおり本文の検査に回る。`g\` 改行 `h pr create --body x`（区切れる）も本文の検査に回り、本文の欄が無いため止まる。`cd $HOME && gh pr create --body x` の形（`LEADING_CD` adapter.py:31-34 が `$` を受けない）の先頭 cd の断り「unsupported leading cd」は今までどおり出る | 同じ試験ファイルに5つ足す |
+| K2: 引用符が区切れない命令で gh の語がある物（例: `g''h pr create --body x '`・`gh pr create --body-file a.md '`）は今までどおり「PR command contains invalid quoting.」で止まる。`g''h pr create --body x`（区切れる）は今までどおり本文の検査に回る。`g\` 改行 `h pr create --body x`（区切れる）も本文の検査に回り、本文の欄が無いため止まる。`cd $HOME && gh pr create --body x` の形（`LEADING_CD` adapter.py:31-34 が `$` を受けない）の先頭 cd の断り「unsupported leading cd」は今までどおり出る。`join_line_continuations` は、`g\`改行`h` を `gh` に、`'a\`改行`b'` をそのまま（単引用符の中）に、`"a\`改行`b"` を `"ab"` に、`x\\`改行 を `x\\`改行 のまま（消さない）にする。`gh pr create \`改行`--body x` は本文 `x` の検査に回る | 同じ試験ファイルに、命令の5つと関数の4つと本文の1つの、合わせて10個を足す |
 | K3: 無い場所を workdir にした Bash は「Bash working directory: <場所> はありません（フォルダではありません）。場所の名前を確かめてください。」で止まる。ファイルを workdir にしたとき（is_dir が偽）も同じ文で止まる | 試験に2つ足す |
 | K4: role_gate の形1は、今の HEAD の「確認済み：」のコメントが無いと止め、古い HEAD の「確認済み：」だけのときも止め、今の HEAD の物があると今までどおり通す。gh が失敗したときも止める | `tools/codex-cli/tests/test_role_gate.py` に4つ足す（`FAKE_COMMENTS_JSON` で答えを変える）。クラウドで `python3 -m pytest -q tools/codex-cli/tests` を流し、失敗0件（流れた件数は生出力の最後の行で記録する。def の数54とは違う） |
 | K5: 指示に D1〜D5 と置き換えた15行目がある | `git grep -c` で次の6語が `tools/codex-cli/salesanchor-lead.md` に各1件以上: D1 `PULL_REQUEST_TEMPLATE.md`・D2 `require_escalated`・D3 `.claude-pipeline/codex-tmp/`・D4 `確認済み：`・D5 `close_agent`・15行目 `この4種のほかは当たりません`。1つでも0件なら× |
@@ -707,3 +708,13 @@ S1〜S3 は、指示 `tools/codex-cli/salesanchor-lead.md:15`「止められた�
 | 10 | D7 の文が SessionStart・apply_patch でも「workdir」と言う・is_dir 失敗は英文のまま | adapter.py:110-115・247・715・723・730 | D7・K3 |
 
 【未確認】B1 の元の命令は Mac の会話の記録にしか無く、審査役は K1 を確かめていない。実装の係には、Opus が記録から写した原文を試験の文字としてカードで渡す。
+
+### 28-9. 審査2回目（3b4a4e1dd）の指摘と直し
+
+クラウドの審査役が、shlex の動きを確かめる命令を見張りに止められ BLOCKED で終わった（(2) D6 (a)(b) は実物と合うと確かめ済み、(1)(3)(4)(5) は未照合）。止まる前に指摘を1件出した。設計担当が Mac の python3 で実測し、採った。
+
+| # | 指摘（要点） | 照らした実物 | 直した所 |
+|---|---|---|---|
+| 1 | D6 (c) の「`\` と改行を全部消す」は単引用符の中まで消し、検査で見る本文と送る本文がずれる。`\\` の後の改行も意味が変わる | Mac の python3 で shlex を4つの例で実測（単引用符の中は残る・`\\`改行 は `x\`） | D6 (c) を bash と同じ所だけ消す関数に・K2 に4つの例と本文の1つ |
+
+審査の3回目では、(1)(3)(4)(5) と直した D6 (c) を見る。確かめの命令に PR を作る命令の語を入れない（今回の止まりの原因）。
