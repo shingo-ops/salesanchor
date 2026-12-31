@@ -1,0 +1,217 @@
+[
+ {
+  "id": "A1",
+  "source": "お問い合わせありがとうございます。在庫は12箱ございます。1箱18,500円で、送料は別途となります。",
+  "translated": "Thanks for reaching out! I have 12 boxes in stock. They're ¥18,500 per box, plus shipping. 🔥"
+ },
+ {
+  "id": "A2",
+  "source": "申し訳ございません。発送が2日遅れております。金曜日に必ず発送いたします。",
+  "translated": "Sorry, shipping is delayed by 2 days. I will definitely ship it on Friday."
+ },
+ {
+  "id": "A3",
+  "source": "来週入荷する見込みですが、まだ確定ではございません。決まり次第ご連絡いたします。",
+  "translated": "Should be coming in next week, but it’s not confirmed yet. I’ll let you know as soon as it’s confirmed! 🔥"
+ },
+ {
+  "id": "B1",
+  "source": "お問い合わせありがとうございます。在庫は12箱ございます。1箱18,500円で、送料は別途となります。",
+  "translated": "Thank you for your inquiry. We have 12 boxes in stock. The price is JPY 18,500 per box, with shipping charged separately. Thank you for your consideration."
+ },
+ {
+  "id": "B2",
+  "source": "申し訳ございません。発送が2日遅れております。金曜日に必ず発送いたします。",
+  "translated": "We apologize. Shipping is delayed by two days. We will definitely ship on Friday. Thank you for your understanding."
+ },
+ {
+  "id": "B3",
+  "source": "来週入荷する見込みですが、まだ確定ではございません。決まり次第ご連絡いたします。",
+  "translated": "Thank you for your inquiry. We expect stock to arrive next week, but this has not yet been confirmed. We will contact you as soon as it is confirmed. Thank you for your understanding."
+ },
+ {
+  "id": "C1",
+  "source": "お問い合わせありがとうございます。在庫は12箱ございます。1箱18,500円で、送料は別途となります。",
+  "translated": "12 boxes in stock. ¥18,500 per box; shipping is separate."
+ },
+ {
+  "id": "C2",
+  "source": "申し訳ございません。発送が2日遅れております。金曜日に必ず発送いたします。",
+  "translated": "Sorry, shipping is delayed by 2 days. I will definitely ship it on Friday."
+ },
+ {
+  "id": "C3",
+  "source": "来週入荷する見込みですが、まだ確定ではございません。決まり次第ご連絡いたします。",
+  "translated": "Expected to arrive next week, but not confirmed yet. I'll let you know once it's confirmed."
+ },
+ {
+  "id": "D1",
+  "source": "お問い合わせありがとうございます。在庫は12箱ございます。1箱18,500円で、送料は別途となります。",
+  "translated": "Thanks for your inquiry! We have 12 boxes in stock. They are ¥18,500 per box, with shipping charged separately!"
+ },
+ {
+  "id": "D2",
+  "source": "申し訳ございません。発送が2日遅れております。金曜日に必ず発送いたします。",
+  "translated": "I'm very sorry. Shipment is delayed by 2 days. I will definitely ship it on Friday."
+ },
+ {
+  "id": "D3",
+  "source": "来週入荷する見込みですが、まだ確定ではございません。決まり次第ご連絡いたします。",
+  "translated": "We’re expecting them to arrive next week, but it hasn’t been confirmed yet. I’ll let you know as soon as it’s finalized!"
+ },
+ {
+  "id": "S1",
+  "source": "ご不便をおかけして申し訳ございません。本日FedExに確認し、明日の17時（日本時間）までにご連絡いたします。",
+  "translated": "I’m sorry for the inconvenience. I will check with FedEx today and contact you by 5:00 PM (Japan time) tomorrow."
+ },
+ {
+  "id": "S2",
+  "source": "申し訳ございません。写真を送っていただけますか。確認してから対応をご案内します。",
+  "translated": "I'm sorry. Could you please send a photo? We'll review it and then let you know how we'll proceed."
+ },
+ {
+  "id": "S3",
+  "source": "20箱は難しいです。15箱まででしたら1箱$105でご用意できます。発送は12月26日以降です。",
+  "translated": "20 boxes would be difficult. I can provide up to 15 boxes at $105 per box. Shipping will be on or after December 26."
+ },
+ {
+  "id": "S4",
+  "source": "了解です！いつもの条件で進めますね。",
+  "translated": "Understood! We'll proceed on the usual terms."
+ },
+ {
+  "id": "S5",
+  "source": "追跡番号は明日の朝にお送りします。",
+  "translated": "I'll send the tracking number tomorrow morning 👍"
+ },
+ {
+  "id": "S6",
+  "source": "正規品です。ただし、箱の角に少しへこみがあります。中身は未開封です。",
+  "translated": "It is authentic. However, there is a slight dent on a corner of the box. The contents are unopened."
+ },
+ {
+  "id": "T1",
+  "source": "リザードンはあと2枚あります。1枚30,000円です。",
+  "translated": "I have 2 more Charizard cards! ¥30,000 each 😊"
+ },
+ {
+  "id": "T2",
+  "source": "本日発送しました！追跡番号は明日お送りします！",
+  "translated": "Thank you for your message. I dispatched it today. I will send the tracking number tomorrow. Thank you."
+ },
+ {
+  "id": "T3",
+  "source": "ありがとうございます。3箱で55,500円です。12月25日までにお支払いをお願いいたします。",
+  "translated": "Thanks! ¥55,500 for 3 boxes. Please pay by December 25 🔥"
+ },
+ {
+  "id": "T4",
+  "source": "申し訳ございません。1月5日以降の発送になります。",
+  "translated": "I'm sorry. It will be shipped on or after January 5."
+ },
+ {
+  "id": "J01",
+  "source": "お問い合わせありがとうございます。ポケモンカード151の未開封ボックスは、1箱18,500円です。10箱以上でしたら1箱18,000円にできます。",
+  "translated": "yo! Unopened Pokémon Card 151 boxes are ¥18,500 each. If you take 10+ boxes, I can do ¥18,000 each 🔥"
+ },
+ {
+  "id": "J02",
+  "source": "申し訳ありませんが、これ以上のお値引きは難しいです。その代わり、次回のご注文で優先的に在庫を確保いたします。",
+  "translated": "Thank you for your understanding.  I am sorry, but it would be difficult to offer any further discount. Instead, we will prioritize reserving stock for your next order.  Thank you for your consideration."
+ },
+ {
+  "id": "J03",
+  "source": "在庫を確認しておりますので、明日の17時（日本時間）までにお返事いたします。まだ確保できたわけではありません。",
+  "translated": "Checking stock. I'll reply by 5:00 PM JST tomorrow. It hasn't been secured yet."
+ },
+ {
+  "id": "J04",
+  "source": "あいにくシュリンク付きは売り切れです。シュリンクなしでしたら4箱ございます。",
+  "translated": "Unfortunately, the shrink-wrapped boxes are sold out. We have 4 boxes without shrink wrap available."
+ },
+ {
+  "id": "J05",
+  "source": "本日FedExで発送しました。追跡番号は明日の午前中にお送りします。",
+  "translated": "yo! Shipped it via FedEx today 🔥 I’ll send the tracking number tomorrow morning."
+ },
+ {
+  "id": "J06",
+  "source": "発送が2日遅れております。ご迷惑をおかけして申し訳ございません。金曜日には必ず発送いたします。",
+  "translated": "The shipment is delayed by two days. We sincerely apologize for the inconvenience. We will definitely ship it on Friday."
+ },
+ {
+  "id": "J07",
+  "source": "恐れ入りますが、ご入金の確認がまだ取れておりません。お手続きがお済みでしたら、このメッセージは気にしないでください。",
+  "translated": "Sorry, we have not yet been able to confirm your payment. If you have completed the payment process, please disregard this message."
+ },
+ {
+  "id": "J08",
+  "source": "3日間お取り置きできます。12月25日を過ぎますと、他のお客様にご案内いたします。",
+  "translated": "We can hold them for 3 days. After December 25, we will offer them to other customers."
+ },
+ {
+  "id": "J09",
+  "source": "箱の角に少しへこみがありますが、中身は未開封です。写真をご確認のうえ、ご判断ください。",
+  "translated": "There’s a slight dent on the corner of the box, but the contents are unopened. Please check the photos and decide for yourself."
+ },
+ {
+  "id": "J10",
+  "source": "送料は当社が負担しますが、関税と輸入消費税はお客様のご負担となります。",
+  "translated": "Thank you for your inquiry. We will cover the shipping costs; however, customs duties and import consumption tax will be borne by the customer. We appreciate your understanding."
+ },
+ {
+  "id": "J11",
+  "source": "せっかくのお話ですが、今回は見送らせてください。また条件が合うときに、ぜひお願いします。",
+  "translated": "I'll pass this time. Let's work together when the terms align."
+ },
+ {
+  "id": "J12",
+  "source": "たぶん来週には入荷すると思いますが、まだ確定ではないので、決まり次第ご連絡します。",
+  "translated": "I think it’ll probably be in stock next week, but it’s not confirmed yet, so I’ll let you know as soon as it’s decided!"
+ },
+ {
+  "id": "J13",
+  "source": "1カートンは12ボックス入りです。ボックス単位の販売はしておらず、最低2カートンからお願いしています。",
+  "translated": "1 carton contains 12 boxes. We don't sell individual boxes, and the minimum order is 2 cartons."
+ },
+ {
+  "id": "J14",
+  "source": "こちらはPSA10の鑑定済みカードです。ケースに小さな擦り傷がありますが、カード自体に問題はありません。",
+  "translated": "Thank you for your message. This is a PSA 10 graded card. There are small surface scratches on the case, but there are no issues with the card itself. Please let us know if you have any questions."
+ },
+ {
+  "id": "J15",
+  "source": "いつもありがとうございます！例の件、了解です。いつもの条件で進めちゃいますね。",
+  "translated": "Got it, I'll go ahead with the usual terms."
+ },
+ {
+  "id": "J09r2",
+  "source": "箱の角に少しへこみがありますが、中身は未開封です。写真をご確認のうえ、ご判断ください。",
+  "translated": "There’s a slight dent on the corner of the box, but the contents are unopened. Please check the photos and decide accordingly."
+ },
+ {
+  "id": "J09r3",
+  "source": "箱の角に少しへこみがありますが、中身は未開封です。写真をご確認のうえ、ご判断ください。",
+  "translated": "There is a slight dent on a corner of the box, but the contents are unopened. Please check the photos before deciding."
+ },
+ {
+  "id": "J09r4",
+  "source": "箱の角に少しへこみがありますが、中身は未開封です。写真をご確認のうえ、ご判断ください。",
+  "translated": "There’s a slight dent on the corner of the box, but the contents are unopened. Please check the photos before deciding."
+ },
+ {
+  "id": "U1",
+  "source": "あいにく売り切れです。",
+  "translated": "Sorry, it's sold out."
+ },
+ {
+  "id": "U2",
+  "source": "ご入金がまだ確認できておりません。",
+  "translated": "We haven’t been able to confirm your payment yet."
+ },
+ {
+  "id": "U3",
+  "source": "はい、ございます。写真をお送りしますね。",
+  "translated": "Yeah, I do! I'll send you photos 🔥"
+ }
+]
