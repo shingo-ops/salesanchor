@@ -9,6 +9,7 @@ UI設定は読み取り時にネストで返す。
 
 from datetime import datetime
 from enum import Enum
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -171,6 +172,10 @@ class StaffResponse(BaseModel):
     ui_preferences: StaffUIPreferences | None = None
     locale: str = "ja"
     theme: str = "light"
+    message_display: Literal["ja", "en", "original"] | None = Field(
+        default=None,
+        description="メッセージの表示の選択。null はまだ選んでいない（今の見え方のまま）。",
+    )
     created_at: datetime
     updated_at: datetime
 

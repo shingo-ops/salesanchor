@@ -45,7 +45,10 @@ from app.auth.dependencies import (
 )
 from app.database import get_db
 from app.routers import leads as leads_router
-from tests.conftest import CONV_UNIFY_MESSAGE_TRANSLATIONS_DDL
+from tests.conftest import (
+    CONV_UNIFY_MESSAGE_TRANSLATIONS_DDL,
+    INBOX_MESSAGE_DISPLAY_USERS_DDL,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -156,8 +159,11 @@ async def engine():
     def _setup(dbapi_conn, _):
         dbapi_conn.create_function("NOW", 0, lambda: "2026-04-30 12:00:00+00:00")
         dbapi_conn.execute("PRAGMA foreign_keys = ON")
+        # 会話の一覧は本人の public.users.message_display を読む
+        dbapi_conn.execute("ATTACH DATABASE ':memory:' AS public")
 
     async with eng.begin() as conn:
+        await conn.execute(text(INBOX_MESSAGE_DISPLAY_USERS_DDL))
         await conn.execute(text(_LEAD_DDL))
         await conn.execute(text(_META_MESSAGES_DDL))
         await conn.execute(text(_STAFF_DDL))

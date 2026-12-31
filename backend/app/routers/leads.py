@@ -1134,6 +1134,8 @@ async def list_lead_messages(
             "attachment_type": r["attachment_type"] if _has_attachment_cols else None,
             "reactions": [],  # 後続クエリで上書き
             "translations": {},  # 後続クエリで上書き（言語 → 保存済みの訳）
+            "source_text": None,  # 後続クエリで上書き（送る前に書いた文）
+            "source_edited": False,
         }
         for r in msg_rows
     ]
@@ -1168,10 +1170,20 @@ async def list_lead_messages(
                 exc_info=True,
             )
 
-    # 受信文の保存済みの訳を1回で読んで重ねる（ADR-110: 原文と和訳を併記。AI は呼ばない）。
+    # ログイン中の本人の「メッセージの表示」。ja / en の人は送った文の訳も読む。
+    display_result = await db.execute(
+        text("SELECT message_display FROM public.users WHERE id = :uid"),
+        {"uid": current_user.id},
+    )
+    message_display = display_result.scalar_one_or_none()
+    with_outbound = message_display in ("ja", "en")
+
+    # 保存済みの訳を1回で読んで重ねる（ADR-110: 原文と和訳を併記。AI は呼ばない）。
+    # 選んでいない人と原文のままの人は受信文だけ。
     # 失敗は握りつぶさない（PostgreSQL では1つの失敗で後ろの読み取りも止まる）。
     translatable_ids = [
-        m["message_id"] for m in messages if m["direction"] == "inbound" and m["message_id"]
+        m["message_id"] for m in messages
+        if (with_outbound or m["direction"] == "inbound") and m["message_id"]
     ]
     if translatable_ids:
         translations_t = tenant_table_ref(db, tenant_id, "message_translations")
@@ -1186,8 +1198,28 @@ async def list_lead_messages(
         for row in translation_result.mappings().all():
             translation_map.setdefault(row["message_id"], {})[row["target_language"]] = row["translated_text"]
         for msg in messages:
-            if msg["direction"] == "inbound":
+            if with_outbound or msg["direction"] == "inbound":
                 msg["translations"] = translation_map.get(msg["message_id"], {})
+
+    # 日本語を選んだ人には、送った文に「送る前に書いた文」を付ける（下書きを1回で読む。写しは作らない）。
+    outbound_ids = [m["id"] for m in messages if m["direction"] == "outbound"]
+    if message_display == "ja" and outbound_ids:
+        drafts_t = tenant_table_ref(db, tenant_id, "outbound_translation_drafts")
+        draft_result = await db.execute(
+            text(
+                f"SELECT meta_message_id, original_text, is_edited FROM {drafts_t} "
+                "WHERE lead_id = :lead_id AND tenant_id = :tenant_id "
+                "AND meta_message_id IN :meta_message_ids ORDER BY id"
+            ).bindparams(bindparam("meta_message_ids", expanding=True)),
+            {"lead_id": lead_id, "tenant_id": tenant_id, "meta_message_ids": outbound_ids},
+        )
+        # id の昇順に上書きするので、同じ文に2件以上あれば新しい方が残る
+        drafts = {row["meta_message_id"]: row for row in draft_result.mappings().all()}
+        for msg in messages:
+            draft = drafts.get(msg["id"])
+            if draft:
+                msg["source_text"] = draft["original_text"]
+                msg["source_edited"] = bool(draft["is_edited"])
 
     # platform は自動連携の行の最新値を採用（手の記録は除く。pagination 対象外）
     latest_platform: Optional[str] = None
