@@ -10,6 +10,7 @@
  *     import type と型だけの export はたどらない）。typescript の構文の解析で読む。
  *   - そのファイルの文字列とテンプレート文字列のうち、/ と英字で始まるもの（説明文は読まない）。
  *     ${…} はどんな値でもよい 1 区切り。? から後ろと末尾の / は外す。
+ *     画面の側も、頭の /api/v1 は外して比べる。
  *   - api-contract/openapi.json の道（頭の /api/v1 を外し、{…} はどんな値でもよい 1 区切り）。
  *     区切りの数が同じで、API の決まった語が全部合えば「呼ばれている」。
  * 基準: scripts/uncalled-api-baseline.json（呼ぶ所が見つからない道 → 理由）。
@@ -120,6 +121,11 @@ function readSource(file) {
   return { imports, strings };
 }
 
+/** 画面の側と API の側の両方で使う。/api/v1 の後ろが / でない時は外さない。 */
+function stripApiPrefix(path) {
+  return path.replace(/^\/api\/v1(?=\/)/, '');
+}
+
 function screenPaths(root, entries) {
   const seen = new Set();
   const paths = new Map();
@@ -135,7 +141,7 @@ function screenPaths(root, entries) {
     }
     for (const value of strings) {
       if (!/^\/[A-Za-z]/.test(value)) continue;
-      const path = value.split('?')[0].replace(/\/+$/, '');
+      const path = stripApiPrefix(value.split('?')[0].replace(/\/+$/, ''));
       const segments = path.split('/').slice(1);
       paths.set(path, segments);
       // 最後の区切りの後ろに ${…} が付く形（問い合わせの条件）は、外した形でも比べる。
@@ -148,7 +154,7 @@ function screenPaths(root, entries) {
 }
 
 function apiSegments(path) {
-  return path.replace(/^\/api\/v1(?=\/)/, '').replace(/\/+$/, '').split('/').slice(1);
+  return stripApiPrefix(path).replace(/\/+$/, '').split('/').slice(1);
 }
 
 function isCalled(api, paths) {
@@ -228,6 +234,8 @@ function selfTest() {
     put('src/Page.ts', '// /things/1\n/** `/things/${id}` */\nexport const load = () => null;\n');
     baseline({});
     results.push(!green());
+    put('src/Page.ts', 'export const load = (api, id) => api.get(`/api/v1/things/${id}`);\n');
+    results.push(green());
     return results.every(Boolean);
   } finally {
     rmSync(root, { recursive: true, force: true });

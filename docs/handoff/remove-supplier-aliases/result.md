@@ -57,3 +57,23 @@
 5. 画面の説明の英語の名前は、`analysisRules.sidebar.extractionRules` の値 `Supplier Rules` に合わせた。
 6. `.claude-pipeline/active-work.d/release-remove-supplier-aliases.md` は、この便の前の commit `971cb0f6a` に入っている。この便では触っていない。
 7. 過去のコードを `--root` で試すことは、していない。
+
+## 追加の直し（`card-1b.md`）: 画面の側の頭の `/api/v1` も外す
+
+上の「カードどおりでない所」4 の未決は、この直しで解消した。
+
+- `check-uncalled-api.js`: 頭を外す処理を `stripApiPrefix` にまとめ、画面の文字列と API の道の両方で使う。
+- 自己点検に「画面が `/api/v1/things/${id}` と頭を付けて呼ぶ → 緑」を足した。直す前のプログラムに自己点検だけを足した一時の写しは赤（`自己点検に失敗`・終了コード 1）。写しは消した。
+- 確かめ: `npm run check:uncalled-api` は `基準どおり（API の道 614 本・届くファイル 499・呼ぶ所が見つからない 196 本）`。`npm run check:all` は終了コード 0。
+- 表は 204 本 → 196 本。消えた行だけで、増えた行と理由の変更は無い。
+
+消えた道:
+
+- `/api/v1/conversations/stream`
+- `/api/v1/erp/export-invoices`
+- `/api/v1/events/stream`
+- `/api/v1/leads/stream`
+- `/api/v1/orders/{order_id}/shipping/elogi-csv`
+- `/api/v1/public/register`
+- `/api/v1/public/register/address`
+- `/api/v1/public/register/change-billing`
