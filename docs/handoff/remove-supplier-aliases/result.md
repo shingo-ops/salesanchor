@@ -1,0 +1,59 @@
+# 結果（便1）: 使われていない「仕入元個別ルール」を外す
+
+- 枝: `release/remove-supplier-aliases`。PR は作っていない。
+- カード: `docs/handoff/remove-supplier-aliases/card.md`
+
+## commit
+
+| 番号 | 内容 |
+|---|---|
+| `fa07dd861` | サーバーと `openapi.json` |
+| `02d128b55` | 画面と文言 |
+| `f7b45a6ed` | 自動の確認 `check:uncalled-api` |
+| `3b145138f` | 直した試験4ファイルの import の並び（ruff） |
+| この文書の commit | `result.md` |
+
+## 流した命令の終わりの行
+
+| 確かめ | 命令（要約） | 終わりの行 |
+|---|---|---|
+| A | `pytest`（直した試験・`test_error_detail_guard.py`・`topics` を見る試験）`--no-cov` | `173 passed, 15 skipped, 2 warnings` |
+| B | 直した Python のファイルの `ruff check` | `All checks passed!` |
+| C | `npx tsc --noEmit` | 終了コード 0 |
+| C | 直した2つの試験（vitest） | `Test Files 2 passed (2)`・`Tests 34 passed (34)` |
+| C | `npm run check:all` | 終了コード 0 |
+| 見張り | `check:uncalled-api` | `基準どおり（API の道 614 本・届くファイル 499・呼ぶ所が見つからない 204 本）` |
+| 検索 | `git grep -n "supplier_aliases" -- backend/app` | 0件 |
+| 検索 | カードの2つ目の `git grep` | 足した試験3の道の名前の1行だけ |
+| 差 | `git diff --stat origin/main...HEAD -- migrations .github scripts` | 差なし |
+
+- skip は 15（本物の PostgreSQL が要る試験。手元では立てていない。GitHub の自動確認で流れる）。
+- A を `--no-cov` なしで流すと、一部の試験だけを流すため、全体の網羅率の下限で失敗の表示が出る。
+- `npx tsc --noEmit` の前に `npm run generate:api-types` が要る（生成物が無いと失敗する）。
+
+## 表に入った道の数
+
+204 本。理由は全部「導入時点（2027-01-01）」。
+
+## 消した試験の名前
+
+- `test_super_admin_aliases.py`（ファイルごと）: `test_supplier_aliases_unique_constraint`・`test_csv_import_xmax_counts_inserted_vs_skipped`・`test_supplier_aliases_different_language_allowed`
+- `test_supplier_alias_import_pg.py`（ファイルごと）: `test_k1_empty_source_row_keeps_every_row`・`test_k2_unknown_supplier_rejects_dry_run_and_commit`・`test_k3_bad_value_rejects_whole_file`・`test_k4_failure_while_writing_rolls_back_all`・`test_k5_duplicates_are_skipped_and_not_counted`・`test_k6_exported_csv_imports_into_empty_table`・`test_k7_create_without_source_uses_manual`
+- `test_supplier_alias_rules.py`（ファイルごと）: `test_k8_languages_match_check`・`test_k8_sources_match_check`・`test_k8_default_source_matches_column_default`・`test_k8_max_length_matches_column`・`test_good_row_is_converted`・`test_empty_source_becomes_csv_import`・`test_bad_value_is_rejected`・`test_too_long_reason_does_not_echo_text`
+- `test_inventory_search.py`: `test_search_supplier_alias`
+- `test_po_renderer.py`: `test_display_name_for_pdf_uses_alias_when_present`・`test_display_name_for_pdf_falls_back_to_standard_name`・`test_pdf_contains_alias_text`・`test_pdf_lists_unregistered_aliases`・`test_build_email_uses_alias_not_standard_name`・`test_build_email_falls_back_to_standard_name_when_no_alias`
+  - 足した: `test_pdf_and_email_show_standard_name_only`・`test_build_email_subject_includes_po_number`
+- `test_knowledge_rules_list_pg.py`: `test_f2_blank_alias_text_is_rejected`（`test_f3_surrounding_spaces_are_kept` は呼び名の部分だけを消した）
+- `KnowledgeAliasesTab.test.tsx`: `aliases` の側の場合（K7 の3つ・F6・F7 の2つ・F8）
+- `RoleKnowledgeButtonMigration.test.tsx`: `alias` の側の場合（作成と変更・cancel と再送の2つ・Modal の close と escape）。`keeps rule required and alias supplier guards at zero writes` は `keeps rule required guard at zero writes` にした
+- 正規化ルールだけになって意味を失い、丸ごと消した試験: 無し。`(K7) shows loading, not no-data, while reading` は、もう片方の一覧を待つ行を外して残した
+
+## カードどおりでない所・見てほしい所
+
+1. 1つ目の commit は単独では送れなかった。push の前の検査 `check-dangling-routes` が、画面がまだ消した API を呼んでいるため止めた。2つ目の commit を作ってから、まとめて送った。`--no-verify` は使っていない。
+2. `test_inventory_search_logic.py` の `UNION ALL` の期待の数を 7 から 6 にした。呼び名の枝が1つ減ったため。
+3. ruff の I001 は main にもあった（同じ4ファイルで9件）。CI が見るのは `backend/app/` だけ。B を緑にするため、直した。
+4. 自動の確認は、画面が `"/api/v1/…"` と頭を付けて書く道を数えない（カードは `openapi.json` の側だけ頭を外す）。表の中の `/api/v1/conversations/stream`・`/api/v1/events/stream`・`/api/v1/erp/export-invoices`・`/api/v1/orders/{order_id}/shipping/elogi-csv` は、画面に呼ぶ所がある。画面の側も頭を外すかは、未決。
+5. 画面の説明の英語の名前は、`analysisRules.sidebar.extractionRules` の値 `Supplier Rules` に合わせた。
+6. `.claude-pipeline/active-work.d/release-remove-supplier-aliases.md` は、この便の前の commit `971cb0f6a` に入っている。この便では触っていない。
+7. 過去のコードを `--root` で試すことは、していない。
