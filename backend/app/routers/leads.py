@@ -23,7 +23,7 @@ from typing import NamedTuple, Optional
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
@@ -1133,6 +1133,7 @@ async def list_lead_messages(
             ),
             "attachment_type": r["attachment_type"] if _has_attachment_cols else None,
             "reactions": [],  # 後続クエリで上書き
+            "translations": {},  # 後続クエリで上書き（言語 → 保存済みの訳）
         }
         for r in msg_rows
     ]
@@ -1166,6 +1167,27 @@ async def list_lead_messages(
                 tenant_id,
                 exc_info=True,
             )
+
+    # 受信文の保存済みの訳を1回で読んで重ねる（ADR-110: 原文と和訳を併記。AI は呼ばない）。
+    # 失敗は握りつぶさない（PostgreSQL では1つの失敗で後ろの読み取りも止まる）。
+    translatable_ids = [
+        m["message_id"] for m in messages if m["direction"] == "inbound" and m["message_id"]
+    ]
+    if translatable_ids:
+        translations_t = tenant_table_ref(db, tenant_id, "message_translations")
+        translation_result = await db.execute(
+            text(
+                f"SELECT message_id, target_language, translated_text FROM {translations_t} "
+                "WHERE message_id IN :message_ids AND tenant_id = :tenant_id"
+            ).bindparams(bindparam("message_ids", expanding=True)),
+            {"message_ids": translatable_ids, "tenant_id": tenant_id},
+        )
+        translation_map: dict[str, dict[str, str]] = {}
+        for row in translation_result.mappings().all():
+            translation_map.setdefault(row["message_id"], {})[row["target_language"]] = row["translated_text"]
+        for msg in messages:
+            if msg["direction"] == "inbound":
+                msg["translations"] = translation_map.get(msg["message_id"], {})
 
     # platform は自動連携の行の最新値を採用（手の記録は除く。pagination 対象外）
     latest_platform: Optional[str] = None

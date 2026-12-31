@@ -2437,6 +2437,7 @@ LEAD_FACTORS_MSG_DDL = {
 CONV_UNIFY_MESSAGE_TRANSLATIONS_DDL = """
     CREATE TABLE IF NOT EXISTS message_translations (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tenant_id INTEGER,
         message_id TEXT NOT NULL,
         target_language VARCHAR(10),
         translated_text TEXT

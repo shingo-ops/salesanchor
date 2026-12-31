@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { INBOX_ACTION_ICONS, NAV_ICONS, PAGE_ICONS, SCHEDULE_SETTINGS_ICONS } from "../../constants/icons";
 import { ICON } from "../../constants/iconSizes";
 import { api } from "../../lib/api";
-import type { Conversation, MessagesResponse } from "../../lib/messages";
+import type { Conversation, Message, MessagesResponse } from "../../lib/messages";
 import { translateMessage } from "../../lib/messages";
 import { getTranslationErrorKey } from "./translationError";
 import { OutboundTranslationPreview } from "./OutboundTranslationPreview";
@@ -217,6 +217,8 @@ export function InboxMessageThread({
 
   // Translation state: keyed by message_id
   const [translations, setTranslations] = useState<Record<string, TranslationState>>({});
+  // ボタンで訳を隠した文（message_id）。読み直しでは消さない
+  const [hiddenTranslations, setHiddenTranslations] = useState<Set<string>>(new Set());
 
   // 受信画像 URL 再取得（CDN 期限切れ対応）
   const [resolvedUrl, setResolvedUrl] = useState<Record<number, string>>({});
@@ -303,6 +305,7 @@ export function InboxMessageThread({
   // Reset translations when conversation changes
   useEffect(() => {
     setTranslations({});
+    setHiddenTranslations(new Set());
   }, [selectedLeadId]);
 
   // Reset resolved URLs and retry tracking on conversation change
@@ -332,18 +335,44 @@ export function InboxMessageThread({
     [selectedLeadId],
   );
 
-  const handleTranslate = useCallback(async (messageId: string | null) => {
+  /** 画面の言語の、出せる保存済みの訳（受信文で、原文と違うものだけ） */
+  const getSavedTranslation = useCallback((msg: Message): string | null => {
+    if (msg.direction !== "inbound") return null;
+    const saved = msg.translations?.[i18n.language ?? "ja"];
+    if (!saved || saved.trim() === (msg.message_text ?? "").trim()) return null;
+    return saved;
+  }, [i18n.language]);
+
+  /** いま出す訳。訳の欄とボタンの両方がこの結果を使う */
+  const getShownTranslation = useCallback((msg: Message): string | null => {
+    if (!msg.message_id) return null;
+    const fetched = translations[msg.message_id]?.text;
+    if (fetched) return fetched;
+    return hiddenTranslations.has(msg.message_id) ? null : getSavedTranslation(msg);
+  }, [translations, hiddenTranslations, getSavedTranslation]);
+
+  const handleTranslate = useCallback(async (msg: Message) => {
+    const messageId = msg.message_id;
     if (!messageId || !selectedLeadId) return;
 
-    // If already translated, toggle off
-    if (translations[messageId]?.text) {
+    // 訳が出ていれば隠す（ボタンで取った訳は捨てて、隠したことを覚える）
+    if (getShownTranslation(msg)) {
       setTranslations((prev) => {
         const updated = { ...prev };
         delete updated[messageId];
         return updated;
       });
+      setHiddenTranslations((prev) => new Set(prev).add(messageId));
       return;
     }
+
+    setHiddenTranslations((prev) => {
+      const next = new Set(prev);
+      next.delete(messageId);
+      return next;
+    });
+    // 隠していた保存済みの訳は、API を呼ばずに出し直す
+    if (getSavedTranslation(msg)) return;
 
     // 翻訳先は常に UI 言語（ADR-088: オペレーターが読める言語に揃える）
     const targetLanguage = i18n.language ?? "ja";
@@ -366,7 +395,7 @@ export function InboxMessageThread({
         [messageId]: { text: null, loading: false, error: errorMsg },
       }));
     }
-  }, [selectedLeadId, translations, i18n.language, t]);
+  }, [selectedLeadId, getShownTranslation, getSavedTranslation, i18n.language, t]);
 
   if (selectedLeadId === null) {
     return (
@@ -561,6 +590,7 @@ export function InboxMessageThread({
           const outbound = msg.direction === "outbound";
           const failed = !!msg.error_code;
           const translationState = msg.message_id ? translations[msg.message_id] : undefined;
+          const shownTranslation = getShownTranslation(msg);
           // リアクション API は Discord メッセージのみ対応（Meta/IG は 404）。platform は meta_messages 行ごとに保存された値
           const canReact = msg.platform === "discord" && !!msg.message_id && !failed;
           const heartHover = canReact && !splitReactions(msg.reactions).heart?.is_mine;
@@ -600,9 +630,9 @@ export function InboxMessageThread({
                     <button
                       type="button"
                       className="msg-translate-btn"
-                      onClick={() => handleTranslate(msg.message_id)}
-                      aria-label={translationState?.text ? t("inbox.showOriginal") : t("inbox.translate")}
-                      title={translationState?.text ? t("inbox.showOriginal") : t("inbox.translate")}
+                      onClick={() => handleTranslate(msg)}
+                      aria-label={shownTranslation ? t("inbox.showOriginal") : t("inbox.translate")}
+                      title={shownTranslation ? t("inbox.showOriginal") : t("inbox.translate")}
                       disabled={translationState?.loading}
                     >
                       <INBOX_ACTION_ICONS.translate size={14} weight="fill" aria-hidden="true" />
@@ -675,14 +705,14 @@ export function InboxMessageThread({
                     {t("inbox.translating")}
                   </div>
                 )}
-                {translationState?.error && (
+                {translationState?.error && !shownTranslation && (
                   <div className="msg-translation msg-translation--error">
                     {translationState.error}
                   </div>
                 )}
-                {translationState?.text && (
+                {shownTranslation && (
                   <div className="msg-translation">
-                    <span className="msg-translation-text">{translationState.text}</span>
+                    <span className="msg-translation-text">{shownTranslation}</span>
                     <span className="msg-translation-badge">{t("inbox.translatedBy")}</span>
                   </div>
                 )}

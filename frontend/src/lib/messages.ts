@@ -78,6 +78,8 @@ export interface Message {
   attachment_type: string | null;
   /** Discord リアクション一覧（Discord メッセージのみ存在） */
   reactions?: MessageReaction[];
+  /** 保存済みの訳（言語 → 訳文）。受信文だけに入る */
+  translations?: Record<string, string>;
 }
 
 export interface MessagingWindow {
