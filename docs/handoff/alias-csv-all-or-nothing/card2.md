@@ -1,7 +1,7 @@
 # 実装カード2: 試験の用意の直し（アプリのコードは変えない）
 
 - 親: `docs/handoff/alias-csv-all-or-nothing/design.md`（正）。状態: PO 実装承認済み（2027-01-01）。担当はクラウドの Sonnet。
-- 読む節: docs/handoff/design-partner-card-ops/guards/00-common.md・guards/03-file.md・guards/04-worktree.md・guards/10-executor.md。
+- 読む節: docs/handoff/design-partner-card-ops/guards/00-common.md・guards/02-db.md・guards/03-file.md・guards/04-worktree.md・guards/10-executor.md。
 - 最初に「受領確認: 別名の CSV 取り込み 試験の用意」と報告する。
 
 ## なぜ
@@ -21,7 +21,16 @@ GitHub の自動確認で、本物の DB の試験13件が `permission denied fo
    - K1: 200 を見た後、`inserted` と、DB に残った語の一覧を、1つの組で比べる。例: `assert (resp.json()["inserted"], [r[1] for r in _rows(cur)]) == (3, ["fake a", "fake b", "fake c"])`。その後に、今ある登録元の比べ方を残す。直す前のコードで流した時に、件数と実物の食い違いが1行に写るため。
    - K3: `_assert_rejected_at` の前に、`assert (resp.status_code, _rows(cur)) == (400, []), resp.text` を置く。後ろの `_rows(cur) == []` は重なるので消す。
    - ほかの試験は変えない。
-2. `_REVIEWED` に、鍵 `test_supplier_alias_import_pg.py::test_k6_exported_csv_imports_into_empty_table`、分類 `own_database`、理由（pg fixture の使い捨て DB を、`_world` が返す cur で空にする。行番号は実物に合わせる）を足す。
+2. `_REVIEWED` に、次の1件を足す。文はこのとおりに写す。行番号は書かない。
+
+```python
+    "test_supplier_alias_import_pg.py::test_k6_exported_csv_imports_into_empty_table": (
+        "own_database",
+        "pg fixture（test_tcg_work_matching_integration）が作る使い捨て DB。行を外す cur も同じ DB への接続",
+    ),
+```
+
+試験の中にある、行を外す SQL の文は、命令にも検索語にも書かない。書くと、読むだけの検索でもクラウドの見張りが止める（手引き guards/02-db.md の「危険語を grep のパターンに書く」）。ファイルは Read で読み、Edit で直す。直す行にその文は無い。
 
 `skip`・`xfail` を足さない。試験を消さない。
 
