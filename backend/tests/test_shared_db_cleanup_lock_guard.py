@@ -338,6 +338,10 @@ _REVIEWED: dict[str, tuple[str, str]] = {
         "denied_check",
         "TRUNCATE は拒否される前提（:292-294）で取引は rollback（:341）。呼び出し元 :302 は tenant_schema_lock（:305）の中",
     ),
+    "test_supplier_alias_import_pg.py::test_k6_exported_csv_imports_into_empty_table": (
+        "own_database",
+        "pg fixture（test_tcg_work_matching_integration）が作る使い捨て DB。行を外す cur も同じ DB への接続",
+    ),
 }
 
 _CATEGORIES = {"own_database", "text_only", "caller_locked", "tenant_locked", "denied_check"}
