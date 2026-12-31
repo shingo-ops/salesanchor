@@ -1,45 +1,36 @@
 """
-Page Access Token 60 日リフレッシュ Cron（Phase 1-E F1-S2）。
-
-たとえ話:
-  「定期券の自動更新」。Meta が発行する Page Access Token は約 60 日で失効するので、
-  期限が近づいた／最後に更新されてから 50 日以上経った定期券を毎日深夜 3 時に
-  まとめて更新窓口（Meta Graph API）に持っていって延長する役。
-  失敗が 3 日連続したら「もうこの定期は使えない」とフラグを立てて
-  管理者に再接続を促す。
+Meta の Page Access Token の夜の点検と更新（Phase 1-E F1-S2・docs/handoff/meta-token-refresh-fix）。
 
 実行タイミング:
   - Celery Beat により毎日 03:00 JST に実行
-  - 1 日 1 回で十分。Meta のトークン延長 grant は何度叩いても 60 日延長されるが、
-    無駄な API 呼び出しを避けるため「期限まで 10 日 OR 最後の更新から 50 日経過」
-    という閾値で絞る。
+  - 対象は「期限まで 10 日未満」「最後の更新から 50 日経過」「期限が空」の有効な接続
+
+1 件ごとの流れ:
+  1. 復号する
+  2. `inspect_token`（/debug_token）で今の札を調べる
+  3. 無効なら `get_page_subscribed_apps` でも確かめ、両方そろって無効（error code 190）の時だけ
+     `token_invalid` と記録する
+  4. 有効なら期限で分ける。期限なし・10 日より先は替えず、DB の期限を合わせて `meta_token_checked`
+  5. 10 日以内なら新しい札をもらい、同じページの使える札だと確かめられた時だけ保存する
+
+接続を切る条件:
+  - `token_invalid` の失敗が 3 日の窓で 3 回以上（間に成功か点検の記録があればそこで打ち切る）。
+    設定漏れ・通信の失敗・混雑・そのほかのエラーは、何回続いても切らない。
+
+知らせ:
+  - 管理者用の Discord へ、1 回の実行で 1 通まで。切った接続・`token_invalid`・今夜始まった失敗・
+    予期しない例外を載せる。
+
+記録・知らせ・例外の文に、札と鍵の値は書かない。
 
 設計判断:
   - 全テナントの per-tenant スキーマ（`tenant_NNN.tenant_meta_config`）を順に処理
-  - Celery ワーカーは同期。Meta Graph API ヘルパは async なので、各 row 処理ごとに
-    `asyncio.run()` で 1 回だけイベントループを立てる（`anyio.run` でも可だが標準で十分）
-  - 失敗時は audit_logs に記録するが is_active は変更しない（既存トークンで送信は試みる）
-  - 連続 3 日失敗の判定は audit_logs を遡って count する。冪等で副作用なし。
+  - Celery ワーカーは同期。Meta Graph API ヘルパは async なので `asyncio.run()` で橋渡しする
   - 並行処理はしない（テナント数が少ない＆Meta の rate limit 安全側）
-
-連続失敗判定の仕様:
-  - 直近 3 日間で同じ tenant_meta_config.id に対して
-    `action='meta_token_refresh_failed'` が 3 件以上あり、
-    その間に `meta_token_refreshed` の成功記録が無ければ「3 日連続失敗」とみなす。
-
-エラー方針:
-  - Meta 側エラー → audit_log + count up + 該当 row はスキップ
-  - 復号失敗 → audit_log（暗号鍵不一致の運用ミス）+ スキップ
-  - DB 書き込み失敗 → ログ + 次の row へ進む（バッチ全体は止めない）
-
-参考:
-  - backend/app/tasks/maintenance.py（Celery 同期 task のパターン）
-  - backend/app/tasks/dashboard.py（per-tenant schema iteration）
-  - backend/app/services/meta_graph.py（Graph API ラッパ）
-  - backend/app/services/encryption.py（Fernet）
 
 変更履歴:
   2026-04-30: Phase 1-E F1-S2 初版（しんごさん依頼）
+  2026-12-31: 勝手に切らない・切れる前に知らせる
 """
 
 from __future__ import annotations
@@ -58,12 +49,11 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.auth.dependencies import set_tenant_context_sync
-from app.services import encryption, meta_graph
+from app.services import discord_notifier, encryption, meta_graph
 from app.services.meta_graph import (
     MetaGraphAPIError,
+    MetaGraphConfigError,
     MetaGraphError,
-    MetaGraphTimeoutError,
-    MetaGraphTransportError,
 )
 
 logger = logging.getLogger(__name__)
@@ -87,6 +77,30 @@ CONSECUTIVE_FAILURE_WINDOW_DAYS = 3
 ACTION_REFRESHED = "meta_token_refreshed"
 ACTION_REFRESH_FAILED = "meta_token_refresh_failed"
 ACTION_DEACTIVATED = "meta_token_auto_deactivated"
+ACTION_CHECKED = "meta_token_checked"
+
+# 失敗の理由の名前（audit_logs.new_data.reason）。切る数に入るのは token_invalid だけ
+REASON_UNEXPECTED_TYPE = "encrypted_token_unexpected_type"
+REASON_DECRYPT_FAILED = "decrypt_failed"
+REASON_APP_CONFIG_MISSING = "app_config_missing"
+REASON_META_API = "meta_api_error"
+REASON_META_TRANSPORT = "meta_transport_error"
+REASON_TOKEN_INVALID = "token_invalid"
+REASON_CHECK_INCONSISTENT = "token_check_inconsistent"
+REASON_NEW_TOKEN_UNUSABLE = "new_token_unusable"
+
+_META_INVALID_TOKEN_CODE = 190
+_RECONNECT = "『チャンネル (Meta連携)』の画面でつなぎ直してください"
+# 知らせの「次にすること」（token_invalid は別の文）
+_NEXT_STEP = {
+    REASON_UNEXPECTED_TYPE: "保存されている値を確かめてください",
+    REASON_DECRYPT_FAILED: "暗号の鍵の設定を確かめてください",
+    REASON_APP_CONFIG_MISSING: "worker の META_APP_ID・META_APP_SECRET の設定を確かめてください",
+    REASON_META_API: "続くようなら worker の記録を確かめてください",
+    REASON_META_TRANSPORT: "続くようなら worker の記録を確かめてください",
+    REASON_CHECK_INCONSISTENT: "続くようなら " + _RECONNECT,
+    REASON_NEW_TOKEN_UNUSABLE: "今のアクセストークンを残しました。期限が切れる前に " + _RECONNECT,
+}
 
 # Beat schedule の定数（celery_app.py から参照される）
 BEAT_SCHEDULE_NAME = "refresh-meta-page-tokens"
@@ -136,21 +150,45 @@ def _select_refresh_targets(session: Session, schema_name: str) -> list[dict[str
     return [dict(row) for row in rows]
 
 
-def _count_recent_failures(session: Session, schema_name: str, record_id: int) -> int:
-    """直近の連続失敗件数をカウント。
-
-    直近 CONSECUTIVE_FAILURE_WINDOW_DAYS 日以内の audit_logs を見て、
-    該当 record_id（tenant_meta_config.id）の `meta_token_refresh_failed` を数える。
-    途中に `meta_token_refreshed` が混じったら「リセット」する仕様（カウントを 0 に戻す）。
-    """
+def _previous_outcome_was_failure(session: Session, schema_name: str, record_id: int) -> bool:
+    """窓の中の直前の結果が失敗なら True（今夜の失敗は「続き」）。今夜の記録を書く前に呼ぶ。"""
     sql = text(f"""
         SELECT action
         FROM {schema_name}.audit_logs
         WHERE table_name = 'tenant_meta_config'
           AND record_id = :record_id
-          AND action IN (:failed_action, :success_action)
+          AND action IN (:failed_action, :success_action, :checked_action)
           AND created_at > NOW() - INTERVAL '{CONSECUTIVE_FAILURE_WINDOW_DAYS} days'
-        ORDER BY created_at DESC
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1
+    """)
+    row = session.execute(
+        sql,
+        {
+            "record_id": record_id,
+            "failed_action": ACTION_REFRESH_FAILED,
+            "success_action": ACTION_REFRESHED,
+            "checked_action": ACTION_CHECKED,
+        },
+    ).first()
+    return row is not None and row[0] == ACTION_REFRESH_FAILED
+
+
+def _count_recent_failures(session: Session, schema_name: str, record_id: int) -> int:
+    """直近の連続した `token_invalid` の件数。
+
+    直近 CONSECUTIVE_FAILURE_WINDOW_DAYS 日以内の audit_logs を新しい順に見て、
+    理由が `token_invalid` の失敗を数える。`meta_token_refreshed` か `meta_token_checked` が
+    あればそこで打ち切る。ほかの理由の失敗は数えない（打ち切りもしない）。
+    """
+    sql = text(f"""
+        SELECT action, new_data->>'reason'
+        FROM {schema_name}.audit_logs
+        WHERE table_name = 'tenant_meta_config'
+          AND record_id = :record_id
+          AND action IN (:failed_action, :success_action, :checked_action)
+          AND created_at > NOW() - INTERVAL '{CONSECUTIVE_FAILURE_WINDOW_DAYS} days'
+        ORDER BY created_at DESC, id DESC
     """)
     result = session.execute(
         sql,
@@ -158,15 +196,14 @@ def _count_recent_failures(session: Session, schema_name: str, record_id: int) -
             "record_id": record_id,
             "failed_action": ACTION_REFRESH_FAILED,
             "success_action": ACTION_REFRESHED,
+            "checked_action": ACTION_CHECKED,
         },
     )
     count = 0
-    for row in result:
-        action = row[0]
-        if action == ACTION_REFRESHED:
-            # 直近で成功があればそれ以前は連続とみなさない
+    for action, reason in result:
+        if action in (ACTION_REFRESHED, ACTION_CHECKED):
             break
-        if action == ACTION_REFRESH_FAILED:
+        if action == ACTION_REFRESH_FAILED and reason == REASON_TOKEN_INVALID:
             count += 1
     return count
 
@@ -247,18 +284,131 @@ def _deactivate_config(session: Session, schema_name: str, record_id: int) -> No
     session.execute(sql, {"id": record_id})
 
 
+def _update_expiry(
+    session: Session,
+    schema_name: str,
+    *,
+    record_id: int,
+    new_expires_at: datetime | None,
+) -> None:
+    """札は替えずに、DB の期限だけを Meta の返事に合わせる。"""
+    session.execute(
+        text(f"""
+            UPDATE {schema_name}.tenant_meta_config
+            SET page_token_expires_at = :expires_at, updated_at = NOW()
+            WHERE id = :id
+        """),
+        {"id": record_id, "expires_at": new_expires_at},
+    )
+
+
+def _record_failure(
+    session: Session,
+    schema_name: str,
+    row: dict[str, Any],
+    reason: str,
+    *,
+    error: Exception | None = None,
+) -> dict[str, Any]:
+    """失敗を記録して commit する。`token_invalid` が閾値に達した時だけ接続を切る。
+
+    例外は型の名前と Meta のエラー番号だけを残す（文には URL の鍵が入り得る）。
+    """
+    record_id = int(row["id"])
+    tenant_id = int(row["tenant_id"])
+    page_id = row["page_id"]
+    new_data: dict[str, Any] = {"page_id": page_id, "reason": reason}
+    if isinstance(error, MetaGraphAPIError):
+        new_data["meta_error"] = error.to_audit_dict()
+    elif error is not None:
+        new_data["error"] = type(error).__name__
+
+    continuing = _previous_outcome_was_failure(session, schema_name, record_id)
+    _record_audit(
+        session, schema_name,
+        tenant_id=tenant_id, record_id=record_id, action=ACTION_REFRESH_FAILED,
+        new_data=new_data,
+    )
+    session.commit()
+    result = {"status": "failed", "page_id": page_id, "reason": reason, "continuing": continuing}
+    if reason != REASON_TOKEN_INVALID:
+        return result
+
+    # commit の後に数えるので、今夜の分も含まれる
+    failure_count = _count_recent_failures(session, schema_name, record_id)
+    result["consecutive_failure_count"] = failure_count
+    if failure_count >= CONSECUTIVE_FAILURE_THRESHOLD:
+        _deactivate_config(session, schema_name, record_id)
+        _record_audit(
+            session, schema_name,
+            tenant_id=tenant_id, record_id=record_id, action=ACTION_DEACTIVATED,
+            new_data={"page_id": page_id, "consecutive_failure_count": failure_count},
+        )
+        session.commit()
+        result["status"] = "deactivated"
+    return result
+
+
+def _meta_failure_reason(error: MetaGraphError) -> str:
+    if isinstance(error, MetaGraphConfigError):
+        return REASON_APP_CONFIG_MISSING
+    if isinstance(error, MetaGraphAPIError):
+        return REASON_META_API
+    return REASON_META_TRANSPORT
+
+
+def _expires_at_number(value: Any) -> float | None:
+    """`expires_at` が数ならその値。数でなければ None。"""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return value
+
+
+def _to_datetime(expires_at: float | None) -> datetime | None:
+    """0（期限なし）と数でない値は None。"""
+    if not expires_at:
+        return None
+    return datetime.fromtimestamp(expires_at, tz=timezone.utc)
+
+
+def _record_checked(
+    session: Session,
+    schema_name: str,
+    row: dict[str, Any],
+    info: dict[str, Any],
+) -> dict[str, Any]:
+    """替えない時の後始末。DB の期限を合わせて、点検した記録を残す。"""
+    record_id = int(row["id"])
+    expires_at = _expires_at_number(info.get("expires_at"))
+    current = row.get("page_token_expires_at")
+    if expires_at == 0:
+        if current is not None:
+            _update_expiry(session, schema_name, record_id=record_id, new_expires_at=None)
+    elif expires_at is not None:
+        actual = _to_datetime(expires_at)
+        if current is None or abs(actual - current) >= timedelta(days=1):
+            _update_expiry(session, schema_name, record_id=record_id, new_expires_at=actual)
+    _record_audit(
+        session, schema_name,
+        tenant_id=int(row["tenant_id"]), record_id=record_id, action=ACTION_CHECKED,
+        new_data={"page_id": row["page_id"], "type": info.get("type"), "expires_at": info.get("expires_at")},
+    )
+    session.commit()
+    return {"status": "checked", "page_id": row["page_id"]}
+
+
 def _refresh_one_row(
     session: Session,
     schema_name: str,
     row: dict[str, Any],
 ) -> dict[str, Any]:
-    """1 行分のリフレッシュ処理。戻り値は集計用のサマリ。
+    """1 行分の点検と更新。戻り値は集計用のサマリ。
 
     戻り値 status:
-      - "refreshed": 正常更新
-      - "failed": Meta API or 復号失敗 → audit に記録（is_active 変更なし）
-      - "deactivated": 連続 3 日失敗で is_active=false に倒した
-      - "skipped": 既に何らかの理由で対象外（呼び出し側で起きないはず）
+      - "refreshed": 新しい札を保存した
+      - "checked": 有効で、替える必要が無い
+      - "failed": 失敗を記録した（接続はそのまま）
+      - "deactivated": `token_invalid` が続いたので is_active=false にした
     """
     record_id = int(row["id"])
     tenant_id = int(row["tenant_id"])
@@ -266,117 +416,104 @@ def _refresh_one_row(
     encrypted_token_raw = row["page_access_token_encrypted"]
 
     # encrypted カラムは BYTEA。psycopg2 は bytes/memoryview を返すので str に直す
-    if isinstance(encrypted_token_raw, memoryview):
-        encrypted_str = bytes(encrypted_token_raw).decode("ascii")
-    elif isinstance(encrypted_token_raw, (bytes, bytearray)):
+    if isinstance(encrypted_token_raw, (memoryview, bytes, bytearray)):
         encrypted_str = bytes(encrypted_token_raw).decode("ascii")
     elif isinstance(encrypted_token_raw, str):
         encrypted_str = encrypted_token_raw
     else:
-        # 想定外型: 失敗扱い
-        _record_audit(
-            session, schema_name,
-            tenant_id=tenant_id, record_id=record_id, action=ACTION_REFRESH_FAILED,
-            new_data={"page_id": page_id, "reason": "encrypted_token_unexpected_type",
-                      "type": type(encrypted_token_raw).__name__},
-        )
-        session.commit()
-        return {"status": "failed", "page_id": page_id, "reason": "encrypted_token_unexpected_type"}
+        return _record_failure(session, schema_name, row, REASON_UNEXPECTED_TYPE)
 
-    # 復号
     try:
-        plaintext_token = encryption.decrypt(encrypted_str)
+        token = encryption.decrypt(encrypted_str)
     except Exception as e:  # EncryptionError / EncryptionConfigurationError 等
-        _record_audit(
-            session, schema_name,
-            tenant_id=tenant_id, record_id=record_id, action=ACTION_REFRESH_FAILED,
-            new_data={"page_id": page_id, "reason": "decrypt_failed",
-                      "error": type(e).__name__},
-        )
-        session.commit()
-        return {"status": "failed", "page_id": page_id, "reason": "decrypt_failed"}
+        return _record_failure(session, schema_name, row, REASON_DECRYPT_FAILED, error=e)
 
-    # Meta Graph API 呼び出し（async → sync ブリッジ）
     try:
-        result = asyncio.run(
-            meta_graph.refresh_page_access_token(plaintext_token)
-        )
-    except MetaGraphAPIError as e:
-        _record_audit(
-            session, schema_name,
-            tenant_id=tenant_id, record_id=record_id, action=ACTION_REFRESH_FAILED,
-            new_data={"page_id": page_id, "reason": "meta_api_error",
-                      "meta_error": e.to_audit_dict()},
-        )
-        # 連続失敗チェック（このコミット前にカウントすると今の失敗が含まれない）
-        # → 一旦 commit してから count → 必要なら deactivate を別 commit
-        session.commit()
-        # この commit 後に直近失敗をカウント。今回の失敗も含まれる。
-        failure_count = _count_recent_failures(session, schema_name, record_id)
-        if failure_count >= CONSECUTIVE_FAILURE_THRESHOLD:
-            _deactivate_config(session, schema_name, record_id)
-            _record_audit(
-                session, schema_name,
-                tenant_id=tenant_id, record_id=record_id, action=ACTION_DEACTIVATED,
-                new_data={"page_id": page_id, "consecutive_failure_count": failure_count},
-            )
-            session.commit()
-            return {"status": "deactivated", "page_id": page_id,
-                    "consecutive_failure_count": failure_count}
-        return {"status": "failed", "page_id": page_id, "reason": "meta_api_error"}
-    except (MetaGraphTimeoutError, MetaGraphTransportError, MetaGraphError) as e:
-        _record_audit(
-            session, schema_name,
-            tenant_id=tenant_id, record_id=record_id, action=ACTION_REFRESH_FAILED,
-            new_data={"page_id": page_id, "reason": "meta_transport_error",
-                      "error": type(e).__name__, "detail": str(e)[:500]},
-        )
-        session.commit()
-        failure_count = _count_recent_failures(session, schema_name, record_id)
-        if failure_count >= CONSECUTIVE_FAILURE_THRESHOLD:
-            _deactivate_config(session, schema_name, record_id)
-            _record_audit(
-                session, schema_name,
-                tenant_id=tenant_id, record_id=record_id, action=ACTION_DEACTIVATED,
-                new_data={"page_id": page_id, "consecutive_failure_count": failure_count},
-            )
-            session.commit()
-            return {"status": "deactivated", "page_id": page_id,
-                    "consecutive_failure_count": failure_count}
-        return {"status": "failed", "page_id": page_id, "reason": "meta_transport_error"}
+        info = asyncio.run(meta_graph.inspect_token(token))
+    except MetaGraphError as e:
+        return _record_failure(session, schema_name, row, _meta_failure_reason(e), error=e)
 
-    # 成功: 暗号化 → DB 更新
-    new_token_plain = result["access_token"]
-    expires_in = result.get("expires_in")
-    new_expires_at: datetime | None = None
-    if isinstance(expires_in, int) and expires_in > 0:
-        new_expires_at = datetime.now(timezone.utc) + timedelta(seconds=expires_in)
+    if not info["is_valid"]:
+        # 番号と秘密の鍵の組の間違いで切らないよう、札そのものでも確かめる
+        try:
+            asyncio.run(meta_graph.get_page_subscribed_apps(page_id, token))
+        except MetaGraphAPIError as e:
+            reason = (REASON_TOKEN_INVALID if e.error_code == _META_INVALID_TOKEN_CODE
+                      else REASON_CHECK_INCONSISTENT)
+            return _record_failure(session, schema_name, row, reason, error=e)
+        except MetaGraphError as e:
+            return _record_failure(session, schema_name, row, REASON_CHECK_INCONSISTENT, error=e)
+        return _record_failure(session, schema_name, row, REASON_CHECK_INCONSISTENT)
 
-    new_encrypted_str = encryption.encrypt(new_token_plain)
-    new_encrypted_bytes = new_encrypted_str.encode("ascii")
+    expires_at = _expires_at_number(info.get("expires_at"))
+    threshold = datetime.now(timezone.utc) + timedelta(days=EXPIRES_WITHIN_DAYS)
+    if not expires_at or expires_at > threshold.timestamp():
+        return _record_checked(session, schema_name, row, info)
 
+    try:
+        new_token = asyncio.run(meta_graph.refresh_page_access_token(token))["access_token"]
+        new_info = asyncio.run(meta_graph.inspect_token(new_token))
+    except MetaGraphError as e:
+        return _record_failure(session, schema_name, row, _meta_failure_reason(e), error=e)
+
+    if not (
+        new_info["is_valid"]
+        and new_info.get("type") == "PAGE"
+        and str(new_info.get("profile_id")) == str(page_id)
+    ):
+        return _record_failure(session, schema_name, row, REASON_NEW_TOKEN_UNUSABLE)
+
+    new_expires_at = _to_datetime(_expires_at_number(new_info.get("expires_at")))
     _update_token(
         session, schema_name,
         record_id=record_id,
-        encrypted_token_bytes=new_encrypted_bytes,
+        encrypted_token_bytes=encryption.encrypt(new_token).encode("ascii"),
         new_expires_at=new_expires_at,
     )
     _record_audit(
         session, schema_name,
         tenant_id=tenant_id, record_id=record_id, action=ACTION_REFRESHED,
         new_data={"page_id": page_id,
-                  "expires_in": expires_in,
                   "new_expires_at": new_expires_at.isoformat() if new_expires_at else None},
     )
     session.commit()
-    return {"status": "refreshed", "page_id": page_id, "expires_in": expires_in}
+    return {"status": "refreshed", "page_id": page_id}
+
+
+def _company_name(session: Session, tenant_id: int) -> str:
+    """知らせに載せる会社の名前。引けなければ番号で書く。"""
+    try:
+        name = session.execute(
+            text("SELECT company_name FROM public.tenants WHERE id = :id"), {"id": tenant_id}
+        ).scalar()
+    except Exception:  # noqa: BLE001 - 名前が引けなくても知らせは出す
+        session.rollback()
+        name = None
+    return name or f"会社 {tenant_id}"
+
+
+def _notice(result: dict[str, Any]) -> str | None:
+    """1 件の結果を知らせの文にする。知らせない結果は None。札と鍵は入れない。"""
+    status, reason = result["status"], result.get("reason")
+    if status == "deactivated":
+        return f"接続が無効のまま {result['consecutive_failure_count']} 回続いたので切りました。{_RECONNECT}"
+    if status != "failed":
+        return None
+    if reason == "unexpected":
+        return f"点検で予期しない例外が出ました（{result.get('error')}）。worker の記録を確かめてください"
+    if reason == REASON_TOKEN_INVALID:
+        nights = max(CONSECUTIVE_FAILURE_THRESHOLD - result.get("consecutive_failure_count", 0), 1)
+        return f"接続が無効になっています。あと{nights}晩続くと切れます。{_RECONNECT}"
+    if result.get("continuing"):
+        return None
+    return f"接続の点検に失敗しました（{reason}）。接続は切っていません。{_NEXT_STEP.get(reason, '')}"
 
 
 def _process_tenant(
     session: Session,
     tenant_id: int,
 ) -> dict[str, Any]:
-    """1 テナント分のリフレッシュ処理。戻り値は集計サマリ。"""
+    """1 テナント分の点検と更新。戻り値は集計サマリ。"""
     schema_name = f"tenant_{tenant_id:03d}"
     set_tenant_context_sync(session, tenant_id)
 
@@ -385,31 +522,39 @@ def _process_tenant(
         "tenant_id": tenant_id,
         "scanned": len(targets),
         "refreshed": 0,
+        "checked": 0,
         "failed": 0,
         "deactivated": 0,
         "rows": [],
+        "notices": [],
     }
+    notices: list[tuple[str, str]] = []  # (ページの名前, 起きたこと)
     for row in targets:
         try:
             r = _refresh_one_row(session, schema_name, row)
         except Exception as e:  # noqa: BLE001 - safety net、バッチを止めないため
-            logger.exception(
-                "tenant=%s tenant_meta_config.id=%s で予期しないエラー",
-                tenant_id, row.get("id"),
+            # 例外の文と traceback には札が入り得るので、型の名前だけを残す
+            logger.error(
+                "tenant=%s tenant_meta_config.id=%s で予期しないエラー: %s",
+                tenant_id, row.get("id"), type(e).__name__,
             )
             r = {"status": "failed", "page_id": row.get("page_id"),
-                 "reason": "unexpected", "error": str(e)[:500]}
+                 "reason": "unexpected", "error": type(e).__name__}
             try:
                 session.rollback()
             except Exception:  # noqa: BLE001
                 pass
-        if r["status"] == "refreshed":
-            summary["refreshed"] += 1
-        elif r["status"] == "deactivated":
-            summary["deactivated"] += 1
+        if r["status"] in ("refreshed", "checked", "deactivated"):
+            summary[r["status"]] += 1
         else:
             summary["failed"] += 1
         summary["rows"].append(r)
+        message = _notice(r)
+        if message:
+            notices.append((str(row.get("page_name") or row.get("page_id")), message))
+    if notices:
+        company = _company_name(session, tenant_id)
+        summary["notices"] = [f"{company}（{page}）: {message}" for page, message in notices]
     return summary
 
 
@@ -428,6 +573,7 @@ def refresh_all_meta_page_tokens() -> dict[str, Any]:
             "tenants_processed": N,
             "rows_scanned": M,
             "refreshed": X,
+            "checked": C,
             "failed": Y,
             "deactivated": Z,
             "by_tenant": [<per-tenant summary>, ...],
@@ -443,10 +589,12 @@ def refresh_all_meta_page_tokens() -> dict[str, Any]:
         "tenants_processed": 0,
         "rows_scanned": 0,
         "refreshed": 0,
+        "checked": 0,
         "failed": 0,
         "deactivated": 0,
         "by_tenant": [],
     }
+    notices: list[str] = []
     for tenant_id in tenant_ids:
         try:
             with Session_() as session:
@@ -454,26 +602,38 @@ def refresh_all_meta_page_tokens() -> dict[str, Any]:
                 overall["tenants_processed"] += 1
                 overall["rows_scanned"] += summary["scanned"]
                 overall["refreshed"] += summary["refreshed"]
+                overall["checked"] += summary.get("checked", 0)
+                notices.extend(summary.pop("notices", []))
                 overall["failed"] += summary["failed"]
                 overall["deactivated"] += summary["deactivated"]
                 overall["by_tenant"].append(summary)
-        except Exception:
-            logger.exception("テナント %d のトークンリフレッシュに失敗", tenant_id)
+        except Exception as e:  # noqa: BLE001 - 1 社の失敗で全体を止めない
+            logger.error("テナント %d のトークンリフレッシュに失敗: %s", tenant_id, type(e).__name__)
+            notices.append(
+                f"会社 {tenant_id}: 点検で予期しない例外が出ました（{type(e).__name__}）。worker の記録を確かめてください"
+            )
             overall["tenants_processed"] += 1
             overall["failed"] += 1
             overall["by_tenant"].append({
                 "tenant_id": tenant_id,
                 "scanned": 0,
                 "refreshed": 0,
+                "checked": 0,
                 "failed": 1,
                 "deactivated": 0,
                 "error": "tenant_process_failed",
             })
 
+    if notices:
+        try:
+            discord_notifier.notify_meta_token_events(notices)
+        except Exception as e:  # noqa: BLE001 - 知らせの失敗で夜の仕事を失敗にしない
+            logger.warning("Meta の接続の知らせを送れなかった: %s", type(e).__name__)
+
     logger.info(
-        "Meta token refresh 完了: tenants=%d scanned=%d refreshed=%d failed=%d deactivated=%d",
-        overall["tenants_processed"], overall["rows_scanned"],
-        overall["refreshed"], overall["failed"], overall["deactivated"],
+        "Meta token refresh 完了: tenants=%d scanned=%d refreshed=%d checked=%d failed=%d deactivated=%d",
+        overall["tenants_processed"], overall["rows_scanned"], overall["refreshed"],
+        overall["checked"], overall["failed"], overall["deactivated"],
     )
     return overall
 
@@ -486,6 +646,7 @@ __all__ = [
     "ACTION_REFRESHED",
     "ACTION_REFRESH_FAILED",
     "ACTION_DEACTIVATED",
+    "ACTION_CHECKED",
     "BEAT_SCHEDULE_NAME",
     "BEAT_SCHEDULE_CRON",
     "refresh_all_meta_page_tokens",
