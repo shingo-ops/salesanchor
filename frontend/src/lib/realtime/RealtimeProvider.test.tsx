@@ -163,4 +163,33 @@ describe("RealtimeProvider reconnect jitter", () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(delaysBeforeCap.length + 2);
   });
+
+  // 独立審査 D-7（任意）への対応。#9〜#11 は乱数を0と1の両端でしか固定していなかったため、
+  // 審査役の実測（待ちが1000msか2000msの二択になるよう壊しても#9〜#11は16件すべて緑だった）が
+  // 通ってしまっていた。#9〜#11 自体は変えず（指摘ゼロのため）、中間値（0.5）を1本追加して、
+  // 実際の待ち時間が delay/2 と delay の間の連続した値を取ることを確認する。
+  it("D-7 jitter takes the exact midpoint delay for a mid-range random() value (not just the two edges)", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const fetchMock = stubFailingFetch();
+
+    render(<RealtimeProvider>{null}</RealtimeProvider>);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1); // 初回 fetch
+
+    // 初回の retry は2000ms。rand=0.5 なら 1000 + 0.5*1000 = 1500ms のはず
+    // （1000ms＝下限のみ、2000ms＝上限のみに固定した壊し方では、ここで不一致が出る）。
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_499);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1); // まだ1500ms未満
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2); // 1500msちょうどで再接続した
+  });
 });

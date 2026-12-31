@@ -1,8 +1,12 @@
 /**
- * check-sse-abort-signal.js の守り手（docs/handoff/sse-jitter-and-guard/design.md §5 #12〜#14）。
+ * check-sse-abort-signal.js の守り手（docs/handoff/sse-jitter-and-guard/design.md §5 #12〜#14、
+ * および独立審査 B-1〜B-4 の指摘への対応）。
  * 検査が「壊れたコードを本当に赤にするか」を、わざと壊した見本（一時ディレクトリ）で確かめる。
  *
  * 実行方法: node --test scripts/test-check-sse-abort-signal.js
+ * （独立審査 B-1 の指摘を受け、frontend/package.json の test:scripts から
+ *   node --test scripts/test-*.js として check:all に組み込み済み。これ単体では
+ *   どこからも実行されないという元の欠陥は解消済み。）
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -50,10 +54,29 @@ export function connect() {
 }
 `;
 
-// SSE を使わない見本（check-content-toolbar.js の対象外にあたる、安全な別の書き方）
+// SSE（text/event-stream・EventSource のどちらも）を使わない見本。
+// 安全な別の書き方（例: StaffJoinPage.tsx の「印で上書きを防ぐ方式」）はこちらに該当し、対象外になるはず。
 const NON_SSE_SAMPLE = `
 export function fetchOnce() {
   return fetch("/api/v1/leads");
+}
+`;
+
+// EventSource を使うが後片付けで close() しない見本 → 赤になるはず（独立審査 B-2）
+const EVENT_SOURCE_MISSING_CLOSE_SAMPLE = `
+export function connect() {
+  const source = new EventSource("/api/v1/events/stream");
+  return () => {
+    // close() を呼ばない意図的な見本
+  };
+}
+`;
+
+// EventSource を使い、後片付けで close() する見本 → 合格するはず
+const EVENT_SOURCE_GOOD_SAMPLE = `
+export function connect() {
+  const source = new EventSource("/api/v1/events/stream");
+  return () => source.close();
 }
 `;
 
@@ -79,10 +102,14 @@ test('#12 the current two real files pass (no baseline needed)', async (t) => {
   assert.equal(checked, 2); // useSSE.ts と RealtimeProvider.tsx の2件のみ（recon.md §1 で全数確認済み）
 });
 
-test('a file without text/event-stream is not checked at all (no false positive)', async (t) => {
-  const dir = await fixture(t, { 'safe.ts': NON_SSE_SAMPLE });
+test('a file without SSE (text/event-stream・EventSource どちらも無し) is not checked (no false positive)', async (t) => {
+  // NON_SSE_SAMPLE 単体だと checked が 0 になり、独立審査 B-2 の「対象0件は赤」ルールに
+  // 引っかかってしまう（それはそれで正しい挙動だが、この試験の狙いとは別物）。
+  // ここで見たいのは「SSE を使わないファイルは対象から正しく除外される（誤検知しない）」ことなので、
+  // 対象が0件にならないよう GOOD_SAMPLE を同じディレクトリに同居させる。
+  const dir = await fixture(t, { 'safe.ts': NON_SSE_SAMPLE, 'good.ts': GOOD_SAMPLE });
   const { checked, violations } = checkSseAbortSignal(dir);
-  assert.equal(checked, 0);
+  assert.equal(checked, 1); // good.ts のみが対象（safe.ts は対象外）
   assert.deepEqual(violations, []);
 });
 
@@ -128,5 +155,60 @@ test('node_modules is skipped even if it contains a matching file', async (t) =>
   });
   const { checked, violations } = checkSseAbortSignal(dir);
   assert.equal(checked, 1); // good.ts のみ（node_modules は対象外）
+  assert.deepEqual(violations, []);
+});
+
+// 独立審査 B-2 への対応: 対象が0件のときも赤にする（見張りが空振りしていること自体を異常として扱う）。
+// 審査役の実測: Accept を "text/event" + "-stream" と分けただけ・new EventSource(...) 未対応、
+// のどちらも checked:0・violations:[] で合格していた。
+test('B-2: zero connections checked is itself a failure (the watch went blind)', async (t) => {
+  const dir = await fixture(t, { 'safe.ts': NON_SSE_SAMPLE });
+  const { checked, violations } = checkSseAbortSignal(dir);
+  assert.equal(checked, 0);
+  assert.equal(violations.length, 1);
+  assert.match(violations[0].reason, /0件/);
+});
+
+// 独立審査 B-2 への対応: EventSource も対象に含める（recon.md §1 は
+// 「text/event-stream または EventSource」で全数確認している）。
+test('B-2: new EventSource(...) without close() fails', async (t) => {
+  const dir = await fixture(t, { 'event-source.ts': EVENT_SOURCE_MISSING_CLOSE_SAMPLE });
+  const { checked, violations } = checkSseAbortSignal(dir);
+  assert.equal(checked, 1);
+  assert.equal(violations.length, 1);
+  assert.match(violations[0].reason, /close/);
+});
+
+test('B-2: new EventSource(...) with close() passes', async (t) => {
+  const dir = await fixture(t, { 'event-source.ts': EVENT_SOURCE_GOOD_SAMPLE });
+  const { checked, violations } = checkSseAbortSignal(dir);
+  assert.equal(checked, 1);
+  assert.deepEqual(violations, []);
+});
+
+// 独立審査 B-4 への対応（既知の抜け道（c）を記録として固定する。直してはいない）。
+// この検査はファイル単位の文字列一致であり、呼び出し単位の対応付けはしていない。
+// そのため、同じファイルの中に「signal も abort() も持つ別の（無関係な）fetch」があると、
+// 本当は中断の仕組みを持たない SSE の fetch 呼び出しが同居していても、ファイル全体としては
+// 合格してしまう。これは design.md の弊害・トレードオフ欄に記録した既知の限界であり、
+// このテストはそれが「直っていない」ことを固定する（将来直したらこのテストを更新すること）。
+test('known gap (c): a second, unrelated fetch with signal+abort in the same file lets a non-compliant SSE fetch slip through', async (t) => {
+  const sameFileBypass = `
+export function unrelatedCancellableFetch() {
+  const controller = new AbortController();
+  fetch("/api/v1/leads", { signal: controller.signal });
+  return () => controller.abort();
+}
+
+export function connectSse() {
+  // このSSE接続自体には signal も abort() も無いが、
+  // 上の無関係な fetch のおかげでファイル全体としては両方の文字列が存在してしまう。
+  return fetch("/api/v1/events/stream", { headers: { Accept: "text/event-stream" } });
+}
+`;
+  const dir = await fixture(t, { 'bypass.ts': sameFileBypass });
+  const { checked, violations } = checkSseAbortSignal(dir);
+  assert.equal(checked, 1);
+  // 既知の抜け道: 本来は赤になるべきだが、現状の実装ではすり抜けて合格してしまう。
   assert.deepEqual(violations, []);
 });

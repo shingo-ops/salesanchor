@@ -225,7 +225,7 @@ OK: check:all は concurrently を使用しています
 
 ---
 
-## まとめ
+## まとめ（独立審査前）
 
 | 項目 | 結果 |
 |---|---|
@@ -235,3 +235,160 @@ OK: check:all は concurrently を使用しています
 | `src/hooks/` `src/lib/` 単体試験 | 36 ファイル・330件 全部緑 |
 | `npx tsc --noEmit` | 0件 |
 | `npm run check:all`（新検査込み29本） | 全部 exit 0 |
+
+---
+
+## 5. 独立審査 REQUEST_CHANGES への対応（2027-01-01）
+
+①（ばらつき）は指摘ゼロ。②（機械の見張り）に欠陥が集中していたため、以下を実測で確認しながら直した。
+`useSSE.ts`・`RealtimeProvider.tsx`（①の実装本体）・守り手 #4・#9〜#11 は**一切変更していない**
+（`git diff --stat -- frontend/src/hooks/useSSE.ts frontend/src/lib/realtime/RealtimeProvider.tsx` が空であることを確認済み）。
+
+### 5-1. B-1: 検査自身の試験がどこからも実行されない → 実測で確認してから直した
+
+**直す前**（`checkSseAbortSignal()` の先頭に `return { checked: 2, violations: [] };` を挿入して骨抜きにした状態）:
+
+```
+$ node scripts/check-sse-abort-signal.js
+✅ SSE 中断チェック PASSED（text/event-stream 使用 2 件、すべて signal と abort() あり）
+EXIT=0
+```
+
+骨抜きのまま `npm run test:scripts`（新設。このときはまだ `package.json` に無かったので直接 `node --test`）を実行:
+
+```
+# tests 42
+# pass 35
+# fail 6
+# skipped 1
+```
+
+骨抜きのまま `npm run check:all` を実行（`test:scripts` を `check:all` に追加した後）:
+
+```
+[29] > salesanchor-frontend@1.0.0 test:scripts
+[29] npm run test:scripts exited with code 1
+check:all EXIT=1
+```
+
+→ **検査を骨抜きにすると CI（`check:all`）が赤になることを実測で確認**。直し（`frontend/package.json` に
+`"test:scripts": "node --test scripts/test-*.js"` を追加し `check:all` に並べる）の後、骨抜きコードを
+元に戻して確認済み（`git diff --stat scripts/check-sse-abort-signal.js` が空）。
+
+### 5-2. B-2: 空振り（対象0件）でも緑 / EventSource 未対応 → 実測で確認してから直した
+
+**直す前**（審査役と同じ2つの再現手順を実行）:
+
+```
+split-accept (Accept を "text/event" + "-stream" と分割):
+  {"checked":0,"violations":[]}
+EventSource without close:
+  （checked は走査対象にすら入らず、どちらも検出されない）
+```
+
+直し（`checked===0` を違反として扱う・`new EventSource(...)` も対象に加えて `close()` を要求する）の後、
+同じ2つの再現手順を再実行:
+
+```
+split-accept (checked===0 を異常として検出):
+  {"checked":0,"violations":[{"file":"...","reason":"常時接続（text/event-stream・EventSource）の使用箇所が0件。見張りの対象が消えた（検査をすり抜けた可能性と区別できないため、異常として扱う）"}]}
+EventSource without close (now fails):
+  {"checked":1,"violations":[{"file":".../event-source-no-close.ts","reason":"EventSource の後片付けで .close() を呼んでいない"}]}
+```
+
+→ **対象0件で赤になることを実測で確認**。実物の `frontend/src` に対しては引き続き合格（`checked:2`）:
+
+```
+$ node scripts/check-sse-abort-signal.js
+✅ SSE 中断チェック PASSED（常時接続 使用 2 件、すべて signal/abort・close あり）
+```
+
+守り手（`test-check-sse-abort-signal.js`、全11件）:
+
+```
+# tests 11
+# pass 11
+# fail 0
+```
+
+### 5-3. B-3: 「check:concurrently が外しを止める」は事実と違った → 記録を訂正
+
+`frontend/scripts/check-concurrently-usage.js:22` は `checkAll.startsWith('concurrently ')` しか
+見ておらず、並びの中身は照合していないことを確認済み（`frontend/scripts/check-page-header-actions.js`
+が `package.json` から1度も呼ばれていない取り残しが実在することでも裏付けられる）。
+design.md の該当行（維持の仕組み・最終行）を事実に合わせて訂正した。
+照合の追加（任意）は、既存の取り残しを即座に赤にしてしまう（他人の担当分）ため見送り、
+継続 H6 として記録した（PO・担当との合意が先）。
+
+### 5-4. B-4: 「すり抜け方を#13・#14で固定した」は言い過ぎ → 記録を訂正 + (c)型の見本を試験に追加
+
+design.md の弊害・トレードオフ欄を、実際に押さえている2型（signal 文字列が完全に消える／
+abort 文字列が完全に消える）だけに限定し、押さえられていない3型（a・b・c）を明示した。
+(c) 型（同じファイルの無関係な fetch が条件を満たす）の見本を試験に追加し、
+**現状ではすり抜けて合格してしまうこと自体を固定**（直してはいない。継続 H5）:
+
+```
+known gap (c): a second, unrelated fetch with signal+abort in the same file lets a non-compliant SSE fetch slip through
+ok ({"checked":1,"violations":[]}  ← 本来は赤になるべきだが、現状はすり抜けて合格)
+```
+
+### 5-5. その他の記録の訂正
+
+- 対象ADR: `ADR-137` は repo に同番号が3本あり特定できないため `ADR-1016`
+  （`RealtimeProvider.tsx:2` が自ら掲げる「即時反映の合図の標準」）に訂正（design.md・recon.md 両方）
+- `test-check-sse-abort-signal.js` の `check-content-toolbar.js` への誤った参照を削除
+
+### 5-6. D-7（任意）: 守り手が両端しか測っていない → 中間値のテストを追加して実測で確認
+
+審査役の実測（待ちが1000msか2000msの二択になる壊し方で#9〜#11が16件すべて緑だった）を
+自分でも再現してから直した。`useSSE.ts` の `jitteredDelay` を一時的に
+`Math.random() < 0.5 ? delay / 2 : delay` という二択の壊れ方に書き換えて測定:
+
+```
+$ npx vitest run ... src/hooks/useSSE.test.tsx
+ Test Files  1 failed (1)
+      Tests  1 failed | 11 passed (12)
+  × D-7 jitter takes the exact midpoint delay for a mid-range random() value (not just the two edges)
+    AssertionError: expected "vi.fn()" to be called 2 times, but got 1 times
+```
+
+→ **新設した D-7（中間値 rand=0.5 で 1500ms ちょうどを要求）だけが落ち、#9〜#11（既存・変更禁止）は
+11件とも緑のまま**。審査役の指摘どおり #9〜#11 は二択の壊し方を検出できず、D-7 がそれを補うことを確認。
+`useSSE.ts` を元に戻して確認済み（`git diff --stat` が空）。`RealtimeProvider.test.tsx` にも同じ D-7 を追加。
+
+---
+
+## 6. 最終まとめ（独立審査対応後）
+
+`src/hooks/` `src/lib/` 単体試験:
+
+```
+ Test Files  36 passed (36)
+      Tests  332 passed (332)
+```
+
+`npx tsc --noEmit`: 0件。
+
+`npm run check:all`（`test:scripts` を含む30本）: 全部 exit 0（`grep "exited with code" | sort`
+で [0]〜[29] の30行すべて `exited with code 0` を確認済み）。
+
+`npm run test:scripts`（検査自身の守り手。46件 = sse-abort-signal 11件 + icon-sizes 35件）:
+
+```
+# tests 46
+# pass 45
+# fail 0
+# skipped 1
+```
+
+（skipped 1 は root ユーザーで実行しているための chmod 試験の既存スキップで、本件と無関係）
+
+| 項目 | 結果 |
+|---|---|
+| B-1（検査自身の試験がCIから実行されない） | 直した。骨抜き→赤を実測 |
+| B-2（空振り/EventSource未対応） | 直した。審査役と同じ再現手順で赤を実測 |
+| B-3（記録の誤り） | 訂正した。照合の追加（任意）は他担当分のため見送り |
+| B-4（記録の誤り + (c)型の見本） | 訂正 + 見本追加（検出自体は直していない。継続H5） |
+| その他の記録誤り（ADR番号・誤参照） | 訂正した |
+| D-7（任意・中間値） | 追加した。二択の壊し方で赤を実測 |
+| ①（ばらつき実装・守り手#4・#9〜#11） | 無変更（指摘ゼロのため） |
