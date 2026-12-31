@@ -102,7 +102,7 @@ class _Env:
 async def env(monkeypatch):
     import psycopg2
 
-    from tests.rls_bootstrap import _apply_migration_on_conn, bootstrap_tenant_schema
+    from tests.rls_bootstrap import TRANSLATION_TERMS_MIGRATIONS, _apply_migration_on_conn, bootstrap_tenant_schema
     from tests.role_catalog_lock import role_catalog_lock
 
     name = f"ai_credentials_{uuid.uuid4().hex[:12]}"
@@ -128,7 +128,7 @@ async def env(monkeypatch):
             await _apply_migration_on_conn(
                 conn, "20260604_220000_create_translation_glossary.sql", schema_name="tenant_001"
             )
-        for fname in _AFTER_BOOTSTRAP:
+        for fname in (*_AFTER_BOOTSTRAP, *TRANSLATION_TERMS_MIGRATIONS):
             cur.execute((_MIGRATIONS_DIR / fname).read_text("utf-8"))
         for schema in ("public", "tenant_001"):
             cur.execute(f"GRANT USAGE ON SCHEMA {schema} TO {_APP_ROLE}")
