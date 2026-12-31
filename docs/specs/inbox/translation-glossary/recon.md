@@ -38,7 +38,12 @@
 | C13 | 承認式の表の手本がある | `migrations/20261113_100000_*.sql`、`backend/app/services/secretary_rules.py` |
 | C14 | 受け取った文の訳は、自信の数を保存している。受け口はそれを返さず、画面にも出ない。あやしい語の一覧は保存していない | `backend/app/services/message_translator.py:175-204`、`backend/app/routers/leads.py:1553-1559` |
 | C15 | 所有者と管理者の権限は、権限の一覧から計算される。一覧に1行足せば届く | `backend/app/auth/system_roles.py:1-5` |
-| C16 | 反映後の点検が、古い用語集の表の見え方の決まりを数えている | `scripts/smoke_test_post_deploy.sh:14-34` |
+| C16 | 反映後の点検が、古い用語集の表の見え方の決まりを数え、会社の間の見え方と書き込みの拒否も同じ表で試している | `scripts/smoke_test_post_deploy.sh:14-34,49-96` |
+| C17 | 言語の選択は日本語と英語の2つだけで、画面の文言と訳の言語を兼ねている。保存先は `public.users.locale` | `backend/app/routers/staff.py:212-232`、`migrations/053_add_users_locale.sql:5`、`frontend/src/pages/account-settings/PreferencesSection.tsx:76-85` |
+| C18 | 保存済みの訳を会話に自動で出すのは、受け取った文だけ。送った文には付かない | `backend/app/routers/leads.py:1172-1194`、`frontend/src/pages/inbox/InboxMessageThread.tsx:338-344` |
+| C19 | 届いた文を自動で訳す先は、日本語に固定 | `backend/app/services/inbound_translation.py:15` |
+| C20 | 会社の分け方（RLS）の点検は、`tenant_id` 列を持つ表だけを見る | `backend/app/ops/tenant_rls_checks.py:12-22` |
+| C21 | 送った後、下書きの行に送ったメッセージの番号と、直したかどうかが入る。元の文も同じ行にある | `backend/app/routers/leads.py:2207-2220`、`backend/app/services/tenant.py:2260-2277` |
 
 ## 3. 本番のデータ（2026-12-31）
 
