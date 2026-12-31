@@ -1134,6 +1134,7 @@ async def list_lead_messages(
             "attachment_type": r["attachment_type"] if _has_attachment_cols else None,
             "reactions": [],  # 後続クエリで上書き
             "translations": {},  # 後続クエリで上書き（言語 → 保存済みの訳）
+            "translation_marks": {},  # 後続クエリで上書き（印が要る言語だけ）
             "source_text": None,  # 後続クエリで上書き（送る前に書いた文）
             "source_edited": False,
         }
@@ -1186,20 +1187,28 @@ async def list_lead_messages(
         if (with_outbound or m["direction"] == "inbound") and m["message_id"]
     ]
     if translatable_ids:
+        from app.services.message_translator import inbound_translation_mark, load_flagged_terms
+
         translations_t = tenant_table_ref(db, tenant_id, "message_translations")
         translation_result = await db.execute(
             text(
-                f"SELECT message_id, target_language, translated_text FROM {translations_t} "
+                f"SELECT message_id, target_language, translated_text, confidence, flagged_terms "
+                f"FROM {translations_t} "
                 "WHERE message_id IN :message_ids AND tenant_id = :tenant_id"
             ).bindparams(bindparam("message_ids", expanding=True)),
             {"message_ids": translatable_ids, "tenant_id": tenant_id},
         )
         translation_map: dict[str, dict[str, str]] = {}
+        mark_map: dict[str, dict[str, dict]] = {}
         for row in translation_result.mappings().all():
             translation_map.setdefault(row["message_id"], {})[row["target_language"]] = row["translated_text"]
+            mark = inbound_translation_mark(row["confidence"], load_flagged_terms(row["flagged_terms"]))
+            if mark.needs_review:
+                mark_map.setdefault(row["message_id"], {})[row["target_language"]] = mark._asdict()
         for msg in messages:
             if with_outbound or msg["direction"] == "inbound":
                 msg["translations"] = translation_map.get(msg["message_id"], {})
+                msg["translation_marks"] = mark_map.get(msg["message_id"], {})
 
     # 日本語を選んだ人には、送った文に「送る前に書いた文」を付ける（下書きを1回で読む。写しは作らない）。
     outbound_ids = [m["id"] for m in messages if m["direction"] == "outbound"]
@@ -1583,11 +1592,12 @@ async def translate_message_endpoint(
         raise translation_errors.http_error(translation_errors.FAILED) from None
 
     # ADR-110: translate_message() は LegacyTranslationResult を返す（ADR-088 互換）
-    # translate_inbound() に委譲しているため confidence/flagged_terms は別途取得
     return {
         "translated_text": result.translated_text,
         "cached": result.cached,
         "engine": result.engine,
+        "needs_review": result.needs_review,
+        "flagged_terms": result.flagged_terms,
     }
 
 

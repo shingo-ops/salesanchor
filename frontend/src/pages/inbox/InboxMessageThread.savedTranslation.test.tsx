@@ -315,3 +315,63 @@ describe("InboxMessageThread — 保存済みの和訳を最初から出す", ()
     expect(container.querySelector(".msg-translation--error")).toBeNull();
   });
 });
+
+describe("InboxMessageThread — 自信が低い訳の印（translation-growth card-2）", () => {
+  const TERM = { term: "slab", reason: "作り物の理由" };
+  const mark = { needs_review: true, flagged_terms: [TERM] };
+  const badge = () => screen.queryByText("inbox.checkTranslation");
+  const flags = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll(".outbound-translation-flag-item")).map((e) => e.textContent);
+
+  it("保存済みの訳に印と語が出て、隠すと消える", () => {
+    const { container } = renderThread([message({ translations: { ja: JA }, translation_marks: { ja: mark } })]);
+    expect(badge()).not.toBeNull();
+    expect(screen.getByText("translation.outbound.flaggedTermsTitle")).toBeTruthy();
+    expect(flags(container)).toEqual(["「slab」— 作り物の理由"]);
+    fireEvent.click(showOriginalButton());
+    expect(badge()).toBeNull();
+    expect(flags(container)).toEqual([]);
+  });
+
+  it("自信が低いだけ（語なし）は印だけ", () => {
+    const { container } = renderThread([
+      message({ translations: { ja: JA }, translation_marks: { ja: { needs_review: true, flagged_terms: [] } } }),
+    ]);
+    expect(badge()).not.toBeNull();
+    expect(container.querySelector(".outbound-translation-flags")).toBeNull();
+  });
+
+  it.each([
+    ["印が要らない訳", message({ translations: { ja: JA }, translation_marks: {} })],
+    ["ほかの言語だけの印", message({ translations: { ja: JA }, translation_marks: { en: mark } })],
+  ])("%s には出ない", (_name, msg) => {
+    const { container } = renderThread([msg]);
+    expect(screen.getByText(JA)).toBeTruthy();
+    expect(badge()).toBeNull();
+    expect(flags(container)).toEqual([]);
+  });
+
+  it("送る前に書いた文には出ない", () => {
+    display.current = "ja";
+    const { container } = renderThread([
+      message({ direction: "outbound", source_text: "送る前の文", translation_marks: { ja: mark } }),
+    ]);
+    expect(screen.getByText("送る前の文")).toBeTruthy();
+    expect(badge()).toBeNull();
+    expect(flags(container)).toEqual([]);
+  });
+
+  it.each([null, "ja", "en", "original"] as const)("選択 %s: ボタンで出した訳にも出て、隠すと消える", async (choice) => {
+    display.current = choice;
+    postWithTimeoutMock.mockImplementationOnce(() =>
+      Promise.resolve({ translated_text: "ボタンで取った訳", cached: false, engine: "test", ...mark }),
+    );
+    const { container } = renderThread([message({ translations: {} })]);
+    fireEvent.click(translateButton());
+    await waitFor(() => expect(badge()).not.toBeNull());
+    expect(flags(container)).toEqual(["「slab」— 作り物の理由"]);
+    fireEvent.click(showOriginalButton());
+    expect(badge()).toBeNull();
+    expect(flags(container)).toEqual([]);
+  });
+});
