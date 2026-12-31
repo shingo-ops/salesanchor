@@ -10,7 +10,8 @@ from __future__ import annotations
 import pytest
 
 from tests.test_knowledge_rules_list_pg import ALIASES, _call, _prepare_aliases, _prepare_world
-from tests.test_knowledge_rules_list_pg import pg as pg  # noqa: F401  fixture
+from tests.test_tcg_work_matching_integration import MIGRATIONS
+from tests.test_tcg_work_matching_integration import pg as pg  # noqa: F401  fixture
 from tests.test_viewer_contract_public_tables_pg import needs_ci_pg
 
 HEADER = "supplier_id,alias_text,language,product_id,confidence,source\n"
@@ -19,7 +20,11 @@ BOOM = "fake boom"
 
 def _world(pg_fixture):
     cur, url = _prepare_world(pg_fixture)
-    return cur, url, _prepare_aliases(cur)
+    supplier_id = _prepare_aliases(cur)
+    # Same shape as production: suppliers has row-level security and the app role can read it.
+    cur.execute((MIGRATIONS / "20261016_020000_add_suppliers_rls.sql").read_text(encoding="utf-8"))
+    cur.execute("GRANT SELECT ON public.suppliers TO salesanchor_app")
+    return cur, url, supplier_id
 
 
 def _line(supplier_id, alias_text, language="ja", product_id="", confidence="", source="manual"):
@@ -61,7 +66,7 @@ def test_k1_empty_source_row_keeps_every_row(pg):
     )
     resp = _import(url, csv_text)
     assert resp.status_code == 200, resp.text
-    assert resp.json()["inserted"] == 3
+    assert (resp.json()["inserted"], [r[1] for r in _rows(cur)]) == (3, ["fake a", "fake b", "fake c"])
     assert [(r[1], r[4]) for r in _rows(cur)] == [
         ("fake a", "manual"),
         ("fake b", "csv_import"),
@@ -97,8 +102,8 @@ def test_k3_bad_value_rejects_whole_file(pg, bad):
     cur, url, sid = _world(pg)
     second = {"supplier_id": sid, "alias_text": "fake b", **bad}
     resp = _import(url, HEADER + _line(sid, "fake a") + _line(**second))
+    assert (resp.status_code, _rows(cur)) == (400, []), resp.text
     _assert_rejected_at(resp, 3)
-    assert _rows(cur) == []
 
 
 @needs_ci_pg
