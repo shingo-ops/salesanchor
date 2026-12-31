@@ -18,8 +18,9 @@ mode: handoff
 | `backend/app/routers/leads.py` | 設計 3-1。`list_lead_messages` だけ |
 | `frontend/src/lib/messages.ts` | 設計 3-2 |
 | `frontend/src/pages/inbox/InboxMessageThread.tsx` | 設計 3-3 |
-| `backend/tests/test_messages.py` | K1〜K3。試験用の表に `message_translations` を足す |
-| `frontend/src/pages/inbox/InboxMessageThread.savedTranslation.test.tsx` | 新しく作る。K4〜K8 |
+| `backend/tests/test_messages.py` | K1〜K3。試験用の表は `backend/tests/conftest.py` の定義を読み込んで使う。自前の定義は置かない |
+| `backend/tests/conftest.py` | `CONV_UNIFY_MESSAGE_TRANSLATIONS_DDL` に `tenant_id INTEGER` の列を1つ足すだけ |
+| `frontend/src/pages/inbox/InboxMessageThread.savedTranslation.test.tsx` | 新しく作る。K4〜K8・K10 |
 | 一覧 API を呼ぶ今ある backend の試験 | 試験用の表が無くて落ちる時だけ、表を足す。確かめの中身は変えない |
 
 触らないもの: `migrations/`・`.github/`・CSS・`frontend/src/locales/`・`backend/app/services/message_translator.py`・`frontend/src/pages/inbox/InboxThreadHeaderMobile.tsx`。
@@ -40,6 +41,15 @@ mode: handoff
 4. 流す物: 上の試験、一覧 API を呼ぶ今ある backend の試験、`frontend/src/pages/inbox/` の試験の全部、frontend の型の確認と lint。
 5. commit して、この枝だけに送る。PR は作らない。`.claude-pipeline/active-work.d` の登録ファイルは commit しない。
 
+## 3-2. 審査の後の直し（2026-12-31・この節だけを行う）
+
+作った物は枝に入っている。次の2つだけを直す。
+
+1. `backend/tests/test_messages.py` の `_MESSAGE_TRANSLATIONS_DDL` をやめ、`backend/tests/conftest.py` の `CONV_UNIFY_MESSAGE_TRANSLATIONS_DDL` を読み込んで使う。読み込み方は `backend/tests/test_conversation_unify_bin1.py` に合わせる。conftest の定義には `tenant_id INTEGER` の列だけを足す（空でよい列。ほかの列は変えない）。
+2. `frontend/src/pages/inbox/InboxMessageThread.tsx` の失敗の文を、`shownTranslation` がある時は出さない。K10 の試験を先に足し、直す前に落ちることを見る。
+
+流す物: `backend/tests/test_messages.py`・`backend/tests/test_conversation_unify_bin1.py`、`frontend/src/pages/inbox/` の試験の全部、frontend の型の確認と lint、`.github/workflows/test-schema-dup-gate.yml` と同じ形での `scripts/check_test_schema_dup.py`。
+
 ## 4. 守ること
 
 - 続行してよい: 行番号のずれ、名前の付け方など、設計の意味が変わらないこと。違えた所は報告に書く。
@@ -52,7 +62,7 @@ mode: handoff
 
 | 基準 | 検証方法 | 担当 |
 |---|---|---|
-| K1〜K8 | 設計の表のとおり。試験の名前と結果の行を報告に書く | Sonnet |
+| K1〜K8・K10・K11 | 設計の表のとおり。試験の名前と結果の行を報告に書く | Sonnet |
 | 差分が §1 の範囲だけ | `git diff --stat` を読む | Opus |
 | K9 | 本番の画面を見る | Opus |
 
