@@ -33,6 +33,7 @@ from app.schemas.central_masters import (
     SupplierAliasUpdate,
 )
 from app.services.knowledge_rule_categories import ALIAS_TEXT_REQUIRED, require_not_blank
+from app.services.supplier_alias_rules import DEFAULT_SOURCE, parse_import_row
 
 router = APIRouter()
 
@@ -120,6 +121,9 @@ async def create_alias(
         require_not_blank(data.alias_text, ALIAS_TEXT_REQUIRED)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    params = {**data.model_dump(), "uid": current_user.id}
+    if params["source"] is None:
+        params["source"] = DEFAULT_SOURCE
     try:
         result = await db.execute(
             text(
@@ -128,7 +132,7 @@ async def create_alias(
                 f"VALUES (:supplier_id, :alias_text, :language, :product_id, :confidence, :source, :uid) "
                 f"RETURNING {_COLS}"
             ),
-            {**data.model_dump(), "uid": current_user.id},
+            params,
         )
     except IntegrityError as exc:
         await db.rollback()
@@ -247,27 +251,29 @@ async def import_csv(
     if missing:
         raise HTTPException(status_code=400, detail=f"必須列が欠落: {sorted(missing)}")
 
-    rows: list[dict] = []
-    errors: list[str] = []
+    parsed: list[tuple[int, dict]] = []
+    line_errors: list[tuple[int, str]] = []
     for idx, raw in enumerate(reader, start=2):
         try:
-            supplier_id_raw = (raw.get("supplier_id") or "").strip()
-            alias_text = (raw.get("alias_text") or "").strip()
-            if not supplier_id_raw or not alias_text:
-                errors.append(f"L{idx}: 必須列が空")
-                continue
-            row = {
-                "supplier_id": int(supplier_id_raw),
-                "alias_text": alias_text,
-                "language": (raw.get("language") or "ja").strip()[:2] or "ja",
-                "product_id": int(raw["product_id"]) if raw.get("product_id") else None,
-                "confidence": float(raw["confidence"]) if raw.get("confidence") else None,
-                "source": (raw.get("source") or None) or None,
-            }
-            rows.append(row)
+            parsed.append((idx, parse_import_row(raw)))
         except (TypeError, ValueError) as exc:
-            errors.append(f"L{idx}: {exc}")
-    if errors:
+            line_errors.append((idx, str(exc)))
+
+    rows: list[dict] = []
+    if parsed:
+        result = await db.execute(
+            text("SELECT id FROM public.suppliers WHERE id = ANY(:ids)"),
+            {"ids": sorted({row["supplier_id"] for _, row in parsed})},
+        )
+        known_ids = {found[0] for found in result.fetchall()}
+        for idx, row in parsed:
+            if row["supplier_id"] in known_ids:
+                rows.append(row)
+            else:
+                line_errors.append((idx, f"supplier_id が存在しません: {row['supplier_id']}"))
+
+    if line_errors:
+        errors = [f"L{idx}: {reason}" for idx, reason in sorted(line_errors)]
         raise HTTPException(
             status_code=400,
             detail={
@@ -288,11 +294,11 @@ async def import_csv(
     #   xmax = 0  → 新規挿入された
     #   xmax != 0 → 既存行で衝突しスキップされた
     #   ※ ON CONFLICT DO NOTHING + RETURNING はスキップ行も返す（PG 9.5+）
+    # 全行を1つの取引で書く。1件でも失敗したら全部取り消す。
     inserted = 0
     skipped = 0
-    fk_errors = 0
-    for row in rows:
-        try:
+    try:
+        for row in rows:
             result = await db.execute(
                 text(
                     "INSERT INTO public.supplier_aliases "
@@ -305,22 +311,20 @@ async def import_csv(
             )
             returned = result.mappings().first()
             if returned is None:
-                # RETURNING が 1 行も返らないケース: ON CONFLICT DO NOTHING の
-                # 古い PG 実装互換、または FK 違反等の前段でブロックされた行。
-                # ここでは「衝突でスキップされた」と扱う。
+                # RETURNING が 1 行も返らないケース: ON CONFLICT DO NOTHING で
+                # 既存行と衝突した行。「衝突でスキップされた」と扱う。
                 skipped += 1
             elif returned["inserted_flag"]:
                 inserted += 1
             else:
                 skipped += 1
-        except IntegrityError:
-            # FK 違反等の本物のエラー（supplier_id / product_id が無効など）
-            await db.rollback()
-            fk_errors += 1
-    await db.commit()
+        await db.commit()
+    except Exception as exc:
+        await db.rollback()
+        log_hidden_error("super_admin_aliases.import_csv", exc)
+        raise HTTPException(status_code=500, detail="ALIAS_IMPORT_COMMIT_ERROR") from exc
     return {
         "dry_run": False,
         "inserted": inserted,
         "skipped": skipped,
-        "fk_errors": fk_errors,
     }
