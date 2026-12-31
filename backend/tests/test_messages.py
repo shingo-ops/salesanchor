@@ -156,8 +156,11 @@ async def engine():
     def _setup(dbapi_conn, _):
         dbapi_conn.create_function("NOW", 0, lambda: "2026-04-30 12:00:00+00:00")
         dbapi_conn.execute("PRAGMA foreign_keys = ON")
+        # 会話の一覧は本人の public.users.message_display を読む
+        dbapi_conn.execute("ATTACH DATABASE ':memory:' AS public")
 
     async with eng.begin() as conn:
+        await conn.execute(text("CREATE TABLE public.users (id INTEGER PRIMARY KEY, message_display VARCHAR(10))"))
         await conn.execute(text(_LEAD_DDL))
         await conn.execute(text(_META_MESSAGES_DDL))
         await conn.execute(text(_STAFF_DDL))

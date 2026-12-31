@@ -1553,5 +1553,8 @@ run_sql migrations/20261229_130000_add_tenant_unit_shared_word_guard.sql
 run_sql migrations/20261231_100000_add_ai_job_choice_added_by.sql
 # 上のロールバック用（手動実行のみ・本番デプロイでは実行しない）: migrations/20261231_100001_add_ai_job_choice_added_by_down.sql
 
+# translation-growth PR1: メッセージの表示の選択の列（列と制約だけ・冪等）
+run_sql migrations/20261231_200000_add_users_message_display.sql
+
 # 実行済みの記録の集計（段5 5-3）。新しい手順は、この集計の行より上（上の run_ の並びの末尾）に足す。
 mr_report_summary
