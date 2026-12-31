@@ -127,6 +127,13 @@ def test_table_rows_are_read():
         "knowledge_normalized_to_required",
         "knowledge_pattern_required",
         "supplier_alias_text_required",
+        "term_not_found",
+        "term_wrong_status",
+        "term_changed",
+        "term_word_duplicate",
+        "term_words_incomplete",
+        "term_master_not_found",
+        "term_product_not_shared",
     ]
 
 
