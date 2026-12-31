@@ -22,6 +22,10 @@ class InventoryCustomCondition(BaseModel):
     conditions: list[Annotated[str, Field(max_length=40)]] = Field(default_factory=list, max_length=50, description="状態")
     supplier_ids: list[int] = Field(default_factory=list, max_length=200, description="提供者")
     supplier_include_own: bool = Field(default=False, description="提供者に自社在庫を含める")
+    collapse_method: Literal["none", "cheapest", "balanced"] = Field(default="none", description="同じ物のまとめ方")
+    collapse_price_diff: int = Field(default=0, ge=0, le=10_000_000, description="balanced の値段の差（円以内）")
+    collapse_qty_diff: int = Field(default=0, ge=0, le=1_000_000, description="balanced の在庫の差（個以上）")
+    collapse_show_own: bool = Field(default=True, description="自社在庫が選ばれなかったときも別の行で出す")
     @model_validator(mode="after")
     def valid(self):
         self.name = self.name.strip()
@@ -35,7 +39,7 @@ class InventoryCustomCondition(BaseModel):
             raise ValueError("sort_field and sort_dir must be specified together")
         if self.sort_field is not None and self.sort_field not in INVENTORY_SORT_FIELDS:
             raise ValueError("sort_field is not supported")
-        if not any((self.price_min is not None, self.price_max is not None, self.qty_min is not None, self.qty_max is not None, self.sort_field is not None, bool(self.conditions), bool(self.supplier_ids), self.supplier_include_own)):
+        if not any((self.price_min is not None, self.price_max is not None, self.qty_min is not None, self.qty_max is not None, self.sort_field is not None, bool(self.conditions), bool(self.supplier_ids), self.supplier_include_own, self.collapse_method != "none")):
             raise ValueError("at least one filter must be configured")
         return self
 

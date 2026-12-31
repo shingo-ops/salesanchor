@@ -42,6 +42,7 @@ _SELF_AUTH_SQL = "20261013_160000_add_self_hosted_auth_tables.sql"
 _WEB_PUSH_SQL = "20261102_090000_add_user_push_subscriptions.sql"
 _AI_JOB_SQL = "20261103_120000_create_ai_job_assignments.sql"
 _AI_JOB_TENANT_SQL = "20261223_100000_create_ai_job_tenant_assignments.sql"
+_AI_JOB_ADDED_BY_SQL = "20261231_100000_add_ai_job_choice_added_by.sql"
 _PIPELINE_PUBLIC_SQL = "20260921_110000_pipeline_tables_public.sql"
 _LLM_USAGE_SQL = "20260930_150000_create_llm_usage_events.sql"
 _AI_CREDENTIALS_SQL = "20261225_100000_create_tenant_ai_credentials.sql"
@@ -492,7 +493,7 @@ def test_role_migration_is_idempotent(pg):
     # meta の migration も冪等（分類表の中身は消えない）
     n0 = _rows(pg, "SELECT count(*) FROM ai_cloud_meta.column_class")[0][0]
     c.execute(_read(_META_SQL))
-    assert _rows(pg, "SELECT count(*) FROM ai_cloud_meta.column_class")[0][0] == n0 == 1204
+    assert _rows(pg, "SELECT count(*) FROM ai_cloud_meta.column_class")[0][0] == n0 == 1206
 
 
 # ---------------------------------------------------------------- T10（CI の見張り）
@@ -744,6 +745,8 @@ def test_t10_ai_job_assignment_columns_are_classified_on_bootstrapped_db(cluster
         c.execute(_read(_AI_JOB_SQL))  # 冪等
         c.execute(_read(_AI_JOB_TENANT_SQL))
         c.execute(_read(_AI_JOB_TENANT_SQL))  # 冪等
+        # added_by_tenant_id（会社の番号・int4）は型で「そのまま」になり、column_class の行は要らない（下の漏れの確かめで見る）
+        c.execute(_read(_AI_JOB_ADDED_BY_SQL))
         c.execute(_read(_AI_CREDENTIALS_SQL))
         c.execute(_read(_AI_CREDENTIALS_SQL))  # 冪等
         c.execute(_read(_LLM_BILLED_TO_SQL))
@@ -976,6 +979,48 @@ def test_t10_secretary_rules_columns_are_classified_on_bootstrapped_db(cluster):
 
         gaps = [g for g in _classification_gaps(conn) if g[1] in _SECRETARY_RULES_TABLES]
         assert gaps == [], f"分類の漏れ（表名・列名）: {[(g[1], g[2]) for g in gaps]}"
+    finally:
+        conn.close()
+        cur = cluster.control.cursor()
+        cur.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+# translation-growth card-1: users.message_display の分類が allow で1行あること。
+def test_t10_users_message_display_is_classified_allow_on_bootstrapped_db(cluster):
+    """流す順: bootstrap（users の message_display を含む）→ pipeline の public 表 → llm_usage_events → ai_cloud の分類。
+    専用の DB を作り、終わったら消す。"""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    name, conn = _new_db(cluster.control, "ai_cloud_t10_msg_display")
+    try:
+        c = conn.cursor()
+        with role_catalog_lock():
+            c.execute(_read(_AI_READER_SQL))
+            c.execute(_read(_ROLE_SQL))
+        c.execute(_read(_META_SQL))
+        url = _psycopg_url(ADMIN_PG_URL, name).replace("postgresql://", "postgresql+asyncpg://", 1)
+        from tests.rls_bootstrap import bootstrap_tenant_schema
+
+        async def build():
+            eng = create_async_engine(url)
+            try:
+                await bootstrap_tenant_schema(eng, 1)
+            finally:
+                await eng.dispose()
+
+        asyncio.run(build())
+        c.execute(_read(_PIPELINE_PUBLIC_SQL))
+        c.execute(_read(_LLM_USAGE_SQL))
+        c.execute(_read(_CREATE_SQL))
+        rows = _rows(
+            conn,
+            "SELECT class FROM ai_cloud_meta.column_class WHERE schema_pattern = 'public' "
+            "AND table_name = 'users' AND column_name = 'message_display'",
+        )
+        assert [r[0] for r in rows] == ["allow"]
+
+        gaps = [g for g in _classification_gaps(conn) if (g[1], g[2]) == ("users", "message_display")]
+        assert gaps == [], f"分類の漏れ: {gaps}"
     finally:
         conn.close()
         cur = cluster.control.cursor()

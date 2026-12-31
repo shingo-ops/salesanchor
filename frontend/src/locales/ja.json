@@ -743,7 +743,29 @@
     "useErrorNotReady": "その AI は今は使えません。下の欄のログインを確かめるか、少し待ってもう一度試してください",
     "useErrorChoiceMismatch": "選べる AI が変わりました。画面を開き直して選び直してください",
     "useErrorSecretaryNotEnabled": "この会社ではチャット秘書を使えません。運営に問い合わせてください",
-    "useErrorSave": "変えられませんでした。少し待ってもう一度試してください"
+    "useErrorSave": "変えられませんでした。少し待ってもう一度試してください",
+    "chatgptPlan": "契約: {{plan}}",
+    "chatgptPlanNote": "ログインした時の情報です",
+    "planFree": "Free",
+    "planGo": "Go",
+    "planPlus": "Plus",
+    "planPro": "Pro",
+    "planTeam": "Team",
+    "planBusiness": "Business",
+    "planEnterprise": "Enterprise",
+    "planEdu": "Edu",
+    "planOther": "その他",
+    "planUnknown": "確かめられません",
+    "chatgptModels": "使える AI",
+    "chatgptModelsLoading": "使える AI を確かめています",
+    "chatgptModelsUnavailable": "使える AI の一覧を確かめられませんでした。少し待って画面を開き直してください",
+    "modelUnverified": "{{ai}}（訳の質は未確認）",
+    "modelMissingNow": "今の AI はこのログインの一覧にありません",
+    "reasonModelUnavailable": "このログインの一覧にありません",
+    "useTesting": "試しています",
+    "useErrorModelTestFailed": "選んだ AI を試せなかったため、変えていません。別の AI を選んでください",
+    "useErrorBusy": "混み合っていて試せなかったため、変えていません。少し待ってもう一度試してください",
+    "useErrorTimeout": "返事が届きませんでした。窓を閉じて表の今の AI を確かめ、変わっていなければもう一度試してください"
   },
   "paypalIntegration": {
     "subtitle": "PayPal の API 認証情報を登録し、連携の接続テストを行います。",
@@ -1428,6 +1450,7 @@
     "removeAttachment": "添付を削除",
     "imageSent": "画像",
     "imageExpired": "画像を表示できません（期限切れ）",
+    "imageUnavailableReload": "画像を表示できません。画面を開き直してください",
     "humanAgentTag": "ヒューマンエージェントタグを付与（24h〜7d ウィンドウ用）",
     "windowExpired": "メッセージウィンドウ期限切れ",
     "windowWarning": "メッセージウィンドウ: 残り24時間未満",
@@ -1531,6 +1554,9 @@
     "translationTooLong": "文が長すぎて翻訳できません。短く分けてください",
     "showOriginal": "原文を見る",
     "translatedBy": "AI翻訳",
+    "textBeforeSending": "送る前に書いた文",
+    "editedBeforeSending": "送る時に直しました",
+    "checkTranslation": "訳を確かめてください",
     "settings": {
       "title": "受信箱の設定",
       "display": "表示カスタマイズ",
@@ -1836,7 +1862,21 @@
       "deleteAria": "条件「{{name}}」を消す",
       "back": "一覧へ戻る",
       "sortNone": "指定しない",
-      "empty": "保存した条件はありません"
+      "empty": "保存した条件はありません",
+      "collapseTitle": "同じ物をまとめる",
+      "collapseHint": "商品・状態・単位・セット数が同じ行を1行にします",
+      "collapseMethod": {
+        "none": "まとめない",
+        "cheapest": "一番安い",
+        "balanced": "値段の差の中で在庫が一番多い"
+      },
+      "collapsePriceDiff": "値段の差（以内）",
+      "collapseQtyDiff": "在庫の差（以上）",
+      "collapseShowOwn": "自社在庫が選ばれなかったときも別の行で出す",
+      "summaryCollapseCheapest": "まとめる: 一番安い",
+      "summaryCollapseBalanced": "まとめる: 値段の差{{price}}以内で在庫が一番多い",
+      "summaryCollapseQty": "（在庫の差{{qty}}以上）",
+      "summaryCollapseNoOwn": "・自社在庫は別に出さない"
     },
     "picker": {
       "open": "選択",
@@ -3096,15 +3136,21 @@
     "knowledge": {
       "title": "正規化ルール + 仕入元個別ルール",
       "rulesSection": "正規化ルール",
-      "rulesHelp": "受信通知に含まれるワードを、別のワードに自動変換するルールです。",
+      "rulesHelp": "LINEの投稿を解析する時に使う言葉のルールです。解析しない投稿の言葉、複数を指す言葉、商品の区切り記号を登録します。",
       "aliasesSection": "仕入元個別ルール",
       "aliasesHelp": "受信通知に出てくる仕入元の呼び名（別名）を、どの仕入元として解析するか登録します。",
       "newRule": "ルール新規作成",
       "newAlias": "個別ルール新規作成",
       "selectSupplier": "仕入元を選択してください",
       "bulkDeleteConfirm": "選択した {{count}} 件を削除します。よろしいですか？",
-      "categoryHelp": "このルールの種類を選びます。「メッセージ除外」はGemini呼び出し前のフィルタ、「商品の区切り記号」は商品ブロックの区切り判定に使います。",
-      "patternTypeHelp": "受信ワードの照合方法。正規表現は高度な指定（例: 変換前『^SV1a-(\\d+)』→ 変換後『SV1a-$1』で後方参照）。",
+      "categoryHelp": "このルールの種類を選びます。「メッセージ除外」はGemini呼び出し前のフィルタ、「商品の区切り記号」は商品ブロックの区切り判定に使います。「複数を指す言葉」は、一致方法が部分一致の時だけ働きます。「変換先」に * が無い種類は、空のまま保存できます。「商品の区切り記号」は、抽出ルール設定で選んだ仕入元だけに働きます。",
+      "loadError": {
+        "rules": "ルールの一覧を読み込めませんでした。通信の状態を確かめて、もう一度「検索」を押してください。",
+        "aliases": "仕入元個別ルールの一覧を読み込めませんでした。通信の状態を確かめて、もう一度「検索」を押してください。",
+        "suppliers": "仕入元の一覧を読み込めませんでした。通信の状態を確かめて、この画面を開き直してください。",
+        "categories": "ルールの種類を読み込めませんでした。通信の状態を確かめて、この画面を開き直してください。"
+      },
+      "patternTypeHelp": "検索キーワードの照合方法。正規表現は高度な指定です（例:『^本日.*休み』は「本日」で始まり、その後に「休み」がある文に一致）。",
       "categories": {
         "normalize": "正規化（表記統一）",
         "split": "行の分割",
@@ -3112,6 +3158,7 @@
         "exclude": "除外（無視する行）",
         "message_exclude": "メッセージ除外（即除外）",
         "message_exclude_no_digit": "メッセージ除外（数字なし条件）",
+        "followup_plural_word": "複数を指す言葉",
         "block_delimiter": "商品の区切り記号",
         "status_keyword": "ステータス判定"
       },
@@ -4079,6 +4126,13 @@
     "secretaryVoiceLabel": "秘書の声",
     "secretaryVoiceLoadFailed": "秘書の声を読み込めませんでした。画面を開き直してください",
     "secretaryVoiceSaveFailed": "秘書の声を保存できませんでした。もう一度選んでください",
+    "messageDisplayLabel": "メッセージの表示",
+    "messageDisplayUnset": "選んでいません（今の見え方のまま）",
+    "messageDisplayJa": "日本語",
+    "messageDisplayEn": "英語",
+    "messageDisplayOriginal": "原文のまま",
+    "messageDisplayHelp": "受信箱で、受け取った文と送った文に何を添えるかを選びます。",
+    "messageDisplaySaveFailed": "表示の設定を保存できませんでした。もう一度選んでください。",
     "avatarLabel": "アイコン",
     "avatarChoose": "画像を選ぶ",
     "avatarChange": "画像を変更",
@@ -5895,6 +5949,7 @@
           "codex_not_allowed": "月額の対象外"
         },
         "switchRefused": "切り替えられませんでした: {{reason}}",
+        "switchTestFailed": "選んだ AI を試せなかったため、変えていません。この会社の ChatGPT のログインを確かめて、もう一度試してください",
         "tenantModalTitle": "{{company}} の翻訳の担当を変える",
         "tenantConfirmText": "{{company}} の翻訳3つ（受信・受信のやり直し・送信）を {{from}} から {{to}} に変えます。次の翻訳から効きます。",
         "allCompanies": "全社",
@@ -6701,7 +6756,8 @@
       "yenPrefix": "￥",
       "dot": "・",
       "slash": "/",
-      "none": "(なし)"
+      "none": "(なし)",
+      "literal": "「{{text}}」"
     },
     "sampleStatus": "通常品",
     "patternQuantity": "[数量]",
@@ -7147,7 +7203,10 @@
     "paypalCancelFailed": "PayPal の請求を取り下げられませんでした。もう一度押してください。",
     "paypalNotConnectedForCancel": "PayPal の接続が外れています。設定でつなぎ直してから、取り消してください。",
     "paypalAlreadyPaid": "PayPal で支払いが済んでいます。入金済みにしました。",
-    "paypalStatusNotAllowed": "PayPal で特別な状態になっているため、この操作はできません。PayPal の画面で確かめてください。"
+    "paypalStatusNotAllowed": "PayPal で特別な状態になっているため、この操作はできません。PayPal の画面で確かめてください。",
+    "knowledgeNormalizedToRequired": "この種類のルールには「変換先」が必要です。入力して、もう一度保存してください。",
+    "knowledgePatternRequired": "「検索キーワード」が空白だけです。言葉を入力して、もう一度保存してください。",
+    "supplierAliasTextRequired": "「受信通知のワード」が空白だけです。言葉を入力して、もう一度保存してください。"
   },
   "paymentMethods": {
     "sectionTitle": "振込先",

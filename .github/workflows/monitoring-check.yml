@@ -27,7 +27,7 @@ jobs:
         run: |
           BASE="${{ github.event.pull_request.base.sha || 'HEAD~1' }}"
           CHANGED=$(git diff --name-only "$BASE"...HEAD 2>/dev/null || git diff --name-only HEAD~1 HEAD)
-          if echo "$CHANGED" | grep -qE "^(monitoring/|docker-compose(\.monitoring|\.exporters)?\.yml|\.env(\.monitoring)?\.example|\.github/workflows/monitoring-check\.yml|\.github/workflows/deploy\.yml|docs/runbooks/alerts\.md|scripts/ops/container_state\.py|scripts/tests/test_container_state\.py|scripts/ops/dockerd_state\.py|scripts/tests/test_dockerd_state\.py|scripts/ops/first_aid\.py|scripts/ops/first_aid_actions\.json|scripts/tests/test_first_aid\.py|scripts/ops/ai_wake\.py|scripts/tests/test_ai_wake\.py)"; then
+          if echo "$CHANGED" | grep -qE "^(monitoring/|docker-compose(\.monitoring|\.exporters)?\.yml|\.env(\.monitoring)?\.example|\.github/workflows/monitoring-check\.yml|\.github/workflows/deploy\.yml|\.github/workflows/log-archive-export\.yml|docs/runbooks/alerts\.md|scripts/ops/container_state\.py|scripts/tests/test_container_state\.py|scripts/ops/dockerd_state\.py|scripts/tests/test_dockerd_state\.py|scripts/ops/first_aid\.py|scripts/ops/first_aid_actions\.json|scripts/tests/test_first_aid\.py|scripts/ops/ai_wake\.py|scripts/tests/test_ai_wake\.py)"; then
             echo "relevant=true" >> "$GITHUB_OUTPUT"
           else
             echo "relevant=false" >> "$GITHUB_OUTPUT"
@@ -73,6 +73,8 @@ jobs:
           python3 monitoring/scripts/tests/test_promtail_apply.py -v
           python3 monitoring/log-archive/test_count_suspects.py -v
           python3 monitoring/scripts/tests/test_promtail_redact.py -v
+          python3 monitoring/log-archive/test_export_day.py -v
+          python3 monitoring/scripts/tests/test_log_archive_workflow.py -v
 
       - name: Prometheus ルール構文と単体試験（promtool）
         if: steps.changes.outputs.relevant == 'true'

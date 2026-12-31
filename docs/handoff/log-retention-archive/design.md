@@ -7,8 +7,8 @@
 **recon**: `docs/handoff/log-retention-archive/recon.md`  
 **外部事例**: `docs/handoff/log-retention-archive/research.md`（成功 6・失敗 18、数値つき 16）  
 **設計審査**: `docs/handoff/log-retention-archive/architect-review.md`（1 回目 REVISE・重大 5／中 8／軽 6 → 第 2 版で反映）、`docs/handoff/log-retention-archive/architect-review-2.md`（2 回目 REVISE・重大 5／中 2／軽 3 → 第 3 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-3.md`（3 回目 REVISE・重大 3／中 6／軽 2 → 第 4 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-4.md`（4 回目 REVISE・重大 4／中 5／軽 3 → 第 5 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-5.md`（5 回目 REVISE・重大 2／中 4／軽 1 → 第 6 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-6.md`（6 回目 REVISE・重大 1／中 3／軽 5 → 第 7 版で全件反映）、`docs/handoff/log-retention-archive/architect-review-7.md`（7 回目 **APPROVE**・軽 4 → 第 7.1 版で反映。§10）  
-**日付**: 2026-12-29（第 8.2 版。R8 の名前に `code_verifier` を足し、便1b のカード `docs/handoff/log-retention-archive/card-bin1b.md` を書いた。§10 低2）／2026-12-29（第 8.1 版。§2-1 に R19、§2-2 に受付の記録の頼まれた道の中の当たりの扱いと許可一覧の 6 形を足した。PO 2026-12-29「1」）／2026-12-28（第 8 版。§2-2 の前の部分の伏せ方は第 7.3 版。設計審査 7 回目 APPROVE の後、prod1 の実物で控えの数え方を 1 点だけ直した。§1-3）  
-**担当**: Planner（Opus）。状態: 設計審査済み（7 回目で通過）・PO の実装の了承済み（2026-12-28「1」）・便0と便0.5を実装中
+**日付**: 2026-12-31（第 8.7 版。便2a の試しの前に K5 の基準値を測ったら、直近 3 日の Loki のメモリの最大が 272,977,920 バイトで、止める目安の 214,748,364 バイトを超えていた。prod2 では Loki がメモリ不足で 2 回落ちていた（§11）。決めておいたとおり試しをせずに設計へ戻り、Loki のメモリの上限を 256M から 512M に上げる便2a-M を足した（計画票・§6・§8・K23）。K5 の目安は上限 512M の 80% の 429,496,729 バイトにした。カード `docs/handoff/log-retention-archive/card-bin2a-m.md`。PO 2026-12-31「1」）／2026-12-31（第 8.6 版。便0 の実物（実行 52256222000）で §3 の置き場と道具の入れ方を確定した。`/var/lib` は作業係が書けず sudo にパスワードが要るため、置き場を作業係の家の `/home/ubuntu/salesanchor-log-archive` にした。age 1.4.0 と logcli 3.7.2 の版とハッシュを公式の配布物で決めた。K17 は変更なしで○（§11）。便2a のカード `docs/handoff/log-retention-archive/card-bin2a.md` を書いた）／2026-12-31（第 8.5 版。PO が便P の鍵を 2 本作った。鍵の置き場を PO の決めた形（Mac のファイルと Google Keep）に書き直し（§1-1）、公開鍵 2 本を `monitoring/log-archive/recipients.txt` に置いた。PO 2026-12-31「3→保管した後にGoogle keepに入れる」「2」）／2026-12-31（第 8.4 版。便P の手順書 `docs/handoff/log-retention-archive/runbook-binp-keys.md` を書いた。鍵の種類を age 1.4 の標準の量子計算機に強い形にし（§1-1）、K7 の秘密鍵の形の式をその形にも当たるように直した）／2026-12-30（第 8.3 版。便1b の K4 を本番で 24 時間数えた結果を §11 に記した。鍵ではない表の名前の形 3 行を §2-2 の許可一覧に足して 9 形にした）／2026-12-29（第 8.2 版。R8 の名前に `code_verifier` を足し、便1b のカード `docs/handoff/log-retention-archive/card-bin1b.md` を書いた。§10 低2）／2026-12-29（第 8.1 版。§2-1 に R19、§2-2 に受付の記録の頼まれた道の中の当たりの扱いと許可一覧の 6 形を足した。PO 2026-12-29「1」）／2026-12-28（第 8 版。§2-2 の前の部分の伏せ方は第 7.3 版。設計審査 7 回目 APPROVE の後、prod1 の実物で控えの数え方を 1 点だけ直した。§1-3）  
+**担当**: Planner（Opus）。状態: 設計審査済み（7 回目で通過）・PO の実装の了承済み（2026-12-28「1」）・便0〜便1b 済み・便P 済み（鍵 2 本は PO の手元。公開鍵はリポジトリ。2026-12-31）・便2a のカード発行と合流（2026-12-31）・便2a-M のカード発行（2026-12-31。PO「1」）
 
 ---
 
@@ -39,7 +39,7 @@ PO の願い（2026-12-28 の会話の要約）は次の 4 点。
 - S1 自宅サーバーの Loki（homelab、2025）: retention を入れて置き場が 3.8G → 903M。→ 応用: retention を入れれば消える。ただし入れる前に書き出す（F1）。
 - F1 Loki#8359: `retention_period: 0s` で 7 か月分の索引が消えた。→ 応用: 期間は `2160h` と明記し、0 や空は使わない。消す設定（便3）の前に、毎日の書き出しと欠けの見張りを動かし終える（第 2 版で順番を直した。審査 H1）。
 - F2・F3: retention を書いたのに消えなかった（compactor が無効）。F3 は我々と同じ形（recon §3）。→ 応用: `retention_enabled: true` と `delete_request_store` を両方入れ、`/config` を読んで効いたことを確かめる（K9）。
-- F5: compactor のメモリ不足。→ 応用: Loki の上限は 256MB（recon §2）。Loki のメモリを Prometheus で取る道を先に作り（便0.5。審査 H5）、上限の 80% を超えたら戻す。
+- F5: compactor のメモリ不足。→ 応用: Loki の上限は 256MB（recon §2。第 8.7 版で 512M に上げる。便2a-M）。Loki のメモリを Prometheus で取る道を先に作り（便0.5。審査 H5）、上限の 80% を超えたら戻す。
 - S2 otaru（Fluent Bit）: 21,157 行で誤った置き換え 0。S3 haynes-ops: 試しの見本で漏れ 0。→ 応用: 伏せ字は「偽の鍵を入れた見本で 100% 伏せる・普通の行は 1 文字も変えない」を試験の基準にする。
 - F9 Alloy の secretfilter: 28 件中 26 件を素通し。→ 応用: 出来合いの判定に頼らない。我々の実物に出た形（recon §8）と審査で漏れた 11 の形（審査 H4）を、式と試験の見本に入れる。伏せる式とは別の広い「数える式」で漏れを数える。
 - F7・F8・F10: 鍵入りの URL が記録に入った（24 時間で 40 行、29 行、httpx 経由の Discord の鍵）。F10 は我々の PR #5979 と同じ形。→ 応用: 送る前（Promtail）で伏せる。書き出すときにもう一度伏せて数える（二重）。
@@ -69,7 +69,9 @@ PO の願い（2026-12-28 の会話の要約）は次の 4 点。
 ### 1-1. 置き場と鍵の分け方（S4・S5・S6 の要）
 
 - 暗号化には age を使う。age は公開鍵で閉じ、秘密鍵でしか開けられない道具。閉じるときは公開鍵だけで足りる。公開鍵は人に見せてよい値なので、リポジトリに置く。
-- 秘密鍵は 2 本作る。主は PO の Mac とパスワード管理ソフトに置く。控えは紙か、別のパスワード管理の保管庫に置く。**どちらもサーバー・GitHub・AI の手元には置かない**。鍵は PO 本人が `!` で作る。AI は秘密鍵の値を見ない。
+- 鍵の種類は、age 1.4 が何も指定しないときに作る量子計算機に強い形（ML-KEM-768 と X25519 の組み合わせ。公開鍵は `age1pq1` で始まり、秘密鍵は `AGE-SECRET-KEY-PQ-1` で始まる）にする（第 8.4 版）。理由: 別保管は 3 年置き、今の形（X25519 だけ）は age の説明書が「将来の量子計算機に対して安全ではない」と書いている。閉じる側には age 1.3.0 以上が要るので、便2a で prod2 に入れる版は 1.3.0 以上を選ぶ（prod2 には今 age が無い。便0 の実行 52256222000 の記録 `cmd_age=no`）。2 本の鍵は同じ形にそろえる（形を混ぜると age は `incompatible` で止まる）。根拠と弊害は `docs/handoff/log-retention-archive/runbook-binp-keys.md` §4。
+- 秘密鍵は 2 本作る（主・控え）。置き場は PO が決めた（2026-12-31。第 8.5 版）。2 本とも PO の Mac のファイル（~/.age/salesanchor-log-archive/ の main.txt と backup.txt。手順書 §3(5) の控えのファイルを消す手順は行わない）と、PO の Google Keep のメモ 2 つ（題名「Sales Anchor 記録の別保管の鍵（主）」「同（控え）」）に置く。Google Keep に入った中身が正しいことは、PO が `!` でメモの本文から公開鍵を作り直し、recipients.txt の 1 行目・2 行目とそれぞれ一致（どちらも `1`）で確かめた。**どちらもサーバー・GitHub・AI の手元には置かない**。鍵は PO 本人が `!` で作った。AI は秘密鍵の値を見ない。
+- 鍵の置き場の弱み（第 8.5 版。PO に伝えたうえで PO が選んだ）: Google のアカウントに入られると、2 本とも読まれ、別保管を開けられる。Mac と Google Keep の両方が同時に使えなくならない限り、鍵はなくならない。→ 対策: Google のアカウントの 2 段階の確認を PO がオンにしておく（PO 2026-12-31「1」でオンと確かめた。第 8.6 版）。Google Keep の中身が Google 側でも読めない形で保存されるかは確かめていない（未確認）。
 - prod2 の置き場には 2 つだけを置く。暗号化したファイル（中身は読めない文字の並び）と、日ごとの行数・ハッシュ・数える式の件数の一覧（中身は含まない）。
 - このため、次のどの場合でも別保管の中身は読めない（S4・S6）。prod2 に入られた場合。Grafana の鍵を盗まれた場合。読み取り専用の鍵を盗まれた場合。
 - 開けるには PO の秘密鍵が要る（S5）。開けた記録は §5 の手順で残す。
@@ -475,7 +477,7 @@ C9:
   - アプリの画面の道の札は `:id`・`:key`・`:carrier` だけで、鍵を道に入れる画面は無い。サーバー側にも、道に札を入れる受け口は無い。
 - 弊害: 将来、道に鍵を入れる受け口を作ると、K4 の知らせが鳴らない。→ 対策: そういう受け口は作らない（§2-3）。作るときは、この節と R に名前つきの式を足す設計を先に通す。`request_line_hits` が週に 2,000 件を超えたら（基準値は 7 日で 1,222）、Opus が形を読む。
 
-**許可一覧に載せる形（第 8.1 版。どれも鍵ではないと実物で確かめた）**
+**許可一覧に載せる形（第 8.1 版で 6 形、第 8.3 版で 3 形を足して 9 形。どれも鍵ではないと実物で確かめた）**
 
 | 式 | 前の部分を伏せた形 | 長さ | 鍵ではない理由 |
 |---|---|---|---|
@@ -485,13 +487,16 @@ C9:
 | C5 | `&client_id=#&#_uri=#&scope=#&#=#&code_#=` | 43 | 同上 |
 | C6 | `#]: # # # # # # #: # # # # # # # offer: ` | 22 | sshd が書く鍵の方式の名前（`sk-ssh-ed25519…` の `sk-` が頭の決まった鍵と同じ形） |
 | C8 | `#:#:#:# # #[#]: # # # # # # ` | 14 | sshd が書く相手の番地（`invalid user password` の後ろ） |
+| C3 | `# #) # # # # # table_schema='#' # # # ('` | 42 | データベースの見せ物（ビュー）の名前（`tenant_001__tenant_invoice_payment_methods`。名前を作る式は `migrations/20261017_130100_create_ai_ro_views.sql:54` と `migrations/20261024_100000_create_ai_cloud_meta.sql:157` の `vname := t.sch \|\| '__' \|\| t.rel`）。PostgreSQL の記録の表の有無の問い合わせ（第 8.3 版） |
+| C3 | ` rows=# ms=# result=# sql=# #(#) # # # #` | 42 | 同上（アプリの問い合わせの記録） |
+| C3 | `# #:#:# # [#] LOG:  #: # #(#) # # # #` | 42 | 同上（PostgreSQL の記録） |
 
 - 書く所は monitoring/log-archive/allowlist.tsv（1 行 1 形。4 列目に上の理由を短く書く）。表の文字は試験で allowlist.tsv と 1 文字ずつ比べる（K20）。
 
 **当たりが出たときの扱い（第 3 版で変えた。審査 2 回目 重大4）**
 
 - 書き出し（§3）は、当たりがあっても**止めない**。止めると、その日が書き出されないまま Loki から消える（10 日の余裕を食う）。
-- 必ず暗号化して置き、当たりの件数を一覧（`manifest.tsv`）に残す。許可一覧に無い当たりが 1 件でもあれば、pushgateway に `log_archive_suspect_hits` を送り、Discord に知らせる。
+- 必ず暗号化して置き、当たりの件数を一覧（`manifest.tsv`）に残す。許可一覧に無い当たりが 1 件でもあれば、pushgateway に `log_archive_suspect_hits` を送り、Discord に知らせる（便2a の間は §3 の手順 5 のとおり Opus が読む）。
 - 知らせを受けたら、Opus が当たりの形（中身は出さない）を読む。本物の鍵なら、R に式を足して便1b と同じ道で反映し、10 日以内にその日を書き出し直す（古いファイルは書き出し直しの後で消す）。鍵でなければ許可一覧に足す。
 
 ### 2-3. 伏せないと決めた形
@@ -512,15 +517,19 @@ C9:
 
 - 動かす場所: prod2 で動く GitHub の作業係（`self-hosted, salesanchor-vps`。recon §8b）。設定ファイルを人が prod2 に置かなくても、リポジトリの作業の定義だけで動く。
 - 読む所: prod2 の中の `http://127.0.0.1:3100`（Loki の口。外へは出ない）。
-- 道具: logcli（Loki 公式の読み出し道具）と age。どちらも公式の配布物を使い、版とハッシュを固定する（版とハッシュは便0で実物を見て決める）。
+- 便0 で分かった作業係の中身（実行 52256222000。第 8.6 版）: 利用者 `ubuntu`（`docker` の組に入っている）、Ubuntu 24.04.4・x86_64、Python 3.12.3、`age` と `logcli` は無い、`gzip`・`sha256sum`・`curl`・`jq`・`docker` はある、`sudo` はパスワードが要る、`/var/lib` は書けない、`/home/ubuntu` と `/opt/salesanchor-monitoring` は書ける、区画は `/` の 1 つだけ（197G のうち空き 154G）、Loki 3.7.2 の `/ready` は 200。PyYAML の有無は調べていない（未確認）→ 作業の最初の段で `python3 -c "import yaml"` を確かめ、無ければ止めて設計に戻す。
+- 道具: logcli（Loki 公式の読み出し道具）と age。どちらも公式の配布物を、作業のたびに一時置き場へ取ってきて、SHA-256 が下の値と違えば止める（第 8.6 版。作業係の家に入れっぱなしにしないので、置き換えられても次の回で気づく。取ってくる形は `.github/workflows/monitoring-check.yml:104` の lokitool と同じ）。展開は `tar`・`unzip` の有無を便0で調べていないため、Python の標準の `python3 -m tarfile -e`・`python3 -m zipfile -e` を使う。
+  - age 1.4.0: `https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz`、SHA-256 `63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd`（GitHub の配布物の記録の値。2026-12-31 Opus が `gh api` で読んだ）。1.3.0 以上なので量子計算機に強い形の鍵で閉じられる（§1-1）。
+  - logcli 3.7.2（Loki と同じ版）: `https://github.com/grafana/loki/releases/download/v3.7.2/logcli-linux-amd64.zip`、SHA-256 `7850d566d2af10d7adf255ed9452de632ab20c0f269dc61fac7f70bed4d99e48`（GitHub の配布物の記録の値と、Grafana が載せた `SHA256SUMS` の値が一致。2026-12-31 Opus が両方を読んだ）。
+  - logcli 3.7.2 の指定は、公式の元のコード（grafana/loki の v3.7.2 の cmd/logcli/main.go）で確かめた: `--include-common-labels`・`--forward`・`--batch`・`--quiet`・`--addr`・`-o jsonl` がある。`--from`・`--to` は Go の `time.RFC3339Nano` で読むので、`2026-07-25T00:00:00Z` の形（終わりに `Z`）で渡す。`-o jsonl` の 1 行は `{"labels":{…},"line":"…","timestamp":"…"}`（同じ版の pkg/logcli/output/jsonl.go）。
 - 1 日分の手順（UTC の 0 時〜24 時）:
-  1. 期待の行数を数える。`sum(count_over_time({job=~".+"}[1d]))` を、時刻を「翌日 0 時の 1 ナノ秒前」にして数える（logcli は `[開始, 終了)` で読むので、それに合わせる。審査 M1）。
+  1. 期待の行数を数える。`sum(count_over_time({job=~".+"}[1d]))` を、時刻を「翌日 0 時の 1 ナノ秒前」にして数える（第 8.6 版: `curl` で `http://127.0.0.1:3100/loki/api/v1/query` に `query` と `time`（ナノ秒の整数）を渡し、返事の `data.result[0].value[1]` を読む。結果が空なら 0 行）（logcli は `[開始, 終了)` で読むので、それに合わせる。審査 M1）。
   2. logcli で書き出す。指定は `query '{job=~".+"}' --from=<その日 0 時> --to=<翌日 0 時> --limit=0 --batch=5000 --forward --timezone=UTC --include-common-labels -o jsonl` とする（審査 M1。既定の 30 行打ち切り・同じ時刻 1,000 行超えの失敗・ラベル落ちを防ぐ）。1 時間ずつ順番に流し、同時に流すのは 1 本だけ。logcli の終わりの番号（rc）が 0 でなければ失敗で止める。
   3. 行数を数える。1. と一致しなければ失敗で止める。
-  4. §2-1 の 19 本で伏せ直す。式は `monitoring/promtail/promtail.yml` を Python で読み、monitoring/log-archive/rx.py（新規）で `re.ASCII` と `\s` の置き換えを当ててから使う（§2-1 の決まり。K18 で Promtail と同じ結果を確かめた式）。
-  5. 伏せた後の行を §2-2 の数える式で数える。**当たりがあっても止めない**（審査 2 回目 重大4）。件数を一覧に残し、許可一覧に無い当たりがあれば知らせる（§2-2）。
+  4. §2-1 の 19 本で伏せ直す。当てるのは各行の `line` の値だけ（JSON を読んでから当て、書き戻す。JSON のままの文字に当てると、`\"` などの書き方の違いで Promtail と結果がずれる。第 8.6 版）。`labels` と `timestamp` は変えない。式は `monitoring/promtail/promtail.yml` を Python で読み、monitoring/log-archive/rx.py（新規）で `re.ASCII` と `\s` の置き換えを当ててから使う（§2-1 の決まり。K18 で Promtail と同じ結果を確かめた式）。
+  5. 伏せた後の行を §2-2 の数える式で数える。**当たりがあっても止めない**（審査 2 回目 重大4）。件数を一覧に残し、許可一覧に無い当たりがあれば知らせる（§2-2）。便2a の間は Opus が手で流すので、知らせは「Opus が作業の記録の `not_allowlisted` を読み、0 でなければ PO に伝える」で代える。pushgateway と Discord への知らせは毎日の作業と一緒に便2b で作る（第 8.6 版）。
   6. 圧縮し、age で公開鍵 2 本（主・控え）あてに暗号化する。
-  7. 置き場 `/var/lib/salesanchor-log-archive/YYYY/MM/YYYY-MM-DD.jsonl.gz.age` に置く（置き場の場所は便0で確定）。平文の一時ファイルは消す。
+  7. 置き場 `/home/ubuntu/salesanchor-log-archive/YYYY/MM/YYYY-MM-DD.jsonl.gz.age` に置く（第 8.6 版で確定。便0 で `/var/lib` は書けず、`sudo` はパスワードが要った。作業係の家なら無制限の鍵も PO の同意票も要らない。置き場は権限 700。中は暗号化済みなので、同じ作業係の別の作業から見えても開けない）。書くときは同じ置き場の中の一時の名前に書いてから名前を変える（途中で止まっても壊れたファイルが正しい名前で残らない）。一覧に同じ日がすでにあれば、その日は書かずに飛ばす（上書きしない）。平文の一時ファイルは消す。
   8. 一覧（`manifest.tsv`）に 1 行足す。中身は、日付・期待の行数・書き出した行数・数える式の当たりの件数（式ごと）・許可一覧に無い当たりの件数・暗号化したファイルのハッシュ・書いた時刻・書き出し直しの回数。
 - 試験で必ず確かめること: 共通のラベルを含めた書き出しで、`job` と `container_name` が各行に残ること（`--include-common-labels` の出力の形は審査で未確認のため、便2a の最初の 1 日で確かめる）。
 
@@ -619,9 +628,9 @@ limits_config:
 | K2 普通の行の見本 200 行（今の本番の行の形を偽の値で作る。審査 2 回目 重大5 の 9 形、審査 3 回目 中2 の `task-…`・`disk-…`・`risk-…` の 3 形、日本語と全角の空白を含む行を含む）は 1 文字も変わらない。ただし §2-1 の「変わってよい行」は、その通りに変わる | 同上 |
 | K3 4 つの係の伏せ字の段が同じ並び | 同上（YAML を読んで比べる） |
 | K4 便1b の本番反映後 24 時間、新しく入った行で、数える式 C1〜C9 の当たりのうち許可一覧に無いものが 0 件（§2-2 の「受付の記録の頼まれた道の中の当たり」は `request_line_hits` として別に数え、0 件の対象に入れない） | monitoring/log-archive/count_suspects.py（新規）を Grafana 経由で 1 時間ずつ 24 回。出すのは件数と式の番号・名前・長さ・文字の種類だけ |
-| K5 書き出しの試し 1 日分の間、Loki のメモリ（`process_resident_memory_bytes{job="loki"}` の最大）が 214,748,364 バイト（上限 268,435,456 バイトの 80%）以下。Loki の再起動 0 回。便0.5 の後 3 日の基準値がすでに 214,748,364 バイト以上なら、試しをせずに設計へ戻す（審査 2 回目 軽3） | Prometheus で、試しの間の `max_over_time(process_resident_memory_bytes{job="loki"}[<試しの時間>])` と、`process_start_time_seconds{job="loki"}` が前後で同じこと（便0.5 で収集を足してから測る。審査 H5） |
+| K5 書き出しの試し 1 日分の間、Loki のメモリ（`process_resident_memory_bytes{job="loki"}` の最大）が 429,496,729 バイト（便2a-M の後の上限 536,870,912 バイトの 80%。第 8.7 版。前は上限 268,435,456 バイトの 80% の 214,748,364 バイト）以下。Loki の再起動 0 回。試しの前の 3 日の基準値がすでに目安以上なら、試しをせずに設計へ戻す（第 8.6 版までの目安で 2026-12-31 に戻った。§11）（審査 2 回目 軽3） | Prometheus で、試しの間の `max_over_time(process_resident_memory_bytes{job="loki"}[<試しの時間>])` と、`process_start_time_seconds{job="loki"}` が前後で同じこと（便0.5 で収集を足してから測る。審査 H5） |
 | K6 古い分の全部の日で、書き出した行数 = 期待の行数 | `manifest.tsv` の 2 つの数の差が 0 の日数 = 全日数 |
-| K7 別保管のファイルを、秘密鍵なしでは開けない | prod2 で `age -d` を秘密鍵なしで試し、失敗すること。prod2 の置き場・作業係の家・リポジトリで、鍵の形の式 `AGE-SECRET-KEY-1[0-9A-Z]{50,}` に当たる文字列が 0 件（審査 M6） |
+| K7 別保管のファイルを、秘密鍵なしでは開けない | prod2 で `age -d` を秘密鍵なしで試し、失敗すること。prod2 の置き場・作業係の家・リポジトリで、鍵の形の式 `AGE-SECRET-KEY-(PQ-)?1[0-9A-Z]{50,}` に当たる文字列が 0 件（審査 M6。第 8.4 版で量子計算機に強い形の `PQ-` にも当たるようにした） |
 | K8 PO の Mac で、主の鍵と控えの鍵のどちらでも 1 日分を開けられ、行数が一覧と一致。台帳が 2 行増える | PO が `!` で scripts/log-archive/retrieve.sh（新規）を 2 回（主・控え）流す。台帳の行の数を前後で比べる（審査 M5） |
 | K9 Loki の `/config` で `retention_enabled: true`・`retention_period: 90d`・`deletion_mode: disabled` | Grafana 経由で `/config` を読む（3.7.2 は `2160h` を `90d` と表示する。審査 L1） |
 | K10 便3の 3 日後、2026-07-25 から 91 日前までの全部の日で 0 行。89 日前の日は行がある | `count_over_time` を 1 日ずつ全部の日で数える（審査 L4） |
@@ -629,13 +638,14 @@ limits_config:
 | K12 毎日の書き出しが 14 日続けて成功し、欠けは 0 日 | 作業の記録と、pushgateway の欠けの日数の値 |
 | K13 欠けがあると知らせが来る。止まっても、値が無くても、数える式の当たりがあっても知らせが来る | 試しの置き場で 1 日分を抜いて見張りを流し、Discord に届くこと。Prometheus の警報の試験（`monitoring/prometheus/tests/alert_rules_test.yml` に、36 時間古い場合・値が無い場合（`or absent(...)`。審査 2 回目 中2）・当たり 1 件の場合の試験を足す）が CI で通ること |
 | K14 片付けの後、90 日以内で、数える式 C1〜C9 の当たりのうち許可一覧に無いものが 0 件（§4-1 で消さないと決めた形は、件数が減り続けていれば○。91 日目に 0 件） | monitoring/log-archive/count_suspects.py（新規）を 1 日ずつ 90 日 |
-| K15 compactor を入れた後 8 日、Loki のメモリが 214,748,364 バイト以下で、再起動 0 回（測る日数は 8 日、書き出しが止まったときに戻すのは 7 日止まったら、に設計書と ADR-1097 をそろえた。審査 2 回目 軽2） | Prometheus の `max_over_time(process_resident_memory_bytes{job="loki"}[8d])` と、`process_start_time_seconds{job="loki"}` の変化の回数（Prometheus の保管は 30 日なので、8 日分はそこに残る） |
+| K15 compactor を入れた後 8 日、Loki のメモリが 429,496,729 バイト（上限 512M の 80%。第 8.7 版で K5 とそろえた。前は 214,748,364 バイト）以下で、再起動 0 回（測る日数は 8 日、書き出しが止まったときに戻すのは 7 日止まったら、に設計書と ADR-1097 をそろえた。審査 2 回目 軽2） | Prometheus の `max_over_time(process_resident_memory_bytes{job="loki"}[8d])` と、`process_start_time_seconds{job="loki"}` の変化の回数（Prometheus の保管は 30 日なので、8 日分はそこに残る） |
 | K16 作業の定義に、中身を出す形が無い | CI: monitoring/scripts/tests/test_log_archive_workflow.py（新規）（§3-1 の禁止の形が 0 件） |
 | K17 別保管の置き場の区画が、空き容量の警報の対象に入っている | 便0で、今の空き容量の警報の式（`monitoring/prometheus/alert_rules.yml`）が置き場の区画を見ているかを読む。見ていなければ便2aで足す（審査 L6） |
 | K18 伏せる式 19 本を、Promtail（Go）と書き出しの道具（Python。§2-1 の `re.ASCII` と `\s` の置き換えの決まりを monitoring/log-archive/rx.py（新規）で当てたもの）に同じ見本で流すと、全部の行で出力が 1 文字も違わない。見本に日本語・全角の空白・NBSP・`\x0b` を含む行を入れる | CI: monitoring/scripts/tests/test_promtail_redact.py（新規）で、K1・K2 の見本を両方に流して比べる（Promtail 側は K1 と同じ受け取り口で受けた本文。長い s・ケルビン記号を含む行も入れる。審査 4 回目 中3・軽1） |
 | K19 便1a の段（§1-3 の 5.）: 確かめ (a)(b) で失敗する設定なら作り直さない。引っ越しに失敗・打ち切りなら今の promtail を起こし直す。**設定のファイルだけが変わったときも作り直す**。何も変わらなければ作り直さない。作り直した後 60 秒で、再起動 0 回・起きた時刻が新しい・入れ物の中の設定の sha256 が手元と同じ・新しい入れ物の起きた後の行が Loki に届く。作り直さない回は、60 秒で再起動の回数が増えず・直近 60 分の行が Loki に届く（起きた時刻が 60 日前でも聞く範囲は 60 分）。promtail の段が失敗しても DB の移行・smoke・Finalize・Verify は動き、`/design/` の緊急遮断と失敗の知らせの段は動かず、最後の段が `::warning::` と Discord の知らせを出し、実行全体は成功のまま。`up` の失敗では、引っ越し済みの回でも今ある入れ物を起こしにいく（起こせなくても後片付けを終え「止まったまま」を記録に出す）。compose の定義だけの変更（`config-hash` の札の違い）でも作り直す。状態は `.State.Status` で見る（再起動を繰り返す入れ物は動いていないと見る）。行の数の空の答えは 0 行とし、作り直した回は聞き直す。控えの伏せ字の段が係ごとに今より少なければ戻さない。起きない・再起動を繰り返すときだけ確かめに通った控えの設定へ戻し、Loki に届かないだけなら戻さない | CI: monitoring/scripts/tests/test_promtail_apply.py（新規）（偽の docker で、§1-3 の 6. の場合の呼ばれた順番と引数を照合。止まった入れ物・字下げのある控え・Loki に届かないときは戻さない・控えの場所が `/tmp` なら戻さない、を含む）。同じファイルで本物の像 `grafana/promtail:3.6.11` を使い、確かめ (a)(b) を台本と同じ引数で流す。CI: `.github/workflows/deploy.yml` を YAML で読み、promtail の段が Finalize の後・`continue-on-error: true`・`command_timeout` あり・`timeout 8m` で台本を呼ぶ、「Notify promtail apply failed」の段が job の最後の段で `exit 1` を含まない、ことを確かめる試験（同じ試験のファイル）。`.github/workflows/monitoring-check.yml` にこの試験の行と、変更の検出の式の \.github/workflows/deploy\.yml があることも同じ試験で確かめる（test_count_suspects.py の行は便1b の前に足すので、便1a の試験では求めない）。本番: 便1a と便1b の反映の作業の記録に出る数（再起動の回数・sha256 の一致・起きた後の行の数） |
 | K20 数える式 C1〜C9 が、偽の鍵の見本（伏せる前。日本語のすぐ後ろの名前・全角の空白・NBSP・単独の短い `Bearer`・`/` を含む URL のパスワードを含む）に全部当たり、伏せた後・普通の行の見本（`task-…` などを含む）には 0 件（§2-3 の伏せない形と、§2-3 の「数える式が当たる普通の行」3 形を除く。3 形は当たることを別に確かめる）。第 8.1 版で次も足す: (a) 受付の記録で返事 404 の道の中の 40 文字以上の並び・返事 200 の道の部分の並び・壊れた頼みの中の並び・`/pass HTTP/1.1"` の C8 は `request_line_hits` に入り `not_allowlisted` に入らない (b) 返事 200 の問いの部分（`?` より後ろ）の 40 文字以上の並び・受付の記録でない行（アプリの記録）の並び・頼まれた道の中の `?token=値`（C2・C5）は `not_allowlisted` に入る (c) monitoring/log-archive/allowlist.tsv が §2-2 の許可一覧の表の 6 形と 1 文字ずつ同じで、どの行も 4 列 (d) 外した当たりは表の行に出さず、`# hits` の式ごとの数には入れる。R19 の試験は K1・K2・K18（便1b）で行う: `[dist] spreadsheetId 検証 OK: <44 文字> / title=x`・`spreadsheet_id=<44 文字> owners=x` の番号が `***` になり、`spreadsheet` だけの行と 24 文字以下の値は変わらない | CI: monitoring/log-archive/test_count_suspects.py（新規） |
 | K22 別保管の消し方: 1095 日より古い形の合ったファイルだけを消し、1095 日以内・形の違うファイル・一覧は残す。対象が 4 個以上なら 1 個も消さずに止まって知らせる。消した日は一覧に時刻が残る | CI: monitoring/scripts/tests/test_log_archive_prune.py（新規）で、偽の置き場（日付を変えたファイル）に流す。本番では 2029-07-25 以降の最初の回に、消えた個数 1・一覧の時刻を読む（2026-07-25 の 1095 日後が 2029-07-24 で、規則は「1095 日前より前」なので 1 日後の回に消える。審査の指摘で直した） |
+| K23 便2a-M の後 3 日（72 時間）、Loki がメモリ不足で落ちない。上限が 536,870,912 バイトになっている | Prometheus で、置き直しの時刻から 72 時間の `changes(process_start_time_seconds{job="loki"}[72h])` が 0、`node_vmstat_oom_kill{instance="mgmt-vps"}` の増えが 0、`max_over_time(process_resident_memory_bytes{job="loki"}[72h])` が 429,496,729 バイト以下。置き直しの直後に prod2 で `docker inspect` の `HostConfig.Memory` が 536870912。翌日の置き忘れの見張り `monitoring_config_drift_files` が 0 |
 | K21 本番の Loki で、直近 7 日の 30 分ごとの区切りの行の数（`{job=~".+"}`）に 0 の区切りが無い（§1-3 の 5. の 9. の「どの 60 分にも行がある」の前提。30 分の区切りが全部 1 行以上なら、どの 60 分にも区切りが 1 つ丸ごと入る。0 の区切りがあれば便1a に進まず設計へ戻す） | 便1a の前に Grafana 経由で `sum(count_over_time({job=~".+"}[30m])) or vector(0)` を step 30 分で 1 日ずつ 7 回聞き（開始はその日の 00:30、終わりは翌日 00:00（UTC）。0 時〜翌 0 時で聞くと 49 点になるため。審査 7 回目 軽1。1 回 48 点。1 週を 1 回で聞くと時間切れになるため。recon §3）、**点が 336 個そろい、最小が 1 以上**で○（`or vector(0)` が無いと行が 0 の区切りに点が返らず、0 を見落とす。審査 6 回目に Loki 3.7.2 の実物で確認。点が 336 個に足りなければ×として調べる） |
 
 ---
@@ -666,13 +676,14 @@ limits_config:
 - 伏せ字で、障害の調べに要る文字まで消える。→ 対策: 値の部分だけを伏せ、名前・URL の場所・ホストは残す。普通の行 200 行で変わらないことを試験する（K2）。password 系の名前のすぐ後ろの 1 語は、普通の語でも伏せる（伏せ過ぎを選ぶ）。変わってよい行は §2-1 で固定する。
 - 伏せる式が、新しい形の鍵を取り逃す。→ 対策: 数える式（§2-2）で毎週 90 日以内を数える（便4）。新しい形が出たら式を足す。
 - 位置の控えを移す 1 回目（便1a）で失敗すると、記録ファイルを最初から読み直す（今の `.github/workflows/deploy.yml:570` のままだと、引っ越しの前に作り直されて必ず起きる。審査 2 回目 重大2）。読み直した行は「今の時刻」で入り、古い監査の記録が新しい日付で並ぶ。そこからさらに 90 日残る（審査 H2）。→ 対策: `.github/workflows/deploy.yml:570` と戻しの段から promtail を外し、専用の段（§1-3）で「止める → 写す → 行の数を確かめる → 置き場へ写す → 作り直す」の順にする。写せなければ今の promtail を起こし直して作り直さない。K0 で 2 倍を超えたら、便1b に進まずに設計へ戻す。
-- compactor でメモリが増える（F5）。→ 対策: K15。214,748,364 バイトを超えたら `retention_enabled: false` に戻す（戻し方 §8）。
+- compactor でメモリが増える（F5）。→ 対策: K15。429,496,729 バイト（第 8.7 版）を超えたら `retention_enabled: false` に戻す（戻し方 §8）。
 - 書き出しの間に Loki が重くなる。→ 対策: 1 時間ずつ・同時 1 本で流す。K5 で測り、超えたら 30 分ずつにする。
 - 毎日の書き出しが 10 日止まると、書き出す前に消える。→ 対策は 3 つ。
   - 欠けの見張り（1 日でも欠けたら当日知らせる）。
   - 止まりの警報（36 時間成功が無ければ知らせる。作業そのものが止まると欠けの見張りも黙るため。審査 M4）。
   - 7 日止まったら、`retention_enabled: false` に戻す（§8）。
 - 秘密鍵を 2 本ともなくすと、別保管は二度と開けない（F6）。→ 対策: 3 か月ごとに開ける練習をする（K8 を繰り返す）。
+- 秘密鍵が Google Keep にあるので、PO の Google のアカウントに入られると別保管を開けられる（第 8.5 版）。→ 対策: 2 段階の確認をオンにしておく。開けた記録は §5 で残る。
 - Promtail は保守終了（recon §7）。→ 対策: Alloy への移行は別テーマ。そのときは、同じ 19 本の式と試験の見本を移す。
 - 書き出しのとき数える式に当たっても止めないので、本物の鍵が暗号化した別保管に入ることがある。→ 対策: 別保管は PO の鍵でしか開けない（S6）。当たりは当日知らせ、10 日以内に式を足して書き出し直す（§2-2）。
 - promtail の反映の失敗で実行全体を失敗にしない（審査 5 回目 中1）。GitHub の画面では緑のままになる。→ 対策: 最後の段が `::warning::` と、PO の Discord に決まった文を送る。伏せ字の無い設定が動き続ける回（便1b の反映の失敗）も、この知らせで気づく。
@@ -693,10 +704,11 @@ limits_config:
 | 便1b の前 | 数える道具と試験（K20）を先に作り、C1〜C9 で本番の直近 7 日の基準値を数える（§2-2）。このとき `.github/workflows/monitoring-check.yml` に `python3 monitoring/log-archive/test_count_suspects.py -v` の行を足す（審査 6 回目 中3） | Opus |
 | 便1b | 伏せ字: `monitoring/promtail/promtail.yml` に §2-1 の 19 本 × 4 係を足す。試験 monitoring/scripts/tests/test_promtail_redact.py（新規。K1・K2・K3・K18）を作る。`.github/workflows/monitoring-check.yml` に試験の行を足す（足さないと CI で走らない。審査 M8）。反映は便1a の段で行う | クラウドの Sonnet |
 | 便1b 測定 | K1〜K3・K18（CI）、K4（反映後 24 時間） | Opus |
-| 便P | PO が `!` で age の鍵を 2 本作り、公開鍵 2 本だけをチャットに貼る。AI が monitoring/log-archive/recipients.txt（新規）に置く | PO・Opus |
-| 便2a | 書き出しの道具（monitoring/log-archive/export_day.sh（新規））と、手で流す作業（日付の範囲を指定）を作る。§3-1 の決まりと K16 の試験も作る。まず 1 日だけ流して K5・K7 を測り、出力の形（ラベル）を確かめる。合格したら古い分を 1 日ずつ全部流す | クラウドの Sonnet → Opus が流す |
-| 便2a 測定 | K5・K6・K7・K8（PO の `!`）・K16・K17 | Opus・PO |
-| 便2b | 毎日の書き出し（80 日前より古い欠けを全部）、3 年より古い別保管の消し（§3-2。試験 K22）、欠けの見張り、止まりの警報（pushgateway に最後に成功した時刻 → `monitoring/prometheus/alert_rules.yml` に 36 時間の警報と試験） | クラウドの Sonnet |
+| 便P（済み 2026-12-31） | PO が `!` で age の鍵を 2 本作る（手順書 `docs/handoff/log-retention-archive/runbook-binp-keys.md`）。公開鍵 2 本は PO の Mac の公開鍵だけのファイルに書き出し、AI はそのファイルだけを読んで monitoring/log-archive/recipients.txt（新規）に置く（第 8.4 版。約 2,000 文字の公開鍵を手で写さないため） | PO・Opus |
+| 便2a | 書き出しの道具（monitoring/log-archive/export_day.sh（新規）・行の伏せ直しと数え monitoring/log-archive/redact_jsonl.py（新規））と、手で流す作業 .github/workflows/log-archive-export.yml（新規。日付の範囲を指定）を作る。数える道具 `monitoring/log-archive/count_suspects.py` は数える部分を関数に分けて使い回す（数え方は変えない）。§3-1 の決まりと K16 の試験 monitoring/scripts/tests/test_log_archive_workflow.py（新規）、書き出しの試験 monitoring/log-archive/test_export_day.py（新規）も作り、`.github/workflows/monitoring-check.yml` に試験の行と変更の検出の式を足す。カード `docs/handoff/log-retention-archive/card-bin2a.md`。まず 1 日だけ流して K5・K7 を測り、出力の形（ラベル）を確かめる。合格したら古い分を 1 日ずつ全部流す | クラウドの Sonnet → Opus が流す |
+| 便2a-M | Loki のメモリの上限を上げる: `docker-compose.monitoring.yml` の `loki` の `memory: 256M` を `memory: 512M` にする（1 行だけ）。合流した日に、Opus が prod2 の `/opt/salesanchor-monitoring` に置いて Loki だけを入れ直す（手順はカード `docs/handoff/log-retention-archive/card-bin2a-m.md`）。K23 を 72 時間測る | クラウドの Sonnet（1 行）→ Opus（審査・合流・置き直しは PO の同意票の後） |
+| 便2a 測定 | 便2a-M の K23 が合格してから。K5・K6・K7・K8（PO の `!`）・K16・K17 | Opus・PO |
+| 便2b | 毎日の書き出し（80 日前より古い欠けを全部。便2a の試験 monitoring/scripts/tests/test_log_archive_workflow.py は `schedule` が無いことを確かめているので、ここで直す）、3 年より古い別保管の消し（§3-2。試験 K22）、欠けの見張り、止まりの警報（pushgateway に最後に成功した時刻 → `monitoring/prometheus/alert_rules.yml` に 36 時間の警報と試験） | クラウドの Sonnet |
 | 便2b 測定 | K13。K12 は 14 日続けて見る。便3は K12 を待たず、§4 の 3 つの条件で始めてよい | Opus |
 | 便3の前 | 2026-09-29〜12-21 を、§4-1 の消す式と C1〜C9 で 1 日ずつ数える（recon §9）。数は §4-1 の同意票に書く | Opus |
 | 便3 | Loki の設定（§4）を合流し、同じ日に prod2 に置いて Loki を入れ直す。片付け（§4-1）。**PO の同意票（無制限の鍵・本番の入れ直し・消したら戻せない）** | Opus（同意票の後） |
@@ -726,6 +738,7 @@ limits_config:
 - 守り手（便1bで作る）: monitoring/scripts/tests/test_promtail_redact.py（CI の monitoring-check で毎回。式が壊れる・係ごとに違う・普通の行が変わる・Go と Python で結果が違うと落ちる）
 - 守り手（便1bの前に作る）: monitoring/log-archive/test_count_suspects.py（CI の monitoring-check で毎回。行は同じ便で足す。数える式が見本の鍵を取り逃すと落ちる）
 - 守り手（便2aで作る）: monitoring/scripts/tests/test_log_archive_workflow.py（CI で毎回。作業の定義に中身を出す形が入ると落ちる）
+- 守り手（便2aで作る）: monitoring/log-archive/test_export_day.py（CI で毎回。行数の食い違い・logcli の失敗・一覧にある日の上書き・一時ファイルの残りのどれかで落ちる）
 - 守り手（便2bで作る）: 毎日の書き出しの作業と、`monitoring/prometheus/alert_rules.yml` の止まりの警報（欠けや止まりがあれば Discord）
 - 守り手: 人手で守る（3 か月ごとの開ける練習。秘密鍵は PO だけが持つため）
 
@@ -737,6 +750,7 @@ limits_config:
 |---|---|---|
 | 便0・便2a・便2b | prod2 の作業係で、読む作業と別の置き場への書き込みを流す（Loki の中身は変えない）。便2bは 3 年より古い別保管を消す（§3-2） | 委任の範囲（消すのは PO の決定 2026-12-28 に基づく） |
 | 便0.5 | prod2 の Prometheus の設定を置き直す | 便0で手順を確かめ、入れ物の入れ直しを含むなら PO の同意票 |
+| 便2a-M | prod2 に `docker-compose.monitoring.yml` を置き、Loki だけを入れ直す（`docker compose up -d --no-deps loki`。止まるのは約 1 分） | **PO の同意票**（無制限の鍵・本番の入れ物の入れ直し） |
 | 便1a・便1b | `.github/workflows/deploy.yml` の変更を含む PR のマージ（本番反映で promtail を作り直す） | ADR-136 の GO（委任の範囲で Opus が発行・3 行の報告） |
 | 便P | 秘密鍵を作る | PO 本人の `!`（AI は値を見ない） |
 | 便3 | prod2 に Loki の設定を置く・Loki の入れ直し・消す API で鍵の行を消す | **PO の同意票**（無制限の鍵・本番の入れ物・消したら戻せない） |
@@ -752,6 +766,7 @@ limits_config:
 ## 8. 戻し方
 
 - 便0.5: `monitoring/prometheus/prometheus.yml` の `loki` の収集を消して置き直す。
+- 便2a-M: prod2 に置く前に取った控え（`docker-compose.monitoring.yml.bak-20261231`）を戻し、Loki だけを入れ直す。リポジトリは PR を Revert する（同じ日に行い、置き忘れの見張りを 0 に保つ）。
 - 便1a: **Revert しない**。直す PR を出し、§1-3 の段で反映する（前へ直す）。Revert すると控えの場所が `/tmp` に戻り、1 回分全部の読み直しが起きる。名前付きの置き場の控えは消さない。どうしても戻すときは、PO の同意票で「1 回の読み直しが起きる」ことを示してから行う。
 - 便1b: PR を Revert して本番反映する（伏せ字の段だけが外れる。控えは置き場に残るので読み直しは起きない）。
 - 便2a・便2b: 別保管のファイルを消すだけ（Loki は変えていない）。作業の定義を消す。
@@ -925,3 +940,23 @@ limits_config:
 - 便1b の前の基準値（第 8.1 版。2026-12-29 Opus 実測。2026-12-21〜12-27 UTC の 7 日・1,326,470 行を Grafana 経由で読み、手元の写しの count_suspects.py で数えた。出したのは件数と形だけ）:
   - 伏せる前: 当たりは 55 形。多いのは C3 のアプリの記録の 44 文字（表の番号）5,294 件、受付の記録の C3 1,248 件、C5 の作品の番号 359 件、C3 の買取の問いの名前 273 件、C6 の sshd 68 件。本物の鍵の形は Discord の知らせ先の札 17 件・招待の札 約 19 件・`?code=` 7 件・攻撃の送りつけのパスワード 2 件で、どれも §2-1 の R1・R4・R5・R8 で伏せる形だった。
   - 伏せた後の試し（§2-1 の 19 本を Python で当て、§2-2 の頼まれた道の中の当たりを外し、許可一覧の 6 形を当てた）: 1 回目は 5 形で当て、C3 のログインの受け渡しの照合用の値 35 件が残った → 許可一覧に C3 の行を足して 6 形にした（表の 3 行目）。足した後の数え直しで、7 日の `not_allowlisted` は 0 件、`request_line_hits` は 1,222 件、許可一覧の当たりは 771 件（日ごとの `not_allowlisted` は 12-21〜12-27 のすべてで 0）。生の出力は作業者の手元の sim2.txt（件数と形だけ）。
+- K4（便1b の本番反映後 24 時間。2026-12-30 Opus 実測。反映は 2026-12-29 21:53 JST に合流した PR #6049 の deploy run 52524780794（成功）（promtail の確かめは「伏せ字=効いている」・作り直し 1・再起動 0）。2026-12-29 21:59〜2026-12-30 22:01 JST を約 1 時間ずつ 25 回、Grafana 経由で Loki `{job=~".+"}` を読み、手元の写しの count_suspects.py で数えた。出したのは件数と形だけ）:
+  - 読んだ行は 261,188 行。許可一覧の当たりは C3 60・C5 99・C6 19 の計 178 件。`request_line_hits` は 474 件（止める目安の 7 日 2,000 件より下）。
+  - 許可一覧に無い当たりは 4 件（2026-12-30 08:49 JST の 1 回の問い合わせ。containerlogs と sshd の 2 つの job に 2 件ずつ）。全部 C3・長さ 42・文字の種類は英字・数字・記号（`_`）。値の形は `tenant_<3 桁>__tenant_invoice_payment_methods` で、読むだけの係のための見せ物（ビュー）の名前（スキーマ名と表の名前を `__` でつなぐ式は `migrations/20261017_130100_create_ai_ro_views.sql:54`・`migrations/20261024_100000_create_ai_cloud_meta.sql:157`）。アプリの `tenant_table_ref`（`backend/app/auth/dependencies.py:454`）は `.` でつなぐため、この形を作らない。どの道がこの問い合わせを出したかは本番の記録で確かめていない。鍵ではない。
+  - 扱い: §2-2「当たりが出たときの扱い」の「鍵でなければ許可一覧に足す」に従い、表の 7〜9 行目に足した（PO 2026-12-30「確立したなら進める」）。足す前に、Loki で `tenant_[0-9]{3}__[a-z0-9_]{28,}` に当たる行を直近 7 日（2026-12-23〜12-30）分数え、この 1 回の 4 件だけだった。足した許可一覧で同じ 1 時間（13,514 行）を数え直すと `not_allowlisted` は 0 件。
+  - 判定: 足す前の 24 時間の `not_allowlisted` は 4 件で、全部が上の表の名前だった。ほかの 24 回は足す前の許可一覧で 0 件（許可一覧を足しても当たりは増えない）。足した許可一覧では 24 時間で 0 件。→ **合格**。伏せ漏れ（本物の鍵の平文）は 0 件。生の出力は作業者の手元の k4_progress.tsv と h1〜h25.tsv（件数と形だけ）。
+
+- K5 の基準値（第 8.7 版。2026-12-31 11:54 JST Opus 実測。Grafana 経由で Prometheus を読んだ。出したのは数と時刻だけ）: **×（試しをしない）**。
+  - `max_over_time(process_resident_memory_bytes{job="loki"}[3d])` = 272,977,920 バイト。止める目安 214,748,364 バイトを超え、上限 268,435,456 バイトも超えていた。今の値は 165,691,392 バイト。
+  - 1 時間ごとの最大で 2 億バイトを超えたのは、12-28 20:54・21:54、12-29 07:54・08:54・18:54・19:54、12-30 20:54・21:54、12-31 08:54・09:54（JST）。朝と夜の 8〜9 時台に寄っている。なぜこの時間に増えるかは**未確認**。
+  - Loki の起動時刻は 12-28 12:21・12-30 20:42・12-31 08:44（JST）。`changes(process_start_time_seconds{job="loki"}[3d])` = 4。
+  - prod2（`mgmt-vps`）の `node_vmstat_oom_kill` は 12-30 20:45 に 54→55、12-31 08:45 に 55→60 と増えた。Loki の起動時刻と同じ時間。同じ時間に GitHub の作業の実行は無かった（`gh run list` で 0 件）。→ Loki はメモリ不足で強制終了され、`restart: unless-stopped` で立ち直っている。便2a の作業は一度も流していない。
+  - prod2 の `docker stats`: Loki 105.6MiB / 256MiB。`free -h`: 全体 3.8Gi・使える分 2.3Gi。512M に上げ、Loki が 105.6MiB から上限の 512MiB まで増えても、使える分は約 1.9Gi 残る。
+  - 置き忘れの見張り `monitoring_config_drift_files` = 0（prod2 の 6 本は main と同じ）。だから置き直しで変わるのは Loki の上限だけ。
+  - 落ちている間に記録が抜けたかは**未確認**（K23 の後に確かめる）。
+
+- K17（第 8.6 版。2026-12-31 Opus が読んだ）: **○（変更なし）**。prod2 の空き容量の警報 `HighDiskUsage`・`CriticalDiskUsage` は `mountpoint="/"` を見ている（`monitoring/prometheus/alert_rules.yml:33`・`monitoring/prometheus/alert_rules.yml:45`）。prod2 の node-exporter は家の機械の `/` を `--path.rootfs=/rootfs` で読み、`/` として出す（`docker-compose.monitoring.yml:88`・`docker-compose.monitoring.yml:92`。prod2 は `monitoring/prometheus/prometheus.yml:29` の `instance: "mgmt-vps"`）。便0 の `df` で `/home/ubuntu` は `/` の区画にあった（区画は 1 つだけ）。だから置き場の増え方は今の警報で見える。便2a で警報は足さない。
+
+- 第 8.6 版の自己審査（2026-12-31、Opus。同じ AI の自己審査で、別の人の審査ではない。マージ前の審査役が PR で見る）: **APPROVE**。確かめたこと: (1) 置き場を作業係の家にしても、無制限の鍵・sudo・PO の同意票は要らず、空き容量の警報の対象の区画のまま（K17） (2) 期待の数の問い合わせ（翌日 0 時の 1 ナノ秒前で `[1d]`）は 0 時ちょうどを含み、logcli の `--from` 含む・`--to` 含まないと同じ範囲になる (3) 道具は毎回取ってきてハッシュで確かめるので、作業係の家の書き換えに左右されない (4) 伏せ直しは JSON を読んでから `line` だけに当てるので Promtail と同じ文字に当たる (5) 作業は手で流すだけで、公開の記録には日付・数・ハッシュだけが出る（§3-1・K16）。未確認: PyYAML の有無（作業の最初の段で確かめ、無ければ止める）・1 日分の書き出しの Loki のメモリ（K5 で測る）。
+
+- 第 8.7 版の自己審査（2026-12-31、Opus。同じ AI の自己審査で、別の人の審査ではない。マージ前の審査役が PR で見る）: **APPROVE**。確かめたこと: (1) 変えるのは Loki の上限の 1 行だけで、Loki の設定（保管期間・消す設定）は変えない（便3 の範囲に入らない） (2) 置き忘れの見張りは `docker-compose.monitoring.yml` も比べる（`monitoring/scripts/check_config_drift.sh:17`）ので、合流と置き直しを同じ日に行う (3) 今の drift は 0 なので、`up -d --no-deps loki` で作り直されるのは Loki だけ (4) Loki の記録は名前付きの置き場 `loki_data` にあり、入れ直しで消えない（`docker-compose.monitoring.yml:235`） (5) 512M で足りるかは、上限で落ちていたため本当の最大が分からない。K23 で測り、429,496,729 バイトを超えたら Opus が設計へ戻す。未確認: prod2 の `/opt/salesanchor-monitoring` に ubuntu が書けるか（カードの手順 1 で確かめ、書けなければ止まって PO に聞く）・朝晩 8 時台に増える理由。

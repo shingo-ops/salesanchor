@@ -275,7 +275,11 @@ describe("AiAccountsPage: AI の使い所の表", () => {
     expect(put).not.toHaveBeenCalled();
     const before = get.mock.calls.length;
     fireEvent.click(saveButton(dialog));
-    expect(put).toHaveBeenCalledWith("/integrations/ai/uses/secretary", { provider: "claude", model: "model-s" });
+    expect(put).toHaveBeenCalledWith(
+      "/integrations/ai/uses/secretary",
+      { provider: "claude", model: "model-s" },
+      100_000,
+    );
     await waitFor(() => expect(saveButton(dialog).disabled).toBe(true));
     expect((within(dialog).getByRole("button", { name: "common.cancel" }) as HTMLButtonElement).disabled).toBe(true);
     finish();

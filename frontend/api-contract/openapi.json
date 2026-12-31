@@ -491,6 +491,39 @@
         "title": "AiChatgptLogoutOut",
         "type": "object"
       },
+      "AiChatgptModelsOut": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan"
+          },
+          "uses": {
+            "items": {
+              "$ref": "#/components/schemas/AiCodexUseOut"
+            },
+            "title": "Uses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "available",
+          "plan",
+          "uses"
+        ],
+        "title": "AiChatgptModelsOut",
+        "type": "object"
+      },
       "AiChatgptStatusOut": {
         "properties": {
           "login_pending": {
@@ -542,6 +575,67 @@
           "model"
         ],
         "title": "AiChoiceOut",
+        "type": "object"
+      },
+      "AiCodexModelOut": {
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "const": "model_unavailable",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "model",
+          "name",
+          "verified",
+          "reason"
+        ],
+        "title": "AiCodexModelOut",
+        "type": "object"
+      },
+      "AiCodexUseOut": {
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/AiCodexModelOut"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "use_key": {
+            "enum": [
+              "translation",
+              "secretary"
+            ],
+            "title": "Use Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "use_key",
+          "choices"
+        ],
+        "title": "AiCodexUseOut",
         "type": "object"
       },
       "AiJobChangeIn": {
@@ -14396,6 +14490,39 @@
       },
       "InventoryCustomCondition": {
         "properties": {
+          "collapse_method": {
+            "default": "none",
+            "description": "同じ物のまとめ方",
+            "enum": [
+              "none",
+              "cheapest",
+              "balanced"
+            ],
+            "title": "Collapse Method",
+            "type": "string"
+          },
+          "collapse_price_diff": {
+            "default": 0,
+            "description": "balanced の値段の差（円以内）",
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Collapse Price Diff",
+            "type": "integer"
+          },
+          "collapse_qty_diff": {
+            "default": 0,
+            "description": "balanced の在庫の差（個以上）",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Collapse Qty Diff",
+            "type": "integer"
+          },
+          "collapse_show_own": {
+            "default": true,
+            "description": "自社在庫が選ばれなかったときも別の行で出す",
+            "title": "Collapse Show Own",
+            "type": "boolean"
+          },
           "conditions": {
             "description": "状態",
             "items": {
@@ -19137,6 +19264,29 @@
         "title": "KarteIn",
         "type": "object"
       },
+      "KnowledgeRuleCategoryResponse": {
+        "properties": {
+          "normalized_to_required": {
+            "title": "Normalized To Required",
+            "type": "boolean"
+          },
+          "used_in_analysis": {
+            "title": "Used In Analysis",
+            "type": "boolean"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "normalized_to_required",
+          "used_in_analysis"
+        ],
+        "title": "KnowledgeRuleCategoryResponse",
+        "type": "object"
+      },
       "KnowledgeRuleCreate": {
         "properties": {
           "category": {
@@ -19158,10 +19308,16 @@
             "type": "string"
           },
           "normalized_to": {
-            "maxLength": 500,
-            "minLength": 1,
-            "title": "Normalized To",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Normalized To"
           },
           "pattern": {
             "maxLength": 500,
@@ -19186,8 +19342,7 @@
         "required": [
           "category",
           "pattern_type",
-          "pattern",
-          "normalized_to"
+          "pattern"
         ],
         "title": "KnowledgeRuleCreate",
         "type": "object"
@@ -19195,8 +19350,6 @@
       "KnowledgeRuleResponse": {
         "properties": {
           "category": {
-            "maxLength": 50,
-            "minLength": 1,
             "title": "Category",
             "type": "string"
           },
@@ -19221,39 +19374,33 @@
             "type": "integer"
           },
           "is_active": {
-            "default": true,
             "title": "Is Active",
             "type": "boolean"
           },
           "language": {
-            "default": "ja",
-            "maxLength": 2,
-            "minLength": 2,
             "title": "Language",
             "type": "string"
           },
           "normalized_to": {
-            "maxLength": 500,
-            "minLength": 1,
-            "title": "Normalized To",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Normalized To"
           },
           "pattern": {
-            "maxLength": 500,
-            "minLength": 1,
             "title": "Pattern",
             "type": "string"
           },
           "pattern_type": {
-            "maxLength": 20,
-            "minLength": 1,
             "title": "Pattern Type",
             "type": "string"
           },
           "priority": {
-            "default": 100,
-            "maximum": 10000.0,
-            "minimum": 0.0,
             "title": "Priority",
             "type": "integer"
           }
@@ -19262,7 +19409,9 @@
           "category",
           "pattern_type",
           "pattern",
-          "normalized_to",
+          "priority",
+          "language",
+          "is_active",
           "id",
           "created_at"
         ],
@@ -19381,6 +19530,7 @@
             "anyOf": [
               {
                 "maxLength": 50,
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -19428,6 +19578,7 @@
             "anyOf": [
               {
                 "maxLength": 500,
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -40397,6 +40548,23 @@
             "title": "Locale",
             "type": "string"
           },
+          "message_display": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ja",
+                  "en",
+                  "original"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "メッセージの表示の選択。null はまだ選んでいない（今の見え方のまま）。",
+            "title": "Message Display"
+          },
           "phone": {
             "anyOf": [
               {
@@ -50095,6 +50263,83 @@
         ]
       }
     },
+    "/api/v1/attachments/signed/{attachment_id}": {
+      "get": {
+        "description": "署名付き・期限付きの住所から添付ファイルを配る。\n\n`Authorization` ヘッダーは要らない（`<img src>` から直接読ませるため）。\n安全は HMAC-SHA256 の署名＋期限が担う。署名が合わない／期限切れ／\n他テナント・他リードの組み合わせはすべて 403。削除済み・実体が無い添付は\n従来の配信口と同じ 404（`load_and_serve_lead_attachment` を共有）。\n\n認証を経由しないため RLS 用のテナント文脈は `set_tenant_context`（正本・\n`app/auth/dependencies.py`）で設定する。生の `SET search_path` はここでは\n書かない（design.md §8 判断2。CI の grep チェックが生書きを検出する）。\ntenant_id は署名で検証済みの値のみを使う（URL 直書きの値をそのまま使うのではない）。",
+        "operationId": "serve_lead_attachment_signed_api_v1_attachments_signed__attachment_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attachment_id",
+            "required": true,
+            "schema": {
+              "title": "Attachment Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lead_id",
+            "required": true,
+            "schema": {
+              "title": "Lead Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expires",
+            "required": true,
+            "schema": {
+              "title": "Expires",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sig",
+            "required": true,
+            "schema": {
+              "title": "Sig",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Serve Lead Attachment Signed",
+        "tags": [
+          "attachments"
+        ]
+      }
+    },
     "/api/v1/auth/devices": {
       "get": {
         "description": "本人の「ログインしている機械」の一覧（K8）。場所の目安の出どころは IP Geolocation by DB-IP。",
@@ -56671,6 +56916,33 @@
         ]
       }
     },
+    "/api/v1/integrations/ai/chatgpt/models": {
+      "get": {
+        "description": "ログインで使える AI と契約の種類。画面の本体（GET /integrations/ai）は待たせない。",
+        "operationId": "get_chatgpt_models_api_v1_integrations_ai_chatgpt_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiChatgptModelsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Chatgpt Models",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
     "/api/v1/integrations/ai/keys/{provider}": {
       "delete": {
         "operationId": "delete_ai_key_api_v1_integrations_ai_keys__provider__delete",
@@ -57719,6 +57991,59 @@
               "minimum": 1,
               "title": "Per Page",
               "type": "integer"
+            }
+          },
+          {
+            "description": "同じ物のまとめ方: none(まとめない) / cheapest(一番安い) / balanced(値段の差の中で在庫が一番多い)",
+            "in": "query",
+            "name": "collapse",
+            "required": false,
+            "schema": {
+              "default": "none",
+              "description": "同じ物のまとめ方: none(まとめない) / cheapest(一番安い) / balanced(値段の差の中で在庫が一番多い)",
+              "pattern": "^(none|cheapest|balanced)$",
+              "title": "Collapse",
+              "type": "string"
+            }
+          },
+          {
+            "description": "balanced の値段の差（円以内）",
+            "in": "query",
+            "name": "collapse_price_diff",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "balanced の値段の差（円以内）",
+              "maximum": 10000000,
+              "minimum": 0,
+              "title": "Collapse Price Diff",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "balanced の在庫の差（個以上）",
+            "in": "query",
+            "name": "collapse_qty_diff",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "balanced の在庫の差（個以上）",
+              "maximum": 1000000,
+              "minimum": 0,
+              "title": "Collapse Qty Diff",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "自社在庫が選ばれなかったときも別の行で出す",
+            "in": "query",
+            "name": "collapse_show_own",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "自社在庫が選ばれなかったときも別の行で出す",
+              "title": "Collapse Show Own",
+              "type": "boolean"
             }
           }
         ],
@@ -60245,7 +60570,7 @@
     },
     "/api/v1/leads/{lead_id}/attachments/{attachment_id}": {
       "get": {
-        "description": "自社ディスクに保管した添付ファイルを返す（attachment-storage 便4）。\n\nDiscord CDN の署名付きURLはブラウザから読めず約24時間で失効するため、\n受信時に自社へ保存した実体をこのAPI経由で配信する。\n\nRLS により他テナントの行は見えない。\n実体が存在しない場合は 404。",
+        "description": "自社ディスクに保管した添付ファイルを返す（attachment-storage 便4）。\n\nDiscord CDN の署名付きURLはブラウザから読めず約24時間で失効するため、\n受信時に自社へ保存した実体をこのAPI経由で配信する。\n\nRLS により他テナントの行は見えない。\n実体が存在しない場合は 404。\n\nAuthorization が要るため `<img src>` に直接は渡せない口（旧経路）。\n一覧 API が返す画像の住所は、署名付きの無認証口（`app.routers.attachments_signed`）\nを使う（attachment-delivery 便・design.md §2-5・§8 判断1）。本口は後方互換のため残す。",
         "operationId": "serve_lead_attachment_api_v1_leads__lead_id__attachments__attachment_id__get",
         "parameters": [
           {
@@ -71148,6 +71473,52 @@
         ]
       }
     },
+    "/api/v1/staff/me/message-display": {
+      "patch": {
+        "description": "現在ログイン中ユーザの「メッセージの表示」を更新する。null に戻す道は無い。\npayload: { \"message_display\": \"ja\" | \"en\" | \"original\" }",
+        "operationId": "update_my_message_display_api_v1_staff_me_message_display_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update My Message Display",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
     "/api/v1/staff/me/profile": {
       "patch": {
         "description": "現在ログイン中ユーザ自身の氏名を更新する。\n\n管理者権限不要。メールアドレス・ロール・ステータス等は変更不可。\n本人確認: get_current_user が返す current_user.id（staff.user_id）で staff を特定。",
@@ -71798,7 +72169,7 @@
     },
     "/api/v1/super-admin/ai-jobs/tenants/{tenant_id}": {
       "put": {
-        "description": "1社の翻訳の3つをまとめて切り替える。1つでも失敗したら確定せず、全部戻る。",
+        "description": "1社の翻訳の3つをまとめて切り替える。1つでも失敗したら確定せず、全部戻る。\n\ncodex にする時は、先に会社のログインで1回試す。失敗は 409 で何も変えない。",
         "operationId": "put_ai_tenant_translation_api_v1_super_admin_ai_jobs_tenants__tenant_id__put",
         "parameters": [
           {
@@ -74160,6 +74531,37 @@
           }
         ],
         "summary": "共用Knowledgeルール追加",
+        "tags": [
+          "super-admin"
+        ]
+      }
+    },
+    "/api/v1/super-admin/knowledge/categories": {
+      "get": {
+        "description": "ルールの種類の一覧。定義の順で返す。",
+        "operationId": "list_categories_api_v1_super_admin_knowledge_categories_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/KnowledgeRuleCategoryResponse"
+                  },
+                  "title": "Response List Categories Api V1 Super Admin Knowledge Categories Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Categories",
         "tags": [
           "super-admin"
         ]

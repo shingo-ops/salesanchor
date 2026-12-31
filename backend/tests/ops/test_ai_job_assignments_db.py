@@ -37,6 +37,7 @@ _LLM_USAGE_SQL = "20260930_150000_create_llm_usage_events.sql"
 _AI_JOB_SQL = "20261103_120000_create_ai_job_assignments.sql"
 _CODEX_CHOICES_SQL = "20261111_120000_add_codex_secretary_choices.sql"
 _TENANT_AI_JOB_SQL = "20261223_100000_create_ai_job_tenant_assignments.sql"
+_ADDED_BY_SQL = "20261231_100000_add_ai_job_choice_added_by.sql"
 
 _JOB_KEYS = (
     "line_extraction",
@@ -348,6 +349,7 @@ def test_g_change_assignment_k9_and_order(db):
 
     c = db.cursor()
     c.execute(_read(_AI_JOB_SQL))
+    c.execute(_read(_ADDED_BY_SQL))
     c.execute("INSERT INTO public.users (id, email, full_name) VALUES (1002, 'ai-job-g@example.test', '担当G')")
     c.execute(
         "INSERT INTO public.ai_job_choices (job_key, provider, model) VALUES ('secretary_intent', 'claude', 'test-model-g')"
@@ -463,6 +465,7 @@ def _apply_tenant_assignment_chain(conn):
     c.execute(_read(_AI_JOB_SQL))
     c.execute(_read(_CODEX_CHOICES_SQL))
     c.execute(_read(_TENANT_AI_JOB_SQL))
+    c.execute(_read(_ADDED_BY_SQL))
 
 
 def _tenant_rows(conn):
@@ -644,3 +647,82 @@ def test_o_app_role_cannot_delete(db):
             c.execute("DELETE FROM public.ai_job_tenant_assignments WHERE tenant_id = 2")
     finally:
         c.execute("RESET ROLE")
+
+
+# ---- 会社が画面から足した codex の選択肢（docs/handoff/chatgpt-model-select/design.md §3） ----
+
+
+def _choice_rows(conn):
+    return _rows(conn, "SELECT id, job_key, provider, model, added_by_tenant_id FROM public.ai_job_choices ORDER BY id")
+
+
+def test_p_added_by_migration_runs_twice_and_keeps_rows(db):
+    """2回流しても成功し、2回目で行も制約も変わらない。今ある行は NULL のまま。足せるのは codex の行だけ。"""
+    c = db.cursor()
+    c.execute(_read(_AI_JOB_SQL))
+    c.execute(_read(_CODEX_CHOICES_SQL))
+    c.execute(_read(_TENANT_AI_JOB_SQL))
+    constraint = (
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint"
+        " WHERE conrelid = 'public.ai_job_choices'::regclass AND conname = 'ai_job_choices_added_by_codex_check'"
+    )
+
+    c.execute(_read(_ADDED_BY_SQL))
+    first = (_choice_rows(db), _rows(db, constraint)[0][0])
+    assert {row[4] for row in first[0]} == {None}
+    c.execute(_read(_ADDED_BY_SQL))
+    assert (_choice_rows(db), _rows(db, constraint)[0][0]) == first
+    assert "codex" in first[1]
+
+    c.execute(
+        "INSERT INTO public.ai_job_choices (job_key, provider, model, added_by_tenant_id)"
+        " VALUES ('secretary_intent', 'codex', 'added-model', 2)"
+    )
+    _fails(
+        db,
+        "INSERT INTO public.ai_job_choices (job_key, provider, model, added_by_tenant_id)"
+        " VALUES ('secretary_intent', 'claude', 'added-model', 2)",
+    )
+    # 会社の行がある状態で流し直しても壊れない
+    c.execute(_read(_ADDED_BY_SQL))
+    assert len(_choice_rows(db)) == len(first[0]) + 1
+
+
+def test_q_added_choices_stay_out_of_global_lists(db):
+    """K6: 会社が足した AI は、運営の全社の選択肢・全社の切り替え・provider の既定・一覧が取れない時の選択肢に出ない。"""
+    from app.services.ai_assignment import (
+        AiChoiceMismatch,
+        change_ai_assignment,
+        curated_codex_models,
+        list_ai_jobs,
+        list_job_choices,
+        translation_targets,
+    )
+
+    _apply_tenant_assignment_chain(db)
+    c = db.cursor()
+    for job_key in (*_TENANT_JOB_KEYS, "secretary_intent"):
+        c.execute(
+            "INSERT INTO public.ai_job_choices (job_key, provider, model, added_by_tenant_id)"
+            " VALUES (%s, 'codex', 'added-model', 2)",
+            (job_key,),
+        )
+    added_id = _choice_id(db, "secretary_intent", "codex", "added-model")
+
+    async def read(s):
+        jobs = await list_ai_jobs(s)
+        targets = await translation_targets(s, "codex")
+        unlisted = await list_job_choices(s, "secretary_intent")
+        curated = await curated_codex_models(s, _TENANT_JOB_KEYS)
+        with pytest.raises(AiChoiceMismatch):
+            await change_ai_assignment(s, "secretary_intent", added_id, None)
+        return (
+            {c.model for job in jobs for c in job.choices},
+            {model for _, model in targets.values()},
+            {c.model for c in unlisted},
+            set(curated),
+        )
+
+    for models in _run_async(db, read):
+        assert "added-model" not in models
+        assert models

@@ -244,6 +244,14 @@ export default function InventoryPage() {
         hiddenCategories,
         showUnits,
         showOfferTypes,
+        collapse: activeCondition?.collapse_method && activeCondition.collapse_method !== "none"
+          ? {
+              method: activeCondition.collapse_method,
+              priceDiff: activeCondition.collapse_price_diff ?? 0,
+              qtyDiff: activeCondition.collapse_qty_diff ?? 0,
+              showOwn: activeCondition.collapse_show_own !== false,
+            }
+          : null,
       });
       const d = await api.get<InventoryListResponse>(`/inventory?${params.toString()}`);
       if (seq !== loadSeqRef.current) return;

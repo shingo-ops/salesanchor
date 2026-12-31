@@ -39,6 +39,7 @@ from app.routers import leads as leads_router
 from app.services import discord_webhook_sender
 from app.services.discord_sender import DiscordSendError, send_discord_dm
 from tests import test_message_send as ms
+from tests.conftest import INBOX_MESSAGE_DISPLAY_USERS_DDL
 
 # ---------------------------------------------------------------------------
 # DDL (SQLite in-memory)
@@ -151,8 +152,11 @@ async def engine():
             lambda: datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S+00:00"),
         )
         dbapi_conn.execute("PRAGMA foreign_keys = ON")
+        # 会話の一覧は本人の public.users.message_display を読む
+        dbapi_conn.execute("ATTACH DATABASE ':memory:' AS public")
 
     async with eng.begin() as conn:
+        await conn.execute(text(INBOX_MESSAGE_DISPLAY_USERS_DDL))
         await conn.execute(text(_LEAD_DDL))
         await conn.execute(text(_META_MESSAGES_DDL))
         await conn.execute(text(ms._META_MESSAGES_MSGID_INDEX_DDL))

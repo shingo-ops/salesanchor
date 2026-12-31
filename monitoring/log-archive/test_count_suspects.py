@@ -253,7 +253,7 @@ class CountSuspectsTest(unittest.TestCase):
                 self.assertEqual(len(columns), 4, f"allowlist row {index}")
                 self.assertTrue(columns[3], f"allowlist row {index} reason")
                 actual.append((columns[0], columns[1], int(columns[2])))
-        self.assertEqual(len(expected), 6)
+        self.assertEqual(len(expected), 9)
         self.assertEqual(actual, expected)
         self.assertEqual(count_suspects.load_allowlist(os.path.join(HERE, "allowlist.tsv")), set(expected))
 

@@ -181,18 +181,12 @@ def _read_lines(files):
             yield from handle
 
 
-def main(argv=None) -> int:
-    default_allowlist = os.path.join(os.path.dirname(os.path.abspath(__file__)), "allowlist.tsv")
-    parser = argparse.ArgumentParser(description="秘密らしき値を数える（値は出さない）")
-    parser.add_argument("--allowlist", default=default_allowlist)
-    parser.add_argument("files", nargs="*", metavar="FILE")
-    args = parser.parse_args(argv)
-
-    allowed = load_allowlist(args.allowlist)
+def summarize(lines_iter, allowed):
+    """行を数える。(rows, lines, per_rule, request_line_hits, not_allowlisted) を返す。"""
     counts = collections.Counter()
     request_line_counts = collections.Counter()
     lines = 0
-    for raw in _read_lines(args.files):
+    for raw in lines_iter:
         line = raw.removesuffix("\n").removesuffix("\r")
         lines += 1
         for hit in classify_line(line):
@@ -201,23 +195,39 @@ def main(argv=None) -> int:
             else:
                 counts[hit[:4]] += 1
 
-    sys.stdout.reconfigure(encoding="utf-8")
     order = {rule: index for index, (rule, _) in enumerate(RULES)}
     per_rule = dict.fromkeys(order, 0)
     for rule, count in request_line_counts.items():
         per_rule[rule] += count
     not_allowlisted = 0
-    print("rule\tprefix_mask\tvalue_len\tclasses\tcount\tallowlisted")
+    rows = []
     for key, count in sorted(counts.items(), key=lambda item: (order[item[0][0]], -item[1], item[0])):
         rule, prefix, value_len, classes = key
         is_allowed = (rule, prefix, value_len) in allowed
         per_rule[rule] += count
         if not is_allowed:
             not_allowlisted += count
-        print(f"{rule}\t{prefix}\t{value_len}\t{classes}\t{count}\t{int(is_allowed)}")
+        rows.append((rule, prefix, value_len, classes, count, int(is_allowed)))
+    return rows, lines, per_rule, sum(request_line_counts.values()), not_allowlisted
+
+
+def main(argv=None) -> int:
+    default_allowlist = os.path.join(os.path.dirname(os.path.abspath(__file__)), "allowlist.tsv")
+    parser = argparse.ArgumentParser(description="秘密らしき値を数える（値は出さない）")
+    parser.add_argument("--allowlist", default=default_allowlist)
+    parser.add_argument("files", nargs="*", metavar="FILE")
+    args = parser.parse_args(argv)
+
+    allowed = load_allowlist(args.allowlist)
+    rows, lines, per_rule, request_line_hits, not_allowlisted = summarize(_read_lines(args.files), allowed)
+
+    sys.stdout.reconfigure(encoding="utf-8")
+    print("rule\tprefix_mask\tvalue_len\tclasses\tcount\tallowlisted")
+    for row in rows:
+        print("\t".join(str(column) for column in row))
     print(f"# lines={lines}")
     print("# hits " + " ".join(f"{rule}={count}" for rule, count in per_rule.items()))
-    print(f"# request_line_hits={sum(request_line_counts.values())}")
+    print(f"# request_line_hits={request_line_hits}")
     print(f"# not_allowlisted={not_allowlisted}")
     return 0
 

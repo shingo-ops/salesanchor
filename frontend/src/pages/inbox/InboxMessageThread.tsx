@@ -4,10 +4,11 @@ import { useNavigate } from "react-router-dom";
 import { INBOX_ACTION_ICONS, NAV_ICONS, PAGE_ICONS, SCHEDULE_SETTINGS_ICONS } from "../../constants/icons";
 import { ICON } from "../../constants/iconSizes";
 import { api } from "../../lib/api";
-import type { Conversation, MessagesResponse } from "../../lib/messages";
+import type { Conversation, Message, MessagesResponse, TranslationMark } from "../../lib/messages";
 import { translateMessage } from "../../lib/messages";
 import { getTranslationErrorKey } from "./translationError";
 import { OutboundTranslationPreview } from "./OutboundTranslationPreview";
+import { TranslationFlaggedTerms } from "./TranslationFlaggedTerms";
 import { formatAbsolute, getInitials, relativeTime } from "./inbox.types";
 import type { LeadDetail } from "./inbox.types";
 import { MessageReactionBadges } from "./MessageReactionBadges";
@@ -22,12 +23,28 @@ import { Modal } from "../../components/Modal";
 import { SelectControl } from "../../components/Select";
 import { TextareaControl } from "../../components/Textarea";
 import { usePermissions } from "../../hooks/usePermissions";
+import { useUiPrefs } from "../../contexts/UiPrefsContext";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { useBodyScrollLock } from "../../hooks/useBodyScrollLock";
 import { DISCORD_CONFIG_PERMISSION, getDiscordSendErrorGuide } from "./discordSendError";
 import { toast } from "../../components/loading/Toast";
 import { InboxThreadHeaderMobile } from "./InboxThreadHeaderMobile";
 import { LoadingBlock } from "../../components/loading";
+
+// 自社配信の署名付き添付住所（attachment-delivery 便・design.md §2-5）。
+// backend/app/services/inbox_attachment_url.py の _SIGNED_PATH_PREFIX と対応。
+const SELF_HOSTED_SIGNED_URL_PREFIX = "/api/v1/attachments/signed/";
+
+/** 自社ディスク保管の添付（署名付き住所）かどうか。外部CDN画像と区別するために使う。
+ *
+ * 自社配信にも `onError` は付けるが、**その中で通信を一切してはいけない**
+ * （docs/handoff/inbox-selfhosted-image-fallback/design.md 判断1）。
+ * `handleAttachmentError` を呼ぶと CDN 取り直し口を叩き、DB の attachment_url を
+ * Discord の一時 URL で上書きして表示不能を永続化する（独立審査の指摘 H1）。
+ * この「呼ばないこと」は InboxMessageThread.attachmentSigned.test.tsx の #2 が守っている。 */
+function isSelfHostedSignedUrl(url: string): boolean {
+  return url.startsWith(SELF_HOSTED_SIGNED_URL_PREFIX);
+}
 
 interface Props {
   selectedLeadId: number | null;
@@ -85,11 +102,24 @@ interface Props {
   onOpenSettings: () => void;
 }
 
+/** 吹き出しの下に出す物。fromSource は訳でなく「送る前に書いた文」 */
+interface ShownTranslation {
+  text: string;
+  fromSource: boolean;
+  edited: boolean;
+  /** AI の訳の印。「送る前に書いた文」には付けない */
+  mark?: TranslationMark;
+}
+
+/** 隠した覚えの鍵。message_id の無い送信文は行の id で覚える */
+const hideKey = (msg: Message): string => msg.message_id ?? `row:${msg.id}`;
+
 /** Per-message translation state. */
 interface TranslationState {
   text: string | null;
   loading: boolean;
   error: string | null;
+  mark?: TranslationMark;
 }
 
 export function InboxMessageThread({
@@ -108,6 +138,7 @@ export function InboxMessageThread({
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { hasPermission } = usePermissions();
+  const { messageDisplay } = useUiPrefs();
   // 第6便: スマホでは会話ヘッダーを別ファイル（InboxThreadHeaderMobile）に出す。
   // PC・タブレットの JSX（下の <header className="inbox-center-header"> 以下）は変更しない。
   const isMobile = useIsMobile();
@@ -202,14 +233,17 @@ export function InboxMessageThread({
 
   // Translation state: keyed by message_id
   const [translations, setTranslations] = useState<Record<string, TranslationState>>({});
+  // ボタンで訳を隠した文（hideKey）。読み直しでは消さない
+  const [hiddenTranslations, setHiddenTranslations] = useState<Set<string>>(new Set());
 
   // 受信画像 URL 再取得（CDN 期限切れ対応）
   const [resolvedUrl, setResolvedUrl] = useState<Record<number, string>>({});
   const retriedRef = useRef<Set<number>>(new Set());
-  // 自社配信APIの画像は Authorization ヘッダーが要るため img src に直接渡せない。
-  // Blob で取得して objectURL に変換したものをここへ入れる（attachment-storage 便4b）。
-  const [blobUrl, setBlobUrl] = useState<Record<number, string>>({});
-  const blobFetchedRef = useRef<Set<number>>(new Set());
+  // 自社配信（署名付き住所）の読み込み失敗を覚える（継続 E4・design.md §2 判断2）。
+  // state にする理由: 通信を一切しないので setResolvedUrl の再描画に相乗りできない。
+  // 鍵を住所の文字列にする理由: 署名付き住所は時間で切り替わるため、住所が変われば
+  // 自動的にもう一度読みに行く（メッセージ番号を鍵にすると永久に代替表示のままになる）。
+  const [selfHostedImageFailed, setSelfHostedImageFailed] = useState<Set<string>>(new Set());
   // ライトボックス（原寸表示）
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const openLightbox = useCallback((url: string) => setLightboxUrl(url), []);
@@ -287,41 +321,15 @@ export function InboxMessageThread({
   // Reset translations when conversation changes
   useEffect(() => {
     setTranslations({});
+    setHiddenTranslations(new Set());
   }, [selectedLeadId]);
 
   // Reset resolved URLs and retry tracking on conversation change
   useEffect(() => {
     setResolvedUrl({});
     retriedRef.current = new Set();
+    setSelfHostedImageFailed(new Set());
   }, [selectedLeadId]);
-
-  // 自社配信APIの添付を Blob で取得して objectURL 化する。
-  // 取得済みのものは再取得しない。アンマウント時に objectURL を解放する。
-  useEffect(() => {
-    const messages = messagesData?.messages ?? [];
-    for (const m of messages) {
-      const url = m.attachment_url;
-      if (!url || !url.startsWith("/leads/")) continue;
-      if (blobFetchedRef.current.has(m.id)) continue;
-      blobFetchedRef.current.add(m.id);
-      api
-        .getBlob(url)
-        .then((blob) => {
-          setBlobUrl((prev) => ({ ...prev, [m.id]: URL.createObjectURL(blob) }));
-        })
-        .catch(() => {
-          // 取得できなければプレースホルダのまま
-        });
-    }
-  }, [messagesData]);
-
-  useEffect(() => {
-    return () => {
-      for (const u of Object.values(blobUrl)) {
-        URL.revokeObjectURL(u);
-      }
-    };
-  }, [blobUrl]);
 
   const handleAttachmentError = useCallback(
     async (msgDbId: number, msgMetaId: string | null) => {
@@ -329,15 +337,13 @@ export function InboxMessageThread({
       if (retriedRef.current.has(msgDbId)) return;
       retriedRef.current.add(msgDbId);
       try {
-        const res = await fetch(
-          `/api/v1/leads/${selectedLeadId}/messages/${encodeURIComponent(msgMetaId)}/attachment-url`,
-          { credentials: "include" },
+        // api.ts 経由（Authorization 付き）にする。素の fetch は合言葉が付かず
+        // 未認証扱いになり、60回/分の枠（IP単位）を食っていた（design.md §2-5）。
+        const data = await api.get<{ url: string }>(
+          `/leads/${selectedLeadId}/messages/${encodeURIComponent(msgMetaId)}/attachment-url`,
         );
-        if (res.ok) {
-          const data: { url: string } = await res.json();
-          setResolvedUrl((prev) => ({ ...prev, [msgDbId]: data.url }));
-        }
-        // 404 = 期限切れ → 何もしない（期限切れ表示へフォールバック）
+        setResolvedUrl((prev) => ({ ...prev, [msgDbId]: data.url }));
+        // 404 等のエラーは何もしない（期限切れ表示へフォールバック）
       } catch {
         // ネットワークエラーも同様に無視（期限切れ表示）
       }
@@ -345,21 +351,63 @@ export function InboxMessageThread({
     [selectedLeadId],
   );
 
-  const handleTranslate = useCallback(async (messageId: string | null) => {
-    if (!messageId || !selectedLeadId) return;
+  /** 何も押さずに出せる物（表示の選択で決める。原文と同じ文は出さない） */
+  const getSavedTranslation = useCallback((msg: Message): ShownTranslation | null => {
+    if (messageDisplay === "original") return null;
+    const sent = msg.direction !== "inbound";
+    // まだ選んでいない人: 受信文に画面の言語の訳だけ（今と同じ見え方）
+    if (messageDisplay === null && sent) return null;
+    const usable = (value: string | null | undefined): value is string =>
+      !!value && value.trim() !== (msg.message_text ?? "").trim();
+    if (messageDisplay === "ja" && sent && msg.source_text) {
+      return usable(msg.source_text)
+        ? { text: msg.source_text, fromSource: true, edited: !!msg.source_edited }
+        : null;
+    }
+    const language = messageDisplay ?? i18n.language ?? "ja";
+    const saved = msg.translations?.[language];
+    return usable(saved)
+      ? { text: saved, fromSource: false, edited: false, mark: msg.translation_marks?.[language] }
+      : null;
+  }, [messageDisplay, i18n.language]);
 
-    // If already translated, toggle off
-    if (translations[messageId]?.text) {
-      setTranslations((prev) => {
-        const updated = { ...prev };
-        delete updated[messageId];
-        return updated;
-      });
+  /** いま出す物。訳の欄とボタンの両方がこの結果を使う */
+  const getShownTranslation = useCallback((msg: Message): ShownTranslation | null => {
+    const state = msg.message_id ? translations[msg.message_id] : undefined;
+    if (state?.text) return { text: state.text, fromSource: false, edited: false, mark: state.mark };
+    return hiddenTranslations.has(hideKey(msg)) ? null : getSavedTranslation(msg);
+  }, [translations, hiddenTranslations, getSavedTranslation]);
+
+  const handleTranslate = useCallback(async (msg: Message) => {
+    const messageId = msg.message_id;
+    if (!selectedLeadId) return;
+    const key = hideKey(msg);
+
+    // 訳が出ていれば隠す（ボタンで取った訳は捨てて、隠したことを覚える）
+    if (getShownTranslation(msg)) {
+      if (messageId) {
+        setTranslations((prev) => {
+          const updated = { ...prev };
+          delete updated[messageId];
+          return updated;
+        });
+      }
+      setHiddenTranslations((prev) => new Set(prev).add(key));
       return;
     }
 
-    // 翻訳先は常に UI 言語（ADR-088: オペレーターが読める言語に揃える）
-    const targetLanguage = i18n.language ?? "ja";
+    setHiddenTranslations((prev) => {
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
+    // 隠していた保存済みの訳は、API を呼ばずに出し直す
+    // message_id の無い文は AI の翻訳を頼まない
+    if (getSavedTranslation(msg) || !messageId) return;
+
+    // 翻訳先は、日本語か英語を選んだ人はその言語。それ以外は UI 言語（ADR-088: オペレーターが読める言語に揃える）
+    const targetLanguage =
+      messageDisplay === "ja" || messageDisplay === "en" ? messageDisplay : (i18n.language ?? "ja");
 
     setTranslations((prev) => ({
       ...prev,
@@ -370,7 +418,12 @@ export function InboxMessageThread({
       const result = await translateMessage(selectedLeadId, messageId, targetLanguage);
       setTranslations((prev) => ({
         ...prev,
-        [messageId]: { text: result.translated_text, loading: false, error: null },
+        [messageId]: {
+          text: result.translated_text,
+          loading: false,
+          error: null,
+          mark: { needs_review: !!result.needs_review, flagged_terms: result.flagged_terms ?? [] },
+        },
       }));
     } catch (err: unknown) {
       const errorMsg = t(getTranslationErrorKey(err));
@@ -379,7 +432,7 @@ export function InboxMessageThread({
         [messageId]: { text: null, loading: false, error: errorMsg },
       }));
     }
-  }, [selectedLeadId, translations, i18n.language, t]);
+  }, [selectedLeadId, getShownTranslation, getSavedTranslation, messageDisplay, i18n.language, t]);
 
   if (selectedLeadId === null) {
     return (
@@ -574,6 +627,7 @@ export function InboxMessageThread({
           const outbound = msg.direction === "outbound";
           const failed = !!msg.error_code;
           const translationState = msg.message_id ? translations[msg.message_id] : undefined;
+          const shownTranslation = getShownTranslation(msg);
           // リアクション API は Discord メッセージのみ対応（Meta/IG は 404）。platform は meta_messages 行ごとに保存された値
           const canReact = msg.platform === "discord" && !!msg.message_id && !failed;
           const heartHover = canReact && !splitReactions(msg.reactions).heart?.is_mine;
@@ -609,13 +663,13 @@ export function InboxMessageThread({
                   <>
                   {relativeTime(msg.created_at, t, i18n.language)}
                   {/* Translate button */}
-                  {msg.message_id && msg.message_text && !failed && (
+                  {(msg.message_id || getSavedTranslation(msg)) && msg.message_text && !failed && (
                     <button
                       type="button"
                       className="msg-translate-btn"
-                      onClick={() => handleTranslate(msg.message_id)}
-                      aria-label={translationState?.text ? t("inbox.showOriginal") : t("inbox.translate")}
-                      title={translationState?.text ? t("inbox.showOriginal") : t("inbox.translate")}
+                      onClick={() => handleTranslate(msg)}
+                      aria-label={shownTranslation ? t("inbox.showOriginal") : t("inbox.translate")}
+                      title={shownTranslation ? t("inbox.showOriginal") : t("inbox.translate")}
                       disabled={translationState?.loading}
                     >
                       <INBOX_ACTION_ICONS.translate size={14} weight="fill" aria-hidden="true" />
@@ -630,20 +684,33 @@ export function InboxMessageThread({
                   </div>
                 )}
                 {msg.attachment_type === "image" && (msg.attachment_url || resolvedUrl[msg.id]) ? (
-                  msg.attachment_url?.startsWith("/leads/") ? (
-                    blobUrl[msg.id] ? (
+                  msg.attachment_url && isSelfHostedSignedUrl(msg.attachment_url) ? (
+                    selfHostedImageFailed.has(msg.attachment_url) ? (
+                      <span className="msg-attachment-placeholder">
+                        <INBOX_ACTION_ICONS.attach size={ICON.sm} aria-hidden="true" />
+                        {t("inbox.imageUnavailableReload")}
+                      </span>
+                    ) : (
+                      // 自社配信の署名付き住所は期限が長く（design.md §8 判断4）取り直しの仕掛けが
+                      // 無いため、onError では「この住所は失敗した」と覚えるだけで通信は一切しない
+                      // （継続 E4・本便 design.md 判断1）。handleAttachmentError を呼ぶと CDN 取り直し口
+                      // を叩き、DB の attachment_url を一時 URL で上書きしてしまう（独立審査の指摘 H1）
                       <img
-                        src={blobUrl[msg.id]}
+                        src={msg.attachment_url}
                         alt={t("inbox.imagePreviewAlt")}
                         className="msg-attachment-img"
                         style={{ cursor: "zoom-in" }}
-                        onClick={() => openLightbox(blobUrl[msg.id])}
+                        onClick={() => openLightbox(msg.attachment_url!)}
+                        onError={() => {
+                          const failedUrl = msg.attachment_url!;
+                          setSelfHostedImageFailed((prev) => {
+                            if (prev.has(failedUrl)) return prev;
+                            const next = new Set(prev);
+                            next.add(failedUrl);
+                            return next;
+                          });
+                        }}
                       />
-                    ) : (
-                      <span className="msg-attachment-placeholder">
-                        <INBOX_ACTION_ICONS.attach size={ICON.sm} aria-hidden="true" />
-                        {t("inbox.imagePreviewAlt")}
-                      </span>
                     )
                   ) : retriedRef.current.has(msg.id) && !resolvedUrl[msg.id] ? (
                     <span className="msg-attachment-placeholder">
@@ -675,15 +742,30 @@ export function InboxMessageThread({
                     {t("inbox.translating")}
                   </div>
                 )}
-                {translationState?.error && (
+                {translationState?.error && !shownTranslation && (
                   <div className="msg-translation msg-translation--error">
                     {translationState.error}
                   </div>
                 )}
-                {translationState?.text && (
+                {shownTranslation && (
                   <div className="msg-translation">
-                    <span className="msg-translation-text">{translationState.text}</span>
-                    <span className="msg-translation-badge">{t("inbox.translatedBy")}</span>
+                    <span className="msg-translation-text">{shownTranslation.text}</span>
+                    {shownTranslation.fromSource ? (
+                      <>
+                        <span className="msg-translation-badge">{t("inbox.textBeforeSending")}</span>
+                        {shownTranslation.edited && (
+                          <span className="msg-translation-badge">{t("inbox.editedBeforeSending")}</span>
+                        )}
+                      </>
+                    ) : (
+                      <span className="msg-translation-badge">{t("inbox.translatedBy")}</span>
+                    )}
+                    {shownTranslation.mark?.needs_review && (
+                      <div>
+                        <span className="outbound-translation-low-conf-badge">{t("inbox.checkTranslation")}</span>
+                      </div>
+                    )}
+                    <TranslationFlaggedTerms terms={shownTranslation.mark?.flagged_terms ?? []} />
                   </div>
                 )}
               </ChatBubble>

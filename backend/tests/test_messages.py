@@ -45,6 +45,10 @@ from app.auth.dependencies import (
 )
 from app.database import get_db
 from app.routers import leads as leads_router
+from tests.conftest import (
+    CONV_UNIFY_MESSAGE_TRANSLATIONS_DDL,
+    INBOX_MESSAGE_DISPLAY_USERS_DDL,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -147,7 +151,6 @@ _STAFF_DDL = """
     )
 """
 
-
 @pytest_asyncio.fixture
 async def engine():
     eng = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
@@ -156,11 +159,15 @@ async def engine():
     def _setup(dbapi_conn, _):
         dbapi_conn.create_function("NOW", 0, lambda: "2026-04-30 12:00:00+00:00")
         dbapi_conn.execute("PRAGMA foreign_keys = ON")
+        # 会話の一覧は本人の public.users.message_display を読む
+        dbapi_conn.execute("ATTACH DATABASE ':memory:' AS public")
 
     async with eng.begin() as conn:
+        await conn.execute(text(INBOX_MESSAGE_DISPLAY_USERS_DDL))
         await conn.execute(text(_LEAD_DDL))
         await conn.execute(text(_META_MESSAGES_DDL))
         await conn.execute(text(_STAFF_DDL))
+        await conn.execute(text(CONV_UNIFY_MESSAGE_TRANSLATIONS_DDL))
 
     yield eng
     await eng.dispose()
@@ -256,19 +263,20 @@ async def _insert_message(db_session, *, lead_id: int, tenant_id: int = 999,
                           platform: str = "messenger", direction: str = "inbound",
                           message_text: str = "Hi", sender_id: str = "PSID-1",
                           created_at: str | None = None,
-                          seen_at: str | None = None):
+                          seen_at: str | None = None,
+                          message_id: str | None = None):
     await db_session.execute(text("""
         INSERT INTO meta_messages
             (tenant_id, lead_id, platform, sender_id, message_text, direction,
-             created_at, seen_at)
+             created_at, seen_at, message_id)
         VALUES
             (:tenant_id, :lead_id, :platform, :sender_id, :text, :direction,
-             COALESCE(:created_at, CURRENT_TIMESTAMP), :seen_at)
+             COALESCE(:created_at, CURRENT_TIMESTAMP), :seen_at, :message_id)
     """), {
         "tenant_id": tenant_id, "lead_id": lead_id,
         "platform": platform, "sender_id": sender_id,
         "text": message_text, "direction": direction,
-        "created_at": created_at, "seen_at": seen_at,
+        "created_at": created_at, "seen_at": seen_at, "message_id": message_id,
     })
     await db_session.commit()
 
@@ -415,6 +423,136 @@ async def test_get_messages_lead_summary_includes_platform(app_client, db_sessio
     body = resp.json()
     assert body["lead"]["platform"] == "instagram"
     assert body["lead"]["channel_type"] == "instagram"
+
+
+@pytest.mark.asyncio
+async def test_get_messages_self_hosted_attachment_url_is_signed(app_client, db_session, monkeypatch):
+    """自社ディスク保管の添付（/leads/.../attachments/... の形）は、一覧 API では
+    署名付きの配信住所（/api/v1/attachments/signed/...）に変換されて返る
+    （attachment-delivery 便・design.md §2-5）。"""
+    monkeypatch.setenv("AUTH_JWT_SECRET", "a" * 32)
+    await _insert_lead(db_session, lead_id=1, customer_name="Alice")
+    await db_session.execute(text("""
+        INSERT INTO meta_messages
+            (tenant_id, lead_id, platform, sender_id, message_text, direction,
+             attachment_url, attachment_type)
+        VALUES
+            (999, 1, 'discord', 'd-1', '', 'inbound', '/leads/1/attachments/42', 'image')
+    """))
+    await db_session.commit()
+
+    resp = await app_client.get("/api/v1/leads/1/messages")
+    body = resp.json()
+    assert len(body["messages"]) == 1
+    url = body["messages"][0]["attachment_url"]
+    assert url.startswith("/api/v1/attachments/signed/42?")
+    assert "tenant_id=999" in url
+    assert "lead_id=1" in url
+
+
+@pytest.mark.asyncio
+async def test_get_messages_external_cdn_attachment_url_unchanged(app_client, db_session):
+    """外部 CDN（Meta/Discord）の添付 URL は変換せずそのまま返す（design.md §3「やらないこと」）。"""
+    await _insert_lead(db_session, lead_id=1, customer_name="Alice")
+    await db_session.execute(text("""
+        INSERT INTO meta_messages
+            (tenant_id, lead_id, platform, sender_id, message_text, direction,
+             attachment_url, attachment_type)
+        VALUES
+            (999, 1, 'messenger', 'PSID-1', '', 'inbound',
+             'https://cdn.example.com/photo.jpg', 'image')
+    """))
+    await db_session.commit()
+
+    resp = await app_client.get("/api/v1/leads/1/messages")
+    body = resp.json()
+    assert body["messages"][0]["attachment_url"] == "https://cdn.example.com/photo.jpg"
+
+
+# ---------------------------------------------------------------------------
+# GET /leads/{id}/messages — 保存済みの訳（inbox-saved-translation K1〜K3）
+# ---------------------------------------------------------------------------
+
+
+async def _insert_translation(db_session, *, message_id: str, language: str,
+                              translated_text: str, tenant_id: int = 999):
+    await db_session.execute(text("""
+        INSERT INTO message_translations
+            (tenant_id, message_id, target_language, translated_text)
+        VALUES (:tenant_id, :message_id, :language, :text)
+    """), {
+        "tenant_id": tenant_id, "message_id": message_id,
+        "language": language, "text": translated_text,
+    })
+    await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_get_messages_returns_saved_translations_by_language(app_client, db_session):
+    """K1: 受信文の保存済みの訳を言語別に返す。訳が無い文と送信文は {}。"""
+    await _insert_lead(db_session, lead_id=1)
+    for message_id, direction, at in (
+        ("m-in", "inbound", "2026-04-30 10:00:00+00:00"),
+        ("m-none", "inbound", "2026-04-30 10:01:00+00:00"),
+        ("m-out", "outbound", "2026-04-30 10:02:00+00:00"),
+        (None, "inbound", "2026-04-30 10:03:00+00:00"),
+    ):
+        await _insert_message(
+            db_session, lead_id=1, message_id=message_id,
+            direction=direction, created_at=at,
+        )
+    await _insert_translation(db_session, message_id="m-in", language="ja", translated_text="和訳")
+    await _insert_translation(db_session, message_id="m-in", language="en", translated_text="english")
+    await _insert_translation(db_session, message_id="m-out", language="ja", translated_text="送信の訳")
+
+    resp = await app_client.get("/api/v1/leads/1/messages")
+    assert resp.status_code == 200
+    assert [m["translations"] for m in resp.json()["messages"]] == [
+        {"ja": "和訳", "en": "english"}, {}, {}, {},
+    ]
+    assert [m["translation_marks"] for m in resp.json()["messages"]] == [{}, {}, {}, {}]
+
+
+@pytest.mark.asyncio
+async def test_get_messages_excludes_other_tenant_translations(app_client, db_session):
+    """K2: ほかの会社の番号の訳は返らない。"""
+    await _insert_lead(db_session, lead_id=1)
+    await _insert_message(db_session, lead_id=1, message_id="m-in")
+    await _insert_translation(
+        db_session, message_id="m-in", language="ja",
+        translated_text="他社の訳", tenant_id=888,
+    )
+
+    resp = await app_client.get("/api/v1/leads/1/messages")
+    assert resp.json()["messages"][0]["translations"] == {}
+
+
+@pytest.mark.asyncio
+async def test_get_messages_reads_translations_once_without_calling_ai(
+    app_client, db_session, engine,
+):
+    """K3: 一覧を開いても AI を呼ばず訳の行は増えない。文が何件でも訳の読み取りは1回。"""
+    await _insert_lead(db_session, lead_id=1)
+    for i in range(3):
+        await _insert_message(db_session, lead_id=1, message_id=f"m-{i}")
+    await _insert_translation(db_session, message_id="m-0", language="ja", translated_text="和訳")
+
+    statements: list[str] = []
+
+    def _record(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", _record)
+    with patch("app.services.message_translator.translate_message", new=AsyncMock()) as translate:
+        resp = await app_client.get("/api/v1/leads/1/messages")
+    event.remove(engine.sync_engine, "before_cursor_execute", _record)
+
+    assert resp.status_code == 200
+    assert resp.json()["messages"][0]["translations"] == {"ja": "和訳"}
+    translate.assert_not_called()
+    assert len([s for s in statements if "message_translations" in s]) == 1
+    count = await db_session.execute(text("SELECT COUNT(*) FROM message_translations"))
+    assert count.scalar() == 1
 
 
 # ---------------------------------------------------------------------------

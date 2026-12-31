@@ -743,7 +743,29 @@
     "useErrorNotReady": "That AI is not available right now. Check the login below, or wait a moment and try again",
     "useErrorChoiceMismatch": "The available choices changed. Open this page again and choose again",
     "useErrorSecretaryNotEnabled": "The chat secretary is not enabled for your company. Contact the operator",
-    "useErrorSave": "Could not change it. Wait a moment and try again"
+    "useErrorSave": "Could not change it. Wait a moment and try again",
+    "chatgptPlan": "Plan: {{plan}}",
+    "chatgptPlanNote": "This is the information from when you logged in",
+    "planFree": "Free",
+    "planGo": "Go",
+    "planPlus": "Plus",
+    "planPro": "Pro",
+    "planTeam": "Team",
+    "planBusiness": "Business",
+    "planEnterprise": "Enterprise",
+    "planEdu": "Edu",
+    "planOther": "Other",
+    "planUnknown": "Cannot be checked",
+    "chatgptModels": "Available AI",
+    "chatgptModelsLoading": "Checking the available AI",
+    "chatgptModelsUnavailable": "Could not check the list of available AI. Please wait a moment and reopen this page",
+    "modelUnverified": "{{ai}} (translation quality not checked)",
+    "modelMissingNow": "The current AI is not in this login's list",
+    "reasonModelUnavailable": "not in this login's list",
+    "useTesting": "Testing",
+    "useErrorModelTestFailed": "The selected AI could not be tested, so nothing was changed. Please choose another AI",
+    "useErrorBusy": "It was too busy to test, so nothing was changed. Please wait a moment and try again",
+    "useErrorTimeout": "No response was received. Close this window, check the current AI in the table, and if it has not changed, please try again"
   },
   "paypalIntegration": {
     "subtitle": "Register your PayPal API credentials and run a connection test.",
@@ -1428,6 +1450,7 @@
     "removeAttachment": "Remove attachment",
     "imageSent": "Image",
     "imageExpired": "Image unavailable (expired)",
+    "imageUnavailableReload": "Image unavailable. Please reload the page.",
     "humanAgentTag": "Attach Human Agent Tag (for 24h–7d window)",
     "windowExpired": "Messaging window expired",
     "windowWarning": "Messaging window: less than 24h remaining",
@@ -1531,6 +1554,9 @@
     "translationTooLong": "The text is too long to translate. Split it into shorter parts",
     "showOriginal": "Show original",
     "translatedBy": "AI Translation",
+    "textBeforeSending": "Text before sending",
+    "editedBeforeSending": "Edited before sending",
+    "checkTranslation": "Please check this translation",
     "settings": {
       "title": "Inbox Settings",
       "display": "Display Customization",
@@ -1836,7 +1862,21 @@
       "deleteAria": "Delete condition \"{{name}}\"",
       "back": "Back to list",
       "sortNone": "None",
-      "empty": "No saved conditions"
+      "empty": "No saved conditions",
+      "collapseTitle": "Group identical items",
+      "collapseHint": "Rows with the same product, condition, unit and set size become one row",
+      "collapseMethod": {
+        "none": "Do not group",
+        "cheapest": "Cheapest",
+        "balanced": "Most stock within a price difference"
+      },
+      "collapsePriceDiff": "Price difference (at most)",
+      "collapseQtyDiff": "Stock difference (at least)",
+      "collapseShowOwn": "Show own stock as a separate row when it is not picked",
+      "summaryCollapseCheapest": "Group: cheapest",
+      "summaryCollapseBalanced": "Group: most stock within {{price}}",
+      "summaryCollapseQty": " (stock difference of {{qty}} or more)",
+      "summaryCollapseNoOwn": " · own stock not shown separately"
     },
     "picker": {
       "open": "Select",
@@ -3096,15 +3136,21 @@
     "knowledge": {
       "title": "Normalization Rules + Per-Supplier Rules",
       "rulesSection": "Normalization Rules",
-      "rulesHelp": "Rules that automatically convert a word found in an inbound message into another word.",
+      "rulesHelp": "Word rules used when LINE posts are analyzed: words that exclude a post, words for multiple items, and product block delimiters.",
       "aliasesSection": "Per-Supplier Rules",
       "aliasesHelp": "Register which supplier an alias (a supplier nickname seen in inbound messages) should be parsed as.",
       "newRule": "New Rule",
       "newAlias": "New Per-Supplier Rule",
       "selectSupplier": "Please select a supplier",
       "bulkDeleteConfirm": "Delete the {{count}} selected items. Are you sure?",
-      "categoryHelp": "Choose the rule type. \"Message Exclude\" filters before Gemini is called; \"Product Block Delimiter\" determines how product blocks are split.",
-      "patternTypeHelp": "How the inbound word is matched. Regex is an advanced pattern (e.g. From \"^SV1a-(\\d+)\" -> To \"SV1a-$1\" with backreference).",
+      "categoryHelp": "Choose the rule type. \"Message Exclude\" filters before Gemini is called; \"Product Block Delimiter\" determines how product blocks are split. \"Words for Multiple Items\" works only with the \"Substring\" match method. You can leave \"Convert To\" blank for types where it has no *. \"Product Block Delimiter\" works only for suppliers that select it in the extraction rule settings.",
+      "loadError": {
+        "rules": "Could not load the rules. Please check your connection and press \"Search\" again.",
+        "aliases": "Could not load the per-supplier rules. Please check your connection and press \"Search\" again.",
+        "suppliers": "Could not load the suppliers. Please check your connection and open this page again.",
+        "categories": "Could not load the rule types. Please check your connection and open this page again."
+      },
+      "patternTypeHelp": "How the search keyword is matched. Regex is an advanced pattern (e.g. \"^Closed.*today\" matches text that starts with \"Closed\" and later has \"today\").",
       "categories": {
         "normalize": "Normalize",
         "split": "Split lines",
@@ -3112,6 +3158,7 @@
         "exclude": "Exclude (ignore line)",
         "message_exclude": "Message Exclude (Immediate)",
         "message_exclude_no_digit": "Message Exclude (No Digit)",
+        "followup_plural_word": "Words for Multiple Items",
         "block_delimiter": "Product Block Delimiter",
         "status_keyword": "Status Keyword"
       },
@@ -4079,6 +4126,13 @@
     "secretaryVoiceLabel": "Secretary voice",
     "secretaryVoiceLoadFailed": "Could not load the secretary voice. Please reopen this page",
     "secretaryVoiceSaveFailed": "Could not save the secretary voice. Please choose again",
+    "messageDisplayLabel": "Message display",
+    "messageDisplayUnset": "Not set (keep the current view)",
+    "messageDisplayJa": "Japanese",
+    "messageDisplayEn": "English",
+    "messageDisplayOriginal": "Original only",
+    "messageDisplayHelp": "Choose what to show with received and sent messages in the inbox.",
+    "messageDisplaySaveFailed": "Could not save the display setting. Please choose it again.",
     "avatarLabel": "Icon",
     "avatarChoose": "Choose image",
     "avatarChange": "Change image",
@@ -5895,6 +5949,7 @@
           "codex_not_allowed": "not eligible for the monthly plan"
         },
         "switchRefused": "Could not switch: {{reason}}",
+        "switchTestFailed": "The selected AI could not be tested, so nothing was changed. Check this company's ChatGPT login, then try again",
         "tenantModalTitle": "Change the translation AI for {{company}}",
         "tenantConfirmText": "Change all three translation roles for {{company}} (inbound, inbound retry, outbound) from {{from}} to {{to}}. It takes effect from the next translation.",
         "allCompanies": "All companies",
@@ -6701,7 +6756,8 @@
       "yenPrefix": "¥",
       "dot": "·",
       "slash": "/",
-      "none": "(none)"
+      "none": "(none)",
+      "literal": "\"{{text}}\""
     },
     "sampleStatus": "Normal",
     "patternQuantity": "[Qty]",
@@ -7147,7 +7203,10 @@
     "paypalCancelFailed": "Could not withdraw the PayPal invoice. Please try again.",
     "paypalNotConnectedForCancel": "PayPal is disconnected. Reconnect it in Settings, then void the invoice.",
     "paypalAlreadyPaid": "Payment is already complete in PayPal. The invoice has been marked as paid.",
-    "paypalStatusNotAllowed": "This action is not available because of a special status in PayPal. Please check in PayPal."
+    "paypalStatusNotAllowed": "This action is not available because of a special status in PayPal. Please check in PayPal.",
+    "knowledgeNormalizedToRequired": "This rule type needs a \"Convert To\" value. Enter one and save again.",
+    "knowledgePatternRequired": "\"Search Keyword\" is blank. Enter a word and save again.",
+    "supplierAliasTextRequired": "\"Inbound word\" is blank. Enter a word and save again."
   },
   "paymentMethods": {
     "sectionTitle": "Payment accounts",

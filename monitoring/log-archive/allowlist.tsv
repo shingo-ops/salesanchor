@@ -5,3 +5,6 @@ C3	&client_id=#&#_uri=#&scope=#&#=#&code_#=	43	OAuth PKCE code_challenge, public
 C5	&client_id=#&#_uri=#&scope=#&#=#&code_#=	43	OAuth PKCE code_challenge, public by design
 C6	#]: # # # # # # #: # # # # # # # offer: 	22	sshd key algorithm name (sk-ssh-ed25519)
 C8	#:#:#:# # #[#]: # # # # # # 	14	sshd peer address after "invalid user password"
+C3	# #) # # # # # table_schema='#' # # # ('	42	table name in SQL log (tenant_NNN__tenant_invoice_payment_methods), not a secret
+C3	 rows=# ms=# result=# sql=# #(#) # # # #	42	table name in SQL log (tenant_NNN__tenant_invoice_payment_methods), not a secret
+C3	# #:#:# # [#] LOG:  #: # #(#) # # # #	42	table name in SQL log (tenant_NNN__tenant_invoice_payment_methods), not a secret

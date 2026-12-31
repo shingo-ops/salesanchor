@@ -427,6 +427,12 @@
   font-size: var(--font-base);
 }
 
+/* 保存などの知らせはボタンの左に、文字の長さで並べる */
+.form-actions > .success-message {
+  margin: 0;
+  align-self: center;
+}
+
 .form-hint {
   font-size: var(--font-sm);
   color: var(--text-muted);

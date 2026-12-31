@@ -46,6 +46,8 @@ _PG_AFTER_TENANTS_MIGRATIONS = (
     "20260621_010000_create_countries_master.sql",
     "20261016_150000_add_viewer_accounts.sql",
     "20261112_150000_create_viewer_contract_public_tables.sql",
+    # translation-growth card-1: public.users に message_display（本番の移行をそのまま流す・CHECK も付く）
+    "20261231_200000_add_users_message_display.sql",
 )
 _TENANT_BOOTSTRAP_MIGRATIONS = [
     "20260611_100000_create_channel_masters.sql",

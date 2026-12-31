@@ -54,6 +54,9 @@ class _Container:
         self.cancel = (200, {"status": "none"})
         self.logout = (200, {"removed": True})
         self.translate = (200, self.translation("tenant"))
+        # ログインで使える AI の一覧。既定は「取れない」（今までの試験は質を確かめた行だけで動く）
+        self.models: tuple[int, dict] = (503, {"code": "models_unknown"})
+        self.on_translate = None
         self.down: Exception | None = None
         self.on_cancel = None
         real = httpx.AsyncClient
@@ -84,6 +87,10 @@ class _Container:
                 return httpx.Response(fake.cancel[0], json=fake.cancel[1])
             if path == "/accounts/logout":
                 return httpx.Response(fake.logout[0], json=fake.logout[1])
+            if path == "/accounts/models":
+                return httpx.Response(fake.models[0], json=fake.models[1])
+            if path == "/translate" and fake.on_translate is not None:
+                fake.on_translate()
             return httpx.Response(fake.translate[0], json=fake.translate[1])
 
         def factory(*args, **kwargs):

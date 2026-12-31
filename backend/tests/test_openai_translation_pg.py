@@ -13,12 +13,14 @@ import asyncio
 import json
 import logging
 
+from unittest.mock import AsyncMock
+
 import httpx
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.services import ai_assignment, ai_credentials, message_translator, openai_translate
+from app.services import ai_assignment, ai_credentials, codex_agent, message_translator, openai_translate
 from app.services.ai_assignment import AiSwitchNotAllowed
 from app.services.translation_errors import TranslationFailure, UnsupportedLanguage
 from app.services.translation_prompts import compose
@@ -612,7 +614,7 @@ def _reasons(row: dict) -> dict[str, str | None]:
     return {c["provider"]: c["reason"] for c in row["choices"]}
 
 
-async def test_a15_conditions_and_list(admin, env):
+async def test_a15_conditions_and_list(admin, env, monkeypatch):
     tenants = await admin.tenants()
     assert {1, 4} <= set(tenants)
     assert (tenants[1]["uses_global"], tenants[4]["uses_global"]) == (False, True)
@@ -643,11 +645,15 @@ async def test_a15_conditions_and_list(admin, env):
     await env.run(
         "INSERT INTO public.tenant_features (tenant_id, feature_key, enabled) VALUES (4, 'codex_subscription', true)"
     )
+    # codex への切り替えは先に容器で1回試す（この DB の試験に容器は無いので差し替える。試しの試験は test_ai_uses_pg.py）
+    tried = AsyncMock()
+    monkeypatch.setattr(codex_agent, "try_model", tried)
     assert (await admin.switch(4, "codex")).json()["provider"] == "codex"
     assert (await admin.switch(1, "codex")).json()["provider"] == "codex"
     assert (await admin.switch(1, "gemini")).json()["provider"] == "gemini"
     tenants = await admin.tenants()
     assert (tenants[4]["provider"], tenants[1]["provider"]) == ("codex", "gemini")
+    assert [call.args[0] for call in tried.await_args_list] == [4, 1]
 
 
 async def test_rows_are_not_created_when_choice_equals_global(admin, env):

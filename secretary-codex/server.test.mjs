@@ -1407,3 +1407,219 @@ test("(49) 差し込みの共通の表（compose-cases.json）と1文字も違�
     }
   });
 });
+
+// ---- ログインで使える AI の一覧（docs/handoff/chatgpt-model-select/design.md §2）----
+
+// 偽の app-server（一覧の口）。app-models に書いた筋書きで答え、控え models_cache.json も実物（rust-v0.162.1）と同じ欄で書く。
+const FAKE_MODELS_SERVER = `
+import fs from "node:fs";
+import path from "node:path";
+import readline from "node:readline";
+const dir = path.dirname(new URL(import.meta.url).pathname);
+const f = (n) => path.join(dir, "app-" + n);
+const conf = () => JSON.parse(fs.readFileSync(f("models"), "utf8"));
+const out = (v) => process.stdout.write(JSON.stringify(v) + "\\n");
+const h = process.env.CODEX_HOME;
+fs.appendFileSync(f("homes.log"), h + "\\n");
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  fs.appendFileSync(f("rpc.log"), line + "\\n");
+  const m = JSON.parse(line);
+  const c = conf();
+  if (m.method === "initialize") return out({ id: m.id, result: { userAgent: "fake" } });
+  if (c.mode === "hang") return;
+  if (m.method === "account/read") {
+    if (c.mode === "account_error") return out({ id: m.id, error: { code: -1, message: "RAWACCOUNTZZZ" } });
+    return out({ id: m.id, result: { requiresOpenaiAuth: true, account: { type: "chatgpt", email: "mail-zzz@example.invalid", planType: c.plan ?? "plus" } } });
+  }
+  if (m.method !== "model/list") return;
+  if (c.mode === "list_error") return out({ id: m.id, error: { code: -1, message: "RAWLISTZZZ" } });
+  if (c.cache !== null) {
+    fs.writeFileSync(path.join(h, "models_cache.json"), JSON.stringify({
+      fetched_at: new Date(Date.now() - (c.cache?.age ?? 0) * 1000).toISOString().replace("Z", "123456Z"),
+      client_version: c.cache?.version ?? "0.162.1",
+      identity: "RAWIDENTITYZZZ",
+      models: (c.cache?.slugs ?? c.pages.flat().map((x) => x.id)).map((slug) => ({ slug, base_instructions: "RAWCACHEZZZ" })),
+    }));
+  }
+  const page = m.params.cursor ? Number(m.params.cursor) : 0;
+  const next = page + 1 < c.pages.length ? String(page + 1) : null;
+  return out({ id: m.id, result: { data: c.pages[page].map((x) => ({ ...x, model: x.id, description: "RAWDESCZZZ" })), nextCursor: next } });
+});
+process.stdin.on("end", () => process.exit(0));
+`;
+
+const MODEL = (id, hidden = false, displayName = `名前 ${id}`) => ({ id, displayName, hidden });
+const PAGES = [[MODEL("m-a"), MODEL("m-h", true)], [MODEL("m-b"), MODEL("bad id!")]];
+const models = (conf = {}) => fs.writeFileSync(ctl("models"), JSON.stringify({ pages: PAGES, ...conf }));
+const modelsOf = (port, id) => request(port, "GET", `/accounts/models?tenant_id=${id}`);
+const modelHomes = () => (fs.existsSync(ctl("homes.log")) ? fs.readFileSync(ctl("homes.log"), "utf8").split("\n").filter(Boolean) : []);
+const cacheOf = (id) => path.join(tenantDir(id), "models_cache.json");
+
+function writeFakeModels(conf) {
+  writeFake({ events: okEvents() });
+  for (const n of ["rpc.log", "homes.log"]) fs.rmSync(ctl(n), { force: true });
+  fs.rmSync(path.join(home, "models_cache.json"), { force: true });
+  models(conf);
+  const fake = path.join(work, "fake-models-server.mjs");
+  fs.writeFileSync(fake, FAKE_MODELS_SERVER);
+  const script = path.join(work, "codex");
+  const head = `#!/bin/sh\nif [ "$1" = --version ]; then echo 'codex-cli 0.162.1'; exit 0; fi\nif [ "$1" = app-server ]; then exec node '${fake}'; fi\n`;
+  fs.writeFileSync(script, fs.readFileSync(script, "utf8").replace("#!/bin/sh\n", () => head), { mode: 0o755 });
+}
+
+test("(50) 一覧: 会社の置き場（無ければ共通）で全ページを読み、id・名前・hidden と契約の種類だけを返す（K8）", async () => {
+  login();
+  resetTenants();
+  tenantLogin(1);
+  writeFakeModels();
+  await withServer(
+    ACC,
+    async ({ port, stdout }) => {
+      const r = await modelsOf(port, 1);
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.json, {
+        account: "tenant",
+        plan: "plus",
+        models: [
+          { id: "m-a", name: "名前 m-a", hidden: false },
+          { id: "m-h", name: "名前 m-h", hidden: true },
+          { id: "m-b", name: "名前 m-b", hidden: false },
+        ],
+      });
+      assert.deepEqual(
+        rpcLog().map((m) => [m.method, m.params ?? null]).slice(1),
+        [
+          ["initialized", null],
+          ["account/read", { refreshToken: false }],
+          ["model/list", { includeHidden: true }],
+          ["model/list", { includeHidden: true, cursor: "1" }],
+        ],
+      );
+      assert.equal((await modelsOf(port, 4)).json.account, "shared");
+      assert.deepEqual(modelHomes(), [tenantDir(1), home]);
+      await pause(200);
+      for (const word of ["mail-zzz", "@example", "RAW", "m-a", "plus", SECRET]) assert.equal(stdout.text.includes(word), false, word);
+      for (const word of ["mail-zzz", "@example", "RAW", SECRET]) assert.equal(r.raw.includes(word), false, word);
+      for (const l of logLines(stdout)) assert.deepEqual([l.kind, l.direction, l.code], ["account", "models", "ok"]);
+    },
+    { captureStdout: true },
+  );
+  assert.deepEqual(sec(), []);
+  logout();
+  resetTenants();
+});
+
+test("(51) K3: 同梱の一覧は返さない（古い控え・版の違い・id の違い・控えなし・壊れた控え）", async () => {
+  login();
+  resetTenants();
+  tenantLogin(1);
+  const all = PAGES.flat().map((x) => x.id);
+  writeFakeModels();
+  await withServer(
+    ACC,
+    async ({ port, stdout }) => {
+      const unknown = async (conf, what) => {
+        fs.rmSync(cacheOf(1), { force: true });
+        models(conf);
+        const r = await modelsOf(port, 1);
+        assert.equal(r.status, 503, what);
+        assert.deepEqual(r.json, { code: "models_unknown", account: "tenant" }, what);
+      };
+      await unknown({ cache: { age: 301 } }, "取得時刻が古い");
+      await unknown({ cache: { version: "0.160.0" } }, "CLI の版が違う");
+      await unknown({ cache: { slugs: all.slice(1) } }, "id の集まりが足りない");
+      await unknown({ cache: { slugs: [...all, "m-extra"] } }, "id の集まりが多い");
+      await unknown({ cache: null }, "控えが無い");
+      fs.writeFileSync(cacheOf(1), "{not json");
+      models({ cache: null });
+      assert.equal((await modelsOf(port, 1)).status, 503);
+      // 前に取れた古い控えが残っていて、今回は同梱の一覧（控えを書き直さない）
+      models();
+      assert.equal((await modelsOf(port, 1)).status, 200);
+      const old = JSON.parse(fs.readFileSync(cacheOf(1), "utf8"));
+      fs.writeFileSync(cacheOf(1), JSON.stringify({ ...old, fetched_at: new Date(Date.now() - 600_000).toISOString() }));
+      models({ cache: null });
+      assert.equal((await modelsOf(port, 1)).status, 503);
+      await pause(200);
+      assert.equal(stdout.text.includes("RAW"), false);
+    },
+    { captureStdout: true },
+  );
+  logout();
+  resetTenants();
+});
+
+test("(52) 一覧: app-server の失敗・返らない時は 503 models_unknown で次が動く・契約が読めなければ plan は null", async () => {
+  login();
+  resetTenants();
+  tenantLogin(1);
+  writeFakeModels();
+  await withServer(
+    { ...ACC, MODELS_TIMEOUT_MS: "800" },
+    async ({ port, stdout }) => {
+      for (const mode of ["list_error", "hang"]) {
+        models({ mode });
+        const r = await modelsOf(port, 1);
+        assert.equal(r.status, 503, mode);
+        assert.deepEqual(r.json, { code: "models_unknown", account: "tenant" });
+        assert.equal(r.raw.includes("RAW"), false);
+      }
+      models({ mode: "account_error" });
+      const r = await modelsOf(port, 1);
+      assert.equal(r.status, 200);
+      assert.equal(r.json.plan, null);
+      models();
+      assert.equal((await tr(port, { max_wait_seconds: 0, tenant_id: 1 })).status !== 429, true);
+      await pause(200);
+      assert.equal(stdout.text.includes("RAW"), false);
+    },
+    { captureStdout: true },
+  );
+  logout();
+  resetTenants();
+});
+
+test("(53) 一覧: 番号が違えば 400・使える置き場が無ければ 503 not_ready・backend 以外は 403・順番待ちの上限で 429", async () => {
+  logout();
+  resetTenants();
+  writeFakeModels();
+  await withServer(ACC, async ({ port }) => {
+    for (const bad of ["", "0", "x", "1&tenant_id=4"]) assert.equal((await modelsOf(port, bad)).status, 400, bad);
+    const r = await modelsOf(port, 1);
+    assert.equal(r.status, 503);
+    assert.deepEqual(r.json, { code: "not_ready", account: "shared" });
+    assert.deepEqual(modelHomes(), []);
+  });
+  await withServer({ ACCOUNTS_CLIENT_HOST: "192.0.2.1" }, async ({ port }) => {
+    assert.equal((await modelsOf(port, 1)).status, 403);
+  });
+  login();
+  writeFake({ events: okTr(), sleep: 2 });
+  await withServer({ ...ACC, MODELS_MAX_WAIT_MS: "200" }, async ({ port }) => {
+    const running = tr(port, { max_wait_seconds: 0 });
+    await pause(300);
+    const r = await modelsOf(port, 1);
+    assert.equal(r.status, 429);
+    assert.deepEqual(r.json, { code: "busy" });
+    assert.equal((await running).status, 200);
+  });
+  logout();
+});
+
+test("(54) ログインの入れ替えと解除で、その会社の控え models_cache.json が消える", async () => {
+  logout();
+  resetTenants();
+  tenantLogin(1);
+  fs.writeFileSync(cacheOf(1), "{}");
+  writeFakeAccounts();
+  await withServer(ACC, async ({ port }) => {
+    assert.equal((await start(port, 1)).status, 200);
+    complete("success");
+    assert.equal((await settled(port, 1)).status, "completed");
+    assert.equal(fs.existsSync(cacheOf(1)), false);
+    fs.writeFileSync(cacheOf(1), "{}");
+    assert.equal((await remove(port, 1)).status, 200);
+    assert.equal(fs.existsSync(cacheOf(1)), false);
+  });
+  resetTenants();
+});

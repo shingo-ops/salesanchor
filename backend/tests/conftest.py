@@ -189,6 +189,15 @@ INBOX_BADGE_USERS_DDL = """
     )
 """
 
+# 会話の一覧が本人の public.users.message_display を読むための最小形。
+# 使う側で ATTACH DATABASE ':memory:' AS public をしてから流す。
+INBOX_MESSAGE_DISPLAY_USERS_DDL = """
+    CREATE TABLE public.users (
+        id INTEGER PRIMARY KEY,
+        message_display VARCHAR(10)
+    )
+"""
+
 # update_lead が is_registration_completed で読む companies / company_addresses の最小形
 # （ADR-1091・既定の請求先の有無だけを見る）。
 INBOX_BADGE_COMPANIES_DDL = """
@@ -1612,6 +1621,7 @@ async def setup_test_db(test_engine):
                 is_active BOOLEAN DEFAULT TRUE,
                 locale VARCHAR(10) NOT NULL DEFAULT 'ja',
                 theme VARCHAR(10) NOT NULL DEFAULT 'light',
+                message_display VARCHAR(10),
                 is_super_admin BOOLEAN NOT NULL DEFAULT FALSE,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -2370,7 +2380,7 @@ CREATE TABLE tenant_001.meta_message_reactions (
     emoji_name TEXT NOT NULL, reactor_discord_user_id TEXT NOT NULL);
 CREATE TABLE tenant_001.message_translations (
     id SERIAL PRIMARY KEY, message_id TEXT NOT NULL, target_language VARCHAR(10) NOT NULL,
-    translated_text TEXT NOT NULL, UNIQUE (message_id, target_language));
+    translated_text TEXT NOT NULL, confidence real, flagged_terms jsonb, UNIQUE (message_id, target_language));
 CREATE TABLE tenant_001.customer_scores (id SERIAL PRIMARY KEY, lead_id INTEGER NOT NULL);
 CREATE TABLE tenant_001.message_labels (id SERIAL PRIMARY KEY, lead_id INTEGER);
 CREATE TABLE tenant_001.quotes (id SERIAL PRIMARY KEY, lead_id INTEGER REFERENCES tenant_001.leads(id));
@@ -2437,9 +2447,12 @@ LEAD_FACTORS_MSG_DDL = {
 CONV_UNIFY_MESSAGE_TRANSLATIONS_DDL = """
     CREATE TABLE IF NOT EXISTS message_translations (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tenant_id INTEGER,
         message_id TEXT NOT NULL,
         target_language VARCHAR(10),
-        translated_text TEXT
+        translated_text TEXT,
+        confidence REAL,
+        flagged_terms TEXT
     )
 """
 
