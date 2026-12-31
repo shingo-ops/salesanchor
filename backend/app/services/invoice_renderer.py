@@ -35,7 +35,9 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
-logger = logging.getLogger(__name__)
+from app.services.time import jst_date_text
+
+logger =logging.getLogger(__name__)
 
 # ─────────────────────────────────────────────────────────────────────
 # フォント登録（モジュールロード時に 1 回だけ）
@@ -320,7 +322,7 @@ def _render_doc_pdf(data: InvoiceRenderData) -> bytes:
     y -= 5 * mm
     if data.issued_at:
         c.setFont(font, 9)
-        date_str = data.issued_at[:10]
+        date_str = jst_date_text(data.issued_at)
         c.drawCentredString(width / 2, y, f"Date: {date_str}")
         y -= 4 * mm
 
