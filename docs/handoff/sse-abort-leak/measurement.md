@@ -312,7 +312,114 @@ commit 前の `lint-staged` を止めるため。既存の `useExpiryRefresh.tes
 
 ---
 
-## まとめ
+## 4. 独立審査 REQUEST_CHANGES への対応（H1・H2・守り手 #7・#8）
+
+独立審査が変異試験12通りを実測し、判断1〜3の中心は正しいと確認したうえで、
+設計の抜け2点（H1・H2）を指摘した。手本は `frontend/src/lib/realtime/RealtimeProvider.tsx`。
+
+### 4-1. 直す前（H1・H2 を直す前のコミット済みの版）で #7・#8 が赤であることの確認
+
+一時的に直前のコミット（`git show HEAD:frontend/src/hooks/useSSE.ts`）の内容に戻して実行。
+
+コマンド:
+```
+cd frontend && npx vitest run --config vitest.unit.config.ts --project unit src/hooks/useSSE.test.tsx -t "#7|#8" --reporter=verbose
+```
+
+生の出力:
+```
+ RUN  v4.1.7 /root/worktrees/sa-main-ro/release-sse-abort-leak/frontend
+
+ ↓ |unit| src/hooks/useSSE.test.tsx > useSSE > #1 aborts the open connection on cleanup (signal.aborted)
+ ↓ |unit| src/hooks/useSSE.test.tsx > useSSE > #2 the old read loop does not call onUpdate after a new connection has started (no zombie)
+ ↓ |unit| src/hooks/useSSE.test.tsx > useSSE > #3 does not recreate the connection when the identity of onUpdate changes
+ ↓ |unit| src/hooks/useSSE.test.tsx > useSSE > #4 waits at least 2s before retrying after a failed connection (backoff unchanged)
+ ↓ |unit| src/hooks/useSSE.test.tsx > useSSE > #5 calls the latest onUpdate (ref'd, so it does not keep calling a stale function)
+ ↓ |unit| src/hooks/useSSE.test.tsx > useSSE > #6 switching conversations 22 times (new onUpdate each time) does not recreate the connection
+ × |unit| src/hooks/useSSE.test.tsx > useSSE > #7 connects once hasSession() becomes true after an initial false (reconnect must be scheduled, not dropped) 39ms
+   → expected "vi.fn()" to be called 1 times, but got 0 times
+ × |unit| src/hooks/useSSE.test.tsx > useSSE > #8 reconnects 2s after a non-abort error mid-stream (recovers instead of dying) 17ms
+   → expected "vi.fn()" to be called 2 times, but got 1 times
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  |unit| src/hooks/useSSE.test.tsx > useSSE > #7 connects once hasSession() becomes true after an initial false (reconnect must be scheduled, not dropped)
+AssertionError: expected "vi.fn()" to be called 1 times, but got 0 times
+ ❯ src/hooks/useSSE.test.tsx:221:23
+
+ FAIL  |unit| src/hooks/useSSE.test.tsx > useSSE > #8 reconnects 2s after a non-abort error mid-stream (recovers instead of dying)
+AssertionError: expected "vi.fn()" to be called 2 times, but got 1 times
+ ❯ src/hooks/useSSE.test.tsx:251:23
+
+⎯⎯⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯⎯⎯
+
+Vitest caught 1 unhandled error during the test run.
+This might cause false positive tests. Resolve unhandled errors to make sure your tests are not affected.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+Error: stream broke
+ ❯ src/hooks/useSSE.test.tsx:242:39
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 6 skipped (8)
+     Errors  1 error
+```
+
+赤。#7 は「fetch が0回のまま＝一生つながらない」、#8 は「2回目の fetch が来ない＝回復しない」。
+加えて #8 では **未処理の拒否（Unhandled Rejection: Error: stream broke）が実際に発生**し、
+H2 の指摘（`throw err` が `connect()` の外へ抜けて未処理の拒否になる）を裏付けた。
+
+### 4-2. 直した後（H1・H2 を RealtimeProvider.tsx と同じ形に直す）
+
+コマンド:
+```
+cd frontend && npx vitest run --config vitest.unit.config.ts --project unit src/hooks/useSSE.test.tsx --reporter=verbose
+```
+
+生の出力:
+```
+ RUN  v4.1.7 /root/worktrees/sa-main-ro/release-sse-abort-leak/frontend
+
+ ✓ |unit| src/hooks/useSSE.test.tsx > useSSE > #1 aborts the open connection on cleanup (signal.aborted) 60ms
+ ✓ |unit| src/hooks/useSSE.test.tsx > useSSE > #2 the old read loop does not call onUpdate after a new connection has started (no zombie) 110ms
+ ✓ |unit| src/hooks/useSSE.test.tsx > useSSE > #3 does not recreate the connection when the identity of onUpdate changes 57ms
+ ✓ |unit| src/hooks/useSSE.test.tsx > useSSE > #4 waits at least 2s before retrying after a failed connection (backoff unchanged) 5ms
+ ✓ |unit| src/hooks/useSSE.test.tsx > useSSE > #5 calls the latest onUpdate (ref'd, so it does not keep calling a stale function) 58ms
+ ✓ |unit| src/hooks/useSSE.test.tsx > useSSE > #6 switching conversations 22 times (new onUpdate each time) does not recreate the connection 57ms
+ ✓ |unit| src/hooks/useSSE.test.tsx > useSSE > #7 connects once hasSession() becomes true after an initial false (reconnect must be scheduled, not dropped) 2ms
+ ✓ |unit| src/hooks/useSSE.test.tsx > useSSE > #8 reconnects 2s after a non-abort error mid-stream (recovers instead of dying) 2ms
+
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+```
+
+8本とも緑。未処理の拒否も出なくなった（H2 の直しで `catch` を抜けるようになったため）。
+
+### 4-3. 巻き込み事故・`tsc`・`check:all`（H1・H2 を含む最終状態）
+
+`src/hooks/` 配下（1回目は `useFocusTrap.test.tsx` の C11 が無関係な一過性の理由でタイムアウトしたため
+再実行。単発の事象であることは今回も確認済み＝前回の measurement §2-2 と同じ現象）:
+```
+ Test Files  11 passed (11)
+      Tests  107 passed (107)
+```
+
+`src/pages/inbox/` 配下（1回目は `check:all` と同時にバックグラウンド実行したため、
+vitest のワーカー起動がリソース競合でタイムアウトし2ファイルが "Unhandled Error" になった
+＝テストの赤ではなく環境側の資源競合。単独で取り直して解消を確認）:
+```
+ Test Files  26 passed (26)
+      Tests  190 passed (190)
+```
+
+`tsc --noEmit`: 出力なし（0件）。
+
+`npm run check:all`: `EXIT_CODE=0`。全28項目が `exited with code 0`。
+`npm run lint` は 0 errors・58 warnings（変化なし。自分のテストファイルに新規警告は無い）。
+
+---
+
+## まとめ（守り手8本の最終状態）
 
 | 検査 | 直す前 | 直した後 |
 |---|---|---|
@@ -322,10 +429,16 @@ commit 前の `lint-staged` を止めるため。既存の `useExpiryRefresh.tes
 | 守り手 #4 | 緑 | 緑 |
 | 守り手 #5 | 緑 | 緑 |
 | 守り手 #6（本番の実測後に追加・会話切り替え22回を再現） | 赤（fetch 22回） | 緑（fetch 1回） |
-| `src/hooks/` 全体 | - | 105/105 |
+| 守り手 #7（独立審査 H1） | 赤（fetch 0回＝一生つながらない） | 緑 |
+| 守り手 #8（独立審査 H2） | 赤（1回のまま＋未処理の拒否） | 緑 |
+| `src/hooks/` 全体 | - | 107/107 |
 | `src/pages/inbox/` 全体 | - | 190/190 |
 | `tsc --noEmit` | - | 0件 |
 | `check:all` | - | exit 0（28/28） |
 
-本番での測り直し（§4 の表：常時接続の回数・503・毎分あたり）は反映後に別途実施する（design.md 計画票ステップ6、Planner 担当）。
+記録の訂正（R1〜R4）は `docs/handoff/sse-abort-leak/recon.md`（§2・§6・§8）と
+`docs/handoff/sse-abort-leak/design.md`（§2・§3・§4・受け入れ基準・計画票・継続・維持の仕組み）に反映済み。
+
+本番での測り直し（design.md §4 の表：常時接続の回数・503・毎分あたり）は反映後に別途実施する
+（design.md 計画票ステップ6、Planner 担当）。
 

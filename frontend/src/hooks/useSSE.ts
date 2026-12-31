@@ -43,7 +43,14 @@ export function useSSE({ endpoint, onUpdate }: UseSSEOptions): void {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     async function connect(): Promise<void> {
-      if (stopped || !hasSession()) return;
+      if (stopped) return;
+      if (!hasSession()) {
+        // ログイン状態がまだ復帰していないだけ。やめたわけではないので再接続を予約する
+        // （RealtimeProvider.tsx と同じ型）。依存が endpoint だけなので、ここで予約し損ねると
+        // 画面を開いている間ずっとつながらない。
+        scheduleReconnect();
+        return;
+      }
 
       let token: string;
       try {
@@ -102,7 +109,7 @@ export function useSSE({ endpoint, onUpdate }: UseSSEOptions): void {
         }
       } catch (err) {
         if (isAbortError(err)) return; // 中断は再接続を起こさない
-        throw err;
+        // それ以外の切断（通信エラー等）は下の scheduleReconnect() に任せる（RealtimeProvider.tsx と同じ型）。
       } finally {
         reader.cancel().catch(() => {
           // 中断済み・既に閉じている場合のエラーは無視

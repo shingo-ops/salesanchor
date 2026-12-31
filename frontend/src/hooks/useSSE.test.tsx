@@ -192,4 +192,62 @@ describe("useSSE", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  // design.md §4 守り手 #7（独立審査 H1 への対応）。
+  // 現物: useSSE.ts の effect は判断3で依存が endpoint だけになり、実質一度しか動かない。
+  // そのため、mount 時点で hasSession() が偽のまま黙って return すると、
+  // 画面を開いている間ずっとつながらない（直す前に起きていた不具合）。
+  // 手本: frontend/src/lib/realtime/RealtimeProvider.tsx:62-64 と同じ形（hasSession() が偽でも
+  // scheduleReconnect() を予約する）に揃える。
+  it("#7 connects once hasSession() becomes true after an initial false (reconnect must be scheduled, not dropped)", async () => {
+    vi.useFakeTimers();
+    let sessionReady = false;
+    registerTestDevSession({ getAccessToken: async () => "test-token", hasSession: () => sessionReady });
+    const fetchMock = stubOpenFetch();
+    const onUpdate = vi.fn();
+
+    renderHook(() => useSSE({ endpoint: ENDPOINT, onUpdate }));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(fetchMock).not.toHaveBeenCalled(); // まだログイン状態が復帰していない
+
+    sessionReady = true;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  // design.md §4 守り手 #8（独立審査 H2 への対応）。
+  // 現物: useSSE.ts の読み取りループで AbortError 以外の例外を `throw err;` していたため、
+  // :119 の `if (!stopped) scheduleReconnect();` に届かず、ストリーム途中の通信エラーから
+  // 回復しなかった（直す前に起きていた不具合）。
+  // 手本: RealtimeProvider.tsx:123-125 と同じ形（握りつぶして下の scheduleReconnect() に流す）。
+  it("#8 reconnects 2s after a non-abort error mid-stream (recovers instead of dying)", async () => {
+    vi.useFakeTimers();
+    const fetchMock = stubOpenFetch();
+    const onUpdate = vi.fn();
+
+    renderHook(() => useSSE({ endpoint: ENDPOINT, onUpdate }));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      connections[0].controller.error(new Error("stream broke")); // AbortError ではない通信エラー
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1); // まだバックオフ待ち
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2); // 2秒後に再接続した
+  });
 });
