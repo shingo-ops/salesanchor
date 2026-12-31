@@ -705,7 +705,7 @@ export function InboxMessageThread({
                     {t("inbox.translating")}
                   </div>
                 )}
-                {translationState?.error && (
+                {translationState?.error && !shownTranslation && (
                   <div className="msg-translation msg-translation--error">
                     {translationState.error}
                   </div>

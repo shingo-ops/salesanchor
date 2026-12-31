@@ -45,6 +45,7 @@ from app.auth.dependencies import (
 )
 from app.database import get_db
 from app.routers import leads as leads_router
+from tests.conftest import CONV_UNIFY_MESSAGE_TRANSLATIONS_DDL
 
 
 # ---------------------------------------------------------------------------
@@ -147,19 +148,6 @@ _STAFF_DDL = """
     )
 """
 
-# message_translations（migration 094）の一覧 API が読む列
-_MESSAGE_TRANSLATIONS_DDL = """
-    CREATE TABLE message_translations (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        tenant_id INTEGER,
-        message_id TEXT NOT NULL,
-        target_language VARCHAR(10) NOT NULL,
-        translated_text TEXT NOT NULL,
-        UNIQUE (message_id, target_language)
-    )
-"""
-
-
 @pytest_asyncio.fixture
 async def engine():
     eng = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
@@ -173,7 +161,7 @@ async def engine():
         await conn.execute(text(_LEAD_DDL))
         await conn.execute(text(_META_MESSAGES_DDL))
         await conn.execute(text(_STAFF_DDL))
-        await conn.execute(text(_MESSAGE_TRANSLATIONS_DDL))
+        await conn.execute(text(CONV_UNIFY_MESSAGE_TRANSLATIONS_DDL))
 
     yield eng
     await eng.dispose()

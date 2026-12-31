@@ -25,6 +25,7 @@ vi.mock("../../hooks/usePermissions", () => ({
 }));
 vi.mock("../../hooks/useIsMobile", () => ({ useIsMobile: () => false }));
 vi.mock("../../lib/api", () => ({
+  ApiError: class ApiError extends Error {},
   api: {
     get: vi.fn(() => Promise.resolve([])),
     post: vi.fn(() => Promise.resolve({})),
@@ -191,5 +192,17 @@ describe("InboxMessageThread — 保存済みの和訳を最初から出す", ()
     rerender(<InboxMessageThread {...buildProps([message({ translations: { ja: JA } })])} />);
     expect(screen.getByText(JA)).toBeTruthy();
     expect(postWithTimeoutMock).not.toHaveBeenCalled();
+  });
+
+  it("K10 翻訳が失敗した後に保存済みの訳が届くと、訳だけが出て失敗の文は消える", async () => {
+    postWithTimeoutMock.mockImplementationOnce(() => Promise.reject(new Error("failed")));
+    const { container, rerender } = renderThread([message({ translations: {} })]);
+
+    fireEvent.click(translateButton());
+    await waitFor(() => expect(container.querySelector(".msg-translation--error")).not.toBeNull());
+
+    rerender(<InboxMessageThread {...buildProps([message({ translations: { ja: JA } })])} />);
+    expect(screen.getByText(JA)).toBeTruthy();
+    expect(container.querySelector(".msg-translation--error")).toBeNull();
   });
 });
