@@ -21,6 +21,7 @@ Mock 戦略:
 from __future__ import annotations
 
 import json
+import struct
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -32,7 +33,10 @@ from app.services.message_translator import (
     ensure_inbound_translations,
     LegacyTranslationResult,
     TranslationResult,
+    FlaggedTerm,
     _parse_translation_response,
+    inbound_translation_mark,
+    load_flagged_terms,
     generate_outbound_draft,
     translate_inbound,
     translate_message,
@@ -197,7 +201,7 @@ async def test_cache_hit_returns_cached_without_api_call():
         message_translator,
         "_get_cached_translation",
         new_callable=AsyncMock,
-        return_value=("キャッシュ済み翻訳", 0.9, "en"),
+        return_value=("キャッシュ済み翻訳", 0.9, "en", []),
     ) as mock_cache, patch.object(
         message_translator,
         "_call_gemini",
@@ -534,7 +538,7 @@ async def test_translate_message_compat_returns_legacy_result():
 
     with patch.object(
         message_translator, "_get_cached_translation",
-        new_callable=AsyncMock, return_value=("cached", 0.85, "en"),
+        new_callable=AsyncMock, return_value=("cached", 0.85, "en", []),
     ):
         result = await translate_message(
             db=db, tenant_id=1,
@@ -545,6 +549,121 @@ async def test_translate_message_compat_returns_legacy_result():
     assert isinstance(result, LegacyTranslationResult)
     assert result.translated_text == "cached"
     assert result.cached is True
+
+
+# ---------------------------------------------------------------------------
+# 受信の訳の印（translation-growth card-2）
+# ---------------------------------------------------------------------------
+
+_TERM = FlaggedTerm(term="slab", reason="作り物の理由")
+_TERM_DICT = {"term": "slab", "reason": "作り物の理由"}
+_LOW = message_translator.CONF_THRESHOLD_RECEIVE - 0.01
+
+
+@pytest.mark.parametrize(
+    "confidence,terms,needs_review",
+    [
+        (0.99, [], False),
+        (_LOW, [], True),
+        (0.99, [_TERM], True),
+        (_LOW, [_TERM], True),
+        (None, [], False),
+        (None, [_TERM], True),
+        (message_translator.CONF_THRESHOLD_RECEIVE, [], False),
+        # real の列から読み戻した基準値
+        (struct.unpack("f", struct.pack("f", message_translator.CONF_THRESHOLD_RECEIVE))[0], [], False),
+    ],
+)
+def test_inbound_translation_mark(confidence, terms, needs_review):
+    mark = inbound_translation_mark(confidence, terms)
+    assert mark.needs_review is needs_review
+    assert mark.flagged_terms == ([_TERM_DICT] if terms else [])
+
+
+@pytest.mark.parametrize("value", [json.dumps([_TERM_DICT]), [_TERM_DICT]])
+def test_load_flagged_terms_accepts_text_and_list(value):
+    assert load_flagged_terms(value) == [_TERM]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [None, "", "not json", "{}", '"slab"', {}, 1, ["slab"], [{"reason": "x"}], [{"term": 1}], [{"term": ""}]],
+)
+def test_load_flagged_terms_treats_broken_value_as_none(value):
+    assert load_flagged_terms(value) == []
+
+
+@pytest.mark.asyncio
+async def test_translate_message_keeps_cached_terms():
+    """保存済みの訳を返す時も、あやしい語と印が残る。"""
+    with patch.object(
+        message_translator, "_get_cached_translation",
+        new_callable=AsyncMock, return_value=("cached", 0.99, "en", [_TERM]),
+    ):
+        result = await translate_message(
+            db=AsyncMock(), tenant_id=1,
+            table_ref="tenant_001.message_translations",
+            message_id="mid_terms", message_text="hi", target_language="ja",
+        )
+
+    assert result.cached is True
+    assert result.needs_review is True
+    assert result.flagged_terms == [_TERM_DICT]
+
+
+@pytest.mark.asyncio
+async def test_gemini_path_saves_flagged_terms():
+    _install_fake_genai(_make_gemini_json_response("訳", confidence=0.95, flagged_terms=[_TERM_DICT]))
+
+    with patch.object(
+        message_translator, "_get_cached_translation", new_callable=AsyncMock, return_value=None,
+    ), patch(
+        "app.services.message_translator.load_glossary", new_callable=AsyncMock, return_value=[],
+    ), patch(
+        "app.services.message_translator.reset_monthly_if_needed", new_callable=AsyncMock,
+    ), patch(
+        "app.services.message_translator.check_budget",
+        new_callable=AsyncMock, return_value=BudgetStatus.UNDER,
+    ), patch(
+        "app.services.message_translator.record_cost", new_callable=AsyncMock,
+    ), patch(
+        "app.services.message_translator.record_usage_event", new_callable=AsyncMock,
+    ), patch.object(
+        message_translator, "_save_translation", new_callable=AsyncMock,
+    ) as mock_save, patch(
+        "app.services.message_translator._ensure_api_key", return_value="fake-key",
+    ):
+        await translate_inbound(
+            db=AsyncMock(), tenant_id=1, table_ref="tenant_001.message_translations",
+            message_id="mid_terms_gemini", message_text="Good morning", target_language="ja",
+        )
+
+    assert mock_save.await_args.args[9] == [_TERM]
+
+
+@pytest.mark.asyncio
+async def test_external_path_saves_flagged_terms(monkeypatch):
+    async def external_assignment(db, job_key, tenant_id=None):
+        return AiAssignment(message_translator._CODEX, "external-model")
+
+    monkeypatch.setattr(message_translator, "get_ai_assignment", external_assignment)
+    with patch.object(
+        message_translator, "_get_cached_translation", new_callable=AsyncMock, return_value=None,
+    ), patch(
+        "app.services.message_translator.load_glossary", new_callable=AsyncMock, return_value=[],
+    ), patch.object(
+        message_translator, "_external_translate",
+        new_callable=AsyncMock, return_value=("訳", 0.95, "en", [_TERM]),
+    ), patch.object(
+        message_translator, "_save_translation", new_callable=AsyncMock,
+    ) as mock_save:
+        result = await translate_message(
+            db=AsyncMock(), tenant_id=1, table_ref="tenant_001.message_translations",
+            message_id="mid_terms_external", message_text="Good morning", target_language="ja",
+        )
+
+    assert mock_save.await_args.args[9] == [_TERM]
+    assert (result.needs_review, result.flagged_terms) == (True, [_TERM_DICT])
 
 
 # ---------------------------------------------------------------------------
@@ -715,7 +834,7 @@ async def test_tenant_isolation_via_table_ref():
 
     with patch.object(
         message_translator, "_get_cached_translation",
-        new_callable=AsyncMock, return_value=("cached_data", 0.9, "en"),
+        new_callable=AsyncMock, return_value=("cached_data", 0.9, "en", []),
     ) as mock_cache:
         await translate_inbound(
             db=db, tenant_id=1,

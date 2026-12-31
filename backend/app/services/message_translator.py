@@ -21,7 +21,7 @@ import os
 import re
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import AsyncIterator, Sequence
+from typing import AsyncIterator, NamedTuple, Sequence
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -145,6 +145,52 @@ def infer_original_language(text: str) -> str | None:
 
 
 # ---------------------------------------------------------------------------
+# あやしい語の読み書きと、受信の訳に印を出すかの判定
+# ---------------------------------------------------------------------------
+
+
+def _dump_flagged_terms(flagged_terms: Sequence[FlaggedTerm]) -> str:
+    """あやしい語の並びを DB に入れる文字にする。語が無ければ空の並び。"""
+    return json.dumps([{"term": f.term, "reason": f.reason} for f in flagged_terms])
+
+
+def load_flagged_terms(value: object) -> list[FlaggedTerm]:
+    """DB の flagged_terms を読む。文字でも並びでも受ける。空・壊れた形は語なし。"""
+    if isinstance(value, (str, bytes)):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return []
+    if not isinstance(value, list):
+        return []
+    terms: list[FlaggedTerm] = []
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        term, reason = item.get("term"), item.get("reason")
+        if isinstance(term, str) and term:
+            terms.append(FlaggedTerm(term=term, reason=reason if isinstance(reason, str) else ""))
+    return terms
+
+
+class InboundTranslationMark(NamedTuple):
+    needs_review: bool
+    flagged_terms: list[dict[str, str]]
+
+
+def inbound_translation_mark(
+    confidence: float | None, flagged_terms: Sequence[FlaggedTerm]
+) -> InboundTranslationMark:
+    """受信の訳に印を出すかを決める。自信が受信の基準値より低いか、あやしい語があれば出す。"""
+    # 列は real なので、保存した 0.70 は 0.69999999 で返る。丸めてから比べる（基準値と同じ数は印を出さない）
+    score = round(confidence, 6) if confidence is not None else 1.0
+    return InboundTranslationMark(
+        needs_review=score < CONF_THRESHOLD_RECEIVE or bool(flagged_terms),
+        flagged_terms=[{"term": f.term, "reason": f.reason} for f in flagged_terms],
+    )
+
+
+# ---------------------------------------------------------------------------
 # DB cache (inbound translations)
 # ---------------------------------------------------------------------------
 
@@ -154,11 +200,11 @@ async def _get_cached_translation(
     table_ref: str,
     message_id: str,
     target_language: str,
-) -> tuple[str, float | None, str | None] | None:
-    """キャッシュ済み翻訳を返す。(translated_text, confidence, original_language) or None."""
+) -> tuple[str, float | None, str | None, list[FlaggedTerm]] | None:
+    """キャッシュ済み翻訳を返す。(translated_text, confidence, original_language, flagged_terms) or None."""
     result = await db.execute(
         text(
-            f"SELECT translated_text, confidence, original_language "
+            f"SELECT translated_text, confidence, original_language, flagged_terms "
             f"FROM {table_ref} "
             "WHERE message_id = :message_id AND target_language = :target_language"
         ),
@@ -166,7 +212,7 @@ async def _get_cached_translation(
     )
     row = result.first()
     if row:
-        return str(row[0]), row[1], row[2]
+        return str(row[0]), row[1], row[2], load_flagged_terms(row[3])
     return None
 
 
@@ -180,16 +226,19 @@ async def _save_translation(
     engine: str,
     confidence: float,
     original_language: str | None,
+    flagged_terms: Sequence[FlaggedTerm],
 ) -> None:
     """翻訳結果を DB キャッシュに保存 (ON CONFLICT で冪等)。"""
     await db.execute(
         text(
             f"INSERT INTO {table_ref} "
-            "(tenant_id, message_id, target_language, translated_text, engine, confidence, original_language) "
-            "VALUES (:tenant_id, :message_id, :target_language, :translated_text, :engine, :confidence, :original_language) "
+            "(tenant_id, message_id, target_language, translated_text, engine, confidence, original_language, "
+            " flagged_terms) "
+            "VALUES (:tenant_id, :message_id, :target_language, :translated_text, :engine, :confidence, "
+            "        :original_language, :flagged_terms) "
             "ON CONFLICT (message_id, target_language) DO UPDATE "
             "SET tenant_id = :tenant_id, translated_text = :translated_text, engine = :engine, "
-            "    confidence = :confidence, original_language = :original_language"
+            "    confidence = :confidence, original_language = :original_language, flagged_terms = :flagged_terms"
         ),
         {
             "tenant_id": tenant_id,
@@ -199,6 +248,7 @@ async def _save_translation(
             "engine": engine,
             "confidence": confidence,
             "original_language": original_language,
+            "flagged_terms": _dump_flagged_terms(flagged_terms),
         },
     )
 
@@ -234,9 +284,7 @@ async def save_outbound_draft(
             "original_text": original_text,
             "draft_text": draft_text,
             "confidence": confidence,
-            "flagged_terms": json.dumps(
-                [{"term": f.term, "reason": f.reason} for f in flagged_terms]
-            ),
+            "flagged_terms": _dump_flagged_terms(flagged_terms),
             "model": model,
         },
     )
@@ -783,9 +831,10 @@ async def _recent_customer_messages(db: AsyncSession, tenant_id: int, lead_id: i
 
 
 def _cached_result(
-    cached: tuple[str, float | None, str | None], original_language_override: str | None
+    cached: tuple[str, float | None, str | None, list[FlaggedTerm]],
+    original_language_override: str | None,
 ) -> TranslationResult:
-    translated_text, confidence, original_language = cached
+    translated_text, confidence, original_language, flagged_terms = cached
     if original_language_override is not None:
         original_language = original_language_override
     return TranslationResult(
@@ -794,7 +843,7 @@ def _cached_result(
         engine="cached",
         confidence=confidence if confidence is not None else 1.0,
         original_language=original_language,
-        flagged_terms=[],
+        flagged_terms=flagged_terms,
     )
 
 
@@ -907,7 +956,7 @@ async def translate_inbound(
     effective_original_language = original_language_override or original_language
     await _save_translation(
         db, table_ref, tenant_id, message_id, target_language,
-        translated_text, model, confidence, effective_original_language,
+        translated_text, model, confidence, effective_original_language, flagged_terms,
     )
     from app.auth.dependencies import reset_tenant_context  # noqa: PLC0415
     await db.commit()
@@ -962,7 +1011,7 @@ async def _translate_inbound_external(
     effective_original_language = original_language_override or original_language
     await _save_translation(
         db, table_ref, tenant_id, message_id, language,
-        translated_text, assignment.model, confidence, effective_original_language,
+        translated_text, assignment.model, confidence, effective_original_language, flagged_terms,
     )
     from app.auth.dependencies import reset_tenant_context  # noqa: PLC0415
     await db.commit()
@@ -1142,6 +1191,8 @@ class LegacyTranslationResult:
     translated_text: str
     cached: bool
     engine: str
+    needs_review: bool
+    flagged_terms: list[dict[str, str]]
 
 
 async def translate_message(
@@ -1163,10 +1214,13 @@ async def translate_message(
         target_language=target_language,
         direction=direction,
     )
+    mark = inbound_translation_mark(result.confidence, result.flagged_terms)
     return LegacyTranslationResult(
         translated_text=result.translated_text,
         cached=result.cached,
         engine=result.engine,
+        needs_review=mark.needs_review,
+        flagged_terms=mark.flagged_terms,
     )
 
 
@@ -1186,10 +1240,13 @@ __all__ = [
     "CONF_THRESHOLD_RECEIVE",
     "CONF_THRESHOLD_SEND",
     "FlaggedTerm",
+    "InboundTranslationMark",
     "LegacyTranslationResult",
     "TranslationResult",
     "confirm_outbound_draft",
     "generate_outbound_draft",
+    "inbound_translation_mark",
+    "load_flagged_terms",
     "translate_inbound",
     "translate_message",
 ]

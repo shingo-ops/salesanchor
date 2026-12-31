@@ -1556,6 +1556,7 @@
     "translatedBy": "AI Translation",
     "textBeforeSending": "Text before sending",
     "editedBeforeSending": "Edited before sending",
+    "checkTranslation": "Please check this translation",
     "settings": {
       "title": "Inbox Settings",
       "display": "Display Customization",

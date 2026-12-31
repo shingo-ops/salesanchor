@@ -4,10 +4,11 @@ import { useNavigate } from "react-router-dom";
 import { INBOX_ACTION_ICONS, NAV_ICONS, PAGE_ICONS, SCHEDULE_SETTINGS_ICONS } from "../../constants/icons";
 import { ICON } from "../../constants/iconSizes";
 import { api } from "../../lib/api";
-import type { Conversation, Message, MessagesResponse } from "../../lib/messages";
+import type { Conversation, Message, MessagesResponse, TranslationMark } from "../../lib/messages";
 import { translateMessage } from "../../lib/messages";
 import { getTranslationErrorKey } from "./translationError";
 import { OutboundTranslationPreview } from "./OutboundTranslationPreview";
+import { TranslationFlaggedTerms } from "./TranslationFlaggedTerms";
 import { formatAbsolute, getInitials, relativeTime } from "./inbox.types";
 import type { LeadDetail } from "./inbox.types";
 import { MessageReactionBadges } from "./MessageReactionBadges";
@@ -106,6 +107,8 @@ interface ShownTranslation {
   text: string;
   fromSource: boolean;
   edited: boolean;
+  /** AI の訳の印。「送る前に書いた文」には付けない */
+  mark?: TranslationMark;
 }
 
 /** 隠した覚えの鍵。message_id の無い送信文は行の id で覚える */
@@ -116,6 +119,7 @@ interface TranslationState {
   text: string | null;
   loading: boolean;
   error: string | null;
+  mark?: TranslationMark;
 }
 
 export function InboxMessageThread({
@@ -360,14 +364,17 @@ export function InboxMessageThread({
         ? { text: msg.source_text, fromSource: true, edited: !!msg.source_edited }
         : null;
     }
-    const saved = msg.translations?.[messageDisplay ?? i18n.language ?? "ja"];
-    return usable(saved) ? { text: saved, fromSource: false, edited: false } : null;
+    const language = messageDisplay ?? i18n.language ?? "ja";
+    const saved = msg.translations?.[language];
+    return usable(saved)
+      ? { text: saved, fromSource: false, edited: false, mark: msg.translation_marks?.[language] }
+      : null;
   }, [messageDisplay, i18n.language]);
 
   /** いま出す物。訳の欄とボタンの両方がこの結果を使う */
   const getShownTranslation = useCallback((msg: Message): ShownTranslation | null => {
-    const fetched = msg.message_id ? translations[msg.message_id]?.text : null;
-    if (fetched) return { text: fetched, fromSource: false, edited: false };
+    const state = msg.message_id ? translations[msg.message_id] : undefined;
+    if (state?.text) return { text: state.text, fromSource: false, edited: false, mark: state.mark };
     return hiddenTranslations.has(hideKey(msg)) ? null : getSavedTranslation(msg);
   }, [translations, hiddenTranslations, getSavedTranslation]);
 
@@ -411,7 +418,12 @@ export function InboxMessageThread({
       const result = await translateMessage(selectedLeadId, messageId, targetLanguage);
       setTranslations((prev) => ({
         ...prev,
-        [messageId]: { text: result.translated_text, loading: false, error: null },
+        [messageId]: {
+          text: result.translated_text,
+          loading: false,
+          error: null,
+          mark: { needs_review: !!result.needs_review, flagged_terms: result.flagged_terms ?? [] },
+        },
       }));
     } catch (err: unknown) {
       const errorMsg = t(getTranslationErrorKey(err));
@@ -748,6 +760,12 @@ export function InboxMessageThread({
                     ) : (
                       <span className="msg-translation-badge">{t("inbox.translatedBy")}</span>
                     )}
+                    {shownTranslation.mark?.needs_review && (
+                      <div>
+                        <span className="outbound-translation-low-conf-badge">{t("inbox.checkTranslation")}</span>
+                      </div>
+                    )}
+                    <TranslationFlaggedTerms terms={shownTranslation.mark?.flagged_terms ?? []} />
                   </div>
                 )}
               </ChatBubble>

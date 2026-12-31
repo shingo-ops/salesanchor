@@ -1556,6 +1556,7 @@
     "translatedBy": "AI翻訳",
     "textBeforeSending": "送る前に書いた文",
     "editedBeforeSending": "送る時に直しました",
+    "checkTranslation": "訳を確かめてください",
     "settings": {
       "title": "受信箱の設定",
       "display": "表示カスタマイズ",

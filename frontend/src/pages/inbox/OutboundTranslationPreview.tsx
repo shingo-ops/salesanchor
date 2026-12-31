@@ -17,6 +17,7 @@ import { TextareaControl } from "../../components/Textarea";
 import { Button } from "../../components/Button";
 import { Modal } from "../../components/Modal";
 import { getTranslationErrorKey } from "./translationError";
+import { TranslationFlaggedTerms } from "./TranslationFlaggedTerms";
 
 interface Props {
   leadId: number | null;
@@ -122,21 +123,7 @@ export function OutboundTranslationPreview({
             </div>
 
             {/* 低確信度フラグ一覧 */}
-            {preview.flagged_terms.length > 0 && (
-              <div className="outbound-translation-flags">
-                <div className="outbound-translation-flags-title">
-                  {t("translation.outbound.flaggedTermsTitle")}
-                </div>
-                {preview.flagged_terms.map((ft, i) => (
-                  <div key={i} className="outbound-translation-flag-item">
-                    <span className="outbound-translation-flag-term">「{ft.term}」</span>
-                    {ft.reason && (
-                      <span className="outbound-translation-flag-reason">— {ft.reason}</span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
+            <TranslationFlaggedTerms terms={preview.flagged_terms} />
 
             {/* 編集可能テキストエリア */}
             <TextareaControl
