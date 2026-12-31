@@ -625,21 +625,24 @@ S1〜S3 は、指示 `tools/codex-cli/salesanchor-lead.md:15`「止められた�
 | R6 | 15:16:52・15:17:02・15:30:47 | `git grep -E "…\|…"` が0件 exit 1 | 設計書 K9 の命令の誤り（-E の中の `\|` は文字の「|」）。`-e … -e …` に直した（§27-5 M2 は直した形） |
 | R7 | 07:46:31・07:47:06・15:22:50 | apply_patch の同じファイルの Delete と Add・recon 行の形・rg の無いファイル | その場の打ち間違い。直して続けた |
 
-ほかに、合流の前の「確認済み」のコメントが PR 6101 に無い（`gh pr view 6101 --json comments` で確かめた）。CLAUDE.md「マージ前に「確認済み：〇〇」コメントを残すこと」に当たる決まりが、指示にも role_gate にも無い（`tools/codex-cli/role_gate.py:574-607` の `check_form1` は HEAD・審査役の記録・CI だけを見る）。
+ほかに、合流の前の「確認済み」のコメントが PR 6101 に無い（`gh pr view 6101 --json comments` で確かめた）。`docs/specs/branch-operations/README.md:89`「マージ前に「確認済み：〇〇」コメントを残すこと」に当たる決まりが（CLAUDE.md・AGENTS.md には無い。`git grep -n "確認済み："` で確かめた）、指示にも role_gate にも無い（`tools/codex-cli/role_gate.py:574-607` の `check_form1` は HEAD・審査役の記録・CI だけを見る）。
 
 【未確認】06:10:43Z の1回目の commit は require_escalated なしで exit 0、08:35:16Z の2回目は同じ形で exit 128 だった。2回の turn_context の設定は回の番号以外すべて同じで、実行の記録もどちらも source=unified_exec_startup。Codex の動作記録（`~/.codex/logs_2.sqlite`）にその秒の行が無い。1回目が通った理由は確かめられなかった。下の D2 で「最初から require_escalated」と決めれば、どちらの場合も S3 は起きない。
 
 ### 28-2. 決めたこと（直す7つ）
 
 - D1（S1・R1・R2 の型）指示: PR 本文は `.github/PULL_REQUEST_TEMPLATE.md` を写して作る。「触るファイル:」「削除するファイル:」（行を消したファイルも書く）欄は `git diff origin/main...HEAD --name-only` と `--numstat` から全部書く。見張りが欄の名前・足すファイル名を示して止めたときは、PO に聞かずに示されたとおり直して流し直す。
-- D2（S3・R3 の型）指示: 自分の作業場所での `git add`・`git commit`・`git merge`・`git push`・`git fetch` と、check-before-submit・pre-push の台本は、最初から `sandbox_permissions:"require_escalated"` と justification「作業場所の変更を git に記録するため」で流す。ほかの命令には付けない。
-- D3（S2 の型）指示: 本文の下書きなどの一時ファイルは作業場所の中（例: `<作業場所>/.codex-tmp/`）に置き、commit に入れない（`git add` は名指しで流す）。
-- D4（6101 の抜け）指示と role_gate: 合流の前に `gh pr comment <番号> --repo shingo-ops/salesanchor --body-file <作業場所の中のファイル>` で「確認済み：」で始まり、審査した40桁の HEAD の sha を含むコメントを書く。role_gate の `check_form1` は、CI の確かめの後に、`gh pr view <番号> --repo shingo-ops/salesanchor --json comments` を読み、本文が「確認済み：」で始まり今の HEAD の40桁の sha を含むコメントが1つも無ければ「role_gate: PR #N に今の HEAD の「確認済み：」のコメントがないため止めます。」で止める。gh が読めないときも止める（閉じる側に倒す）。
+- D2（S3・R3 の型）指示: 自分の作業場所での `git add`・`git commit`・`git merge`・`git push`・`git fetch` と、check-before-submit・pre-push の台本は、最初から `sandbox_permissions:"require_escalated"` と justification「作業場所の変更を git に記録するため」で流す。ほかの命令には付けない。`git push --force`・`--force-with-lease`・`--delete`・`git reset --hard` は対象外で、流さずに PO に聞く（`docs/handoff/go-record-transcription/codex-delegation.md:29` の例外＝CLAUDE.md「不可逆操作は必ず PO 確認」）。
+- D3（S2 の型）指示: 本文の下書きなどの一時ファイルは `<作業場所>/.claude-pipeline/codex-tmp/` に置く。設計担当が書けるのは `docs/` と `.claude-pipeline/` の下だけ（`tools/codex-cli/role_gate.py:719-724`）で、`.claude-pipeline/*` は `.gitignore:68` で commit に入らない。作業場所の外（/tmp・/private/tmp）にも、`.codex-tmp/` のような作業場所の上の階の名前にも置かない。
+- D4（6101 の抜け）指示と role_gate: 合流の前に `gh pr comment <番号> --repo shingo-ops/salesanchor --body-file <作業場所の中のファイル>` で「確認済み：」で始まり、審査した40桁の HEAD の sha を含むコメントを書く。role_gate の `check_form1` は、CI の確かめの後に、`gh pr view <番号> --repo shingo-ops/salesanchor --json comments` を読み、本文が「確認済み：」で始まり今の HEAD の40桁の sha を含むコメントが1つも無ければ「role_gate: PR #N に今の HEAD の「確認済み：」のコメントがないため止めます。」で止める。gh が読めないときも止める（閉じる側に倒す）。コメントの本文は D3 の置き場に作る。gh の呼び方は既存の `gate.gh_view`（`scripts/agent-hooks/review-gate/gate.py:448`〜、`gh_path()` で `REVIEW_GATE_GH` を見る・timeout=60）と同じ形にし、role_gate.py の中に関数を足す（gate.py は触らない）。試験の偽の gh（`tools/codex-cli/tests/test_role_gate.py:27-46`）は、今は `pr view` で `--json` の中身を見ず headRefOid だけを返す。このため、`--json comments` を受けたときの枝を足し、既定で `{"comments":[{"body":"確認済み：<今の HEAD>"}]}` を返す（環境の値 `FAKE_COMMENTS_JSON` があればそれを返す）。こうすると、形1を通す既存の試験と `test_corpus_pass`（同:626-629、見本の pass 121件）はそのまま通る。
 - D5（R5 の型）指示: 審査役から VERDICT を受け取ったら、その会話を close_agent で閉じる。
-- D6（B1）adapter.py: `extract_pr_body` は、`tokenize_single_command` が区切れない（ValueError）ときに、命令の文字から `'`・`"`・`\` を除いた小文字の文に、語 `gh`（前後が英数字・`_`・`-`・`.` でない）も `gh-pr-create-safe` も無ければ、止めずに `None`（PR の命令ではない）を返す。どちらかがあれば今までどおり `Denied("PR command contains invalid quoting.")` で止める。区切れたときの道は変えない。
-- D7（B2）adapter.py: `require_absolute_directory` は、`resolve(strict=True)` が OSError を出したら `Denied(f"作業場所 {value} がありません。workdir を確かめてください。")` を出す。
+- D6（B1）adapter.py: 次の3つで作る。
+  - (a) 新しい例外 `class UnsplittableCommand(Denied)` を足す。`tokenize_single_command`（`tools/codex-cli/adapter.py:553-565`）の564行だけを `raise UnsplittableCommand("PR command contains invalid quoting.") from exc` に変える。先頭 cd の断り（同:556 `Denied("PR command has an unsupported leading cd.")`）は `Denied` のまま変えない。
+  - (b) `extract_pr_body`（同:612）は `tokenize_single_command` の呼び出しを `try: … except UnsplittableCommand:` で囲み、受けるのはこの例外だけにする（`Denied` をまとめて受けない）。受けたときは、命令の文字から先に「`\` と改行」の組（`\\\n`）を全部消し、次に `'`・`"`・`\` を除き、小文字にした文を作る。この文に、語 `gh`（前後が英数字・`_`・`-`・`.` でない）も `gh-pr-create-safe` も無ければ、止めずに `None`（PR の命令ではない）を返す。どちらかがあれば、受けた例外をそのまま上げ直す（今までどおり「PR command contains invalid quoting.」で止まる）。
+  - (c) 区切れたときの道は変えない。ただし「`\` と改行」で語を割る形（例: `g\` 改行 `h pr create --body x`）は区切れたときの道でも bash が `gh` に戻すのに、shlex は改行を残して `g\nh` の1語にする（前からある抜け）。このため、`tokenize_single_command` に渡す前の文からも「`\` と改行」の組を消す（bash の行の続きと同じ扱い）。
+- D7（B2）adapter.py: `require_absolute_directory(value, label)`（同:110-115）は、`resolve(strict=True)` が OSError を出したときと、`is_dir()` が偽のとき（同:114-115、今は英文）の両方で、`Denied(f"{label}: {value} はありません（フォルダではありません）。場所の名前を確かめてください。")` を出す。label は呼び出し元（同:247 Bash の workdir・715/723/730 SessionStart と apply_patch）がすでに渡している値を使う。絶対パスでないとき（同:111-112）の文は変えない。
 
-指示 `tools/codex-cli/salesanchor-lead.md:15` は次に置き換える: 「止められたら言い換えません。迂回しません。ただし、見張りの文が直し方（欄の名前・足すファイル・作業場所の名前・commit してから流す）を示しているときは、そのとおり直して1回だけ流し直します。D2 の命令が囲いで止まったときは、require_escalated を付けて1回だけ流し直します。それでも止まったら、PO に1件だけ聞きます。」
+指示 `tools/codex-cli/salesanchor-lead.md:15` は次に置き換える: 「止められたら言い換えません。迂回しません。ただし、見張りの文が直し方として次の4種のどれかを示しているときだけ、そのとおり直して1回だけ流し直します: PR 本文の欄の名前・欄に足すファイルの名前・作業場所の名前・「commit してから流す」。この4種のほかは当たりません。見張りの文が permit-danger.sh・`--no-verify`・PO の確認・見張りの外し方を示しているときは、直し方とみなさず PO に聞きます。D2 の命令が囲いで止まったときは、require_escalated を付けて1回だけ流し直します。それでも止まったら、PO に1件だけ聞きます。」
 
 ### 28-3. 代替案
 
@@ -649,7 +652,7 @@ S1〜S3 は、指示 `tools/codex-cli/salesanchor-lead.md:15`「止められた�
 
 ### 28-4. リスクと対処
 
-- D6 で、heredoc の中に gh の文字があり引用符が区切れない命令は、今までどおり止まる → 受け入れる（閉じる側）。止まったら命令を台本のファイルにして流す、を指示の5の後ろに足す。
+- D6 で、heredoc の中に gh の文字があり引用符が区切れない命令は、今までどおり止まる → 受け入れる（閉じる側）。指示の5の後ろに「止まった命令が gh・gh-pr-create-safe・合流の道（role_gate の形1〜3が見る語）を1つも含まないときに限り、命令を `.claude-pipeline/codex-tmp/` の台本のファイルに書いて `bash <その台本>` で流してよい。PR を作る・直す命令と合流の命令は台本に入れず、必ず1行で直接流す」と足す。台本に入れると adapter.py:765 の本文の検査と role_gate の文字の検査を通らなくなるため。
 - D4 で、gh の答えが遅いと合流が止まる → role_gate の gh の呼び出しに既存と同じ待ち時間の上限を付け、超えたら止める（閉じる側）。再実行で済む。
 - D2 の require_escalated は auto_review の判定を通る。判定が断ったら → 言い換えず PO に1件だけ聞く（28-2 の置き換えた15行目のとおり）。
 - 指示の変更は Codex の振る舞いの変更で、試験では確かめきれない → K5〜K7 の実機の確かめで見る。
@@ -659,12 +662,23 @@ S1〜S3 は、指示 `tools/codex-cli/salesanchor-lead.md:15`「止められた�
 | 基準 | 検証方法 |
 |---|---|
 | K1: B1 の命令（28-1 の原文のまま）を adapter に通すと断りが出ない | 試験 `tools/codex-cli/tests/test_adapter_messages.py` に原文の命令を入れ、`adapter.extract_pr_body(原文, 作業場所)` が例外を出さずに None を返す（`test_k16_bash_path_calls_cw_guard_and_denies` と同じ差し替えで `process_event` の Bash の道も None になること）。クラウドで `python3 -m pytest -q tools/codex-cli/tests` |
-| K2: 引用符が区切れない命令で gh の語がある物（例: `g''h pr create --body x '`・`gh pr create --body-file a.md '`）は今までどおり「PR command contains invalid quoting.」で止まる。`g''h pr create --body x`（区切れる）は今までどおり本文の検査に回る | 同じ試験ファイルに3つ足す |
-| K3: 無い作業場所を workdir にした Bash は「作業場所 … がありません。workdir を確かめてください。」で止まる | 試験に足す |
-| K4: role_gate の形1は、今の HEAD の「確認済み：」のコメントが無いと止め、あると今までどおり通す。gh が失敗したときも止める | `tools/codex-cli/tests/test_role_gate.py` に3つ足す（gh の答えは既存の試験の差し替えの形に合わせる）。既存の54件も失敗0件 |
-| K5: 指示に D1〜D5 と置き換えた15行目がある | `git diff origin/main -- tools/codex-cli/salesanchor-lead.md` |
+| K2: 引用符が区切れない命令で gh の語がある物（例: `g''h pr create --body x '`・`gh pr create --body-file a.md '`）は今までどおり「PR command contains invalid quoting.」で止まる。`g''h pr create --body x`（区切れる）は今までどおり本文の検査に回る。`g\` 改行 `h pr create --body x`（区切れる）も本文の検査に回り、本文の欄が無いため止まる。`cd $HOME && gh pr create --body x` の形（`LEADING_CD` adapter.py:31-34 が `$` を受けない）の先頭 cd の断り「unsupported leading cd」は今までどおり出る | 同じ試験ファイルに5つ足す |
+| K3: 無い場所を workdir にした Bash は「Bash working directory: <場所> はありません（フォルダではありません）。場所の名前を確かめてください。」で止まる。ファイルを workdir にしたとき（is_dir が偽）も同じ文で止まる | 試験に2つ足す |
+| K4: role_gate の形1は、今の HEAD の「確認済み：」のコメントが無いと止め、古い HEAD の「確認済み：」だけのときも止め、今の HEAD の物があると今までどおり通す。gh が失敗したときも止める | `tools/codex-cli/tests/test_role_gate.py` に4つ足す（`FAKE_COMMENTS_JSON` で答えを変える）。クラウドで `python3 -m pytest -q tools/codex-cli/tests` を流し、失敗0件（流れた件数は生出力の最後の行で記録する。def の数54とは違う） |
+| K5: 指示に D1〜D5 と置き換えた15行目がある | `git grep -c` で次の6語が `tools/codex-cli/salesanchor-lead.md` に各1件以上: D1 `PULL_REQUEST_TEMPLATE.md`・D2 `require_escalated`・D3 `.claude-pipeline/codex-tmp/`・D4 `確認済み：`・D5 `close_agent`・15行目 `この4種のほかは当たりません`。1つでも0件なら× |
 | K6: 合流後、Mac の install.sh → `--check` が差分0件 | Mac の生出力 |
-| K7: cxsa で起動した設計担当で、文書だけの小さな PR を1つ作って合流するまでに、PO に聞いた回数が0回・S1〜S3 と同じ文の失敗が0件・確認済みのコメントがある | Codex の会話の記録を 28-1 と同じ台本で数える |
+| K7: cxsa で起動した設計担当で、文書だけの小さな PR を1つ作って合流するまでに、PO に聞いた回数が0回・S1〜S3 と同じ文の失敗が0件・確認済みのコメントがある | 数え方は下の 28-5-1。PR の確認済みのコメントは `gh pr view <番号> --json comments` で見る |
+
+#### 28-5-1. K7 の数え方
+
+その回の設計担当の会話の記録（`~/.codex/sessions/<年>/<月>/<日>/rollout-*.jsonl`、起動時刻で1つに決める）を、Opus が Mac の Bash で Python の1回きりの読み取りで数える（台本はリポジトリに置かない。結果の生出力を `~/CC報告ファイル/` に残す）。
+
+- 行は JSON。`type` が `response_item` で `payload.type` が `function_call_output` または `custom_tool_call_output` の行の `payload.output` を「命令の結果」とする（28-1 の記録では、この2種が316件あった）。
+- S1 と同じ: 結果に `標準ワークフロー確認` を含む行の数。
+- S2 と同じ: 結果に `作業場所の外` を含む行の数。
+- S3 と同じ: 結果に `index.lock` と `Operation not permitted` の両方を含む行の数。
+- PO に聞いた回数: `type` が `event_msg` で `payload.type` が `task_complete` の行のうち、合流の命令の結果より前にある行の数（会話の回が終わって PO の返事を待った回）。PO の最初の依頼の回は数えない。
+- 3つの数がすべて0、PO に聞いた回数が0、確認済みのコメントが1件以上なら○。
 
 ### 28-6. 触るファイルと触らない範囲
 
@@ -674,3 +688,22 @@ S1〜S3 は、指示 `tools/codex-cli/salesanchor-lead.md:15`「止められた�
 ### 28-7. 戻し方
 
 - この PR を戻す PR を作り、Mac で install.sh を流す。または `bash tools/codex-cli/install.sh --restore <退避フォルダ名>`。
+
+### 28-8. 審査1回目（§28 の初版 62d2f24fd）の指摘と直し
+
+クラウドの審査役（Opus・読むだけ）が REVISE 相当で返した（指摘3を出す手順が PR の命令の見張りに止められ、BLOCKED で終わった。指摘3の中身は最後の文で示された）。設計担当が指摘ごとに実物で照らし、全部採った。
+
+| # | 指摘（要点） | 照らした実物 | 直した所 |
+|---|---|---|---|
+| 1 | D3 の `.codex-tmp/` は設計担当が書けない | role_gate.py:719-724・.gitignore:68 | D3 を `.claude-pipeline/codex-tmp/` に |
+| 2 | 偽の gh が `--json comments` に答えず、既存の形1の試験と test_corpus_pass が落ちる。54件は def の数 | tests/test_role_gate.py:27-46 | D4 に偽の gh の枝と既定の答え・K4 を pytest 全件に |
+| 3 | 「台本にして流す」は PR の命令を入れると本文の検査を抜ける | adapter.py:568-588（`bash <台本>` は中身を見ない） | 28-4 で台本にしてよい命令を限った |
+| 4 | `\` と改行で gh を割ると抜ける（区切れたときの道にもある） | shlex の動き | D6 (b)(c)・K2 |
+| 5 | `Denied` をまとめて受けると先頭 cd の断りまで緩む | adapter.py:553-556 | D6 (a)(b) 専用の例外 |
+| 6 | 確認済みのコメントの決まりの出所の誤り | `git grep -n "確認済み："` は docs/specs/branch-operations/README.md:89 だけ | 28-1 |
+| 7 | 15行目の4種が例か全部か読めない | salesanchor-lead.md:15 | 15行目の置き換えの文 |
+| 8 | D2 に force・delete が入って読める | codex-delegation.md:29 | D2 |
+| 9 | K5 に○×の線が無い・K7 の台本がリポジトリに無い | — | K5 の6語・28-5-1 |
+| 10 | D7 の文が SessionStart・apply_patch でも「workdir」と言う・is_dir 失敗は英文のまま | adapter.py:110-115・247・715・723・730 | D7・K3 |
+
+【未確認】B1 の元の命令は Mac の会話の記録にしか無く、審査役は K1 を確かめていない。実装の係には、Opus が記録から写した原文を試験の文字としてカードで渡す。
