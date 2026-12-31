@@ -32,13 +32,13 @@
 - 対象ADR: ADR-1029
 - 対象ADR: ADR-1033
 - 設計仕様書（あるべき姿）: 対象外（既存設計書の書類修正）
-- 触るファイル: docs/handoff/codex-solo-dev/design.md, .claude-pipeline/codex-design-review-fixes-pr-body.md
+- 触るファイル: docs/handoff/codex-solo-dev/design.md, docs/handoff/codex-solo-dev/review-opus.md, .claude-pipeline/codex-design-review-fixes-pr-body.md
 - 削除するファイル: docs/handoff/codex-solo-dev/design.md
 （ファイル自体は削除せず、差分で削除・変更した行があるファイルを列挙）
 - 区分: B-3
 - PO承認: 不要（B）
 - Opus 審査記録: docs/handoff/codex-solo-dev/review-opus.md
-- 変更の中身: K9 の表内の縦線を `\|` に修正。§27-2 の説明を `tools/codex-cli/tests/test_install_check.py:30-56`・`85-97` の実物確認結果に一致させ、§11 にモデル確認手順を追加。PR本文をテンプレートの見出しと必須欄に合わせた。
+- 変更の中身: K9/M2 の検証コマンドを表を壊さず実行できる `-e` 2指定（`gpt-5.6-terra\|gpt-reserve` 相当）に修正。§27-2 の説明を `tools/codex-cli/tests/test_install_check.py:30-56`・`85-97` の実物確認結果に一致させ、§11 にモデル確認手順を追加。審査記録を追加し、PR本文をテンプレートの見出しと必須欄に合わせた。
 
 ### 共通
 - [ ] テストを追加・更新した（書類のみ）
