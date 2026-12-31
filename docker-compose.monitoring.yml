@@ -243,7 +243,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 256M
+          memory: 512M
           cpus: "0.5"
     security_opt:
       - no-new-privileges:true
