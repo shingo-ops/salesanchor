@@ -33,7 +33,7 @@
 - 対象ADR: ADR-1033
 - 設計仕様書（あるべき姿）: 対象外（既存設計書の書類修正）
 - 触るファイル: docs/handoff/codex-solo-dev/design.md, .claude-pipeline/codex-design-review-fixes-pr-body.md
-- 削除するファイル: なし
+- 削除するファイル: docs/handoff/codex-solo-dev/design.md
 - 区分: B-3
 - PO承認: 不要（B）
 - Opus 審査記録: 今回作成なし（書類のみ）
