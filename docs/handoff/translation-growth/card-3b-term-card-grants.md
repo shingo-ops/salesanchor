@@ -96,9 +96,15 @@ mode: handoff
 手順3 §3-1 と §3-2 を作る。
 
 手順4 試験を流す
-    cd 作業場所/backend && python3.12 -m pytest tests/test_translation_term_tables_pg.py tests/test_shared_db_cleanup_lock_guard.py -q
+
+- 下の4行は1行ずつ別々の呼び出しで流す。「作業場所」は絶対パスの文字をそのまま書き、変数を使わない。Python の見張りは、3.12 の置き場が先に出来ていて、場所が文字で書かれている時だけ通す（`scripts/agent-hooks/cloud/python_version_guard.py`）。
+- `backend/.venv` は git の対象外。commit に入れない。
+
+    cd 作業場所/backend && python3.12 -m venv 作業場所/backend/.venv
+    cd 作業場所/backend && 作業場所/backend/.venv/bin/python -m pip install -q -r requirements.txt -r requirements-dev.txt
+    cd 作業場所/backend && 作業場所/backend/.venv/bin/python -m pytest tests/test_translation_term_tables_pg.py tests/test_shared_db_cleanup_lock_guard.py -q
     cd 作業場所 && python3.12 scripts/check_test_schema_dup.py
-    期待する出力: 失敗0件。skipped は数と理由を報告に書いて続ける。2つ目は exit 0。
+    期待する出力: 失敗0件。skipped は数と理由を報告に書いて続ける。最後の行は exit 0。この形でも見張りに止められたら、そこで止まって報告する。
 
 手順5 commit して、差分を点検する
     cd 作業場所 && git add -A
