@@ -99,14 +99,14 @@ K7（最後の1個の同時発行）と、K5 の残り3つの設定は、CI の 
 
 ### 7-2. 判定
 
-設計の合格の線（[design.md](design.md) の K の表）を1つずつ分けた。「本番で○」は本番で見た物だけ。「試験で○」は、CI の PostgreSQL の試験の中身を読んで、その線を見ていると確かめた物。試験のファイルは全部 `backend/tests/` の下にある。
+設計の合格の線（[design.md](design.md) の K の表）を1つずつ分けた。「本番で○」は本番で見た物だけ。「試験で○」は、CI の PostgreSQL の試験の中身を読んで、その線を見ていると確かめた物。場所を書いていない試験のファイルは `backend/tests/` の下にある。
 
 | 合格の線 | 判定 | 見た物・見ていない物 |
 |---|---|---|
 | K1 発行した請求書1件に注文1件。漏れ0件、二重0件 | 本番で○ | 請求書 id 3〜6 と注文 id 3〜6 が1対1（読み取りの鍵、2027-01-01）。画面での件数の比べは残していない |
 | K1 下書きの注文0件 | 試験で○ | 本番では数えていない。`test_order_flow_pg.py` の `test_a_draft_has_no_order_and_issue_makes_one` |
-| K2 商品・数量・単価のずれ0件 | 本番で○ | 商品の行5行で、数量・単価・小計がすべて一致（同上） |
-| K2 ずれる書き込みは DB が断る | 数量と単価は試験で○。商品は未確認 | 本番では試していない。`test_order_allocations_migration_pg.py` の `test_d_order_lines_stay_in_step_with_invoice_lines`（数量と単価。商品の違いは見ていない） |
+| K2 商品・数量・単価のずれ0件 | 本番で○ | 商品の行5行で、商品・数量・単価・小計がすべて一致（同上。商品は 2027-01-02 に本番で読み直し、5行とも同じ） |
+| K2 ずれる書き込みは DB が断る | 数量と単価は試験で○。商品は未確認 | 本番では試していない。`test_order_allocations_migration_pg.py` の `test_d_order_lines_stay_in_step_with_invoice_lines`（数量と単価。商品の違いは見ていない）。今の DB の守り（`migrations/20261229_110000_add_order_item_allocations.sql:48-49`）にも商品は入っていない。設計の線との差なので、後の便で扱う |
 | K3 候補と在庫表の行の違い0件（自社在庫も含む） | 試験で○ | 本番の画面での件数の比べはしていない。`test_item_candidates_pg.py` の `test_a_candidates_return_the_same_rows_as_the_inventory_list`（6通りの条件で一致）。設計で決めた違いは3つ（表の下に書く） |
 | K4 お客様の請求書は1行のまま | 未確認 | 仕入元を2つに分けた A の用紙を見ていない |
 | K4 用紙に仕入元名と社内用の備考の印字0件 | C の1枚は本番で○。分けた請求書は試験で○ | C の請求書の PDF で0か所。A・B・D の用紙は見ていない。試験は `test_item_sources_pg.py` の `test_n_customer_documents_have_no_supplier_names_or_internal_note`（仕入元を3つに分けた請求書と見積書の PDF）。この試験が PDF の中で探すのは、英数字の仕入元名と備考だけ。日本語の名前は PDF の中で文字の番号になり、探せない |
