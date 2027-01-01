@@ -22,6 +22,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { platform as osPlatform } from 'node:os';
 
 // frontend/scripts/ の2つ上がリポジトリ root（check-claude-size.js と同じ型）
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -37,8 +38,15 @@ function assertAllPassed(output, label) {
   assert.equal(pass, total, `${label}: PASS ${pass}/${total} — 全件緑ではありません`);
 }
 
+// 独立審査 M-2 対応: `process.platform === 'win32'` 判定を `if (true)` 等の1トークン変異で
+// 無効化されると、bashが普通に使える環境でも無条件skipになりexit 0のままになる。
+// skip回数を数えておき、末尾の別試験で「process.platformとは別の出どころ（node:os の
+// platform()）で実際はwin32でないのにskipが発生していたら赤にする」形で検知する。
+let shellGuardSkipCount = 0;
+
 function runShellGuard(relPath, label, t) {
   if (process.platform === 'win32') {
+    shellGuardSkipCount++;
     t.skip('Windows環境のためスキップ（bashが無い前提）');
     return;
   }
@@ -57,4 +65,16 @@ test('scripts/dev/test_executor_preflight_freshness.sh passes entirely', (t) => 
 
 test('scripts/dev/test_lessons_view_root.sh passes entirely', (t) => {
   runShellGuard('scripts/dev/test_lessons_view_root.sh', 'lessons-view-root', t);
+});
+
+test('M-2: no shell guard was silently skipped on a non-Windows environment', () => {
+  const actuallyWin32 = osPlatform() === 'win32';
+  if (!actuallyWin32) {
+    assert.equal(
+      shellGuardSkipCount,
+      0,
+      `os.platform()は${osPlatform()}でwin32ではないのに、${shellGuardSkipCount}件のシェル試験がskipされました` +
+      '(runShellGuard()のwin32判定が壊されている疑い)',
+    );
+  }
 });

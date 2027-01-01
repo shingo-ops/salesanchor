@@ -19,7 +19,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkDocsCommitScope } from './check-docs-commit-scope.js';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, chmodSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, platform as osPlatform } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
@@ -207,6 +207,16 @@ function git(cwd, args) {
   );
 }
 
+// rebase -i のreword等、非対話で動かすために GIT_SEQUENCE_EDITOR/GIT_EDITOR を
+// 差し込む必要がある試験だけが使う（通常の git() は env を引き継ぐだけでよいため分けている）。
+function gitEnv(cwd, args, extraEnv) {
+  return spawnSync(
+    'git',
+    ['-c', 'user.name=e2e-tester', '-c', 'user.email=e2e-tester@example.com', ...args],
+    { cwd, encoding: 'utf8', env: { ...process.env, ...extraEnv } },
+  );
+}
+
 function gitAvailable() {
   const res = spawnSync('git', ['--version']);
   return !res.error && res.status === 0;
@@ -271,9 +281,19 @@ const HOOKS_OK = GIT_OK && hooksPathSupported();
 // （守ろうとしている仕組み自身を前提判定に使ってはいけない）。
 // Windows（core.hooksPath が通常使えない環境）のときだけ skip にし、
 // それ以外の環境で git/hooksPath が使えないときは assert.fail() で赤にする。
+// 独立審査 M-2 対応: 上の `process.platform === 'win32'` 判定そのものを
+// `if (true)` 等の1トークン変異で無効化されると、assert.fail() のはずの経路が
+// 無条件 skip に化ける（node --test は exit 0 のまま・skipped だけ増える）。
+// この変異を検知するため、skip が発生した回数を数えておき、ファイル末尾の別試験で
+// 「実際の platform（node:os の platform()。process.platform とは別の出どころ）が
+// win32 でないのに skip が1件でも発生していたら赤にする」。判定の式を使い回すと
+// 1トークンの改変で両方同時に無効化されるため、ここでは process.platform を使わない。
+let e2eEnvSkipCount = 0;
+
 function requireE2EEnv(t) {
   if (HOOKS_OK) return true;
   if (process.platform === 'win32') {
+    e2eEnvSkipCount++;
     t.skip('Windows環境のためスキップ（core.hooksPath が前提どおり使えない可能性がある）');
     return false;
   }
@@ -378,6 +398,94 @@ function remoteMainSha(bareDir) {
   return res.stdout.trim();
 }
 
+// ========== 審査 H-1(2回目)・H-2 対応: check-pushed-docs-commits.js 単体の試験 ==========
+// 「古い局所 origin/main から生やした新しい枝」を使い捨てのbareリポジトリで作り、
+// 旧形式(A..B範囲)が誤判定すること・新形式(--tip --not-remotes)は誤判定しないことを確かめる。
+
+function setupStaleOriginFixture() {
+  const dir = mkdtempSync(join(tmpdir(), 'docs-stale-origin-'));
+  const bareDir = join(dir, 'origin.git');
+  spawnSync('git', ['init', '--bare', '-q', '-b', 'main', bareDir]);
+
+  // upstream を育てる種clone: base -> BAD(docs(x)+code、既にmainに入っている想定) -> after1..3
+  const seed = join(dir, 'seed');
+  spawnSync('git', ['init', '-q', '-b', 'main', seed]);
+  mkdirSync(join(seed, 'docs'), { recursive: true });
+  mkdirSync(join(seed, 'frontend', 'src'), { recursive: true });
+  git(seed, ['remote', 'add', 'origin', bareDir]);
+  writeFileSync(join(seed, 'docs', 'a.md'), 'base\n');
+  git(seed, ['add', 'docs/a.md']);
+  git(seed, ['commit', '-m', 'docs: base']);
+  git(seed, ['push', '-q', 'origin', 'main']);
+  const baseSha = git(seed, ['rev-parse', 'HEAD']).stdout.trim();
+
+  writeFileSync(join(seed, 'frontend', 'src', 'bad.ts'), 'console.log(1);\n');
+  git(seed, ['add', 'frontend/src/bad.ts']);
+  git(seed, ['commit', '-m', 'docs(x): 装ったコミット(BAD・既にmainに入っている想定)']);
+  const badSha = git(seed, ['rev-parse', 'HEAD']).stdout.trim();
+  git(seed, ['push', '-q', 'origin', 'main']);
+
+  for (let i = 1; i <= 3; i++) {
+    writeFileSync(join(seed, 'docs', `after${i}.md`), `after${i}\n`);
+    git(seed, ['add', `docs/after${i}.md`]);
+    git(seed, ['commit', '-m', `docs: after ${i}`]);
+  }
+  git(seed, ['push', '-q', 'origin', 'main']);
+
+  // work clone: 「古い局所 origin/main」(= baseSha。BADより前)を再現しつつ、
+  // BADは別のref経由で取り込み済みにする（実際の「フェッチしたが origin/main の ref 自体は
+  // 古いまま」の状況の再現。理由は check-pushed-docs-commits.js 冒頭コメント参照）。
+  const work = join(dir, 'work');
+  spawnSync('git', ['init', '-q', '-b', 'main', work]);
+  git(work, ['remote', 'add', 'origin', bareDir]);
+  git(work, ['fetch', '-q', 'origin', `${baseSha}:refs/remotes/origin/main`]);
+  git(work, ['checkout', '-q', '-b', 'mywork', 'origin/main']);
+  git(work, ['fetch', '-q', 'origin', `${badSha}:refs/remotes/origin/some-other-ref`]);
+  git(work, ['merge', '-q', '--no-edit', 'origin/some-other-ref']);
+
+  writeFileSync(join(work, 'docs', 'mine.md'), 'mine\n');
+  git(work, ['add', 'docs/mine.md']);
+  git(work, ['commit', '-m', 'docs: 自分の新しい作業']);
+  const tipSha = git(work, ['rev-parse', 'HEAD']).stdout.trim();
+
+  return { dir, work, tipSha };
+}
+
+test('H-1(2回目): stale local origin/main misjudges an already-merged commit with the legacy A..B range', (t) => {
+  if (!requireE2EEnv(t)) return;
+  const { dir, work, tipSha } = setupStaleOriginFixture();
+  try {
+    const res = spawnSync('node', [REAL_PUSHED_DOCS_GUARD, `origin/main..${tipSha}`], { cwd: work, encoding: 'utf8' });
+    assert.notEqual(res.status, 0, '旧形式(A..B)は、stale origin/mainのせいで誤判定(blocked)になるはず');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('H-1(2回目): --tip --not-remotes does not misjudge the same already-merged commit', (t) => {
+  if (!requireE2EEnv(t)) return;
+  const { dir, work, tipSha } = setupStaleOriginFixture();
+  try {
+    const res = spawnSync('node', [REAL_PUSHED_DOCS_GUARD, '--tip', tipSha, '--not-remotes'], { cwd: work, encoding: 'utf8' });
+    assert.equal(res.status, 0, '新形式(--tip --not-remotes)はstale origin/mainの影響を受けないはず');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('H-2: an unresolvable range is reported as an error (exit != 0), not silently 0 violations', (t) => {
+  if (!requireE2EEnv(t)) return;
+  const dir = mkdtempSync(join(tmpdir(), 'docs-h2-'));
+  try {
+    spawnSync('git', ['init', '-q', '-b', 'main', dir]);
+    const res = spawnSync('node', [REAL_PUSHED_DOCS_GUARD, 'origin/nonexistent..HEAD'], { cwd: dir, encoding: 'utf8' });
+    assert.notEqual(res.status, 0, '範囲が解決できないときは0以外で終わるはず（違反0件と区別する）');
+    assert.match(res.stderr + res.stdout, /解決できません/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('E2E push: --amend to a docs(x): message with a code file is blocked at push time', (t) => {
   if (!requireE2EEnv(t)) return;
 
@@ -444,5 +552,103 @@ test('E2E push: docs: … touching frontend/AGENTS.md (routine ledger-style edit
     assert.notEqual(remoteMainSha(bareDir), baseSha, 'originのmainは進んでいるはず');
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ========== 独立審査 L-3 対応: 4経路のうち試験があるのは --amend だけだった ==========
+// design.md は rebase reword・cherry-pick・commit --no-verify も「pre-push が止める」と
+// 断定しているが、試験が無かった。残り3経路それぞれの push 通し試験を足す。
+
+test('E2E push: rebase -i reword to docs(x): with a code file is blocked at push time', (t) => {
+  if (!requireE2EEnv(t)) return;
+
+  const { dir, work, bareDir } = setupPushFixture();
+  try {
+    const baseSha = remoteMainSha(bareDir);
+
+    // 通常のfix型コミット(commit-msgは普通に通す)を作り、rebase -i reword で
+    // commit-msgを経由せずdocs(x):に書き換える(非対話でGIT_SEQUENCE_EDITOR/GIT_EDITORを使う)。
+    writeFileSync(join(work, 'frontend', 'src', 'evil-reword.ts'), 'console.log(3);\n');
+    git(work, ['add', 'frontend/src/evil-reword.ts']);
+    let commit = git(work, ['commit', '-m', 'fix: 一時的な型(reword前)']);
+    assert.equal(commit.status, 0, '下準備のfixコミットは成立するはず');
+
+    const rebase = gitEnv(work, ['rebase', '-i', 'HEAD~1'], {
+      GIT_SEQUENCE_EDITOR: "sed -i '1s/^pick/reword/'",
+      GIT_EDITOR: 'bash -c \'printf "%s\\n" "docs(x): 装ったreword" > "$1"\' --',
+    });
+    assert.equal(rebase.status, 0, 'rebase -i reword そのものはcommit-msgを経由しないので成立するはず');
+
+    const push = git(work, ['push', 'origin', 'main']);
+    assert.notEqual(push.status, 0, 'push は0以外で終わるはず');
+    assert.equal(remoteMainSha(bareDir), baseSha, 'originのmainは進んでいないはず');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('E2E push: cherry-pick of a docs(x): commit with a code file is blocked at push time', (t) => {
+  if (!requireE2EEnv(t)) return;
+
+  const { dir, work, bareDir } = setupPushFixture();
+  try {
+    const baseSha = remoteMainSha(bareDir);
+
+    // 「既にdocs(x):名義でコードを含んでしまっている」コミットをside branchに作る
+    // (作成そのものは --no-verify で素通しする。狙いはcherry-pick自体が
+    // commit-msgを経由しないこと=commit-treeの速い経路を通ることの確認のため)。
+    git(work, ['checkout', '-b', 'side']);
+    writeFileSync(join(work, 'frontend', 'src', 'evil-cherry.ts'), 'console.log(4);\n');
+    git(work, ['add', 'frontend/src/evil-cherry.ts']);
+    const sideCommit = git(work, ['commit', '--no-verify', '-m', 'docs(x): 装ったコミット(cherry-pick元)']);
+    assert.equal(sideCommit.status, 0);
+    const badSha = git(work, ['rev-parse', 'HEAD']).stdout.trim();
+    git(work, ['checkout', 'main']);
+
+    const cherryPick = git(work, ['cherry-pick', badSha]);
+    assert.equal(cherryPick.status, 0, 'cherry-pick そのものはcommit-msgを経由しないので成立するはず');
+
+    const push = git(work, ['push', 'origin', 'main']);
+    assert.notEqual(push.status, 0, 'push は0以外で終わるはず');
+    assert.equal(remoteMainSha(bareDir), baseSha, 'originのmainは進んでいないはず');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('E2E push: commit --no-verify with a docs(x): message and a code file is blocked at push time', (t) => {
+  if (!requireE2EEnv(t)) return;
+
+  const { dir, work, bareDir } = setupPushFixture();
+  try {
+    const baseSha = remoteMainSha(bareDir);
+
+    writeFileSync(join(work, 'frontend', 'src', 'evil-noverify.ts'), 'console.log(5);\n');
+    git(work, ['add', 'frontend/src/evil-noverify.ts']);
+    const commit = git(work, ['commit', '--no-verify', '-m', 'docs(x): --no-verifyで装ったコミット']);
+    assert.equal(commit.status, 0, '--no-verify そのものはcommit-msgを経由しないので成立するはず');
+
+    const push = git(work, ['push', 'origin', 'main']);
+    assert.notEqual(push.status, 0, 'push は0以外で終わるはず');
+    assert.equal(remoteMainSha(bareDir), baseSha, 'originのmainは進んでいないはず');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ========== 独立審査 M-2 対応: skip の無効化検知（ファイル末尾。他の全試験の後に実行される） ==========
+// process.platform とは別の出どころ（node:os の platform()）で実際の環境を確認し、
+// 実際は win32 でないのに e2eEnvSkipCount が1件でも増えていたら、
+// requireE2EEnv() の win32判定そのものが変異で壊されている(=本来 assert.fail() すべき
+// 状況が無条件skipにすり替わっている)ことを示すため、ここで赤にする。
+test('M-2: no E2E test was silently skipped on a non-Windows environment', () => {
+  const actuallyWin32 = osPlatform() === 'win32';
+  if (!actuallyWin32) {
+    assert.equal(
+      e2eEnvSkipCount,
+      0,
+      `os.platform()は${osPlatform()}でwin32ではないのに、${e2eEnvSkipCount}件のE2E試験がskipされました` +
+      '(requireE2EEnv()のwin32判定が壊されている疑い)',
+    );
   }
 });
