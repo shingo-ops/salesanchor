@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import os
+import sys
 from contextlib import ExitStack
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -15,6 +17,10 @@ from app.auth.dependencies import get_current_tenant, get_current_user
 from app.database import get_db
 from app.models import User
 from app.routers import leads as leads_router
+# リポジトリの最上位を import の道に足す（scripts/ を読むため・ほかの試験の順番に頼らない）
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
 from scripts.migrate_20260621_020000_backfill_lead_country import backfill_schema
 from tests.rls_bootstrap import bootstrap_public_countries
 
