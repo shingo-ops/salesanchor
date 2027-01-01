@@ -17,6 +17,8 @@ export const API_ERROR_REASON_KEYS: Readonly<Record<string, string>> = {
   role_permissions_not_editable_here: "apiError.rolePermissionsNotEditableHere",
   role_page_keys_not_savable: "apiError.rolePageKeysNotSavable",
   role_not_assignable: "apiError.roleNotAssignable",
+  role_super_admin_only: "apiError.roleSuperAdminOnly",
+  role_not_invitable: "apiError.roleNotInvitable",
   merge_target_archived: "apiError.mergeTargetArchived",
   bill_to_country: "apiError.billToCountry",
   recurrence_meet_not_allowed: "apiError.recurrenceMeetNotAllowed",
@@ -95,6 +97,13 @@ export const API_ERROR_REASON_KEYS: Readonly<Record<string, string>> = {
   paypal_status_not_allowed: "apiError.paypalStatusNotAllowed",
   knowledge_normalized_to_required: "apiError.knowledgeNormalizedToRequired",
   knowledge_pattern_required: "apiError.knowledgePatternRequired",
+  term_not_found: "apiError.termNotFound",
+  term_wrong_status: "apiError.termWrongStatus",
+  term_changed: "apiError.termChanged",
+  term_word_duplicate: "apiError.termWordDuplicate",
+  term_words_incomplete: "apiError.termWordsIncomplete",
+  term_master_not_found: "apiError.termMasterNotFound",
+  term_product_not_shared: "apiError.termProductNotShared",
 };
 
 /** detail が表のコードなら文言キー、そうでなければ null */

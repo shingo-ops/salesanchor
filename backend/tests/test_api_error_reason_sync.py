@@ -48,6 +48,8 @@ def test_table_rows_are_read():
         "role_permissions_not_editable_here",
         "role_page_keys_not_savable",
         "role_not_assignable",
+        "role_super_admin_only",
+        "role_not_invitable",
         "merge_target_archived",
         "bill_to_country",
         "recurrence_meet_not_allowed",
@@ -126,6 +128,13 @@ def test_table_rows_are_read():
         "paypal_status_not_allowed",
         "knowledge_normalized_to_required",
         "knowledge_pattern_required",
+        "term_not_found",
+        "term_wrong_status",
+        "term_changed",
+        "term_word_duplicate",
+        "term_words_incomplete",
+        "term_master_not_found",
+        "term_product_not_shared",
     ]
 
 
