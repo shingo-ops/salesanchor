@@ -226,7 +226,9 @@ AI本体は学び直さない。育つのは、会社ごとに貯まる4つの�
 | 翻訳の用語（全社共通・提案の確認） | 運営の設定 | 同じ部品。会社の権限では入れない |
 | 送信前の画面 | 今の画面に「用語に登録」と数の印を足す | `frontend/src/pages/inbox/OutboundTranslationPreview.tsx` |
 
-使う部品: PageLayout・ContentToolbar・DataTable・TextField・SelectControl・Button・Modal・ConfirmModal・Badge。新しい部品と色の直書きは無し。文言は `frontend/src/locales/ja.json` と `frontend/src/locales/en.json` の両方に入れる。
+使う部品: PageLayout・HeaderButton・ContentToolbar・DataTable・TextField・SelectControl・AsyncCombobox・Button・Modal・ConfirmModal・Badge・LoadingBlock・Spinner。全部今ある物。新しい部品と色の直書きは無し。文言は `frontend/src/locales/ja.json` と `frontend/src/locales/en.json` の両方に入れる。
+
+会社用の画面でつなぐ相手を選ぶ候補は、`GET /translation/terms/master-options`（今の `messaging.send`）で読む。状態のマスタは使用中の物だけ、商品は使用中で全社共通か自社の物だけを、最大50件返す。商品は検索の語が空なら0件。マスタの名前は用語の側に写さない。運営用の画面の候補は全社共通の商品だけにするため、別の受け口にする。
 
 **今ある物の片付け**
 
