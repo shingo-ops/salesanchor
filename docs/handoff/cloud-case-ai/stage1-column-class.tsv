@@ -598,6 +598,13 @@ tenant_*	channel_masters	display_name	mask		character varying
 tenant_*	channel_masters	platform	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	character varying
 tenant_*	close_reasons	label	mask		text
 tenant_*	close_reasons	type	allow	値の決まり close_reasons_type_check で値が限られる	character varying
+tenant_*	commission_payout_lines	amount	mask	社外へ出さない値（D47）	numeric
+tenant_*	commission_payout_lines	basis	allow	値の決まり commission_payout_lines_basis_check で値が限られる	text
+tenant_*	commission_payout_lines	basis_amount	mask	社外へ出さない値（D47）	numeric
+tenant_*	commission_payout_lines	fixed_amount	mask	社外へ出さない値（D47）	numeric
+tenant_*	commission_payout_lines	rate	mask	社外へ出さない値（D47）	numeric
+tenant_*	commission_payout_lines	role	allow	値の決まり commission_payout_lines_role_check で値が限られる	text
+tenant_*	commission_payouts	total_amount	mask	社外へ出さない値（D47）	numeric
 tenant_*	companies	billing_display_name	mask		character varying
 tenant_*	companies	company_code	mask		character varying
 tenant_*	companies	fedex_account	mask		character varying
@@ -871,6 +878,14 @@ tenant_*	order_purchase_details	supplier_name	mask		text
 tenant_*	order_purchase_details	supplier_url	mask		text
 tenant_*	order_purchase_details	transaction_no	mask		text
 tenant_*	order_purchase_details	waybill_no	mask		text
+tenant_*	order_refunds	amount_jpy	mask	社外へ出さない値（D47）	numeric
+tenant_*	order_refunds	reason_code	allow	値の決まり order_refunds_reason_code_check で値が限られる	text
+tenant_*	order_refunds	reason_note	mask	社外へ出さない値（D47）	text
+tenant_*	order_return_shipments	carrier	allow	値の決まり order_return_shipments_carrier_check で値が限られる	character varying
+tenant_*	order_return_shipments	customs_invoice_file_id	mask	社外へ出さない値（D47）	text
+tenant_*	order_return_shipments	label_file_id	mask	社外へ出さない値（D47）	text
+tenant_*	order_return_shipments	return_fee_jpy	mask	社外へ出さない値（D47）	numeric
+tenant_*	order_return_shipments	tracking_number	mask	社外へ出さない値（D47）	character varying
 tenant_*	order_shipping_details	address1	mask		character varying
 tenant_*	order_shipping_details	address2	mask		character varying
 tenant_*	order_shipping_details	address3	mask		character varying
@@ -1040,6 +1055,7 @@ tenant_*	tcg_unit_evidence_rules	structure_pattern	mask		text
 tenant_*	teams	description	mask		character varying
 tenant_*	teams	name	mask		character varying
 tenant_*	tenant_calibrations	label_weights	mask		jsonb
+tenant_*	tenant_commission_setting_versions	rates	mask	社外へ出さない値（D47）	jsonb
 tenant_*	tenant_commission_settings	commission_rates	mask		jsonb
 tenant_*	tenant_duty_rule_components	amount_currency	mask	値の決まりが値の一覧でなく文字の形だけのため伏せる（初期は最小）	character
 tenant_*	tenant_duty_rule_components	base	allow	値の決まり chk_tenant_duty_rule_components_base で値が限られる	character varying

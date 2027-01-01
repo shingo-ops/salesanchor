@@ -107,6 +107,11 @@ celery_app.conf.beat_schedule = {
         "task": "app.tasks.maintenance.purge_data_access_events",
         "schedule": crontab(hour=5, minute=0),
     },
+    # 使い終わったスタッフ招待（取り消し済み・期限切れの受付中）の片付け（毎日 AM5:15・ADR-1068）
+    "purge-staff-join-invites": {
+        "task": "app.tasks.maintenance.purge_staff_join_invites",
+        "schedule": crontab(hour=5, minute=15),
+    },
     # auth_events の保持ポリシー（90日超を毎日 AM5:30 に削除）
     # 30分ずらすことで data_access_events タスクとの重複実行を防止
     # 根拠: SOC2・ISO27001 推奨の認証ログ保持期間
