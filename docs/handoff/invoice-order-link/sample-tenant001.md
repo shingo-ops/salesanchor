@@ -82,7 +82,7 @@ K7（最後の1個の同時発行）と、K5 の残り3つの設定は、CI の 
 
 使わない。自社の本番の画面で、自社の設計どおりに動くかを見る作業のため、他社の数字は合格の根拠にならない。
 
-## 7. 結果（2026-12-30〜2027-01-01 日本時間、本番のテナント001）
+## 7. 結果（2026-12-30〜2027-01-02 日本時間、本番のテナント001）
 
 ### 7-1. 計画から変えたこと
 
@@ -109,15 +109,15 @@ K7（最後の1個の同時発行）と、K5 の残り3つの設定は、CI の 
 | K2 ずれる書き込みは DB が断る | 数量と単価は試験で○。商品は未確認 | 本番では試していない。`test_order_allocations_migration_pg.py` の `test_d_order_lines_stay_in_step_with_invoice_lines`（数量と単価。商品の違いは見ていない） |
 | K3 候補と在庫表の行の違い0件（自社在庫も含む） | 試験で○ | 本番の画面での件数の比べはしていない。`test_item_candidates_pg.py` の `test_a_candidates_return_the_same_rows_as_the_inventory_list`（6通りの条件で一致）。設計で決めた違いは3つ（表の下に書く） |
 | K4 お客様の請求書は1行のまま | 未確認 | 仕入元を2つに分けた A の用紙を見ていない |
-| K4 用紙に仕入元名と社内用の備考の印字0件 | C の1枚は本番で○。分けた請求書は試験で○ | C の請求書の PDF で0か所。A・B・D の用紙は見ていない。試験は `test_item_sources_pg.py` の `test_n_customer_documents_have_no_supplier_names_or_internal_note`（仕入元を3つに分けた請求書と見積書の PDF） |
+| K4 用紙に仕入元名と社内用の備考の印字0件 | C の1枚は本番で○。分けた請求書は試験で○ | C の請求書の PDF で0か所。A・B・D の用紙は見ていない。試験は `test_item_sources_pg.py` の `test_n_customer_documents_have_no_supplier_names_or_internal_note`（仕入元を3つに分けた請求書と見積書の PDF）。この試験が PDF の中で探すのは、英数字の仕入元名と備考だけ。日本語の名前は PDF の中で文字の番号になり、探せない |
 | K4 PayPal の写しの PDF でも0件 | 未確認 | 本番で作っていない。上の試験も、この PDF は見ていない |
 | K5 最初の設定（発行した時に取り置く）で、取り置いた数が期待と一致 | D は本番で○。A は未確認 | D の発行で 0→4。画面と読み取りのどちらで見たかは残していない。A（自社4）は発行した時の数を残していない。B は替えた後の商品を全部仕入元から出したので、自社の取り置きは無い |
 | K5 残り3つの設定 | 試験で○ | 本番では試していない。`test_order_flow_pg.py` の `test_d_issue_and_pay_reserve_by_the_setting`・`test_d_every_cell_of_change_confirm_and_unconfirm`（4つの設定すべて） |
 | K6 戻し漏れ0個 | 本番で○ | D で 4→0。監査記録のキャンセルは1件で、戻した数は4（2027-01-02 に読み取り）。請求書も取り消しになった。試験は `test_order_flow_pg.py` の `test_d_cancel_and_void_return_everything` |
-| K6 二重の戻し0個 | 試験で○ | 本番で2回目は試していない。`test_order_flow_pg.py` の `test_m_every_operation_in_every_state`（キャンセル済みの注文へのキャンセルを断る） |
+| K6 二重の戻し0個 | 試験で○ | 本番で2回目は試していない。`test_order_flow_pg.py` の `test_m_every_operation_in_every_state`（キャンセル済みの注文へのキャンセルを断る）。この試験の注文は仕入元を手入力した物で、自社の取り置きがある注文では試していない |
 | K7 最後の1個を同時に発行しても、取り置きは1個だけ | 試験で○ | 本番では試していない。`test_order_flow_pg.py` の `test_f_last_one_goes_to_exactly_one_of_two`（50回） |
 | K8 手計算と1円単位で一致 | 本番で○（B の2行） | A の数字は残していない |
-| K8 黒字は緑の▲、赤字は赤の▼ | 記号は本番で○（B の2行）。色は未確認 | B の2行で▲と▼の両方が出た。色を見たかは残していない。A の▲も残していない |
+| K8 黒字は緑の▲、赤字は赤の▼ | 記号は本番で○（B の2行）。色は未確認 | B の2行で▲と▼の両方が出た。色を見たかは残していない。A の▲も残していない。画面の試験（`frontend/src/pages/orders/OrderSourcingModal.test.tsx`）は、記号と、色を決める見た目の名前までを見ている。実際の色は見ていない |
 | K9 不足での確定0件 | 本番で○（計画の A でなく B） | B で確定できない。足りないままの保存はできる。A は足りなくする前に確定したため、B で試した |
 | K9 超過での確定0件 | 試験で○ | 本番では試していない。`test_order_flow_pg.py` の `test_i_confirm_is_refused_and_nothing_changes`（超える数は、保存の時点で断る） |
 | K10 請求書で選んだ仕入元と、確定した仕入元の両方が残る | 本番で○（変えずに確定した A） | 請求書と注文の両方に、仕入れの内訳の行がある（2027-01-02 に読み取り） |
