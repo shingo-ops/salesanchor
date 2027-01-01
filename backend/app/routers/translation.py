@@ -6,17 +6,11 @@ ADR-110: 翻訳サブシステム API ルーター。
 エンドポイント:
   POST   /translation/outbound-preview           送信下訳生成（送信しない）
   POST   /translation/outbound-confirm/{draft_id} 送信下訳を「確認済み」にマーク
-  GET    /translation/glossary                   グロッサリ一覧
-  POST   /translation/glossary                   グロッサリエントリ作成
-  PATCH  /translation/glossary/{id}              グロッサリエントリ更新
-  DELETE /translation/glossary/{id}              グロッサリエントリ削除
-  POST   /translation/glossary/seed-products     商品マスタから seed
 """
 
 import logging
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,13 +31,6 @@ from app.services.message_translator import (
     BudgetExceededError,
     confirm_outbound_draft,
     generate_outbound_draft,
-)
-from app.services.translation_glossary import (
-    create_glossary_entry,
-    delete_glossary_entry,
-    list_glossary,
-    seed_glossary_from_products,
-    update_glossary_entry,
 )
 from app.services.translation_number_check import find_number_mismatch
 
@@ -87,42 +74,6 @@ class OutboundPreviewResponse(BaseModel):
 
 class ConfirmOutboundRequest(BaseModel):
     final_text: str = Field(min_length=1, max_length=5000)
-
-
-class GlossaryEntryOut(BaseModel):
-    id: int
-    tenant_id: int | None
-    source_term: str
-    target_text: str | None
-    language_pair: str
-    term_type: str
-    is_active: bool
-    source_ref: str | None
-    notes: str | None
-
-
-class GlossaryListResponse(BaseModel):
-    items: list[GlossaryEntryOut]
-    total: int
-    page: int
-    per_page: int
-
-
-class CreateGlossaryRequest(BaseModel):
-    source_term: str = Field(min_length=1, max_length=500)
-    target_text: str | None = None          # None = 「訳さない」
-    language_pair: str = Field(default="en->ja", min_length=3, max_length=20)
-    term_type: str = Field(default="general", max_length=30)
-    notes: str | None = Field(default=None, max_length=500)
-
-
-class UpdateGlossaryRequest(BaseModel):
-    source_term: str | None = Field(default=None, min_length=1, max_length=500)
-    # target_text は省略と明示的 null を区別するため Field(default=None) + model_fields_set で判定
-    target_text: str | None = Field(default=None)
-    term_type: str | None = Field(default=None, max_length=30)
-    notes: str | None = Field(default=None, max_length=500)
-    is_active: bool | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -224,171 +175,3 @@ async def outbound_confirm(
     await db.commit()
     await reset_tenant_context(db, tenant_id)
     return {"confirmed": True, "final_text": body.final_text}
-
-
-# ---------------------------------------------------------------------------
-# Glossary CRUD endpoints
-# ---------------------------------------------------------------------------
-
-
-@router.get(
-    "/glossary",
-    response_model=GlossaryListResponse,
-    dependencies=[Depends(require_permission("messaging.view"))],
-)
-async def get_glossary(
-    page: Annotated[int, Query(ge=1)] = 1,
-    per_page: Annotated[int, Query(ge=1, le=200)] = 50,
-    language_pair: str | None = Query(default=None),
-    db: AsyncSession = Depends(get_db),
-    tenant_id: int = Depends(get_current_tenant),
-) -> GlossaryListResponse:
-    """グロッサリ一覧を返す（テナント固有 + グローバル共有）。"""
-    entries, total = await list_glossary(
-        db, tenant_id, language_pair=language_pair, page=page, per_page=per_page
-    )
-    return GlossaryListResponse(
-        items=[
-            GlossaryEntryOut(
-                id=e.id,
-                tenant_id=e.tenant_id,
-                source_term=e.source_term,
-                target_text=e.target_text,
-                language_pair=e.language_pair,
-                term_type=e.term_type,
-                is_active=e.is_active,
-                source_ref=e.source_ref,
-                notes=e.notes,
-            )
-            for e in entries
-        ],
-        total=total,
-        page=page,
-        per_page=per_page,
-    )
-
-
-@router.post(
-    "/glossary",
-    response_model=GlossaryEntryOut,
-    status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_permission("messaging.send"))],
-)
-async def create_glossary(
-    body: CreateGlossaryRequest,
-    db: AsyncSession = Depends(get_db),
-    tenant_id: int = Depends(get_current_tenant),
-    current_user: User = Depends(get_current_user),
-) -> GlossaryEntryOut:
-    """グロッサリエントリを作成（テナント固有として登録）。"""
-    entry = await create_glossary_entry(
-        db=db,
-        tenant_id=tenant_id,
-        source_term=body.source_term,
-        target_text=body.target_text,
-        language_pair=body.language_pair,
-        term_type=body.term_type,
-        notes=body.notes,
-    )
-    await db.commit()
-    await reset_tenant_context(db, tenant_id)
-    return GlossaryEntryOut(
-        id=entry.id,
-        tenant_id=entry.tenant_id,
-        source_term=entry.source_term,
-        target_text=entry.target_text,
-        language_pair=entry.language_pair,
-        term_type=entry.term_type,
-        is_active=entry.is_active,
-        source_ref=entry.source_ref,
-        notes=entry.notes,
-    )
-
-
-@router.patch(
-    "/glossary/{entry_id}",
-    response_model=GlossaryEntryOut,
-    dependencies=[Depends(require_permission("messaging.send"))],
-)
-async def update_glossary(
-    entry_id: int,
-    body: UpdateGlossaryRequest,
-    db: AsyncSession = Depends(get_db),
-    tenant_id: int = Depends(get_current_tenant),
-    current_user: User = Depends(get_current_user),
-) -> GlossaryEntryOut:
-    """グロッサリエントリを更新（テナント所有のもののみ）。"""
-    from app.services.translation_glossary import _UNSET
-
-    # model_fields_set で「省略」と「明示的 null」を区別する
-    # 省略 → _UNSET（サービス側でスキップ）、明示 null → None（訳さない）
-    target_text_arg = body.target_text if "target_text" in body.model_fields_set else _UNSET
-
-    entry = await update_glossary_entry(
-        db=db,
-        entry_id=entry_id,
-        tenant_id=tenant_id,
-        source_term=body.source_term,
-        target_text=target_text_arg,
-        term_type=body.term_type,
-        notes=body.notes,
-        is_active=body.is_active,
-    )
-    if entry is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="グロッサリエントリが見つかりません（テナント所有のエントリのみ編集可）",
-        )
-    await db.commit()
-    await reset_tenant_context(db, tenant_id)
-    return GlossaryEntryOut(
-        id=entry.id,
-        tenant_id=entry.tenant_id,
-        source_term=entry.source_term,
-        target_text=entry.target_text,
-        language_pair=entry.language_pair,
-        term_type=entry.term_type,
-        is_active=entry.is_active,
-        source_ref=entry.source_ref,
-        notes=entry.notes,
-    )
-
-
-@router.delete(
-    "/glossary/{entry_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(require_permission("messaging.send"))],
-)
-async def delete_glossary(
-    entry_id: int,
-    db: AsyncSession = Depends(get_db),
-    tenant_id: int = Depends(get_current_tenant),
-    current_user: User = Depends(get_current_user),
-) -> None:
-    """グロッサリエントリを削除（テナント所有のもののみ）。グローバルエントリは削除不可。"""
-    deleted = await delete_glossary_entry(db=db, entry_id=entry_id, tenant_id=tenant_id)
-    if not deleted:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="グロッサリエントリが見つかりません（テナント所有のエントリのみ削除可）",
-        )
-    await db.commit()
-    await reset_tenant_context(db, tenant_id)
-
-
-@router.post(
-    "/glossary/seed-products",
-    dependencies=[Depends(require_permission("messaging.send"))],
-)
-async def seed_products_to_glossary(
-    db: AsyncSession = Depends(get_db),
-    tenant_id: int = Depends(get_current_tenant),
-    current_user: User = Depends(get_current_user),
-) -> dict:
-    """商品マスタ（public.products）の商品名をグロッサリに seed する。
-
-    既存エントリはスキップ（上書きしない）。
-    """
-    count = await seed_glossary_from_products(db, tenant_id)
-    await reset_tenant_context(db, tenant_id)
-    return {"seeded": count, "message": f"{count} 件の商品名をグロッサリに追加しました"}
