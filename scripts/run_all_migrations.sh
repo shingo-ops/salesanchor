@@ -1559,6 +1559,8 @@ run_sql migrations/20261231_200000_add_users_message_display.sql
 run_sql migrations/20270101_100000_add_message_translations_flagged_terms.sql
 # translation-growth PR3: 翻訳の用語カードの表 2 つ（作るだけ・行なし・FORCE RLS・冪等）
 run_sql migrations/20270101_200000_create_translation_term_tables.sql
+# translation-growth PR3b: 用語カードの行を消す許可をアプリの役割から外す（許可だけ・冪等）
+run_sql migrations/20270101_210000_revoke_translation_term_cards_app_delete.sql
 # compensation-page card-1: 報酬の置き場所（列・表・守りだけ・値なし・冪等）
 run_sql migrations/20270102_100000_add_compensation_tables.sql
 

@@ -99,7 +99,7 @@ async def env(monkeypatch):
     """使い捨て DB（会社1のスキーマ・担当の表・会社の行6行のうち会社1の3行）。終わったら消す。"""
     import psycopg2
 
-    from tests.rls_bootstrap import _apply_migration_on_conn, bootstrap_tenant_schema
+    from tests.rls_bootstrap import TRANSLATION_TERMS_MIGRATIONS, _apply_migration_on_conn, bootstrap_tenant_schema
     from tests.role_catalog_lock import role_catalog_lock
 
     name =f"translation_tenant_{uuid.uuid4().hex[:12]}"
@@ -121,7 +121,7 @@ async def env(monkeypatch):
             await _apply_migration_on_conn(
                 conn, "20260604_220000_create_translation_glossary.sql", schema_name="tenant_001"
             )
-        for fname in _AFTER_BOOTSTRAP:
+        for fname in (*_AFTER_BOOTSTRAP, *TRANSLATION_TERMS_MIGRATIONS):
             cur.execute((_MIGRATIONS_DIR / fname).read_text("utf-8"))
         sync.close()
 
@@ -370,14 +370,23 @@ async def test_codex_preview_direction_and_history(env, monkeypatch, gemini, lan
 
 
 async def test_codex_preview_passes_glossary(env, monkeypatch):
+    """認めた用語カードの語が、当たった時に容器へ渡る。返事には数の食い違いが入る。"""
     await _switch(env, "codex")
-    await env.run(
-        "INSERT INTO public.translation_glossary (tenant_id, source_term, target_text, language_pair, term_type)"
-        " VALUES (1, 'テスト用語', 'test-term', 'ja->en', 'general')"
+    [(card_id,)] = await env.run(
+        "INSERT INTO public.translation_term_cards (tenant_id, kind, status, decided_at)"
+        " VALUES (1, 'name', 'approved', now()) RETURNING id"
     )
-    agent = _Agent(monkeypatch, _ok())
-    await _preview(env, agent)
-    assert "test-term" in agent.calls[0]["body"]["glossary"]
+    await env.run(
+        "INSERT INTO public.translation_term_words"
+        " (card_id, card_status, tenant_id, owner_key, lang, role, word, word_norm) VALUES"
+        " (:card, 'approved', 1, 1, 'ja', 'official', 'テスト用語', 'テスト用語'),"
+        " (:card, 'approved', 1, 1, 'en', 'official', 'test-term', 'test-term')",
+        {"card": card_id},
+    )
+    agent = _Agent(monkeypatch, _ok("We have 10 test-term."))
+    preview = await _preview(env, agent, draft="テスト用語は12個あります")
+    assert "- テスト用語 → test-term" in agent.calls[0]["body"]["glossary"]
+    assert (preview.number_mismatch.missing, preview.number_mismatch.extra) == (["12"], ["10"])
 
 
 async def test_customer_messages_selection(env, monkeypatch):
