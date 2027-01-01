@@ -4719,28 +4719,6 @@
       "confidenceLabel": "確信度",
       "editAriaLabel": "英訳を編集",
       "confirmError": "送信に失敗しました"
-    },
-    "glossary": {
-      "title": "翻訳用語集（グロッサリ）",
-      "addEntry": "用語を追加",
-      "sourceTerm": "元の語（英語など）",
-      "targetText": "訳語（空=訳さない）",
-      "languagePair": "言語ペア",
-      "termType": "種別",
-      "notes": "備考",
-      "doNotTranslate": "訳さない（原語のまま）",
-      "global": "共通（全テナント）",
-      "seedProducts": "商品マスタから取込",
-      "seededMessage": "{{count}}件の商品名を取込みました",
-      "deleteConfirm": "この用語を削除しますか？",
-      "loadError": "グロッサリの読み込みに失敗しました",
-      "saveError": "グロッサリの保存に失敗しました",
-      "termType_product_name": "商品名",
-      "termType_brand": "ブランド",
-      "termType_grade": "グレード",
-      "termType_abbreviation": "略語",
-      "termType_jargon": "専門用語",
-      "termType_general": "一般"
     }
   },
   "designPreview": {
@@ -7210,7 +7188,14 @@
     "orderShippingFeeRequired": "発送の送料がまだ入っていません。送料を入れて（無ければ0）、もう一度記録してください。",
     "orderShippingFeeConfirmed": "この注文は確定送料があるため、発送の送料は変えられません。ほかの費用だけを保存してください。",
     "orderPaymentNotRecorded": "まだ入金を登録していないため、決済手数料は保存できません。先に請求書の画面で入金を登録してください。",
-    "orderCostsNeedInvoice": "請求書の無い注文のため、費用はここでは保存できません。売上情報の欄に入れてください。"
+    "orderCostsNeedInvoice": "請求書の無い注文のため、費用はここでは保存できません。売上情報の欄に入れてください。",
+    "termNotFound": "この用語が見つかりません。画面を読み込み直してください。",
+    "termWrongStatus": "この用語の状態が変わっています。画面を読み込み直してください。",
+    "termChanged": "開いた後に、この用語の中身が変わりました。画面を読み込み直して、もう一度確かめてください。",
+    "termWordDuplicate": "同じ語がもう登録されています。登録済みの用語を確かめてください。",
+    "termWordsIncomplete": "正式な語が日本語と英語でそろっていません。足りない語を足してください。",
+    "termMasterNotFound": "選んだ商品か状態が使えません。選び直してください。",
+    "termProductNotShared": "自社だけの商品につないだ用語は、全社共通に提案できません。全社共通の商品につないだ用語を作って、提案してください。"
   },
   "paymentMethods": {
     "sectionTitle": "振込先",

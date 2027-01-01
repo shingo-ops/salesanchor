@@ -25,9 +25,9 @@
 |---|---|---|
 | C1 | 用語集の表はある。1行が1方向で、別名の列が無い | `migrations/20260604_220000_create_translation_glossary.sql:16-33` |
 | C2 | 一意の決まりは `(tenant_id, source_term, language_pair)`。全社共通は tenant_id が空なので、同じ語が何度でも入る | 同 `:29` |
-| C3 | 翻訳のたびに、用語集を**全部**AIへ渡す。文に出た語だけを選ぶ仕組みは無い | `backend/app/services/translation_glossary.py:57,118`、`backend/app/services/message_translator.py:722,1035` |
-| C4 | 商品マスタから用語集へ写す受け口がある（写し＝正本が2つになる）。しかも読もうとする `name_ja` 列は本番の products に無い | `backend/app/services/translation_glossary.py:308-329`、`backend/app/routers/translation.py:368` |
-| C5 | 用語の追加・変更・取り消しは `messaging.send` を持つ人なら誰でもできる。全社共通を作る受け口は無い | `backend/app/routers/translation.py:264,300,349,370` |
+| C3 | 翻訳のたびに、用語集を**全部**AIへ渡す。文に出た語だけを選ぶ仕組みは無い | 古い用語集のサービス translation_glossary の57・118行目（main e9c1f916 の時点。受け口のPRで削除）、`backend/app/services/message_translator.py:722,1035` |
+| C4 | 商品マスタから用語集へ写す受け口がある（写し＝正本が2つになる）。しかも読もうとする `name_ja` 列は本番の products に無い | 同じサービスの308〜329行目（main e9c1f916 の時点。受け口のPRで削除）、`backend/app/routers/translation.py:368`（main e9c1f916 の時点の行番号） |
+| C5 | 用語の追加・変更・取り消しは `messaging.send` を持つ人なら誰でもできる。全社共通を作る受け口は無い | `backend/app/routers/translation.py:264,300,349,370`（main e9c1f916 の時点の行番号） |
 | C6 | 用語集の画面は無い。呼び出す関数だけある | `frontend/src/lib/messages.ts:354-394` |
 | C7 | 英訳の下書きは「元の日本語・AIの訳・人が確定した訳」を1行で残す。送信後に `is_edited` と送信の番号も入る | `backend/app/services/tenant.py:2260`、`backend/app/routers/leads.py:2207-2220` |
 | C8 | 過去の手直しは次の翻訳に使っていない。渡すのは用語集と、同じ相手の直近3通だけ | `backend/app/services/message_translator.py:756,1035` |

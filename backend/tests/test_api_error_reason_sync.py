@@ -132,6 +132,13 @@ def test_table_rows_are_read():
         "order_shipping_fee_confirmed",
         "order_payment_not_recorded",
         "order_costs_need_invoice",
+        "term_not_found",
+        "term_wrong_status",
+        "term_changed",
+        "term_word_duplicate",
+        "term_words_incomplete",
+        "term_master_not_found",
+        "term_product_not_shared",
     ]
 
 
