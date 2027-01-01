@@ -69,7 +69,7 @@ class InventorySearchCandidate(BaseModel):
             "products_name / products_name_en / products_card_number_exact / "
             "products_card_number / products_jan_code_exact / products_jan_code / "
             "products_expansion_code / pokemon_dex / trainer_dex / "
-            "tcg_series / supplier_alias"
+            "tcg_series"
         )
     )
     score: float = Field(
