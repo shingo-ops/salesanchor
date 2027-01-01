@@ -135,5 +135,13 @@ check "T7 --for-recon は未保存があると exit 1" test "$RC" -eq 1
 check "T7 理由に未保存が出る" has_re '\[FAIL\].*未保存'
 check "T7 OK行は出ない" lacks "[OK]   --for-recon: 作業ツリーは origin/main と同じ"
 
+# 独立審査L-1対応: 期待件数(SSOT)はここ1か所だけに置く。ワークフロー側は
+# grep -q "PASS n/n" のハードコードをやめ、この終了コードだけに任せる(二重管理の解消)。
+# 件数を増減したときは、この行を直すだけでよい。
+EXPECTED_N=23
 echo "PASS $PASS/$N"
+if [ "$N" -ne "$EXPECTED_N" ]; then
+  echo "FAIL 試験の総数が${N}件で、期待(${EXPECTED_N}件)と一致しません(checkを消す/増やす変異の検知用)"
+  FAIL=$((FAIL + 1))
+fi
 [ "$FAIL" -eq 0 ]

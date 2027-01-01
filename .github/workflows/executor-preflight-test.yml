@@ -13,6 +13,10 @@ on:
       - 'scripts/dev/test_executor_preflight_freshness.sh'
       - 'scripts/lessons-view.sh'
       - 'scripts/dev/test_lessons_view_root.sh'
+      # 独立審査M-3対応: frontend/scripts/test-repo-guards.jsだけを壊すPRではこの
+      # ワークフローが起動しなかった(必須チェック経由の守り手が、こちらの監視範囲の外にあった)。
+      - 'frontend/scripts/test-repo-guards.js'
+      - 'frontend/scripts/test-docs-commit-scope.js'
       - '.github/workflows/executor-preflight-test.yml'
   push:
     branches-ignore:
@@ -22,6 +26,8 @@ on:
       - 'scripts/dev/test_executor_preflight_freshness.sh'
       - 'scripts/lessons-view.sh'
       - 'scripts/dev/test_lessons_view_root.sh'
+      - 'frontend/scripts/test-repo-guards.js'
+      - 'frontend/scripts/test-docs-commit-scope.js'
       - '.github/workflows/executor-preflight-test.yml'
   workflow_dispatch:
 
@@ -35,16 +41,15 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # 独立審査L-7対応: exit code だけでなく、最終判定行 "PASS n/n" の件数一致まで
-      # grep -q で確かめる（| tee は使わず、出力を一旦ファイルに落としてから判定する）。
+      # 独立審査L-1対応: 期待件数を ("PASS 23/23" 等の)ハードコードでここに持たず、
+      # シェル試験スクリプト側(EXPECTED_N)の1か所だけに置く(二重管理の解消)。
+      # 件数チェックもスクリプト側の終了コードに含まれているため、ここは終了コードだけ見る。
       - name: Run test_executor_preflight_freshness.sh
         run: |
           bash scripts/dev/test_executor_preflight_freshness.sh > /tmp/freshness-out.txt 2>&1
           cat /tmp/freshness-out.txt
-          grep -q "PASS 23/23" /tmp/freshness-out.txt
 
       - name: Run test_lessons_view_root.sh
         run: |
           bash scripts/dev/test_lessons_view_root.sh > /tmp/lessons-view-out.txt 2>&1
           cat /tmp/lessons-view-out.txt
-          grep -q "PASS 4/4" /tmp/lessons-view-out.txt

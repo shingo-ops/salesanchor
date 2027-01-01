@@ -55,5 +55,13 @@ run_from "$HONTEN"
 check "T3 本店から実行すると古い教訓(old.md)が出る(退行なし)" has "old.md"
 check "T4 本店から実行すると work だけの新しい教訓(new.md)は出ない(本店には無いファイルなので)" lacks "new.md"
 
+# 独立審査L-1対応: 期待件数(SSOT)はここ1か所だけに置く。ワークフロー側は
+# grep -q "PASS n/n" のハードコードをやめ、この終了コードだけに任せる(二重管理の解消)。
+# 件数を増減したときは、この行を直すだけでよい。
+EXPECTED_N=4
 echo "PASS $PASS/$N"
+if [ "$N" -ne "$EXPECTED_N" ]; then
+  echo "FAIL 試験の総数が${N}件で、期待(${EXPECTED_N}件)と一致しません(checkを消す/増やす変異の検知用)"
+  FAIL=$((FAIL + 1))
+fi
 [ "$FAIL" -eq 0 ]
