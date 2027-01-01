@@ -44,7 +44,7 @@ from app.schemas.staff_join import (
     StaffJoinSubmit,
     StaffJoinSubmitted,
 )
-from app.services.role_assignment import check_assignable_role
+from app.services.role_assignment import check_invitable_role
 from app.services.staff_create import EMAIL_UNAVAILABLE_DETAIL, create_staff_record
 from app.services.staff_join import (
     JOIN_LINK_TTL,
@@ -89,7 +89,7 @@ async def create_join_invite(
     current_user: User = Depends(get_current_user),
 ):
     """招待を1本作り、URL を1回だけ返す。メールは送らない。"""
-    await check_assignable_role(db, tenant_id, current_user, data.role_id)  # 400 / 403
+    await check_invitable_role(db, tenant_id, current_user, data.role_id)  # 400 / 403
     key = new_join_key(tenant_id)
     expires_at = _now() + JOIN_LINK_TTL
     invite_id = int((await db.execute(
@@ -178,7 +178,7 @@ async def reissue_join_invite(
 ):
     """open の招待だけ。新しい鍵を作り、期限を 72 時間に戻す。古い鍵は開けなくなる。"""
     invite = await _load_open_invite(db, tenant_id, invite_id)
-    await check_assignable_role(db, tenant_id, current_user, int(invite.role_id))
+    await check_invitable_role(db, tenant_id, current_user, int(invite.role_id))
     key = new_join_key(tenant_id)
     expires_at = _now() + JOIN_LINK_TTL
     await db.execute(
@@ -297,7 +297,7 @@ async def submit_join(key: str, data: StaffJoinSubmit, request: Request, db: Asy
         if "staff.create" not in await auth_deps.load_user_permissions(db, tenant_id, int(granter.id)):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=CREATOR_GONE_DETAIL)
         try:
-            await check_assignable_role(db, tenant_id, granter, int(invite.role_id))
+            await check_invitable_role(db, tenant_id, granter, int(invite.role_id))
         except HTTPException:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=CREATOR_GONE_DETAIL) from None
 

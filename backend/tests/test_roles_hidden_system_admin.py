@@ -19,6 +19,7 @@ async def seeded(db_session):
         ("hidden", "運営専用ロールX", 900, ROLE_KEY_ADMIN),
         ("owner", "オーナーX", 500, ROLE_KEY_OWNER),
         ("normal", "通常ロールX", 10, None),
+        ("normal2", "通常ロールY", 20, None),
     ):
         res = await db_session.execute(
             text(
@@ -50,8 +51,8 @@ async def seeded(db_session):
 
 
 def _as_super_admin():
-    from app.main import app
     from app.auth.dependencies import get_current_user
+    from app.main import app
     from tests.conftest import _mock_user
 
     user = _mock_user()
@@ -83,7 +84,8 @@ async def test_list_roles_hides_admin_for_non_super_admin(client, seeded):
     assert res.status_code == 200
     ids = {r["id"] for r in res.json()}
     assert seeded["hidden"] not in ids
-    assert seeded["owner"] in ids and seeded["normal"] in ids  # K5
+    assert seeded["owner"] not in ids  # 付けられないロールは選択肢に出さない
+    assert seeded["normal"] in ids
 
 
 async def test_role_response_shape_has_no_system_key(client, seeded):
@@ -126,10 +128,10 @@ async def test_put_user_roles_rejects_hidden_role_with_400(client, seeded, db_se
 
 async def test_put_user_roles_normal_role_still_works(client, seeded, db_session):
     res = await client.put(
-        f"/api/v1/users/{TARGET_USER_ID}/roles", json={"role_ids": [seeded["normal"], seeded["owner"]]}
+        f"/api/v1/users/{TARGET_USER_ID}/roles", json={"role_ids": [seeded["normal"], seeded["normal2"]]}
     )
     assert res.status_code == 200, res.text
-    assert await _role_ids_of(db_session, TARGET_USER_ID) == {seeded["normal"], seeded["owner"]}
+    assert await _role_ids_of(db_session, TARGET_USER_ID) == {seeded["normal"], seeded["normal2"]}
 
 
 async def test_get_user_roles_hides_hidden_role(client, seeded, db_session):
@@ -189,10 +191,52 @@ async def test_update_staff_to_missing_role_is_400(client, seeded):
 async def test_update_staff_to_normal_role_and_other_fields_still_work(client, seeded):
     created = await client.post("/api/v1/staff", json=_staff_body("n4@example.com", seeded["normal"]))
     sid = created.json()["id"]
-    res = await client.patch(f"/api/v1/staff/{sid}", json={"role_id": seeded["owner"]})
+    res = await client.patch(f"/api/v1/staff/{sid}", json={"role_id": seeded["normal2"]})
     assert res.status_code == 200, res.text
     res = await client.patch(f"/api/v1/staff/{sid}", json={"surname_jp": "鈴木"})
     assert res.status_code == 200, res.text
+
+
+# ---------- オーナーを付けられるのは super admin だけ ----------
+
+async def test_non_super_admin_cannot_give_owner_role_on_any_route(client, seeded, db_session):
+    owner = seeded["owner"]
+    created = await client.post("/api/v1/staff", json=_staff_body("o1@example.com", seeded["normal"]))
+    sid = created.json()["id"]
+    user_id = (
+        await db_session.execute(text("SELECT user_id FROM staff WHERE id = :i"), {"i": sid})
+    ).scalar_one()
+    before = (await db_session.execute(text("SELECT COUNT(*) FROM user_roles"))).scalar_one()
+
+    for res in (
+        await client.post("/api/v1/staff", json=_staff_body("o2@example.com", owner)),
+        await client.patch(f"/api/v1/staff/{sid}", json={"role_id": owner}),
+        await client.put(f"/api/v1/users/{user_id}/roles", json={"role_ids": [owner]}),
+    ):
+        assert res.status_code == 403, res.text
+        assert res.json()["detail"] == "role_super_admin_only"
+
+    assert await _role_ids_of(db_session, user_id) == {seeded["normal"]}
+    assert (await db_session.execute(text("SELECT COUNT(*) FROM user_roles"))).scalar_one() == before
+
+
+async def test_current_owner_can_be_renamed_and_keeps_role_name(client, seeded, db_session):
+    created = await client.post("/api/v1/staff", json=_staff_body("o3@example.com", seeded["normal"]))
+    sid = created.json()["id"]
+    user_id = (
+        await db_session.execute(text("SELECT user_id FROM staff WHERE id = :i"), {"i": sid})
+    ).scalar_one()
+    await db_session.execute(text("DELETE FROM user_roles WHERE user_id = :u"), {"u": user_id})
+    await _assign_directly(db_session, user_id, seeded["owner"])
+
+    res = await client.patch(f"/api/v1/staff/{sid}", json={"role_id": seeded["owner"], "surname_jp": "佐藤"})
+
+    assert res.status_code == 200, res.text
+    assert await _role_ids_of(db_session, user_id) == {seeded["owner"]}
+    listed = await client.get("/api/v1/staff")
+    body = listed.json()
+    items = body if isinstance(body, list) else body["items"]
+    assert next(i for i in items if i["id"] == sid)["role_name"] == "オーナーX"
 
 
 # ---------- K4: super admin ----------
@@ -200,7 +244,8 @@ async def test_update_staff_to_normal_role_and_other_fields_still_work(client, s
 async def test_super_admin_sees_hidden_role_in_list(client, seeded):
     _as_super_admin()
     res = await client.get("/api/v1/roles")
-    assert seeded["hidden"] in {r["id"] for r in res.json()}
+    ids = {r["id"] for r in res.json()}
+    assert seeded["hidden"] in ids and seeded["owner"] in ids
 
 
 async def test_super_admin_cannot_open_hidden_role_permissions(client, seeded):
