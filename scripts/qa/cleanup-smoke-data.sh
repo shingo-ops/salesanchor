@@ -97,6 +97,12 @@ CREATE TEMP TABLE qa_orders ON COMMIT DROP AS
     SELECT id FROM tenant_006.orders
     WHERE order_number LIKE 'QA-%'
        OR company_id IN (SELECT id FROM tenant_006.companies WHERE company_code LIKE 'QA-%');
+-- 返送の荷物は注文を消せなくする（RESTRICT）ので先に消す
+DELETE FROM tenant_006.order_return_shipments WHERE order_id IN (SELECT id FROM qa_orders);
+-- 返金の記録は注文と商品行を消せなくする（RESTRICT）ので先に消す
+DELETE FROM tenant_006.order_refunds WHERE order_id IN (SELECT id FROM qa_orders);
+-- 報酬の支払い明細は注文を消せなくする（RESTRICT）ので先に消す
+DELETE FROM tenant_006.commission_payout_lines WHERE order_id IN (SELECT id FROM qa_orders);
 DELETE FROM tenant_006.order_item_returns
     WHERE allocation_id IN (
         SELECT a.id FROM tenant_006.order_item_allocations a
@@ -123,6 +129,9 @@ DELETE FROM tenant_006.staff_ui_preferences
 DELETE FROM tenant_006.user_roles
     WHERE user_id IN (SELECT id FROM public.users WHERE email LIKE 'qa-%@salesanchor.jp');
 DELETE FROM tenant_006.staff WHERE primary_email LIKE 'qa-%';
+-- 報酬の支払いは受け取る利用者を消せなくする（RESTRICT）ので先に消す
+DELETE FROM tenant_006.commission_payouts
+    WHERE user_id IN (SELECT id FROM public.users WHERE email LIKE 'qa-%@salesanchor.jp');
 DELETE FROM public.users WHERE email LIKE 'qa-%@salesanchor.jp';
 
 -- audit_logs (smoke 由来の manual_db_insert 記録) は削除しない
