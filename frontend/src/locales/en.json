@@ -7099,6 +7099,8 @@
     "rolePermissionsNotEditableHere": "This role's permissions can't be changed on the Roles page. Ask the owner to change them.",
     "rolePageKeysNotSavable": "Who can open the Roles page is set by role, so this was not saved. Reload the page and save again.",
     "roleNotAssignable": "Only the owner or system admin can give this role. Ask the owner to give it.",
+    "roleSuperAdminOnly": "Only an app administrator can give the owner or system admin role.",
+    "roleNotInvitable": "This role can't be used in an invite link. Choose a role shown on the roles page.",
     "mergeTargetArchived": "The customer you chose to keep cannot be merged in its current status. Change its status first, then try again.",
     "billToCountry": "The invoice can't be created because the customer's billing country is missing. Add a default billing address with a country on the customer page.",
     "recurrenceMeetNotAllowed": "Google Meet can't be added to a recurring event. Remove Meet or set it to not repeat, then save again.",

@@ -135,6 +135,52 @@ async def test_create_rejects_role_at_or_above_my_priority(client, db_session):
     assert await _scalar(db_session, "SELECT COUNT(*) FROM staff_join_invites") == 0
 
 
+# ── ロール画面に出さない役割は招待に使えない ──
+
+def _as_super_admin():
+    from app.auth.dependencies import get_current_user
+    from app.main import app
+    from tests.conftest import _mock_user
+
+    user = _mock_user()
+    user.is_super_admin = True
+    app.dependency_overrides[get_current_user] = lambda: user
+
+
+@pytest.mark.parametrize("system_key", ["owner", "admin", "inspector", "smoke"])
+async def test_create_rejects_role_not_on_role_page_even_for_super_admin(client, db_session, system_key):
+    await db_session.execute(text("UPDATE roles SET system_key = :k WHERE id = :r"), {"k": system_key, "r": ROLE_STAFF})
+    await db_session.commit()
+    _as_super_admin()
+
+    res = await client.post(ADMIN_BASE, json={"role_id": ROLE_STAFF})
+
+    assert res.status_code == 403, res.text
+    assert res.json()["detail"] == "role_not_invitable"
+    assert await _scalar(db_session, "SELECT COUNT(*) FROM staff_join_invites") == 0
+
+
+async def test_open_invite_is_rejected_after_its_role_leaves_role_page(client, db_session):
+    body = await _create(client)
+    await db_session.execute(text("UPDATE roles SET system_key = 'inspector' WHERE id = :r"), {"r": ROLE_STAFF})
+    # 作った人が super admin でも断ることを見る（申込は users の行を読み直す）
+    await db_session.execute(text("UPDATE users SET is_super_admin = 1 WHERE id = :u"), {"u": ACTOR_ID})
+    await db_session.commit()
+    _as_super_admin()
+    try:
+        again = await client.post(f"{ADMIN_BASE}/{body['id']}/reissue")
+        assert again.status_code == 403, again.text
+        assert again.json()["detail"] == "role_not_invitable"
+
+        res = await client.post(f"{PUBLIC_BASE}/{_key_of(body['url'])}", json=BODY)
+        assert res.status_code == 403, res.text
+        assert await _scalar(db_session, "SELECT COUNT(*) FROM staff") == 0
+    finally:
+        await db_session.rollback()
+        await db_session.execute(text("UPDATE users SET is_super_admin = 0 WHERE id = :u"), {"u": ACTOR_ID})
+        await db_session.commit()
+
+
 # ── 作り直し・取り消し・期限 ──
 
 async def test_reissue_makes_old_key_unusable(client, db_session):
