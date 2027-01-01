@@ -15,7 +15,7 @@ ADR-088 基盤 + ADR-110 拡張のカバー:
 Mock 戦略:
   - gemini_route.agenerate_content_routed を AsyncMock に差し替え（ADR-1062）
   - llm_budget.check_budget / record_cost を patch
-  - translation_glossary.load_glossary を patch
+  - translation_terms.load_terms_block を patch
   - DB 操作は AsyncMock で模擬
 """
 from __future__ import annotations
@@ -239,9 +239,9 @@ async def test_cache_miss_calls_gemini_and_saves():
         new_callable=AsyncMock,
         return_value=None,
     ), patch(
-        "app.services.message_translator.load_glossary",
+        "app.services.message_translator.load_terms_block",
         new_callable=AsyncMock,
-        return_value=[],
+        return_value="",
     ), patch(
         "app.services.message_translator.reset_monthly_if_needed",
         new_callable=AsyncMock,
@@ -294,8 +294,8 @@ async def test_budget_exceeded_raises_error():
         message_translator, "_get_cached_translation",
         new_callable=AsyncMock, return_value=None,
     ), patch(
-        "app.services.message_translator.load_glossary",
-        new_callable=AsyncMock, return_value=[],
+        "app.services.message_translator.load_terms_block",
+        new_callable=AsyncMock, return_value="",
     ), patch(
         "app.services.message_translator.reset_monthly_if_needed",
         new_callable=AsyncMock,
@@ -322,8 +322,8 @@ async def test_no_budget_row_raises_error():
         message_translator, "_get_cached_translation",
         new_callable=AsyncMock, return_value=None,
     ), patch(
-        "app.services.message_translator.load_glossary",
-        new_callable=AsyncMock, return_value=[],
+        "app.services.message_translator.load_terms_block",
+        new_callable=AsyncMock, return_value="",
     ), patch(
         "app.services.message_translator.reset_monthly_if_needed",
         new_callable=AsyncMock,
@@ -354,9 +354,9 @@ async def test_translate_inbound_override_persists_to_save():
         new_callable=AsyncMock,
         return_value=None,
     ), patch(
-        "app.services.message_translator.load_glossary",
+        "app.services.message_translator.load_terms_block",
         new_callable=AsyncMock,
-        return_value=[],
+        return_value="",
     ), patch(
         "app.services.message_translator.reset_monthly_if_needed",
         new_callable=AsyncMock,
@@ -618,7 +618,7 @@ async def test_gemini_path_saves_flagged_terms():
     with patch.object(
         message_translator, "_get_cached_translation", new_callable=AsyncMock, return_value=None,
     ), patch(
-        "app.services.message_translator.load_glossary", new_callable=AsyncMock, return_value=[],
+        "app.services.message_translator.load_terms_block", new_callable=AsyncMock, return_value="",
     ), patch(
         "app.services.message_translator.reset_monthly_if_needed", new_callable=AsyncMock,
     ), patch(
@@ -650,7 +650,7 @@ async def test_external_path_saves_flagged_terms(monkeypatch):
     with patch.object(
         message_translator, "_get_cached_translation", new_callable=AsyncMock, return_value=None,
     ), patch(
-        "app.services.message_translator.load_glossary", new_callable=AsyncMock, return_value=[],
+        "app.services.message_translator.load_terms_block", new_callable=AsyncMock, return_value="",
     ), patch.object(
         message_translator, "_external_translate",
         new_callable=AsyncMock, return_value=("訳", 0.95, "en", [_TERM]),
@@ -681,8 +681,8 @@ async def test_outbound_uses_send_model():
     call_order: list[str] = []
 
     with patch(
-        "app.services.message_translator.load_glossary",
-        new_callable=AsyncMock, return_value=[],
+        "app.services.message_translator.load_terms_block",
+        new_callable=AsyncMock, return_value="",
     ), patch(
         "app.services.message_translator.reset_monthly_if_needed",
         new_callable=AsyncMock,
@@ -731,8 +731,8 @@ async def test_outbound_budget_exceeded_raises():
     db = AsyncMock()
 
     with patch(
-        "app.services.message_translator.load_glossary",
-        new_callable=AsyncMock, return_value=[],
+        "app.services.message_translator.load_terms_block",
+        new_callable=AsyncMock, return_value="",
     ), patch(
         "app.services.message_translator.reset_monthly_if_needed",
         new_callable=AsyncMock,
@@ -843,3 +843,69 @@ async def test_tenant_isolation_via_table_ref():
         )
 
     mock_cache.assert_awaited_once_with(db, tenant_001_table, "mid_1", "ja")
+
+
+# ---------------------------------------------------------------------------
+# 3つの道（Gemini・OpenAI の API・ChatGPT）に同じ用語の文字が渡る（ADR-1101）
+# ---------------------------------------------------------------------------
+
+_TERMS_BLOCK = "## 必ず守る用語（左の語は、必ず右の語で訳す）\n- 架空の語 → Imaginary Word"
+
+
+async def _glossary_passed(monkeypatch, provider: str, kind: str) -> str:
+    """その道で1回訳し、AI へ渡した用語の文字を返す。用語の読み込みは1回だけ。"""
+    seen: list[str] = []
+
+    async def assignment(db, job_key, tenant_id=None):
+        return AiAssignment(provider, "test-model")
+
+    async def call_gemini(prompt, model, api_key=None):
+        seen.append(prompt)
+        return '{"translated_text": "x", "confidence": 0.99, "flagged_terms": []}', 1, 1, MagicMock()
+
+    async def request_agent(assignment, payload, *, background, billed):
+        seen.append(payload["glossary"])
+        return "x", 0.99, "en", [], MagicMock()
+
+    async def request_openai(api_key, model, payload):
+        seen.append(payload["glossary"])
+        return "x", 0.99, "en", [], MagicMock()
+
+    load = AsyncMock(return_value=_TERMS_BLOCK)
+    fakes = {
+        "get_ai_assignment": assignment,
+        "load_terms_block": load,
+        "_call_gemini": call_gemini,
+        "_request_agent": request_agent,
+        "_request_openai": request_openai,
+        "_get_cached_translation": AsyncMock(return_value=None),
+        "_save_translation": AsyncMock(),
+        "save_outbound_draft": AsyncMock(return_value=1),
+        "_load_company_key": AsyncMock(return_value=None),
+        "_load_openai_key": AsyncMock(return_value="test-key"),
+        "reset_monthly_if_needed": AsyncMock(),
+        "check_budget": AsyncMock(return_value=BudgetStatus.UNDER),
+        "record_cost": AsyncMock(),
+        "record_usage_event": AsyncMock(),
+        "record_usage_isolated": AsyncMock(),
+    }
+    for name, fake in fakes.items():
+        monkeypatch.setattr(message_translator, name, fake)
+    monkeypatch.setattr("app.auth.dependencies.reset_tenant_context", AsyncMock())
+    if kind == "inbound":
+        await translate_inbound(AsyncMock(), 1, "tenant_001.message_translations", "m1", "hello", "ja")
+        assert load.await_args.args[2:] == ("hello", "ja")
+    else:
+        await generate_outbound_draft(AsyncMock(), 1, "tenant_001.outbound_translation_drafts", None, "こんにちは", "en")
+        assert load.await_args.args[2:] == ("こんにちは", "en")
+    load.assert_awaited_once()
+    return seen[0]
+
+
+@pytest.mark.parametrize("kind", ["inbound", "outbound"])
+async def test_three_paths_get_the_same_terms(monkeypatch, kind):
+    codex = await _glossary_passed(monkeypatch, message_translator._CODEX, kind)
+    openai = await _glossary_passed(monkeypatch, message_translator._OPENAI, kind)
+    gemini_prompt = await _glossary_passed(monkeypatch, message_translator._GEMINI, kind)
+    assert codex == openai == _TERMS_BLOCK
+    assert f"\n{_TERMS_BLOCK}\n" in gemini_prompt
