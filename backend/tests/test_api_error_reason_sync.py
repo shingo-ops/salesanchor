@@ -48,6 +48,8 @@ def test_table_rows_are_read():
         "role_permissions_not_editable_here",
         "role_page_keys_not_savable",
         "role_not_assignable",
+        "role_super_admin_only",
+        "role_not_invitable",
         "merge_target_archived",
         "bill_to_country",
         "recurrence_meet_not_allowed",
