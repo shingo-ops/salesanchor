@@ -155,7 +155,7 @@ async def test_translation_sends_the_logged_in_company_number(env, monkeypatch):
         await message_translator._external_translate(
             session, tenant_id, AiAssignment("codex", "gpt-5.6-terra"),
             purpose="translation_inbound", source_ref="m", text_in="Hello", target_language="ja",
-            direction="inbound", glossary=[], customer_messages=[], background=False,
+            direction="inbound", glossary_block="", customer_messages=[], background=False,
         )
     sent = [b["tenant_id"] for _, p, b in container.requests if p == "/translate"]
     assert sent == [1, 4]
