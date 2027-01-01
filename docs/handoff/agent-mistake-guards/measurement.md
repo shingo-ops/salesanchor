@@ -296,6 +296,141 @@ $ for tag in 6-1 6-2 6-3 6-4 6-5; do
 
 ---
 
+## §6 `scripts/lessons-view.sh` の読み先の欠陥と修正（追加作業。Planner実測の続き）
+
+design.md §3 は「機械で守れない6件は `docs/ai-agents/lessons.d/` に記録し、`bash scripts/lessons-view.sh`
+で読める」としていたが、**この束ね表示自体が本店（`git rev-parse --git-common-dir` の親）固定で読んでおり、
+本店が大きく遅れている環境ではこの作業ツリーで足した記録が一切見えない**欠陥が見つかった
+（Planner実測。本店 `/root/projects/salesanchor` は origin/main から13,881コミット遅れ・
+`docs/ai-agents/lessons.d/` が20件 vs このworktreeの22件で不一致）。
+
+### 6-1. 直す前（実測・Plannerからの引き継ぎをこのセッションでも再確認）
+
+```
+$ git -C /root/projects/salesanchor log --oneline -1
+b16a42241 Merge pull request #3427 from shingo-ops/release/frontend-icon-contract
+$ git -C /root/projects/salesanchor rev-list --count HEAD..origin/main
+13881
+$ ls /root/projects/salesanchor/docs/ai-agents/lessons.d/ | wc -l
+20
+$ ls docs/ai-agents/lessons.d/ | wc -l
+22
+$ diff <(ls /root/projects/salesanchor/docs/ai-agents/lessons.d/) <(ls docs/ai-agents/lessons.d/)
+20a21,22
+> 20261015-go-record-delegated-issuer.md
+> 20270102-agent-mistake-guards-recap.md
+```
+
+直す前の `scripts/lessons-view.sh`（`git show HEAD:scripts/lessons-view.sh` で復元した、
+`GIT_COMMON_DIR` の親を `MAIN_REPO_ROOT` とする実装。本便の commit 5fc5ace3d 時点の内容）を
+このworktree上の一時コピーに復元し、このworktree内から実行:
+
+```
+$ git show HEAD:scripts/lessons-view.sh > /tmp/.../lessons-before/lessons-view.sh
+$ bash /tmp/.../lessons-before/lessons-view.sh | tail -3
+（§6本文 155 行 ＋ ポスト 26 枚）
+⚠️ ポストが20枚を超えています。清書便（本体§6への逐語移植）を計画してください。
+$ bash /tmp/.../lessons-before/lessons-view.sh | grep -c "20270102-agent-mistake-guards-recap"
+0
+```
+
+→ **赤（期待どおり）**: このworktreeに実在する新設ファイルが `lessons-view.sh` の出力に1件も出ない
+（本店 `/root/projects/salesanchor` を読みに行っているため）。
+
+### 6-2. 直した内容
+
+`scripts/lessons-view.sh` の読み先決定を `git rev-parse --show-toplevel`（いまの作業ツリー自身）に変更。
+変数名も実態に合わせ `MAIN_REPO_ROOT` → `REPO_ROOT` に改名。
+
+before（6〜9行目）:
+```sh
+GIT_COMMON_DIR="$(git rev-parse --git-common-dir 2>/dev/null)"
+if [[ "${GIT_COMMON_DIR}" = /* ]]; then MAIN_REPO_ROOT="$(dirname "${GIT_COMMON_DIR}")"; else MAIN_REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"; fi
+DP_FILE="${MAIN_REPO_ROOT}/docs/ai-agents/design-partner.md"
+LESSONS_DIR="${MAIN_REPO_ROOT}/docs/ai-agents/lessons.d"
+```
+
+after（6〜12行目）:
+```sh
+# 読み先は「いま実行している作業ツリー」(本店ではない)。
+# scripts/ledger-*.sh の「本店固定」の型(git-common-dirの親を本店とみなす)を流用したのは写し間違い。
+# 台帳(ledger)は本店にしか無い共有1枚だが、教訓(lessons.d/)はリポジトリの中身なので、
+# 作業ツリーから読むのが正しい(本店から実行すれば従来どおり本店が読める。退行なし)。
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"
+DP_FILE="${REPO_ROOT}/docs/ai-agents/design-partner.md"
+LESSONS_DIR="${REPO_ROOT}/docs/ai-agents/lessons.d"
+```
+
+直した後、このworktreeから再実行:
+
+```
+$ bash scripts/lessons-view.sh | tail -3
+（§6本文 155 行 ＋ ポスト 28 枚）
+⚠️ ポストが20枚を超えています。清書便（本体§6への逐語移植）を計画してください。
+$ bash scripts/lessons-view.sh | grep -c "20270102-agent-mistake-guards-recap"
+1
+```
+
+→ **緑**: 新設ファイルを含むポスト数が26→28に増え（本便で足した2件分）、新設ファイル名も出力に現れる。
+
+### 6-3. 守り手 `scripts/dev/test_lessons_view_root.sh`（新設）の実測
+
+偽の「本店＋そこから生やした作業ツリー」(`git worktree add`)を使い、本物の repo には触れていない。
+
+直した後（緑）:
+```
+$ bash scripts/dev/test_lessons_view_root.sh
+PASS T1 作業ツリーから実行すると新しい教訓(new.md)が出る
+PASS T2 作業ツリーから実行すると古い教訓(old.md, mainから継承)も出る
+PASS T3 本店から実行すると古い教訓(old.md)が出る(退行なし)
+PASS T4 本店から実行すると work だけの新しい教訓(new.md)は出ない(本店には無いファイルなので)
+PASS 4/4
+```
+
+直す前の `lessons-view.sh`（`git show HEAD:scripts/lessons-view.sh` で復元した、本便着手時点の本店固定版）
+に同じ試験を当てた結果（赤）:
+```
+$ bash test_before.sh   # SCRIPT を直す前のlessons-view.shに差し替えた複製
+FAIL T1 作業ツリーから実行すると新しい教訓(new.md)が出る
+PASS T2 作業ツリーから実行すると古い教訓(old.md, mainから継承)も出る
+PASS T3 本店から実行すると古い教訓(old.md)が出る(退行なし)
+PASS T4 本店から実行すると work だけの新しい教訓(new.md)は出ない(本店には無いファイルなので)
+PASS 3/4
+(exit code 1)
+```
+
+→ **直す前は T1 が赤、直した後は4/4緑。**
+
+### 6-4. 変異試験（直した `lessons-view.sh` に「本店固定」を戻す改変を当てる）
+
+本物の `scripts/lessons-view.sh`（直した後の版）に、読み先決定部分だけを
+「本店固定」に戻す改変を一時的に当てて、守り手が本当に本物であることを確認した
+（確認後、直した版に戻している。`git status --short` で差分なしを確認済み）。
+
+```sh
+# MUTATION: 本店固定に戻した(変異試験用)
+GIT_COMMON_DIR="$(git rev-parse --git-common-dir 2>/dev/null)"
+if [[ "${GIT_COMMON_DIR}" = /* ]]; then REPO_ROOT="$(dirname "${GIT_COMMON_DIR}")"; else REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"; fi
+DP_FILE="${REPO_ROOT}/docs/ai-agents/design-partner.md"
+LESSONS_DIR="${REPO_ROOT}/docs/ai-agents/lessons.d"
+```
+
+```
+$ bash scripts/dev/test_lessons_view_root.sh
+FAIL T1 作業ツリーから実行すると新しい教訓(new.md)が出る
+PASS T2 作業ツリーから実行すると古い教訓(old.md, mainから継承)も出る
+PASS T3 本店から実行すると古い教訓(old.md)が出る(退行なし)
+PASS T4 本店から実行すると work だけの新しい教訓(new.md)は出ない(本店には無いファイルなので)
+PASS 3/4
+$ echo $?
+1
+```
+
+→ **変異で T1 が赤になる（守り手は本物。仕組みを壊すとちゃんと検知する）。**
+変異を戻した後の再実行で4/4緑に復帰していることも確認済み（6-3の「直した後」と同一出力）。
+
+---
+
 ## まとめ
 
 | # | 直す前 | 直した後 |
@@ -307,3 +442,4 @@ $ for tag in 6-1 6-2 6-3 6-4 6-5; do
 | 5 | 赤（§1-2, §1-4） | 緑（§2-2） |
 | 6 | 赤（§1-3, §1-4） | 緑（§2-2） |
 | 7 | （該当なし。機能自体が無かった） | 緑（§2-2） |
+| lessons-view本店固定 | 赤（§6-1, §6-3） | 緑（§6-2, §6-3, §6-4） |
