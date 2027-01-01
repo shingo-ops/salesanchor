@@ -7262,7 +7262,7 @@
     "termWordDuplicate": "The same word is already registered. Please check the existing terms.",
     "termWordsIncomplete": "Official words are not complete in both Japanese and English. Please add the missing word.",
     "termMasterNotFound": "The selected product or condition cannot be used. Please choose again.",
-    "termProductNotShared": "A term linked to your company-only product cannot be proposed for all companies."
+    "termProductNotShared": "A term linked to your company-only product cannot be proposed for all companies. Please create a term linked to a shared product and propose it."
   },
   "paymentMethods": {
     "sectionTitle": "Payment accounts",
