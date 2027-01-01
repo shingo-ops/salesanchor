@@ -146,6 +146,55 @@ def archive_audit_logs():
 
 
 @shared_task(
+    name="app.tasks.maintenance.purge_staff_join_invites",
+    max_retries=3,
+    default_retry_delay=60,
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    retry_backoff_max=300,
+    retry_jitter=True,
+)
+def purge_staff_join_invites():
+    """使い終わったスタッフ招待（取り消し済み・期限切れの受付中）を全テナント分削除する（ADR-1068）。
+
+    submitted・linked は消さない。行が無いと Discord の個室の掃除が個室を消すため。
+    停止中の会社も対象。1社の失敗は記録して続け、最後に例外を上げる。件数だけログに出す。
+    """
+    engine = _get_sync_engine()
+    Session = sessionmaker(engine)
+
+    with Session() as session:
+        tenant_ids = [row[0] for row in session.execute(text("SELECT id FROM tenants ORDER BY id"))]
+
+    total_deleted = 0
+    failed = 0
+    for tenant_id in tenant_ids:
+        try:
+            with Session() as session:
+                set_tenant_context_sync(session, tenant_id)
+                result = session.execute(
+                    text("""
+                        DELETE FROM public.staff_join_invites
+                        WHERE tenant_id = :tid
+                          AND user_id IS NULL AND discord_channel_id IS NULL
+                          AND (status = 'revoked' OR (status = 'open' AND expires_at < NOW()))
+                    """),
+                    {"tid": tenant_id},
+                )
+                deleted = result.rowcount if result.rowcount >= 0 else 0
+                session.commit()
+            total_deleted += deleted
+        except Exception:
+            failed += 1
+            logger.exception("テナント %d の招待の片付けに失敗", tenant_id)
+
+    logger.info("招待の片付け: 合計 %d件 削除（失敗 %d社）", total_deleted, failed)
+    if failed:
+        raise RuntimeError(f"招待の片付けに失敗した会社: {failed}社")
+    return {"deleted": total_deleted, "tenants_processed": len(tenant_ids)}
+
+
+@shared_task(
     name="app.tasks.maintenance.purge_data_access_events",
     max_retries=3,
     default_retry_delay=60,
