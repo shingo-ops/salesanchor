@@ -257,7 +257,7 @@ PO の作業は**なし**（画面の見た目も動きも変わらないため�
     （試験: `frontend/scripts/test-check-sse-abort-signal.js` の「known gap (c)」で固定済み。
     いちばん現実的な経路なので、直す価値がある＝継続 H5 に送る）
   - 独立審査を受けて追加した対策（直したもの）: 対象が0件（`checked===0`）になったこと自体を
-    異常として赤にする（判断7。B-2 参照）。これは (a) のうち「SSE 自体が消えたように見える」型と、
+    異常として赤にする（判断8。B-2 参照）。これは (a) のうち「SSE 自体が消えたように見える」型と、
     `EventSource` への乗り換え未対応を捕まえるが、(a)(b)(c) 全部の根本解決ではない
 
 ---
@@ -298,6 +298,20 @@ PO の作業は**なし**（画面の見た目も動きも変わらないため�
   （`frontend/scripts/check-page-header-actions.js` が `frontend/package.json` から未参照）が
   即座に赤になるため、**他の担当分に手を出さないよう**本便では見送った。やるなら
   その取り残しをどう扱うか（呼び出しを足す／スクリプト自体を消す）を先に PO・担当と合意してから
+- **H7**: `frontend/package.json` から参照されていない検査スクリプトの棚卸し。
+  **独立審査の指摘で訂正した（当初「2本が誰にも実行されていない」と書いたのは誤り）**。
+
+  | スクリプト | 実際の状態 |
+  |---|---|
+  | `frontend/scripts/check-page-header-actions.js` | **真に未配線**（`.github/`・`frontend/package.json`・`.husky/` を全文検索して参照0件） |
+  | `frontend/scripts/check-viewer-bundle.js` | **CI で実行されている**（`.github/workflows/frontend-check.yml:36` に専用ステップ。`npx vite build --manifest` の成果物が要るため `check:all` には置けない＝**意図的な配線**） |
+
+  **誤った理由**: `frontend/package.json` だけを見て、`.github/workflows/` を見ていなかった（調べ方の抜け）。
+
+  **H7 に着手するときの注意**: 「`check-*.js` の各本が `check:all` に並んでいるか」を照合する案は、
+  **そのまま入れると `frontend/scripts/check-viewer-bundle.js` を誤検知で赤にする**。
+  **`check:all` 以外の配線（CI の専用ステップ）も認める例外**が必要。
+
 
 ---
 
@@ -332,24 +346,3 @@ PO の作業は**なし**（画面の見た目も動きも変わらないため�
 - すり抜け型 (a)（Accept を共有定数に切り出す）・(b)（型注釈/コメントへの文字列埋め込み）・
   (c)（同じファイルの無関係な fetch が条件を満たす）の3型（弊害・トレードオフ欄参照。
   (c) だけは試験で存在を固定済みだが、検査自体はまだ直していない＝継続 H5）
-
----
-
-## 継続（追記・2027-01-01）
-
-- **H6**: `frontend/package.json` から**1度も呼ばれていない検査スクリプトが2本ある**。
-  設計担当が全数で確認した実測:
-
-  | 取り残されている検査 | 状態 |
-  |---|---|
-  | `frontend/scripts/check-page-header-actions.js` | どの npm script からも呼ばれていない |
-  | `frontend/scripts/check-viewer-bundle.js` | 同上（**独立審査も見逃していた2本目**） |
-
-  31本ある `frontend/scripts/check-*.js` のうち**2本が誰にも実行されていない**。
-  これは本便の **B-1（検査の試験がどこからも実行されていなかった）と同じ構造**であり、
-  「**作ったが配線していない**」という型の再発である。
-
-  **本便では直さない**（他の担当分を巻き込むため）。直すなら
-  `frontend/scripts/check-concurrently-usage.js` に
-  「`frontend/scripts/check-*.js` の各本が `check:all` に並んでいるか」の照合を足す案があるが、
-  **入れた瞬間にこの2本が赤になる**ので、担当者と段取りを合わせてから行う。
