@@ -322,6 +322,8 @@ export interface OutboundPreviewResponse {
   flagged_terms: FlaggedTerm[];
   model: string;
   is_low_confidence: boolean;
+  /** 元の文と訳の数の食い違い。無い時は空の一覧2つ */
+  number_mismatch: { missing: string[]; extra: string[] };
 }
 
 export interface ConfirmOutboundResponse {
