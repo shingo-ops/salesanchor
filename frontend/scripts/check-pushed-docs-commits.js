@@ -12,26 +12,40 @@
  * 判定は check-docs-commit-scope.js の checkDocsCommitScope() をそのまま使う（二重管理にしない）。
  *
  * 独立審査 H-1 対応（2回目）: 新しい枝の初回push（remote_shaが全0）で当初
- * `origin/main..HEAD` という「範囲」を渡していたが、**局所の origin/main が古いと、
+ * `origin/main..HEAD` という「範囲」を渡していたが、局所の origin/main が古いと、
  * すでに main に入っている他人のコミットまで走査対象に入り、直しようのない理由で
- * push が止まる**（Planner実測: 事故コミット82f6f579aはorigin/mainから23PR前・
- * origin/main~23から誤判定が発生。mainは20〜30分で進むため半日fetchしないだけで
- * 新しい枝の初回pushが必ず落ちる）。design.md §4「誤判定の多い検査は、無いより危険」。
- * → 範囲（A..B）指定に加え、「この sha から、リモート追跡 ref(origin/*等)に無いものだけ」
- *   を渡す --tip <sha> --not-remotes 形式を足した。内部では
- *   `git rev-list <tip> --not --remotes` を使う。
- *   **なぜ --not --remotes で直るか**: 自分が merge/rebase したコミットは必ず fetch 済み
- *   ＝いずれかの `origin/*`（あるいは他のremote）の追跡refから辿れるので除外される。
- *   逆に局所 origin/main が古くても、そこから生やした自分の枝には他人のコミットは
- *   入っていないので、除外の対象にはならない（＝誤判定が起きない）。
- *   範囲（A..B）指定は後方互換として残す（試験・既存のpush時の通常更新で使用）。
+ * push が止まっていた。→ 範囲（A..B）指定に加え、「この sha から、リモート追跡 refに
+ * 無いものだけ」を渡す --tip <sha> --not-remotes 形式を足した。
  *
- * 独立審査 H-2 対応: `git rev-list` が失敗（未知のrevision等）したとき、黙って
+ * 独立審査 H-2 対応（1回目）: `git rev-list` が失敗（未知のrevision等）したとき、黙って
  * 「違反0件」を返すと、`refs/remotes/origin/main` が無い作業ツリー（まだ fetch していない
  * 枝・初回 push）で悪いコミットがそのままリモートに到達してしまう
  * （審査が本物の push で実証）。design.md §4「逃げ道を作らない。作れば必ず使われる」。
- * → `git rev-list` の失敗は `RangeResolutionError` として投げ、「違反0件」とは
- *   区別する。呼び出し側（main()）は受け取ったら ❌ を出して rc≠0 にする。
+ * → `git rev-list` の失敗は `RangeResolutionError` として投げ、「違反0件」とは区別する。
+ *
+ * 独立審査 H-1(3回目)・H-2(2回目) 対応: --tip --not-remotes は `--not --remotes` で
+ * 「いずれかのリモート追跡ref」を丸ごと除外していたが、これは過剰だった（Planner実測:
+ * リモート追跡refが4936本ある本物のrepoで `rev-list HEAD --not --remotes` は0件、
+ * `--not origin/main` は38件＝一度どこかのリモート枝に乗ったコミットは、以後すべての
+ * 新しい枝のpushで永久に無検査になる。審査実測: --no-verifyでfeatXに通した違反が、
+ * featYのpushでは無検査で通ってしまう）。
+ * → 除外を「統合枝」（origin/main・origin/develop）だけに絞った。
+ *   実在するものだけを `--not` に並べる（`git rev-list <tip> --not origin/main origin/develop`）。
+ *   **なぜこれで H-1(2回目) の誤判定も起きないか**: 自分の新しい枝に他人のコミットが
+ *   混ざるのは、自分がその時点の origin/main を fetch して merge/rebase したときだけ
+ *   （通常運用で main 以外の他人の枝を直接 merge することは想定していない）。
+ *   fetch は常に「それまでの位置より前には戻らない」ため、一度 merge できた時点の
+ *   origin/main の位置は、その後 fetch しなくても局所の origin/main 参照に残り続ける
+ *   （半日 fetch しなくても、merge した時点までの内容は消えない。Planner実測で確認）。
+ *   よって「局所 origin/main が古い」こと自体は誤判定を起こさない。
+ *   origin/main・origin/develop のどちらも存在しないとき（新規 clone 直後等）だけ
+ *   `--not --remotes` に落とす（H-2(1回目)と同じ、逃げ道にはしない方針を維持）。
+ *   このとき `--remotes=origin/main` のような「パターン」指定は使わない
+ *   （審査実測: グロブ文字の無いパターンに git が `/*` を補うため何も除外しない。
+ *   `git rev-list HEAD --not --remotes=origin/main` は除外0件になることを確認済み）。
+ *   `--not --remotes` も含め、リモート追跡 ref が1本も無いとき（`git init` 直後等）は
+ *   全履歴を走査してしまう。走査件数の上限（1000件）を設け、超えたら
+ *   `ScanTooLargeError` として「範囲が広すぎる」と明示し、黙って通さない。
  *
  * 使用方法:
  *   node check-pushed-docs-commits.js <range>              旧形式。<range> は
@@ -48,7 +62,7 @@ import { realpath } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { checkDocsCommitScope } from './check-docs-commit-scope.js';
 
-// H-2対応: 範囲が解決できないことを「違反0件」と区別して示す専用のエラー型。
+// H-2(1回目)対応: 範囲が解決できないことを「違反0件」と区別して示す専用のエラー型。
 export class RangeResolutionError extends Error {
   constructor(message, cause) {
     super(message);
@@ -57,13 +71,56 @@ export class RangeResolutionError extends Error {
   }
 }
 
+// H-1(3回目)対応: 走査対象が広すぎる（統合枝が1本も無く、リモート追跡refも無いため
+// 全履歴を走査することになった）ことを示す専用のエラー型。黙って全件通さない。
+export class ScanTooLargeError extends Error {
+  constructor(count, limit) {
+    super(`走査対象が${count}件で、上限(${limit}件)を超えました。範囲が広すぎます。`);
+    this.name = 'ScanTooLargeError';
+    this.count = count;
+    this.limit = limit;
+  }
+}
+
+// 除外の対象とする統合枝（実在するものだけを使う。H-1(3回目)・H-2(2回目)対応）。
+const INTEGRATION_REFS = ['origin/main', 'origin/develop'];
+// 統合枝も remotes も無いときの走査件数の上限（これを超えたら黙って通さずrc≠0にする）。
+const MAX_SCAN = 1000;
+
+function refExists(ref) {
+  try {
+    execFileSync('git', ['rev-parse', '--verify', '-q', ref], { encoding: 'utf8' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // spec が文字列なら旧形式の範囲（A..B）、{ tip, notRemotes: true } 形のオブジェクトなら
 // 新形式（--tip <sha> --not-remotes）として rev-list の引数を組み立てる。
 function revListArgsFor(spec) {
   if (typeof spec === 'string') {
+    // Planner 実測(2027-01-02)対応: 旧形式(A..B)でも統合枝を除外する。
+    // 既存の枝を更新する push では範囲が remote_sha..local_sha になるが、
+    // 途中で main を取り込むと「取り込んだ main のコミット」が範囲に入る。
+    // main の履歴には docs を名乗るのにコードを含むコミットが実在する
+    // （実測: HEAD~150..HEAD の480コミットで 82f6f579a を理由に rc=1 になった）ため、
+    // そのままでは押す本人に直せない理由で push が止まる
+    // （docs/handoff/agent-mistake-guards/design.md §4「誤判定の多い検査は、無いより危険」）。
+    // 統合枝に既に入っているコミットは、この関所が止めても取り消せないので見ても意味が無い。
+    const existingIntegrationRefs = INTEGRATION_REFS.filter(refExists);
+    if (existingIntegrationRefs.length > 0) {
+      return ['rev-list', spec, '--not', ...existingIntegrationRefs];
+    }
     return ['rev-list', spec];
   }
   if (spec && typeof spec === 'object' && spec.tip && spec.notRemotes) {
+    const existingIntegrationRefs = INTEGRATION_REFS.filter(refExists);
+    if (existingIntegrationRefs.length > 0) {
+      return ['rev-list', spec.tip, '--not', ...existingIntegrationRefs];
+    }
+    // origin/main・origin/developのどちらも無いときだけ --not --remotes に落とす
+    // （新規cloneで統合枝をまだ見たことが無い場合等。H-2(1回目)と同じく逃げ道にはしない）。
     return ['rev-list', spec.tip, '--not', '--remotes'];
   }
   throw new TypeError('findBlockedCommits: spec は範囲文字列か { tip, notRemotes: true } のどちらか');
@@ -74,7 +131,9 @@ function revListArgsFor(spec) {
  * docs を名乗るのに記録以外を含むものを集めて返す。
  * 戻り値: [{ sha, subject, offending }]
  * spec が解決できない（git rev-list が失敗する）ときは RangeResolutionError を投げる
- * （「違反0件」として黙って通さないため。H-2対応）。
+ * （「違反0件」として黙って通さないため。H-2(1回目)対応）。
+ * spec が { tip, notRemotes: true } で、走査対象がMAX_SCANを超えるときは
+ * ScanTooLargeError を投げる（統合枝もremotesも無く全履歴走査になったケース。H-1(3回目)対応）。
  */
 export function findBlockedCommits(spec) {
   let shas;
@@ -87,6 +146,10 @@ export function findBlockedCommits(spec) {
       `push する範囲を解決できませんでした（${typeof spec === 'string' ? spec : JSON.stringify(spec)}）`,
       err,
     );
+  }
+
+  if (typeof spec === 'object' && spec?.notRemotes && shas.length > MAX_SCAN) {
+    throw new ScanTooLargeError(shas.length, MAX_SCAN);
   }
 
   const blocked = [];
@@ -141,6 +204,13 @@ function main() {
       console.error('❌ pre-push: push する範囲を解決できませんでした（違反0件ではありません）');
       console.error(`   ${err.message}`);
       console.error('   直し方: git fetch origin を実行してから push し直してください。');
+      process.exitCode = 1;
+      return;
+    }
+    if (err instanceof ScanTooLargeError) {
+      console.error('❌ pre-push: push する範囲が広すぎます（違反0件ではありません）');
+      console.error(`   ${err.message}`);
+      console.error('   直し方: git fetch origin main（または develop）を実行してから push し直してください。');
       process.exitCode = 1;
       return;
     }
