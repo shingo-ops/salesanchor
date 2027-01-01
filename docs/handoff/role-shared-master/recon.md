@@ -51,7 +51,14 @@
 - 読み取り専用の道の窓: `migrations/20261017_130100_create_ai_ro_views.sql` `migrations/20261024_100300_create_ai_cloud_views.sql:610`
 - 権限の控えは300秒（`backend/app/cache.py:19`）。会社単位で消す関数がある（`backend/app/cache.py:227`）。
 
+## アプリの更新がロールの値を変えるか（2027-01-02 確認・26baabc51）
+
+- 更新で流れる438件に、`roles`・`role_permissions`・`user_roles` へ値を書く物は0件。同じ調べ方で、流れない古い道具の書き込み（`scripts/migrate_phase1.py:143` ほか）は見つかるので、調べ方は働いている。
+- 記録済みの移行は2度流れない: `scripts/run_all_migrations.sh:180-191`。自動の配備はいつもこの形: `scripts/run_all_migrations.sh:49-51`。
+- 標準ロールを毎回入れ直す処理は 2026-06-28 に止めてある: `scripts/run_all_migrations.sh:518-531`。
+- 値の書き込みを止める点検の一覧に、ロールの3表は無い: `scripts/migration-guard/protected-tables.txt`（`permissions` だけある）。
+- 本番の `public` に `%role%` の名前の表は0件（読み取り専用の道で確認）。
+
 ## 未確認
 
-- 本番に `public.roles` 等が手作業で作られていないか（プログラムと移行の文には無い）。便1の前に本番で確かめる。
 - 便2の入れ替えの所要時間。試験用の複製で測る。
