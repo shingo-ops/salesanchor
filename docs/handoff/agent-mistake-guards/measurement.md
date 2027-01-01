@@ -431,6 +431,117 @@ $ echo $?
 
 ---
 
+## §7 `test-docs-commit-scope.js` が判定関数しか試験していなかった穴と修正（追加作業。Planner実測）
+
+`frontend/scripts/test-docs-commit-scope.js` の既存8件は純粋関数 `checkDocsCommitScope()` しか
+呼んでおらず、**`frontend/.husky/commit-msg` そのものを消しても8件は全部緑のまま**だった
+（前便B-2・事故当時「守り手16件が全部緑だった」のと同じ壊れ方。Planner実測）。
+
+### 7-1. 追加した通し試験（E2E）
+
+- `E2E: a real "git commit" with docs(x): … + frontend/src file is actually blocked by the hook`
+  （使い捨て git リポジトリに本物の `frontend/.husky/commit-msg`・`frontend/scripts/check-docs-commit-scope.js`
+  をコピーし、本物の `git commit` を実行して 0 以外で終わる・コミットが増えないことを確認）
+- `E2E: a real "git commit" with fix(x): … + frontend/src file passes through the hook`
+  （同じ仕掛けで `fix(x):` は成立しコミットが1件作られることを確認）
+- `the real frontend/.husky/commit-msg exists, is executable, and calls check-docs-commit-scope.js`
+  （使い捨てリポジトリを使わず、本物の `frontend/.husky/commit-msg` の存在・実行権限・
+  `check-docs-commit-scope.js` への呼び出しを直接確認。消されたら赤になる）
+
+git が無い環境・`core.hooksPath` が効かない環境では `t.skip()` で飛ばす
+（この端末では git もhooksPathも動くため、実際には全件走った。§7-2参照）。
+
+### 7-2. 全件緑の実測
+
+```
+$ node --test frontend/scripts/test-docs-commit-scope.js
+...
+ok 1 - \#1 docs(x): … commit containing frontend/src/useSSE.ts is blocked
+ok 2 - \#2 docs(x): … commit with only docs/a.md passes
+ok 3 - \#3 docs: … commit with docs/a.md and README.md (*.md outside docs/) passes
+ok 4 - \#4 fix(x): … commit containing frontend/src/useSSE.ts passes (not a docs commit)
+ok 5 - regression: the actual incident file list (docs + 2 code files) is blocked
+ok 6 - only the first line decides the type; later lines are ignored
+ok 7 - a type that merely starts with "docs" but is not docs(...)/docs: is not treated as a docs commit
+ok 8 - a docs commit with zero staged files is not blocked
+ok 9 - E2E: a real "git commit" with docs(x): … + frontend/src file is actually blocked by the hook
+ok 10 - E2E: a real "git commit" with fix(x): … + frontend/src file passes through the hook
+ok 11 - the real frontend/.husky/commit-msg exists, is executable, and calls check-docs-commit-scope.js
+1..11
+# tests 11
+# pass 11
+# fail 0
+```
+
+### 7-3. 変異試験①: `frontend/.husky/commit-msg` を `exit 0` だけにする
+
+```
+$ printf '#!/usr/bin/env sh\nexit 0\n' > frontend/.husky/commit-msg; chmod +x frontend/.husky/commit-msg
+$ node --test frontend/scripts/test-docs-commit-scope.js 2>&1 | grep -E "^(ok|not ok)"
+ok 1 - \#1 docs(x): … commit containing frontend/src/useSSE.ts is blocked
+ok 2 - \#2 docs(x): … commit with only docs/a.md passes
+ok 3 - \#3 docs: … commit with docs/a.md and README.md (*.md outside docs/) passes
+ok 4 - \#4 fix(x): … commit containing frontend/src/useSSE.ts passes (not a docs commit)
+ok 5 - regression: the actual incident file list (docs + 2 code files) is blocked
+ok 6 - only the first line decides the type; later lines are ignored
+ok 7 - a type that merely starts with "docs" but is not docs(...)/docs: is not treated as a docs commit
+ok 8 - a docs commit with zero staged files is not blocked
+not ok 9 - E2E: a real "git commit" with docs(x): … + frontend/src file is actually blocked by the hook
+ok 10 - E2E: a real "git commit" with fix(x): … + frontend/src file passes through the hook
+not ok 11 - the real frontend/.husky/commit-msg exists, is executable, and calls check-docs-commit-scope.js
+# pass 9
+# fail 2
+```
+
+→ **赤になった（#9・#11）。** 復元後:
+```
+$ cp <退避した原本> frontend/.husky/commit-msg; chmod +x frontend/.husky/commit-msg
+$ git status --short frontend/.husky/commit-msg
+(出力なし＝差分なし)
+$ node --test frontend/scripts/test-docs-commit-scope.js 2>&1 | grep -E "^# (pass|fail)"
+# pass 11
+# fail 0
+```
+
+### 7-4. 変異試験②: `commit-msg` から `check-docs-commit-scope.js` の呼び出し行を消す
+
+```sh
+# 削除前の最終行
+node "$REPO_ROOT/frontend/scripts/check-docs-commit-scope.js" "$1"
+# 削除後
+# (呼び出し行を変異試験で削除)
+```
+
+```
+$ node --test frontend/scripts/test-docs-commit-scope.js 2>&1 | grep -E "^(ok|not ok)|^# (pass|fail)"
+ok 1 - \#1 docs(x): … commit containing frontend/src/useSSE.ts is blocked
+ok 2 - \#2 docs(x): … commit with only docs/a.md passes
+ok 3 - \#3 docs: … commit with docs/a.md and README.md (*.md outside docs/) passes
+ok 4 - \#4 fix(x): … commit containing frontend/src/useSSE.ts passes (not a docs commit)
+ok 5 - regression: the actual incident file list (docs + 2 code files) is blocked
+ok 6 - only the first line decides the type; later lines are ignored
+ok 7 - a type that merely starts with "docs" but is not docs(...)/docs: is not treated as a docs commit
+ok 8 - a docs commit with zero staged files is not blocked
+not ok 9 - E2E: a real "git commit" with docs(x): … + frontend/src file is actually blocked by the hook
+ok 10 - E2E: a real "git commit" with fix(x): … + frontend/src file passes through the hook
+ok 11 - the real frontend/.husky/commit-msg exists, is executable, and calls check-docs-commit-scope.js
+# pass 10
+# fail 1
+```
+
+→ **赤になった（#9）。**（#11はコメント行に同じファイル名の文字列が残っていたため今回は検知できなかったが、
+呼び出し行そのものが消えたことは#9が確実に検知している。）復元後:
+```
+$ cp <退避した原本> frontend/.husky/commit-msg; chmod +x frontend/.husky/commit-msg
+$ git status --short frontend/.husky/commit-msg
+(出力なし＝差分なし)
+$ node --test frontend/scripts/test-docs-commit-scope.js 2>&1 | grep -E "^# (pass|fail)"
+# pass 11
+# fail 0
+```
+
+---
+
 ## まとめ
 
 | # | 直す前 | 直した後 |
@@ -443,3 +554,4 @@ $ echo $?
 | 6 | 赤（§1-3, §1-4） | 緑（§2-2） |
 | 7 | （該当なし。機能自体が無かった） | 緑（§2-2） |
 | lessons-view本店固定 | 赤（§6-1, §6-3） | 緑（§6-2, §6-3, §6-4） |
+| commit-msgフック未配線の穴(E2E) | 赤（§7-3, §7-4の変異試験で実証） | 緑（§7-2, 11/11） |
