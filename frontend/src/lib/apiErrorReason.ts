@@ -17,6 +17,8 @@ export const API_ERROR_REASON_KEYS: Readonly<Record<string, string>> = {
   role_permissions_not_editable_here: "apiError.rolePermissionsNotEditableHere",
   role_page_keys_not_savable: "apiError.rolePageKeysNotSavable",
   role_not_assignable: "apiError.roleNotAssignable",
+  role_super_admin_only: "apiError.roleSuperAdminOnly",
+  role_not_invitable: "apiError.roleNotInvitable",
   merge_target_archived: "apiError.mergeTargetArchived",
   bill_to_country: "apiError.billToCountry",
   recurrence_meet_not_allowed: "apiError.recurrenceMeetNotAllowed",

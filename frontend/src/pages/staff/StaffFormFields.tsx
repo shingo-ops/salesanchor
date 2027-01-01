@@ -23,15 +23,30 @@ export interface StaffRole {
   name: string;
 }
 
+/** 役割の選択肢。今の役割が一覧に無いとき（付けられない役割）は先頭に足して、そのまま見えるようにする */
+export function roleOptionsWithCurrent(
+  roles: StaffRole[],
+  currentId: number | null | undefined,
+  currentName: string | null | undefined,
+) {
+  const options = roles.map((r) => ({ value: String(r.id), label: r.name }));
+  if (currentId != null && currentName && !roles.some((r) => r.id === currentId)) {
+    options.unshift({ value: String(currentId), label: currentName });
+  }
+  return options;
+}
+
 interface Props {
+  currentRoleId?: number | null;
+  currentRoleName?: string | null;
   form: StaffFormState;
   onChange: (field: keyof StaffFormState, value: string) => void;
   roles: StaffRole[];
 }
 
-export function StaffFormFields({ form, onChange, roles }: Props) {
+export function StaffFormFields({ form, onChange, roles, currentRoleId, currentRoleName }: Props) {
   const { t } = useTranslation();
-  const roleOptions = roles.map((r) => ({ value: String(r.id), label: r.name }));
+  const roleOptions = roleOptionsWithCurrent(roles, currentRoleId, currentRoleName);
   const statusOptions = [
     { value: "active", label: t("staff.status_active") },
     { value: "inactive", label: t("staff.status_inactive") },
