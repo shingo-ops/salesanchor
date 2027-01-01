@@ -110,9 +110,13 @@ def owner_identity(event: Mapping[str, Any], environ: Mapping[str, str]) -> str:
 def require_absolute_directory(value: Any, label: str) -> Path:
     if not isinstance(value, str) or not value or not os.path.isabs(value):
         raise Denied(f"{label} must be an absolute existing directory.")
-    path = Path(value).resolve(strict=True)
+    missing = f"{label}: {value} はありません（フォルダではありません）。場所の名前を確かめてください。"
+    try:
+        path = Path(value).resolve(strict=True)
+    except OSError as exc:
+        raise Denied(missing) from exc
     if not path.is_dir():
-        raise Denied(f"{label} must be an absolute existing directory.")
+        raise Denied(missing)
     return path
 
 
@@ -550,18 +554,62 @@ def target_salesanchor_context(target: PatchTarget) -> RepoContext | None:
     return None
 
 
+class UnsplittableCommand(Denied):
+    """The command text could not be split into words by shlex."""
+
+
+def join_line_continuations(text: str) -> str:
+    """Remove backslash-newline pairs exactly where bash does."""
+    out: list[str] = []
+    state = "outside"
+    index = 0
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if state == "single":
+            out.append(char)
+            if char == "'":
+                state = "outside"
+            index += 1
+            continue
+        if char == "\\":
+            if index + 1 < length:
+                following = text[index + 1]
+                if following == "\n":
+                    index += 2
+                    continue
+                out.append(char)
+                out.append(following)
+                index += 2
+                continue
+            out.append(char)
+            index += 1
+            continue
+        if state == "outside":
+            if char == "'":
+                state = "single"
+            elif char == '"':
+                state = "double"
+        elif char == '"':
+            state = "outside"
+        out.append(char)
+        index += 1
+    return "".join(out)
+
+
 def tokenize_single_command(command: str) -> list[str]:
     match = LEADING_CD.match(command) if re.match(r"^\s*cd(?:\s|$)", command) else None
     if re.match(r"^\s*cd(?:\s|$)", command) and not match:
         raise Denied("PR command has an unsupported leading cd.")
     body = command[match.end() :] if match else command
+    body = join_line_continuations(body)
     try:
         lexer = shlex.shlex(body, posix=True, punctuation_chars=";&|<>")
         lexer.whitespace_split = True
         lexer.commenters = ""
         values = list(lexer)
     except ValueError as exc:
-        raise Denied("PR command contains invalid quoting.") from exc
+        raise UnsplittableCommand("PR command contains invalid quoting.") from exc
     return values
 
 
@@ -610,7 +658,18 @@ def body_option(arguments: Sequence[str]) -> tuple[str, str] | None:
 
 
 def extract_pr_body(command: str, cwd: Path) -> PrBody | None:
-    tokens = tokenize_single_command(command)
+    try:
+        tokens = tokenize_single_command(command)
+    except UnsplittableCommand:
+        stripped = command.replace("\\\n", "")
+        for quote in ("'", '"', "\\"):
+            stripped = stripped.replace(quote, "")
+        stripped = stripped.lower()
+        if re.search(r"(?<![A-Za-z0-9_.\-])gh(?![A-Za-z0-9_.\-])", stripped) or (
+            "gh-pr-create-safe" in stripped
+        ):
+            raise
+        return None
     segments: list[list[str]] = [[]]
     for token in tokens:
         if token and set(token) <= set(";&|<>"):
