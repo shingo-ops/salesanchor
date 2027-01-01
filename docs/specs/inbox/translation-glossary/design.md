@@ -194,7 +194,7 @@ AI本体は学び直さない。育つのは、会社ごとに貯まる4つの�
 
 **直した時に覚えさせる（KGI⑥）**
 
-送信前の画面で人が直した時だけ、「この言い方を用語に登録」を出す。日本語と英語の語を人が入れる。AIが勝手に登録することは無い。
+送信前の画面で人が直した時だけ、「この言い方を用語に登録」を出す。日本語と英語の語を人が入れる。AIが勝手に登録することは無い。 登録の入力を開いている間は、送信前の画面を一度閉じた見え方にし、直した文は残す（2枚を重ねると、Esc 1回で両方閉じて直した文が消えるため）。
 
 **権限**
 
@@ -226,7 +226,7 @@ AI本体は学び直さない。育つのは、会社ごとに貯まる4つの�
 | 翻訳の用語（全社共通・提案の確認） | 運営の設定 | 同じ部品。会社の権限では入れない |
 | 送信前の画面 | 今の画面に「用語に登録」と数の印を足す | `frontend/src/pages/inbox/OutboundTranslationPreview.tsx` |
 
-使う部品: PageLayout・HeaderButton・ContentToolbar・DataTable・TextField・SelectControl・AsyncCombobox・Button・Modal・ConfirmModal・Badge・LoadingBlock・Spinner。全部今ある物。新しい部品と色の直書きは無し。文言は `frontend/src/locales/ja.json` と `frontend/src/locales/en.json` の両方に入れる。
+使う部品: PageLayout・HeaderButton・ContentToolbar・DataTable・TextField・SelectControl・AsyncCombobox・Button・Modal・ConfirmModal・Badge・Callout・LoadingBlock・Spinner。全部今ある物。新しい部品と色の直書きは無し。文言は `frontend/src/locales/ja.json` と `frontend/src/locales/en.json` の両方に入れる。
 
 会社用の画面でつなぐ相手を選ぶ候補は、`GET /translation/terms/master-options`（今の `messaging.send`）で読む。状態のマスタは使用中の物だけ、商品は使用中で全社共通か自社の物だけを、最大50件返す。商品は検索の語が空なら0件。マスタの名前は用語の側に写さない。運営用の画面の候補は全社共通の商品だけにするため、別の受け口にする。
 
@@ -271,13 +271,14 @@ AI本体は学び直さない。育つのは、会社ごとに貯まる4つの�
 
 | 数 | 計算 |
 |---|---|
-| 送った英訳 | 送信の番号が入った下書きの数 |
+| 送った訳 | 送信の番号が入った下書きの数 |
 | 手直し率 | そのうち `is_edited` の割合 |
-| 直した量 | AIの訳と人の訳で違う文字の割合 |
+| 直した量 | AIの訳と人の訳で違う文字の割合（手直しした下書きだけの平均。標準の `difflib` で比べる） |
 | 確認の時間 | 下書きができてから確定まで（真ん中の値） |
 
 20件未満の月は割合を出さず、件数だけ出す。少ない件数の割合は大きくぶれるため。
 日本語を書く時間は、今の記録では測れない。
+割合と同じく、確認の時間も20件以上の月だけ出す。下書きの記録に訳す先の言語の列が無いので、英訳だけに絞らず「送った訳」として数える。月は確定した時刻の日本時間で分け、新しい方から6か月を出す。
 
 ## 3. 触らない範囲
 
