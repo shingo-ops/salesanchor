@@ -2,7 +2,7 @@
 
 この文書は何か（1行）: 報酬を「発送した月に自動で数え、支払い済みを固定する」形へ作り替え、粗利の式を1か所にそろえる設計。
 
-親: [報酬の仕様書](../../specs/management-center/compensation/README.md)　現在地: [recon.md](./recon.md)
+親: [報酬の仕様書](../../specs/management-center/compensation/README.md)　現在地: [docs/handoff/compensation-page/recon.md](./recon.md)
 子: [card-1-db.md](./card-1-db.md)。カード2（粗利と費用）・カード3（報酬の計算と受け口）・カード4（画面）は、前のカードが本番に入った後の実物に合わせて、着手の直前にここへ足す。
 状態: PO承認済みの方針（2027-01-01）。設計の審査は同じAIによる自己審査で、独立した審査ではない。
 区分: 既存の延長・修正。関係するADR: ADR-021・ADR-104（本書で一部を改める）・ADR-105・ADR-1003・ADR-1008・ADR-1037・ADR-1091・ADR-1098・ADR-155・ADR-1102（新しく作る）。
