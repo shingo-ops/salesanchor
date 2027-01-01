@@ -13,13 +13,17 @@
 --   - 依存は ai_ro と ai_cloud のビューだけ。
 --
 -- ビューは scripts/run_all_migrations.sh の先頭で外れ、最後に作り直される。
+-- 変えた SQL だけを流す CI では先頭の手順が流れない。そのため、この表のビュー2つをここでも先に外す。
+-- 本番では先頭で外れているので、ビューを外す2文は何もしない。
 -- 作成の 057 は migrate_inventory_sprint1.py が、索引の 068 は migrate_inventory_sprint5_to_7.py が流す。
 -- この2本の台本は scripts/run_all_migrations.sh の一覧にある。
 -- 実行済みの記録があれば、ふだんの反映（record）では流れない。
 -- 全件の流し直し（full）では表が作り直され、末尾のこの手順でまた消える。
 --
 -- 冪等: IF EXISTS を使用。CASCADE は使わない（想定外の連鎖削除を防ぐ）。
--- 順序: 表（trigger も一緒に消える） -> 更新日時の関数。
+-- 順序: ビュー -> 表（trigger も一緒に消える） -> 更新日時の関数。
 
+DROP VIEW IF EXISTS ai_cloud.public__supplier_aliases;
+DROP VIEW IF EXISTS ai_ro.public__supplier_aliases;
 DROP TABLE IF EXISTS public.supplier_aliases;
 DROP FUNCTION IF EXISTS public.set_updated_at_supplier_aliases();

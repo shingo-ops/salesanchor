@@ -37,6 +37,7 @@
 
 1. 表 `public.supplier_aliases` と、その更新日時の関数 `public.set_updated_at_supplier_aliases()` を消す migration を足す。依存する物まで一緒に消す指定は使わない。
    - 読み取り用の見せ物（`ai_ro`・`ai_cloud`）はこの表に依存する。`scripts/run_all_migrations.sh:412`・`:416` が一覧の先頭で見せ物を外し、最後に作り直すので、削除は止まらない。
+   - 変えた SQL だけを流す CI では先頭の手順が流れない。そのため、この表の見せ物2つを削除の手順の先頭でも外す（本番では何もしない）。
 2. 保護対象の一覧・CI の表の一覧・試験を一緒に整える。
    - 見せ物の分類表 `migrations/20261024_100300_create_ai_cloud_views.sql:239-241` の3行も外す。このファイルは分類の正本で、反映のたびに流れる（凍結の対象ではない）。行数の記述・試験の行数・`scripts/migration-guard/reference-allowlist.tsv` の照合値も直す。前例は `70f1772e9`（使わない列を外したとき）。
    - 権限 `central.aliases.edit` は触らない。同じように使われていない `central.*` の権限が全部で8個ある。会社ごとの役割に割り当て済みで、migration での値の変更は禁止（ADR-155）。8個まとめて別の件で見直す。
