@@ -5,6 +5,13 @@
 # "pull --rebase abort" が連鎖してコンフリクトが拡大する。
 # 参考: docs/PARALLEL_TERMINAL_GUIDE.md
 
+# pre-push の標準入力（local_ref local_sha remote_ref remote_sha の行）は1回しか読めないため、
+# 複数の節で使えるよう先頭で丸ごとファイルに退避する（下の docs コミット検査と、
+# 既存の「提出前の入口」節の両方がこれを使う。審査H-1対応）。
+PUSH_REFS_FILE="$(mktemp)"
+trap 'rm -f "$PUSH_REFS_FILE"' EXIT
+cat > "$PUSH_REFS_FILE"
+
 GIT_DIR="$(git rev-parse --git-dir 2>/dev/null)"
 
 if [ -d "${GIT_DIR}/rebase-merge" ] || [ -d "${GIT_DIR}/rebase-apply" ]; then
@@ -34,6 +41,33 @@ if echo "$CHANGED_FILES" | grep -q "\.claude-pipeline/active-work\.md"; then
   fi
 fi
 
+# docs を名乗るのに記録以外を含むコミットが push されようとしていないかを確認する（審査H-1対応）。
+# commit-msg は git diff --cached しか見ないため、--amend・rebase reword・cherry-pick・
+# commit --no-verify で commit-msg を経ずに成立したコミットはここで止める。
+# 判定は frontend/scripts/check-docs-commit-scope.js の定数・関数をそのまま使う（二重管理にしない）。
+REPO_ROOT_FOR_DOCS_GUARD="$(git rev-parse --show-toplevel)"
+DOCS_GUARD_SCRIPT="${REPO_ROOT_FOR_DOCS_GUARD}/frontend/scripts/check-pushed-docs-commits.js"
+if command -v node >/dev/null 2>&1 && [ -f "$DOCS_GUARD_SCRIPT" ]; then
+  DOCS_GUARD_FAIL=""
+  while read -r DG_LREF DG_LSHA DG_RREF DG_RSHA; do
+    [ -z "$DG_LSHA" ] && continue
+    case "$DG_LSHA" in
+      *[!0]*) ;;            # 通常の push（local sha あり）
+      *) continue ;;        # 削除 push（local sha が全0）は範囲が無いのでスキップ
+    esac
+    case "$DG_RSHA" in
+      *[!0]*) DG_RANGE="${DG_RSHA}..${DG_LSHA}" ;;
+      *) DG_RANGE="origin/main..${DG_LSHA}" ;;   # 新しい枝（remote sha が全0）
+    esac
+    node "$DOCS_GUARD_SCRIPT" "$DG_RANGE" || DOCS_GUARD_FAIL=1
+  done < "$PUSH_REFS_FILE"
+  if [ -n "$DOCS_GUARD_FAIL" ]; then
+    exit 1
+  fi
+else
+  echo "⚠️  node が無いか check-pushed-docs-commits.js が無いため、push時のdocsコミット範囲チェックを飛ばしました。"
+fi
+
 # 提出前の入口（R4b）: push する中身が今の HEAD と同じときだけ、CI と同じ検査を手元で先に流す
 # 補助であり、守りの本体は CI。入口が使えないとき（終了コード 2）は理由を表示して通す
 CBS_SCRIPT="$(git rev-parse --show-toplevel)/scripts/dev/check-before-submit.sh"
@@ -51,7 +85,7 @@ if [ -f "$CBS_SCRIPT" ]; then
       *[!0]*) [ "$CBS_LSHA" = "$CBS_HEAD" ] || CBS_SKIP=1 ;;
       *) CBS_SKIP=1 ;; # local sha が全部 0 = 削除
     esac
-  done
+  done < "$PUSH_REFS_FILE"
   # 記録（R4b-2）: 入口を流さずに通す push も 1 行ずつ残す。書けなくても判定は変えない
   CBS_COMMON="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
   cbs_row() { # 1=4列目 2=7列目 3=8列目
