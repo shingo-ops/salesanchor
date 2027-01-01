@@ -96,46 +96,47 @@ test('a docs commit with zero staged files is not blocked', () => {
   assert.deepEqual(result.offending, []);
 });
 
-// ========== 独立審査での指摘（H-3・L-11）への追加試験 ==========
+// ========== 独立審査での指摘（H-3・L-11）と、その後の2回の訂正の試験 ==========
+// 経緯（詳細は docs/handoff/agent-mistake-guards/measurement.md）:
+// 1回目: docs/配下でも実行拡張子（.sql等）は記録から外す実装を入れた。
+// 2回目: *.md はリポジトリ直下だけ記録とする実装を入れたが、実測で誤りだったため撤回。
+// 3回目（本節）: Planner が直近3000件のdocs型コミット1170件を実測し、「docs/配下の
+//   実行拡張子除外」自体が docs/handoff/** の測定台本・データ修正SQLという確立した運用の
+//   約2.1%を誤って止めることが判明したため撤回。最終的な判定は3行（docs/配下なら記録・
+//   *.mdならどこでも記録・それ以外は記録ではない）に戻っている。
 
-// H-3: docs/ 配下でも実行される拡張子（.sql等）は記録とみなさない
-test('H-3: docs(x): … with docs/scripts/evil.js (executable ext under docs/) is blocked', () => {
+// docs/ 配下は拡張子を問わず記録（測定台本・データ修正SQLを docs/handoff/** に置くのが
+// この repo の確立した運用のため。H-3の「docs/配下のSQLを無検査で変えられる」懸念は、
+// schema-check.ymlが必須チェックである・どの型で commit してもSQLの実行自体は止まらないことから
+// 承知のうえで追わない）。
+test('docs(x): … with docs/scripts/evil.js (docs/配下なら拡張子を問わず記録) passes', () => {
   const result = checkDocsCommitScope('docs(x): msg', ['docs/scripts/evil.js']);
-  assert.equal(result.blocked, true);
-  assert.deepEqual(result.offending, ['docs/scripts/evil.js']);
+  assert.equal(result.blocked, false);
 });
 
-test('H-3: docs(x): … with docs/handoff/x/insert.sql (executable ext under docs/) is blocked', () => {
+test('docs(x): … with docs/handoff/x/insert.sql (docs/配下の測定台本・データ修正SQL) passes', () => {
   const result = checkDocsCommitScope('docs(x): msg', ['docs/handoff/x/insert.sql']);
-  assert.equal(result.blocked, true);
+  assert.equal(result.blocked, false);
 });
 
-// H-3: docs/ 配下の非実行ファイル（画像・設定例等）は今までどおり通す
-test('H-3: docs(x): … with docs/img/a.png (non-executable under docs/) passes', () => {
+test('docs(x): … with docs/img/a.png (non-executable under docs/) passes', () => {
   const result = checkDocsCommitScope('docs(x): msg', ['docs/img/a.png']);
   assert.equal(result.blocked, false);
 });
 
-// 【訂正・2回目の実測】frontend/src/evil.md のような「docs/配下でもリポジトリ直下でもない
-// *.md」を止める実装を一度入れたが、実測で誤りだった: 直近200件のdocs型コミットの19.5%
-// （39件）が `.claude-pipeline/active-work.d/*.md`（台帳）を含み、`frontend/AGENTS.md`・
-// `frontend/CLAUDE.md` 等も同様に誤って止まる（design.md §4「誤判定の多い検査は、無いより
-// 危険」）。一方 *.md が実行される経路は存在しない（frontend/src に .md の import なし・
-// vite.config.ts に markdown ローダーなし）ため、evil.md は理論上の懸念であって
-// docs/配下の .sql のような実在の露出ではない。→ *.md はどこにあっても記録として通す
-// （measurement.md に実在履歴200件でのゼロ件確認を記録）。
-test('H-3 corrected: docs(x): … with frontend/src/evil.md passes (*.md is not an execution path)', () => {
+// *.md はどこにあっても記録（*.md が実行される経路は存在しないため。frontend/src に
+// .md の import なし・vite.config.ts に markdown ローダーなし）。
+test('docs(x): … with frontend/src/evil.md passes (*.md is not an execution path)', () => {
   const result = checkDocsCommitScope('docs(x): msg', ['frontend/src/evil.md']);
   assert.equal(result.blocked, false);
 });
 
-// H-3: リポジトリ直下の *.md（README.md 等）は今までどおり記録として通す
-test('H-3: docs(x): … with top-level README.md still passes', () => {
+test('docs(x): … with top-level README.md passes', () => {
   const result = checkDocsCommitScope('docs(x): msg', ['README.md']);
   assert.equal(result.blocked, false);
 });
 
-// 誤判定の回帰試験（本題）: 台帳・AGENTS.md・CLAUDE.md のような、docs型コミットで
+// 誤判定の回帰試験: 台帳・AGENTS.md・CLAUDE.md のような、docs型コミットで
 // 日常的に触る *.md（docs/配下でもリポジトリ直下でもない）は通る
 test('regression: docs: … with .claude-pipeline/active-work.d/release-x.md (ledger) passes', () => {
   const result = checkDocsCommitScope('docs: 台帳更新', ['.claude-pipeline/active-work.d/release-x.md']);
@@ -152,19 +153,30 @@ test('regression: docs: … with frontend/CLAUDE.md passes', () => {
   assert.equal(result.blocked, false);
 });
 
-// 実害のある方（docs/配下の実行拡張子）は維持されていることの回帰確認
-test('regression: docs(x): … with docs/handoff/x/insert.sql is still blocked', () => {
-  const result = checkDocsCommitScope('docs(x): msg', ['docs/handoff/x/insert.sql']);
+// 実害のある方（docs/の外の実行ファイル）は引き続き止まることの回帰確認
+test('regression: docs(x): … with frontend/src/evil.ts (outside docs/, executable) is still blocked', () => {
+  const result = checkDocsCommitScope('docs(x): msg', ['frontend/src/evil.ts']);
   assert.equal(result.blocked, true);
+  assert.deepEqual(result.offending, ['frontend/src/evil.ts']);
 });
 
-test('regression: docs(x): … with docs/scripts/evil.js is still blocked', () => {
-  const result = checkDocsCommitScope('docs(x): msg', ['docs/scripts/evil.js']);
+// 独立審査 H-3(b) 対応: docs/ 接頭辞の判定に試験が1件も無いと、判定そのものを
+// 壊す変異（例: 'docs/' → 'zzz-docs/'）を検出できない。docs/配下の1件と、
+// 見た目が似ているが docs/ の外（docs という接頭辞を含むが docs/ では始まらない）の1件を
+// 対にして、docs/ プレフィックス判定が本物であることを確かめる。
+test('H-3(b): docs(x): … with docs/handoff/x/probe.py (inside docs/) passes', () => {
+  const result = checkDocsCommitScope('docs(x): msg', ['docs/handoff/x/probe.py']);
+  assert.equal(result.blocked, false);
+});
+
+test('H-3(b): docs(x): … with handoff/x/probe.py (outside docs/, no docs/ prefix) is blocked', () => {
+  const result = checkDocsCommitScope('docs(x): msg', ['handoff/x/probe.py']);
   assert.equal(result.blocked, true);
+  assert.deepEqual(result.offending, ['handoff/x/probe.py']);
 });
 
 // L-11: 型判定の表記ゆらぎ（大文字小文字・!・空白）を全部 docs 型として認識し、コード混入を止める
-// （*.md はもう止められないため、実害のある実行拡張子のファイルで確認する）
+// （*.md・docs/配下はもう止められないため、実害のある「docs/の外の実行ファイル」で確認する）
 for (const variant of ['Docs(x): msg', 'DOCS: msg', 'docs(x)!: msg', 'docs (x): msg']) {
   test(`L-11: "${variant}" + frontend/src/evil.ts is recognized as a docs commit and blocked`, () => {
     const result = checkDocsCommitScope(variant, ['frontend/src/evil.ts']);
