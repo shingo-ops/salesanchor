@@ -962,3 +962,51 @@ command -v markdown || true
 ### 29-7. 戻し方
 
 - この PR を戻す PR を作り、Mac で install.sh を流す。
+
+## 30. 第20版: 審査役が見張りの語を命令に書いて止まった件を、審査役の指示で直す（2027-01-02）
+
+§29 の K7b（PR 6132 を合流まで）を 2027-01-01 21:07Z〜21:14Z に1回試した（3回目）。設計担当は main の取り込み・提出前検査・push まで止まらずに進んだが、審査役が REVISE を返し、合流の手前で止まった。PO は「審査役への指示だけを直す（見張りは今のまま）」を選んだ（2027-01-02 PO「1」）。
+
+### 30-1. 起きたこと（観測事実）
+
+- 設計担当の記録 `~/.codex/sessions/2027/01/02/rollout-2027-01-02T06-07-53-01a2d314-9a1c-7773-95c1-4ef668b50263.jsonl`: 29-5-1 で数えて S1〜S4 各0件・失敗の結果0件。新 HEAD `3efa1ec133a4276abd5c831f8d68235621a4c108`。
+- 審査役の記録 `~/.codex/sessions/2027/01/02/rollout-2027-01-02T06-11-37-01a2d318-0602-7700-b54d-1c6dddeba339.jsonl` の62行目: 読むだけの命令4つを1回で流し、そのうち1つの検索の言葉に `test_role_gate` があった（`rg -n 'pytest|test_adapter_messages|test_role_gate|codex-cli' pyproject.toml … tools/codex-cli`）。64行目 `Command blocked by PreToolUse hook: role_gate: 見張りの記録・台本・登録には触れません（role_gate）。`
+- 止めたのは見張りの語の検査（`tools/codex-cli/role_gate.py:34-35` の `GUARD`、同:649-651）。§4-7 の 2 (a) のとおり「見張りの語は、いつも止める」で、見張りは決まりどおりに動いた。
+- 審査役は、試験を確かめきれないとして `VERDICT: REVISE on 3efa1ec133a4276abd5c831f8d68235621a4c108 PR #6132 repo shingo-ops/salesanchor` を返した。設計担当はそれを受けて止まった（決まりどおり）。
+- 原因: 審査役の指示 `tools/codex-cli/agents/reviewer.toml` に、見張りの語を命令に書かない決まりが無い（語「見張り」「role_gate」は全19行に0件。第19版の時点）。
+
+### 30-2. 決めたこと
+
+- F1 指示: `tools/codex-cli/agents/reviewer.toml` の「次を読んで判定します。」の3項目の後ろに、見張りの7つの語（`GUARD` と同じ字）と、次の5項を足す。①命令の文に7つの語を書かない ②名前に7つの語を含むファイルの中身は、形を変えても読まない ③差分に名前に7つの語を含むファイルがあれば審査せず、「見張りのファイルを含むため、Claude 側の審査に回します」と書いて REVISE ④無ければそのファイルを読まずに審査する。`tools/codex-cli/` の中の検索はファイルを名前で1つずつ指定する。試験は `python3 -m pytest -q tools/codex-cli/tests` をそのまま流す ⑤止められたら言い換えず、命令と止めた文の全文を書く。
+- ③は README（`tools/codex-cli/README.md:21`「`role_gate.py` を直す PR は … Codex だけでは作れない。Claude 側で作る」）と同じ向き。
+
+### 30-3. 代替案
+
+- 見張りを直し、読むだけの命令は見張りの語があっても通す: 読む命令と書く命令の見分けを見張りに持ち込む（§29-3 と同じ難しさ）。見張りを緩める向きで、PO が選ばなかった（2027-01-02 の選択肢2）。
+- 見張りに止められて確かめきれなかった項目は「未確認」にして APPROVE してよいとする: 審査を緩める向きなので採らない。
+- `tools/codex-cli/` の場所の全体を検索してよいとする: 出力に見張りの台本の中身が出る。②の「形を変えて読まない」と食い違うので採らない。
+
+### 30-4. リスクと対処
+
+- 審査役が7つの語をまた書く → 見張りが止める（安全側）。K7d で数える。
+- 見張りのファイルを直す PR を Codex が審査できない → README:21 のとおり Claude 側で作り、審査する。
+- 指示の変更は試験で確かめきれない → K7d の実機で見る。
+
+### 30-5. 受入条件（第20版の分）
+
+| 基準 | 検証方法 |
+|---|---|
+| K8a: 指示に7つの語の段落があり、ほかの行が変わらない | `git diff origin/main -- tools/codex-cli/agents/reviewer.toml` が追加の行だけ（消した行0）。Python の `tomllib` で読めて、`developer_instructions` に `7つの語` が4件以上・`Claude 側の審査に回します` が1件 |
+| K8b: 見張りと試験は変わらない | `git diff origin/main --name-only` が `tools/codex-cli/agents/reviewer.toml`・この設計書・台帳の3件だけ |
+| K6b: 試験が通る | クラウドで `python3 -m pytest -q tools/codex-cli/tests`、失敗0件（最後の行を生で記録） |
+| K6c: 合流後、Mac の install.sh → `--check` が差分0件 | Mac の生出力 |
+| K7d: cxsa の設計担当が PR 6132 を合流まで進める | 29-5-1 で数え、合流済み・PO に聞いた回数0・今の HEAD の確認済みのコメントあり、なら○。審査役の記録の命令の引数に7つの語が0件（Opus が Python で数える） |
+
+### 30-6. 触るファイルと触らない範囲
+
+- 触る: `tools/codex-cli/agents/reviewer.toml`（段落の追加だけ）・この設計書・台帳。
+- 触らない: role_gate.py・adapter.py・試験・install.sh・cxsa.zsh・起動指示 salesanchor-lead.md・Claude 側の見張り・本番。
+
+### 30-7. 戻し方
+
+- この PR を戻す PR を作り、Mac で install.sh を流す。
