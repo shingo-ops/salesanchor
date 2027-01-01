@@ -122,10 +122,19 @@ export function useSSE({ endpoint, onUpdate }: UseSSEOptions): void {
     function scheduleReconnect(): void {
       if (stopped) return;
       const delay = retry;
+      // 倍々の記録そのものは変えない（劣化の確認をしやすくするため）。
       retry = Math.min(delay * SSE_BACKOFF, SSE_MAX_RETRY_MS);
+      // ばらつき（ジッター）: 実際に待つのは delay/2 〜 delay の範囲の乱数（半分は固定・半分だけ乱数）。
+      // 全部を乱数にしない（0〜delay にしない）理由＝下限が0に近いと、画面がほぼ待たずに
+      // 再接続し得る。テナント単位の上限は10本しかないため、短い待ちは枠の奪い合いを招く。
+      // なぜ乱数が要るか＝固定の倍々のままだと、同時に切れた全員が同じ秒数で一斉に戻る
+      // （Pokémon GO ローンチ障害で直前ピークの20倍・実効容量50%減の実例:
+      //  https://sre.google/workbook/managing-load/）。
+      // 詳細・出典: docs/handoff/sse-jitter-and-guard/design.md 判断1
+      const jitteredDelay = delay / 2 + Math.random() * (delay / 2);
       timer = setTimeout(() => {
         if (!stopped) connect();
-      }, delay);
+      }, jitteredDelay);
     }
 
     connect();
