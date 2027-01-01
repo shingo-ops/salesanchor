@@ -1463,3 +1463,212 @@ $ git status --short
 | ⑥ | L-3（3経路の試験なし） | 12-6: --amendのみ試験あり | 4経路すべて自動試験化 |
 | ⑦ | L-1（NBSPの断定誤り） | コメントが「同じ正規表現」と誤断定 | 訂正済み。ロジックは不変 |
 | ⑧ | M-4（時間未計測） | 12-8: ①後の時間が未計測 | 3点計測（57〜94ms/commit） |
+
+---
+
+## §13 3回目の独立審査 CHANGES_REQUESTED（5件）。H-1は「直しが新しい未検査経路を生む」3度目
+
+PR #6144。2回目で足した `--tip --not-remotes` 自体に、①新しい枝の経路を止める試験が無い
+②除外が広すぎて他の枝の違反を永久に見逃す、という2つの新しい欠陥が見つかった。
+
+### 13-1. ①【H-1・最重要】新しい枝の経路に「止まることを確かめる試験」を2本追加
+
+Plannerの変異2種を、このセッションでも実際に当てて確認した（直す前＝41件の試験のうち
+当時の37件時点。今回追加した2本を含めて検証）。
+
+**変異1（check-pushed-docs-commits.jsの`--not --remotes`フォールバック行を1トークン改変）**:
+```
+$ sed -i "s|return \['rev-list', spec.tip, '--not', '--remotes'\];|return ['rev-list', '--max-count=0', spec.tip, '--not', '--remotes'];|" \
+  frontend/scripts/check-pushed-docs-commits.js
+$ node --test frontend/scripts/test-docs-commit-scope.js | grep -E "^(ok|not ok)|^# (pass|fail)"
+...
+not ok 31 - H-1(3回目): scanning more than MAX_SCAN commits with no integration refs and no remotes fails loudly
+...
+not ok 34 - H-1(3回目): check-pushed-docs-commits.js --tip --not-remotes blocks a violation unreachable from any remote ref
+...
+# pass 39
+# fail 2
+```
+→ **2件が赤になった。**
+
+**変異2（pre-pushの新しい枝の行を潰す）**:
+```
+$ sed -i 's|\*) node "$DOCS_GUARD_SCRIPT" --tip "$DG_LSHA" --not-remotes .*|*) : ;;|' frontend/.husky/pre-push
+$ node --test frontend/scripts/test-docs-commit-scope.js | grep -E "^(ok|not ok)|^# (pass|fail)"
+...
+not ok 33 - H-1(3回目): pushing a brand-new branch with a docs(x)+code commit is blocked and never reaches origin
+...
+# pass 40
+# fail 1
+```
+→ **1件が赤になった**（本物のgit pushを使った試験。これが新しい枝の経路を実際に通す唯一の試験）。
+
+どちらも復元後、`git status --short`の差分確認のうえ再実行し41/41に復帰することを確認済み。
+
+新設した2本の試験:
+- `H-1(3回目): pushing a brand-new branch with a docs(x)+code commit is blocked and never reaches origin`
+  （本物のbareリポジトリへ、新しい枝名でpush。rc≠0・`git ls-remote`で枝が0件であることを確認）
+- `H-1(3回目): check-pushed-docs-commits.js --tip --not-remotes blocks a violation unreachable from any remote ref`
+  （リモートrefが一切無いfixtureで、スクリプト単体呼び出しがrc≠0になることを確認）
+
+### 13-2. ②【H-2】`--not --remotes`の過剰除外を「統合枝」だけに絞る
+
+実測（本物のrepo、読み取りのみ）:
+```
+$ git for-each-ref refs/remotes | wc -l
+4936
+$ git rev-list HEAD --not --remotes | wc -l
+2
+$ git rev-list HEAD --not origin/main | wc -l
+40
+```
+→ Plannerの実測（4936本・0件・38件）と同じ傾向を確認（差は便の進行によるもの）。
+
+`--remotes=origin/main`の既知の落とし穴も実測で確認:
+```
+$ git rev-list HEAD --not --remotes=origin/main   # グロブが/*を補うため除外0件
+defb327ce...
+343403e20...   ← 本来除外されるべきbase_shaが残ってしまう
+$ git rev-list HEAD --not origin/main             # 正しい形
+defb327ce...
+```
+
+`revListArgsFor()`を「origin/main・origin/developのうち実在するものだけを`--not`に並べ、
+どちらも無いときだけ`--not --remotes`に落とし、それでも上限(1000件)を超えたら
+`ScanTooLargeError`でrc≠0にする」に変更した。
+
+回帰試験3本（全部緑）:
+- `H-1(2回目) regression after narrowing to origin/main: realistic staleness (fetched up to BAD, not beyond) does not misjudge`
+  （半日fetchしていない＝BADまでは取り込み済みだが以降は未取り込み、を現実的に再現。誤判定しない）
+- `H-2(2回目): a violation that only lives on a non-integration remote branch is still detected`
+  （統合枝ではない「他人の枝」にだけ乗っている違反を、新しい枝のpushで検出できる）
+- `H-1(3回目): scanning more than MAX_SCAN commits with no integration refs and no remotes fails loudly`
+  （fast-importで1200件の空コミットを一気に作り、統合枝もremotesも無い状態で上限超過しrc≠0）
+
+### 13-3. ②の後、局所origin/mainが古いときに誤判定しないことの再確認
+
+13-2の1本目の試験がこれに当たる。**旧来の「別のref経由で取り込んだ」fixture
+（2回目のH-1対応で作ったもの）は、統合枝だけに絞る今回の設計では意図的に保護対象外にした**
+（理由はcheck-pushed-docs-commits.jsの冒頭コメントに記載: 通常運用でmain以外の他人の枝を
+直接mergeすることは想定していない。一方、「半日fetchしていない」という現実的な構成
+＝BADまではfetch済みだが以降は未fetch、という構成には引き続き誤判定しない）。
+既存試験`H-1(2回目): stale local origin/main misjudges...`（legacy A..B範囲側の欠陥を示す試験）
+は、旧形式の弱点をそのまま示す試験として維持した（今回の変更はlegacy範囲の挙動を変えていない）。
+
+### 13-4. ③【M-3】実行時間を本物のrepoで測り直す（②の後）
+
+使い捨てrepoでの実測（2回目の対応時。参考として残す・別行として記録する）:
+```
+N=10  elapsed_ms=941   rc=0  (使い捨てrepo)
+N=50  elapsed_ms=3000  rc=0  (使い捨てrepo)
+N=150 elapsed_ms=8612  rc=0  (使い捨てrepo)
+```
+
+②を直した後、**本物のrepo**（このworktree。20,759コミット、origin/main・origin/develop実在）で
+測り直した。このworktree上に使い捨ての`tmp-timing-measure`枝を作り（空コミットを72件追加。
+測定後は削除済み・`git status --short`が元のまま空であることを確認済み）、本物のgit対象に対して
+`--tip --not-remotes`を実行した:
+
+```
+label=tmp-measure-85  scanned_count=47  elapsed_ms=3532 rc=0 ms_per_commit=75  (本物のrepo)
+label=tmp-measure-115 scanned_count=77  elapsed_ms=5430 rc=0 ms_per_commit=70  (本物のrepo)
+label=tmp-measure-150 scanned_count=112 elapsed_ms=7909 rc=0 ms_per_commit=70  (本物のrepo)
+```
+
+本物のブランチの実コミット（空コミットではなく、このPRの実際の複数ファイル変更コミット）でも
+同じ水準であることを確認:
+```
+ref=HEAD~10  scanned_count=30 elapsed_ms=2125 ms_per_commit=70  (本物のrepo・実コミット)
+ref=HEAD~30  scanned_count=10 elapsed_ms=814  ms_per_commit=81  (本物のrepo・実コミット)
+```
+
+→ **本物のrepoでも約70〜81ms/コミット。** 独立審査が報告した334〜435ms/コミットという
+数値とは一致しなかった（本セッションの実測はこの水準には達していない）。②を直したことで
+「いずれかのリモートref」から「統合枝2本」に絞った結果、走査対象そのものが大幅に減っている
+ため（本物のrepoで`--not --remotes`は2件、`--not origin/main`は40件。審査の数値が②適用前の
+「ほぼ全履歴を走査していた」状態の計測だった可能性がある）。この食い違いは正直に報告し、
+Planner判断を仰ぐ。
+
+**上限(MAX_SCAN=1000)に当たる場合の時間**（統合枝もremotesも無い使い捨てrepo。fast-importで
+1200件の空コミットを用意）:
+```
+rc=1 elapsed_ms=155
+```
+→ 上限チェックは`git rev-list`の結果件数を数えるだけで、1コミットずつの検査ループに入る前に
+打ち切るため、上限超過時はむしろ高速（155ms）。
+
+### 13-5. ④【M-1】`.github/workflows/executor-preflight-test.yml`のpaths
+
+```diff
+       - 'scripts/dev/test_lessons_view_root.sh'
++      - 'frontend/scripts/test-repo-guards.js'
++      - 'frontend/scripts/test-docs-commit-scope.js'
+       - '.github/workflows/executor-preflight-test.yml'
+```
+（pull_request・push の両方に追加。他の行は変更していない。`e2e.yml`は触っていない）
+
+### 13-6. ⑤【L-1】期待件数のSSOT化の実測（1件増やして1か所だけ直る）
+
+```
+$ # T5を1件追加(EXPECTED_Nはまだ直さない)
+$ bash scripts/dev/test_lessons_view_root.sh
+...
+PASS 5/5
+FAIL 試験の総数が5件で、期待(4件)と一致しません(checkを消す/増やす変異の検知用)
+$ echo $?
+1
+
+$ # EXPECTED_N=4 を EXPECTED_N=5 に、1か所だけ直す
+$ bash scripts/dev/test_lessons_view_root.sh
+...
+PASS 5/5
+$ echo $?
+0
+```
+→ **1か所直すだけで緑に戻ることを確認。** 確認後、追加したT5・EXPECTED_N=5の変更は元に戻した
+（`git status --short`で差分なしを確認済み）。`executor-preflight-test.yml`の`grep -q "PASS n/n"`は
+削除し、終了コードだけに判定を委ねるようにした。
+
+### 13-7. 試験4本・`env -i`・作業ツリー
+
+```
+$ node --test frontend/scripts/test-docs-commit-scope.js | tail -6
+# tests 41
+# pass 41
+# fail 0
+# skipped 0
+$ node --test frontend/scripts/test-repo-guards.js | tail -6
+# tests 3
+# pass 3
+# fail 0
+# skipped 0
+$ bash scripts/dev/test_executor_preflight_freshness.sh | tail -2
+PASS 23/23
+$ bash scripts/dev/test_lessons_view_root.sh | tail -2
+PASS 4/4
+$ EMPTY_HOME=$(mktemp -d); env -i HOME="$EMPTY_HOME" PATH="/usr/bin:/bin" node --test frontend/scripts/test-docs-commit-scope.js | tail -6
+# pass 41
+# fail 0
+$ env -i HOME="$EMPTY_HOME" PATH="/usr/bin:/bin" node --test frontend/scripts/test-repo-guards.js | tail -6
+# pass 3
+# fail 0
+$ git status --short
+ M .github/workflows/executor-preflight-test.yml
+ M frontend/scripts/check-pushed-docs-commits.js
+ M frontend/scripts/test-docs-commit-scope.js
+ M scripts/dev/test_executor_preflight_freshness.sh
+ M scripts/dev/test_lessons_view_root.sh
+```
+（コミット前の状態。コミット後は空になることを確認してから本便を終える）
+
+---
+
+## §13 まとめ
+
+| # | 指摘 | 直す前 | 直した後 |
+|---|---|---|---|
+| ① | H-1（新しい枝の経路に試験が無い） | 変異2種で2本・1本が赤（守り手が死んでいた） | 試験2本追加。全緑 |
+| ② | H-2（`--not --remotes`の過剰除外） | 4936本中`--not --remotes`は2件(ほぼ無検査) | 統合枝だけに絞り、上限も追加。回帰3本 |
+| ③ | M-1（本番条件で未計測） | 使い捨てrepoの数字のみ | 本物のrepoで3点+上限時を計測（70〜81ms/commit。審査値との食い違いは報告） |
+| ④ | M-3（監視範囲の外） | `executor-preflight-test.yml`に一致0件 | 2ファイルを追加 |
+| ⑤ | L-1（期待件数が3箇所） | ハードコード3箇所 | シェル試験側のEXPECTED_N 1箇所に統一。実測で確認 |
