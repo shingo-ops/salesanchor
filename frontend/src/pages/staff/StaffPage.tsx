@@ -31,7 +31,7 @@ import type { DataTableColumn } from "../../components/DataTable";
 import { StaffFormFields, type StaffFormState, type StaffRole } from "./StaffFormFields";
 import { TextFieldControl } from "../../components/TextField";
 import { StaffIdentityFields } from "./StaffIdentityFields";
-import { StaffJoinInviteCreateModal, StaffJoinInviteListModal } from "./StaffJoinInviteModals";
+import { StaffJoinInviteCreateModal } from "./StaffJoinInviteModals";
 import { Checkbox } from "../../components/Checkbox";
 
 interface StaffUIPreferences {
@@ -122,7 +122,6 @@ export default function StaffPage() {
   const [showCreate, setShowCreate] = useState(false);
   // 招待リンク（ADR-1068）
   const [showInviteCreate, setShowInviteCreate] = useState(false);
-  const [showInviteList, setShowInviteList] = useState(false);
   const [createForm, setCreateForm] = useState<CreateFormState>(emptyCreateForm);
   // 編集ドロワー
   const { drawerOpen, editId, editForm, setEditForm, handleRowClick, closeDrawer } =
@@ -220,9 +219,6 @@ export default function StaffPage() {
       <ContentToolbar
         right={hasPermission("staff.create") ? (
           <>
-            <Button variant="secondary" size="sm" layoutClassName="field-h-md" onClick={() => setShowInviteList(true)}>
-              {t("staff.join.listButton")}
-            </Button>
             <Button variant="secondary" size="sm" layoutClassName="field-h-md" onClick={() => setShowInviteCreate(true)}>
               {t("staff.join.createButton")}
             </Button>
@@ -234,10 +230,7 @@ export default function StaffPage() {
       />
 
       {hasPermission("staff.create") && (
-        <>
-          <StaffJoinInviteCreateModal open={showInviteCreate} onClose={() => setShowInviteCreate(false)} roles={roles} />
-          <StaffJoinInviteListModal open={showInviteList} onClose={() => setShowInviteList(false)} />
-        </>
+        <StaffJoinInviteCreateModal open={showInviteCreate} onClose={() => setShowInviteCreate(false)} roles={roles} />
       )}
 
       {/* 新規作成 Modal（全項目・既存 UX 保持） */}

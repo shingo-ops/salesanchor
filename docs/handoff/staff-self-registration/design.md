@@ -177,7 +177,7 @@
     - 役割の Select。
     - 作成すると読み取り専用の欄にリンクが出る。
     - コピーボタン。
-  - 「招待リンクの一覧」の Modal の中身:
+  - （2027-01-01 に廃止）「招待リンクの一覧」の Modal の中身。取り消しは、作った直後の Modal に移した。期限切れと取り消し済みの記録は毎日消す。正は `docs/handoff/staff-invite-cleanup/design.md`:
     - DataTable で、状態・役割・期限を並べる。
     - 操作は「作り直す」と「取り消す」。取り消しは ConfirmModal を使う。
   - 登録待ちの人は、今の状態の表示（`staff.status_pending`）で一覧に出る。
