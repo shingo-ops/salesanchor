@@ -615,3 +615,113 @@ B. HOOKS_OK=false ＋ win32判定も true（2回目）  → not ok 37 - M-2: no 
 **M-3「AGENTS.md の1行が用途を限定していない」** は、審査開始前に Planner が訂正済みだった（§12-1）。
 現物は「**参照用の**作業ツリーを『**main の**いまの姿』として読ませる前に…
 **自分の作業枝の中身を読ませるときは不要**」となっている。
+
+---
+
+## §14 独立審査（3回目）への回答（2027-01-02・CHANGES_REQUESTED → 対応）
+
+**「直しが新しい未検査の経路を生む」型が、これで3度目**（1回目 H-1→2回目 H-1/H-2→3回目 H-1）。
+Planner も全件を自分で再現した。
+
+### 14-1 【H-1】新しい枝の経路に「止まることを確かめる試験」が1本も無かった
+
+2回目の H-1 で足した `--tip <sha> --not-remotes` という**新しい分岐**に対し、
+37件の試験のうちその分岐を通るのは**「rc が 0 であること」の確認1本だけ**だった。
+E2E の push 試験4本はすべて `git push origin main`＝`remote_sha` 非0＝`A..B` 経路を通る。
+**つまり「止まること」は誰も確かめていなかった。**
+
+**Planner の再現（2通りとも 37/37 緑のまま守り手が死ぬ）**:
+
+```
+# 1トークン（--max-count=0）を足すだけ
+sed -i "s|return ['rev-list', spec.tip, '--not', '--remotes'];|return ['rev-list', '--max-count=0', spec.tip, '--not', '--remotes'];|" \
+  frontend/scripts/check-pushed-docs-commits.js
+→ # pass 37  # fail 0  # skipped 0
+
+# frontend/.husky/pre-push の新しい枝の行を潰す
+sed -i 's|\*) node "$DOCS_GUARD_SCRIPT" --tip "$DG_LSHA" --not-remotes .*|*) : ;;|' frontend/.husky/pre-push
+→ # pass 37  # fail 0  # skipped 0
+```
+
+審査は**本物の git push で違反が origin に到達すること**も実証した（`--no-verify` 不使用）。
+
+→ **新しい枝の経路で「止まること」を確かめる試験を2本足した**（§14-5 に実測）。
+
+### 14-2 【H-2】`--not --remotes` の過剰除外（本物の違反を取りこぼす）
+
+**Planner の実測（本物の repo）**:
+
+```
+リモート追跡 ref の本数: 4936
+git rev-list HEAD --not --remotes    →  0 件   ← 新しい枝として push すると走査対象ゼロ
+git rev-list HEAD --not origin/main  → 38 件
+```
+
+**一度どこかのリモート ref に乗ったコミットは、以後すべての新しい枝の push で永久に無検査**になる
+（審査が実証: `--no-verify` で featX に通した違反が、featY の push では無検査で通る）。
+成立の前提は `--no-verify` だけでなく、**フック未導入（`npm ci` 前のクローン）**でも同じ
+（§13 の rules.yml A017 が自認している経路）。
+
+**§13-1 に書いた根拠の片面しか測っていなかった**。
+「自分が merge した他人のコミットは除外される」は正しいが、
+**「自分の違反も、どこかの `origin/*` にあれば除外される」という裏面**を書いていなかった。
+
+→ **除外を統合枝（`origin/main`・`origin/develop`）だけに絞り**、どちらも無いときだけ `--not --remotes` に落とし、
+**走査件数に上限を設けて超えたら明示して止める**（無言で通さない）。
+
+**実測で判明した落とし穴**: `--remotes=origin/main` は使えない
+（git がグロブ文字の無いパターンに `/*` を補うため、何も除外しなかった）。`--not origin/main` の形を使う。
+
+### 14-3 【M-1】「測った」と書いた時間が本番の条件で測られていなかった
+
+§13-5 に書いた「10件=941ms / 50件=3,000ms / 150件=8,612ms（約57〜94ms/コミット）」は
+**使い捨て repo の数字**だった。審査が本物の repo（20,685コミット）で測ると:
+
+| 測った場所 | 1コミットあたり | 150コミット |
+|---|---|---|
+| 使い捨て repo（§13-5 に書いた数字） | 57〜94ms | 8.6秒 |
+| **本物の repo** | **334〜435ms** | **65秒** |
+
+**5〜7倍ずれていた。** これは本便が防ごうとしている誤り#3（測れないものを測ったと書く）の型そのもの。
+→ **本物の repo で測り直し、「使い捨て repo / 本物の repo」を別の行で記録する**。
+
+### 14-4 【M-3】守り手自身が、もう一方の経路の監視範囲の外にあった
+
+```
+$ grep -c "test-repo-guards" .github/workflows/executor-preflight-test.yml
+0
+```
+
+`frontend/scripts/test-repo-guards.js` **だけ**を壊す PR では `executor-preflight-test.yml` が起動しない。
+→ その `paths:` に守り手の試験2ファイルを足した。
+
+### 14-5 【L-1】期待件数が3か所に散っていた（SSOT 違反）
+
+`.github/workflows/executor-preflight-test.yml` が `grep -q "PASS 23/23"` とハードコードし、
+シェル試験側は `N` を動的に数え、`frontend/scripts/test-repo-guards.js` は **n==n しか見ない**。
+→ シェル試験の `check` 行を削っても必須チェック経路は緑のままだった
+（2回目の L-7 で塞いだのは「最終行を消す」壊し方だけ）。
+→ **期待件数をシェル試験のスクリプト側に1か所だけ持たせ、workflow の `grep` は外した**。
+
+### 14-6 審査が「持ちこたえた」と確認したもの
+
+- **誤判定は7形試して0件**: 浅いクローン（`--depth 1`）・`git init` 直後の初回 push・削除 push・
+  タグ push・detached HEAD・**複数 ref の同時 push（両方走査され stdin も消費されていない）**・
+  手元に無いリモート tip への force push（これは**止まるのが正しい**。案内も具体的）
+- **引数の片落ち8通り**（`--tip` のみ／`--not-remotes` のみ／順序逆／空 等）は**全て rc≠0 で閉じる**
+- **`process.platform === 'win32'` の1トークン変異耐性は本物**（`!==` にすると M-2 試験が赤）
+- `.github/workflows/workflow-lint.yml` の2ルールを手元で再現 → `no_paths`・`has_aggregator_pattern` とも合格
+- `scripts/guard-files-gate.js` の保護33件 × 変更18ファイル = **積集合0件**
+- `scripts/ci/check_rule_registry.py` → 合格（警告0）。5つの `anchor` はすべて参照先に逐語で1件ずつ存在
+- 範囲外への波及: `frontend/src` 0 / `backend` 0 / `migrations` 0 / CSS 0 /
+  `.github/workflows/deploy.yml` 0 / `scripts/ledger-*` 0
+- パス展開コミットを1行ずつ照合 → **記述の意味の変化なし**
+
+### 14-7 審査の指摘のうち文書で対応したもの
+
+| 指摘 | 対応 |
+|---|---|
+| **M-2** `.github/workflows/e2e.yml` のフィルタは `lint-run` 以外に `unit-run`・`visual-language-run` も制御する | design.md の「必須チェックの扱い」に明記（行き詰まりは起きないことを審査が確認済み） |
+| **L-2** タグ push は走査しないので、違反を含むタグはリモートに到達する | design.md の「塞げない経路」の表に1行追加 |
+| **L-4** 審査依頼に書いたファイル数が17件だったが実物は**18件** | `docs/specs/rule-enforcement/rules.yml` を足したため。本 §14 の時点では**さらに増える** |
+| グロブ表記のバッククォートの不揃い | `scripts/dev/validate-pr-body.sh` がバッククォート内を全てパスとして実在確認するための措置。不揃いは承知のうえで残す（外さないと関所が赤になる） |
