@@ -3,6 +3,7 @@
 この文書は何か（1行）: 報酬の計算・粗利の計算・画面が、いまどこにどう作られているかを実物の行で示す。
 
 子文書: [design.md](./design.md)
+仕様書: [報酬](../../specs/management-center/compensation/README.md)
 実測した版: origin/main `0a16e5b04f07c5ce0ab65c25e9be44b02a77a20f`（2027-01-01）。本番DBは tenant_001 だけを読み取り（2027-01-01 03:57 JST）。
 
 ## 1. 全体像
