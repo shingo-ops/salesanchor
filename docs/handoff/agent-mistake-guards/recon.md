@@ -725,3 +725,29 @@ $ grep -c "test-repo-guards" .github/workflows/executor-preflight-test.yml
 | **L-2** タグ push は走査しないので、違反を含むタグはリモートに到達する | design.md の「塞げない経路」の表に1行追加 |
 | **L-4** 審査依頼に書いたファイル数が17件だったが実物は**18件** | `docs/specs/rule-enforcement/rules.yml` を足したため。本 §14 の時点では**さらに増える** |
 | グロブ表記のバッククォートの不揃い | `scripts/dev/validate-pr-body.sh` がバッククォート内を全てパスとして実在確認するための措置。不揃いは承知のうえで残す（外さないと関所が赤になる） |
+
+---
+
+## §15 この PR の CI では M-1 の直しは検証できない（測れないものを測ったと書かない）
+
+PR #6144 の `.github/workflows/e2e.yml` の実行で、`detect-changes`（フロントエンド変更検出）が成功し、
+`Lint & Dark Mode Check（内部）`・`Frontend unit tests（内部）`・`画面検査（内部）` の3つが
+（skipped ではなく）起動した。
+
+**しかしこれは M-1 の直し（フィルタに守り手4ファイルを足したこと）の証拠にはならない。**
+本便は `frontend/.husky/commit-msg` など **`frontend/**` 配下のファイルも触っている**ので、
+**足した4行が無くても `frontend == 'true'` になる**。
+
+M-1 の直しを実地で確かめるには、**`scripts/dev/executor-preflight.sh` など frontend 配下でない
+ファイルだけを変える PR** が必要で、本便では作れない。
+
+現時点で言えるのは次の3つだけ:
+
+1. 書式は `dorny/paths-filter@v4` として正しい（既存の `backend/app/routers/*.py` の行と同じ形。
+   3回目の独立審査が現物で照合）
+2. `.github/workflows/workflow-lint.yml` の2ルールに通る（審査が手元で再現。`no_paths`・
+   `has_aggregator_pattern` とも合格）
+3. 足したパスは実在する4ファイルと一致する
+
+**「本番で効くことを確認した」とは書かない。** 次に frontend 配下を触らない PR が出たときに
+確かめる（継続 I1.7 に併記）。
