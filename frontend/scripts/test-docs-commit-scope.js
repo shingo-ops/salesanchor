@@ -398,11 +398,14 @@ function remoteMainSha(bareDir) {
   return res.stdout.trim();
 }
 
-// ========== 審査 H-1(2回目)・H-2 対応: check-pushed-docs-commits.js 単体の試験 ==========
+// ========== 審査 H-1(2回目)・H-2(1回目) 対応: check-pushed-docs-commits.js 単体の試験 ==========
 // 「古い局所 origin/main から生やした新しい枝」を使い捨てのbareリポジトリで作り、
 // 旧形式(A..B範囲)が誤判定すること・新形式(--tip --not-remotes)は誤判定しないことを確かめる。
 
-function setupStaleOriginFixture() {
+// fetchMainUpTo: 'base'ならBADより前でorigin/mainを止める（古いままの再現）。
+// 'bad'ならBADの時点までorigin/mainをfetchする（「半日前にfetchしたので、その時点までは
+// 取り込み済み」の現実的な再現）。
+function setupStaleOriginFixture(fetchMainUpTo = 'base') {
   const dir = mkdtempSync(join(tmpdir(), 'docs-stale-origin-'));
   const bareDir = join(dir, 'origin.git');
   spawnSync('git', ['init', '--bare', '-q', '-b', 'main', bareDir]);
@@ -432,29 +435,30 @@ function setupStaleOriginFixture() {
   }
   git(seed, ['push', '-q', 'origin', 'main']);
 
-  // work clone: 「古い局所 origin/main」(= baseSha。BADより前)を再現しつつ、
-  // BADは別のref経由で取り込み済みにする（実際の「フェッチしたが origin/main の ref 自体は
-  // 古いまま」の状況の再現。理由は check-pushed-docs-commits.js 冒頭コメント参照）。
+  // work clone: 「古い局所 origin/main」を再現する
+  // （局所origin/mainが、真のupstream(afterまで進んでいる)より遅れている状態）。
   const work = join(dir, 'work');
   spawnSync('git', ['init', '-q', '-b', 'main', work]);
   git(work, ['remote', 'add', 'origin', bareDir]);
-  git(work, ['fetch', '-q', 'origin', `${baseSha}:refs/remotes/origin/main`]);
+  const fetchTarget = fetchMainUpTo === 'bad' ? badSha : baseSha;
+  git(work, ['fetch', '-q', 'origin', `${fetchTarget}:refs/remotes/origin/main`]);
   git(work, ['checkout', '-q', '-b', 'mywork', 'origin/main']);
-  git(work, ['fetch', '-q', 'origin', `${badSha}:refs/remotes/origin/some-other-ref`]);
-  git(work, ['merge', '-q', '--no-edit', 'origin/some-other-ref']);
 
-  writeFileSync(join(work, 'docs', 'mine.md'), 'mine\n');
-  git(work, ['add', 'docs/mine.md']);
-  git(work, ['commit', '-m', 'docs: 自分の新しい作業']);
-  const tipSha = git(work, ['rev-parse', 'HEAD']).stdout.trim();
-
-  return { dir, work, tipSha };
+  return { dir, bareDir, work, baseSha, badSha };
 }
 
 test('H-1(2回目): stale local origin/main misjudges an already-merged commit with the legacy A..B range', (t) => {
   if (!requireE2EEnv(t)) return;
-  const { dir, work, tipSha } = setupStaleOriginFixture();
+  const { dir, work, badSha } = setupStaleOriginFixture('base');
   try {
+    // BADを、origin/mainとは別のref経由で取り込み済みにする（旧形式(A..B)の弱点の再現）。
+    git(work, ['fetch', '-q', 'origin', `${badSha}:refs/remotes/origin/some-other-ref`]);
+    git(work, ['merge', '-q', '--no-edit', 'origin/some-other-ref']);
+    writeFileSync(join(work, 'docs', 'mine.md'), 'mine\n');
+    git(work, ['add', 'docs/mine.md']);
+    git(work, ['commit', '-m', 'docs: 自分の新しい作業']);
+    const tipSha = git(work, ['rev-parse', 'HEAD']).stdout.trim();
+
     const res = spawnSync('node', [REAL_PUSHED_DOCS_GUARD, `origin/main..${tipSha}`], { cwd: work, encoding: 'utf8' });
     assert.notEqual(res.status, 0, '旧形式(A..B)は、stale origin/mainのせいで誤判定(blocked)になるはず');
   } finally {
@@ -462,12 +466,178 @@ test('H-1(2回目): stale local origin/main misjudges an already-merged commit w
   }
 });
 
-test('H-1(2回目): --tip --not-remotes does not misjudge the same already-merged commit', (t) => {
+// 独立審査 H-1(3回目)・H-2(2回目) 対応: 「局所origin/mainが古い」の現実的な再現
+// (半日fetchしていない＝BADはorigin/mainをfetchした時点で既に取り込み済みだが、
+// その後のafter1-3は取り込んでいない)。通常運用でmainをfetchして取り込んだコミットは、
+// 局所origin/mainの参照が以後進まなくても(半日fetchしなくても)辿れたままであることを
+// 確かめる(2回目のH-1の回帰。check-pushed-docs-commits.js冒頭コメント参照)。
+test('H-1(2回目) regression after narrowing to origin/main: realistic staleness (fetched up to BAD, not beyond) does not misjudge', (t) => {
   if (!requireE2EEnv(t)) return;
-  const { dir, work, tipSha } = setupStaleOriginFixture();
+  const { dir, work } = setupStaleOriginFixture('bad');
   try {
+    // 局所origin/mainは既にBADの位置まで進んでいる(半日前にfetchした時点)。
+    // afterは取り込んでいない(半日fetchしていない)が、BADは既に辿れる。
+    writeFileSync(join(work, 'docs', 'mine.md'), 'mine\n');
+    git(work, ['add', 'docs/mine.md']);
+    git(work, ['commit', '-m', 'docs: 自分の新しい作業']);
+    const tipSha = git(work, ['rev-parse', 'HEAD']).stdout.trim();
+
     const res = spawnSync('node', [REAL_PUSHED_DOCS_GUARD, '--tip', tipSha, '--not-remotes'], { cwd: work, encoding: 'utf8' });
-    assert.equal(res.status, 0, '新形式(--tip --not-remotes)はstale origin/mainの影響を受けないはず');
+    assert.equal(res.status, 0, 'BADは局所origin/mainから既に辿れるはずなので誤判定しないはず');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// 独立審査 H-2(2回目) 対応: 一度どこかのリモート枝(統合枝ではない他人の枝)に乗った違反は、
+// 除外を「いずれかのリモートref」に広げると永久に無検査になっていた。統合枝(origin/main・
+// origin/develop)だけに絞ったので、別の枝に乗っている違反は新しい枝のpushでも検出できる。
+test('H-2(2回目): a violation that only lives on a non-integration remote branch is still detected', (t) => {
+  if (!requireE2EEnv(t)) return;
+  const { dir, work, badSha } = setupStaleOriginFixture('base');
+  try {
+    // BADを「統合枝ではない、他人の枝」に相当するrefとして取り込む(origin/main・developとは別)。
+    git(work, ['fetch', '-q', 'origin', `${badSha}:refs/remotes/origin/someones-feature-branch`]);
+    git(work, ['merge', '-q', '--no-edit', 'origin/someones-feature-branch']);
+    writeFileSync(join(work, 'docs', 'mine.md'), 'mine\n');
+    git(work, ['add', 'docs/mine.md']);
+    git(work, ['commit', '-m', 'docs: 自分の新しい作業']);
+    const tipSha = git(work, ['rev-parse', 'HEAD']).stdout.trim();
+
+    const res = spawnSync('node', [REAL_PUSHED_DOCS_GUARD, '--tip', tipSha, '--not-remotes'], { cwd: work, encoding: 'utf8' });
+    assert.notEqual(res.status, 0, '統合枝だけに絞ったので、他人の枝に乗っているだけの違反は検出されるはず');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// 独立審査 H-1(3回目) 対応: 統合枝もリモート追跡refも1本も無いとき、全履歴を走査してしまう
+// (git init直後等)。走査件数の上限を超えたら、黙って通さずrc≠0で明示すること。
+test('H-1(3回目): scanning more than MAX_SCAN commits with no integration refs and no remotes fails loudly', (t) => {
+  if (!requireE2EEnv(t)) return;
+  const dir = mkdtempSync(join(tmpdir(), 'docs-scan-too-large-'));
+  try {
+    spawnSync('git', ['init', '-q', '-b', 'main', dir]);
+    // fast-importで1200件の空コミットを一気に作る(1個ずつcommitするより大幅に速い)。
+    const N = 1200;
+    const lines = [];
+    for (let i = 1; i <= N; i++) {
+      lines.push('commit refs/heads/main');
+      lines.push(`mark :${i}`);
+      lines.push('committer tester <tester@example.com> 1700000000 +0900');
+      lines.push('data <<EOF', `c${i}`, 'EOF');
+      if (i > 1) lines.push(`from :${i - 1}`);
+      lines.push('deleteall');
+    }
+    const fastImport = spawnSync('git', ['fast-import', '--quiet'], {
+      cwd: dir,
+      input: lines.join('\n') + '\n',
+      encoding: 'utf8',
+    });
+    assert.equal(fastImport.status, 0, 'fast-importでの下準備が成功しているはず');
+    git(dir, ['checkout', '-q', 'main']);
+    const tipSha = git(dir, ['rev-parse', 'HEAD']).stdout.trim();
+    assert.equal(git(dir, ['rev-list', '--count', 'HEAD']).stdout.trim(), String(N));
+
+    // リモートもorigin/main/developも無いので、--not-remotesは全履歴走査に落ちるはず。
+    const res = spawnSync('node', [REAL_PUSHED_DOCS_GUARD, '--tip', tipSha, '--not-remotes'], { cwd: dir, encoding: 'utf8' });
+    assert.notEqual(res.status, 0, `走査対象が${N}件(上限1000件超)のときはrc≠0で止まるはず`);
+    assert.match(res.stderr + res.stdout, /広すぎ/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ========== Planner実測(2027-01-02)対応: 旧形式(A..B)でも統合枝を除外する回帰試験 ==========
+// 既存の枝を更新するpushでは範囲が remote_sha..local_sha になるが、途中でmainを取り込むと
+// 「取り込んだmainのコミット」が範囲に入る。mainの履歴にはdocsを名乗るのにコードを含む
+// コミットが実在する（実測: HEAD~150..HEADの480コミットで82f6f579aを理由にrc=1）ため、
+// そのままでは押す本人に直せない理由でpushが止まる。
+// → revListArgsForの文字列分岐(A..B)にも、{tip, notRemotes}分岐と同じ統合枝の除外を足した。
+
+// 「既存の枝」を使い捨てのbareリポジトリで再現する: baseから生やした枝を一度pushしておき
+// （＝remote_sha1を作る）、その後origin/mainとその枝それぞれを別々に進める。
+function setupExistingBranchFixture() {
+  const dir = mkdtempSync(join(tmpdir(), 'docs-existing-branch-'));
+  const bareDir = join(dir, 'origin.git');
+  spawnSync('git', ['init', '--bare', '-q', '-b', 'main', bareDir]);
+
+  const seed = join(dir, 'seed');
+  spawnSync('git', ['init', '-q', '-b', 'main', seed]);
+  mkdirSync(join(seed, 'docs'), { recursive: true });
+  mkdirSync(join(seed, 'frontend', 'src'), { recursive: true });
+  git(seed, ['remote', 'add', 'origin', bareDir]);
+  writeFileSync(join(seed, 'docs', 'a.md'), 'base\n');
+  git(seed, ['add', 'docs/a.md']);
+  git(seed, ['commit', '-m', 'docs: base']);
+  git(seed, ['push', '-q', 'origin', 'main']);
+  const baseSha = git(seed, ['rev-parse', 'HEAD']).stdout.trim();
+
+  // work: 既存の枝(feature)をbaseから生やし、先に一度pushしておく
+  // （「既存の枝を更新するpush」を再現するため、1回目のpushを先に済ませる）。
+  const work = join(dir, 'work');
+  spawnSync('git', ['init', '-q', '-b', 'main', work]);
+  git(work, ['remote', 'add', 'origin', bareDir]);
+  git(work, ['fetch', '-q', 'origin', `${baseSha}:refs/remotes/origin/main`]);
+  git(work, ['checkout', '-q', '-b', 'feature', 'origin/main']);
+  writeFileSync(join(work, 'docs', 'mine1.md'), 'mine1\n');
+  git(work, ['add', 'docs/mine1.md']);
+  git(work, ['commit', '-m', 'docs: 自分の最初の作業']);
+  git(work, ['push', '-q', 'origin', 'feature']);
+  const remoteSha1 = git(work, ['rev-parse', 'HEAD']).stdout.trim();
+
+  return { dir, bareDir, seed, work, remoteSha1 };
+}
+
+test('Planner実測(2027-01-02): legacy A..B range does not misjudge a BAD commit already merged into origin/main', (t) => {
+  if (!requireE2EEnv(t)) return;
+  const { dir, seed, work, remoteSha1 } = setupExistingBranchFixture();
+  try {
+    // origin/mainにBAD（docs(x):を名乗るのにコードを含む）を足す。
+    writeFileSync(join(seed, 'frontend', 'src', 'bad.ts'), 'console.log(1);\n');
+    git(seed, ['add', 'frontend/src/bad.ts']);
+    git(seed, ['commit', '-m', 'docs(x): 装ったコミット(main側・BAD)']);
+    git(seed, ['push', '-q', 'origin', 'main']);
+
+    // 枝側でorigin/mainを取り込む(pushの途中でmainをmergeする運用の再現)。
+    git(work, ['fetch', '-q', 'origin', 'main']);
+    git(work, ['merge', '-q', '--no-edit', 'origin/main']);
+    const localSha = git(work, ['rev-parse', 'HEAD']).stdout.trim();
+
+    const res = spawnSync('node', [REAL_PUSHED_DOCS_GUARD, `${remoteSha1}..${localSha}`], {
+      cwd: work,
+      encoding: 'utf8',
+    });
+    assert.equal(
+      res.status,
+      0,
+      '統合枝(origin/main)に既に入っているBADは、remote_sha..local_shaの範囲に含まれても誤判定しないはず',
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Planner実測(2027-01-02): legacy A..B range still blocks a BAD commit not reachable from any integration ref', (t) => {
+  if (!requireE2EEnv(t)) return;
+  const { dir, work, remoteSha1 } = setupExistingBranchFixture();
+  try {
+    // BADを枝自身の新しいコミットとして直接足す(origin/mainからは辿れない＝本物の違反)。
+    mkdirSync(join(work, 'frontend', 'src'), { recursive: true });
+    writeFileSync(join(work, 'frontend', 'src', 'evil.ts'), 'console.log(2);\n');
+    git(work, ['add', 'frontend/src/evil.ts']);
+    git(work, ['commit', '--no-verify', '-m', 'docs(x): 装ったコミット(枝自身・BAD)']);
+    const localSha = git(work, ['rev-parse', 'HEAD']).stdout.trim();
+
+    const res = spawnSync('node', [REAL_PUSHED_DOCS_GUARD, `${remoteSha1}..${localSha}`], {
+      cwd: work,
+      encoding: 'utf8',
+    });
+    assert.notEqual(
+      res.status,
+      0,
+      '統合枝に入っていない本物の違反は、remote_sha..local_shaの範囲で検出されるはず',
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -481,6 +651,51 @@ test('H-2: an unresolvable range is reported as an error (exit != 0), not silent
     const res = spawnSync('node', [REAL_PUSHED_DOCS_GUARD, 'origin/nonexistent..HEAD'], { cwd: dir, encoding: 'utf8' });
     assert.notEqual(res.status, 0, '範囲が解決できないときは0以外で終わるはず（違反0件と区別する）');
     assert.match(res.stderr + res.stdout, /解決できません/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// 独立審査 H-1(最重要・3回目) 対応: 37件の試験のうち --tip --not-remotes の分岐を通るのは
+// 「rcが0であること」の確認だけで、「違反を止めることを確かめる試験」が1本も無かった
+// (E2E push試験4本はすべてremote_sha非0＝A..B経路)。新しい枝の経路が違反を止めることを
+// 本物のpushで確かめる。
+test('H-1(3回目): pushing a brand-new branch with a docs(x)+code commit is blocked and never reaches origin', (t) => {
+  if (!requireE2EEnv(t)) return;
+
+  const { dir, work, bareDir } = setupPushFixture();
+  try {
+    writeFileSync(join(work, 'frontend', 'src', 'evil-newbranch.ts'), 'console.log(8);\n');
+    git(work, ['checkout', '-b', 'feature/new-branch-guard-test']);
+    git(work, ['add', 'frontend/src/evil-newbranch.ts']);
+    const commit = git(work, ['commit', '--no-verify', '-m', 'docs(x): 新しい枝での装ったコミット']);
+    assert.equal(commit.status, 0, '下準備のコミット(--no-verify)は成立するはず');
+
+    // remote_shaが全0(新しい枝)の経路を通す: origin側にまだ存在しない枝名でpushする。
+    const push = git(work, ['push', 'origin', 'feature/new-branch-guard-test']);
+    assert.notEqual(push.status, 0, 'push は0以外で終わるはず');
+
+    const lsRemote = spawnSync('git', ['ls-remote', bareDir, 'refs/heads/feature/new-branch-guard-test'], { encoding: 'utf8' });
+    assert.equal(lsRemote.stdout.trim(), '', 'originに新しい枝は作られていないはず');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('H-1(3回目): check-pushed-docs-commits.js --tip --not-remotes blocks a violation unreachable from any remote ref', (t) => {
+  if (!requireE2EEnv(t)) return;
+  const dir = mkdtempSync(join(tmpdir(), 'docs-tip-direct-'));
+  try {
+    spawnSync('git', ['init', '-q', '-b', 'main', dir]);
+    mkdirSync(join(dir, 'frontend', 'src'), { recursive: true });
+    writeFileSync(join(dir, 'frontend', 'src', 'evil-direct.ts'), 'console.log(9);\n');
+    git(dir, ['add', 'frontend/src/evil-direct.ts']);
+    const commit = git(dir, ['commit', '--no-verify', '-m', 'docs(x): 直接検査用の装ったコミット']);
+    assert.equal(commit.status, 0);
+    const tip = git(dir, ['rev-parse', 'HEAD']).stdout.trim();
+
+    const res = spawnSync('node', [REAL_PUSHED_DOCS_GUARD, '--tip', tip, '--not-remotes'], { cwd: dir, encoding: 'utf8' });
+    assert.notEqual(res.status, 0, '--tip --not-remotes はこの違反を検出してrc!=0になるはず（リモートrefが無い=全部除外対象外）');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
