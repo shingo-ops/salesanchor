@@ -10,10 +10,17 @@
  * 気づけたのは審査役の警告という偶然に近い経路だった（recon.md §2）。
  * 本検査はその再発防止（docs/handoff/agent-mistake-guards/design.md 判断1）。
  *
- * 判定: コミットメッセージの先頭行の型が `docs(...)` または `docs:` のときだけ対象にする。
- * 対象のとき、ステージされたファイルのうち「docs/ 配下」でも「*.md」でもないものを
- * 違反として集める。型が docs 以外のコミットは無条件で通す（逃げ道・誤判定の余地を無くすため。
- * コードを変えるなら docs と名乗らなければよいだけ）。
+ * 独立審査での指摘（H-3・L-11・M-4）への対応:
+ * - H-3: `docs/` 配下にも CI が実行する拡張子（.sql/.sh/.py/.js 等）のファイルが実在し
+ *   （例: .github/workflows/schema-check.yml が docs/ 配下の .sql を実DBに流す）、
+ *   「docs/ 配下なら無条件で記録」では無検査の変更を許してしまう。また `*.md` を
+ *   「どこにあっても記録」とみなすと、コード置き場に紛れ込んだ `evil.md` のような
+ *   ファイルも素通りする。→ 実行される拡張子は記録から外し、`docs/` 配下でない `*.md` は
+ *   リポジトリ直下（パス区切りを含まない）のものだけ記録として認める。
+ * - L-11: 型の判定が大文字小文字・`!`（breaking change）・空白のゆらぎを見ておらず、
+ *   `Docs(x):`・`DOCS:`・`docs(x)!:`・`docs (x):` 等がすり抜けていた。
+ * - M-4: git が既定で非ASCIIパスを8進エスケープ付きで出すため、日本語ファイル名だけの
+ *   記録コミットが誤って止まっていた。`core.quotePath=false` と `-z` 区切りで直す。
  *
  * 使用方法（frontend/.husky/commit-msg から呼ばれる。単独実行も可）:
  *   node frontend/scripts/check-docs-commit-scope.js <コミットメッセージファイル>
@@ -25,10 +32,32 @@ import { pathToFileURL } from 'node:url';
 import { realpath } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-const DOCS_TYPE_PATTERN = /^docs(\([^)]*\))?:/;
+// docs コミットの型判定（L-11対応）。大文字小文字を無視し、`!`（breaking change 記法）・
+// 空白のゆらぎ（`docs (x):` 等）を許容する。これ1か所だけに置き、commit-msg 側の
+// シェル実装（node 不在時のフォールバック）もこれと同じ正規表現を踏襲する（二重管理回避のため
+// 正規表現の文字列はこのファイルのコメントと frontend/.husky/commit-msg の両方に明記し、
+// 変更時は両方を合わせる）。
+const DOCS_TYPE_PATTERN = /^\s*docs\s*(\([^)]*\))?\s*!?\s*:/i;
+
+// 記録とはみなさない（＝docs名義でも自由に変更できてはいけない）実行される拡張子（H-3対応）。
+// 二重管理にしないため、この配列1か所だけに置く。
+export const EXECUTABLE_EXTENSIONS = [
+  '.sql', '.sh', '.bash', '.zsh', '.py', '.js', '.cjs', '.mjs', '.ts', '.tsx', '.jsx',
+];
+
+function isExecutableExtension(path) {
+  const lower = path.toLowerCase();
+  return EXECUTABLE_EXTENSIONS.some((ext) => lower.endsWith(ext));
+}
 
 function isRecordFile(path) {
-  return path.startsWith('docs/') || path.toLowerCase().endsWith('.md');
+  if (isExecutableExtension(path)) return false;
+  if (path.startsWith('docs/')) return true;
+  // docs/ の外で *.md を記録として認めるのは、リポジトリ直下（パス区切りを含まない。
+  // 例: README.md）だけ。frontend/src/evil.md のようなコード置き場に紛れ込んだ
+  // *.md は対象外（H-3: 「.md を名乗るコードファイルも通る」の再発防止）。
+  if (!path.includes('/') && path.toLowerCase().endsWith('.md')) return true;
+  return false;
 }
 
 /**
@@ -36,9 +65,9 @@ function isRecordFile(path) {
  * files: ステージされたファイルパスの配列（git diff --cached --name-only 相当）
  *
  * 戻り値: { isDocsCommit, blocked, offending }
- *   isDocsCommit: 先頭行の型が docs(...) / docs: か
+ *   isDocsCommit: 先頭行の型が docs(...) / docs: か（大文字小文字・!・空白のゆらぎを許容）
  *   blocked: 止めるべきか（isDocsCommit かつ offending が1件以上）
- *   offending: docs/ 配下でも *.md でもないファイルの一覧
+ *   offending: 記録（docs/ 配下の非実行拡張子、またはリポジトリ直下の *.md）でないファイルの一覧
  */
 export function checkDocsCommitScope(message, files) {
   const firstLine = (message ?? '').split('\n', 1)[0].trim();
@@ -58,16 +87,17 @@ function main() {
     return;
   }
   const message = readFileSync(msgFile, 'utf8');
-  const files = execSync('git diff --cached --name-only', { encoding: 'utf8' })
-    .split('\n')
-    .map((l) => l.trim())
+  // M-4対応: core.quotePath=false + -z で、非ASCIIパス（日本語ファイル名等）が
+  // 8進エスケープされずに、NUL区切りでそのまま取れる（空白入りファイル名にも強い）。
+  const files = execSync('git -c core.quotePath=false diff --cached --name-only -z', { encoding: 'utf8' })
+    .split('\0')
     .filter(Boolean);
 
   const { blocked, offending } = checkDocsCommitScope(message, files);
 
   if (blocked) {
     console.error('❌ commit-msg: docs を名乗るコミットに記録以外のファイルが含まれています');
-    console.error('   （docs/ 配下でも *.md でもないファイル）:');
+    console.error('   （docs/ 配下の非実行ファイル、またはリポジトリ直下の *.md 以外）:');
     for (const f of offending) console.error(`   - ${f}`);
     console.error('');
     console.error('   直し方のどちらか:');
