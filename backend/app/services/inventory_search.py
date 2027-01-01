@@ -1,7 +1,8 @@
 """営業向け在庫検索ロジック (Sprint 7 / spec F7)。
 
 spec.md v1.1 F7:
-  - 全 7 種横断検索 (ja/en/expansion_code/card_number/jan_code/alias/tcg_series)
+  - 全 7 種横断検索 (name・name_en/card_number/jan_code/expansion_code/
+    pokemon_dex/trainer_dex/tcg_series)
   - AND / OR トグル
   - 在庫 0 商品は末尾配置 + matched_via メタ
   - inventory.visibility.full=false の場合 stock_quantity マスク (None で返却)
@@ -17,12 +18,12 @@ spec.md v1.1 F7:
      AND は INTERSECT 相当 (各 source 内で全 token AND)、OR は単純 ILIKE OR で評価。
 
   3. Ranking: card_number 完全一致 > jan_code 完全一致 > 完全一致 (name/name_en) >
-     前方一致 > 部分一致 > supplier alias 部分一致 > tcg_series 部分一致。
+     前方一致 > 部分一致 > tcg_series 部分一致。
      stock_quantity > 0 が score +10、stock=0 は score -10 で末尾に。
 
   4. matched_via: products_name / products_name_en / products_expansion_code /
                   products_card_number / products_jan_code / pokemon_dex /
-                  trainer_dex / supplier_alias / tcg_series.
+                  trainer_dex / tcg_series.
 
   5. visibility マスク: load_user_permissions の集合に inventory.visibility.full
      が含まれない場合、レスポンスの stock_quantity を None にする。
@@ -56,7 +57,6 @@ MATCHED_VIA_PRIORITY: dict[str, int] = {
     "pokemon_dex": 20,
     "trainer_dex": 21,
     "tcg_series": 22,
-    "supplier_alias": 30,
 }
 
 DEFAULT_LIMIT = 20
@@ -181,7 +181,6 @@ def build_search_sql(
     pokemon_columns = ["pd.name_ja", "pd.name_en"]
     trainer_columns = ["td.name_ja", "td.name_en"]
     tcg_columns = ["tcg.name_ja", "tcg.name_en"]
-    alias_columns = ["sa.alias_text"]
 
     products_pred = _build_token_predicate(
         products_columns, tokens, op, params, "p_name"
@@ -198,7 +197,6 @@ def build_search_sql(
     pokemon_pred = _build_token_predicate(pokemon_columns, tokens, op, params, "pk")
     trainer_pred = _build_token_predicate(trainer_columns, tokens, op, params, "tr")
     tcg_pred = _build_token_predicate(tcg_columns, tokens, op, params, "tcg")
-    alias_pred = _build_token_predicate(alias_columns, tokens, op, params, "al")
 
     # 完全一致用 (最初の token のみで判定、スコア boost に使う)
     first_token = tokens[0] if tokens else ""
@@ -206,7 +204,7 @@ def build_search_sql(
     params["first_token_lower"] = first_token.lower()
 
     # 各 CTE: product_id と matched_via を返す。
-    # supplier_alias / pokemon_dex / trainer_dex / tcg_series は product を直接持たないので
+    # pokemon_dex / trainer_dex / tcg_series は product を直接持たないので
     #   public.products に JOIN (supplier_default_id / name / name_en 経由) して紐付ける。
     sql = f"""
 WITH
@@ -284,16 +282,6 @@ WITH
     WHERE p.is_archived IS NOT TRUE
       AND {tcg_pred}
   ),
-  -- 8. supplier_aliases.alias_text → products (alias.product_id 直結)
-  m_alias AS (
-    SELECT p.id AS product_id,
-           'supplier_alias'::text AS matched_via
-    FROM public.supplier_aliases sa
-    JOIN public.products p ON p.id = sa.product_id
-    WHERE p.is_archived IS NOT TRUE
-      AND sa.product_id IS NOT NULL
-      AND {alias_pred}
-  ),
   all_matches AS (
     SELECT * FROM m_products
     UNION ALL SELECT * FROM m_card
@@ -302,7 +290,6 @@ WITH
     UNION ALL SELECT * FROM m_pokemon
     UNION ALL SELECT * FROM m_trainer
     UNION ALL SELECT * FROM m_tcg
-    UNION ALL SELECT * FROM m_alias
   ),
   -- 各 product_id について、最も高優先な matched_via を 1 行採用
   ranked AS (
@@ -323,7 +310,6 @@ WITH
                WHEN 'pokemon_dex'               THEN 20
                WHEN 'trainer_dex'               THEN 21
                WHEN 'tcg_series'                THEN 22
-               WHEN 'supplier_alias'            THEN 30
                ELSE 99
              END
   )
@@ -347,7 +333,7 @@ SELECT
     tm.code AS work_code,
     r.matched_via,
     -- ranking score:
-    --   matched_via 優先度 (10〜30) を base + 在庫切れ penalty (+1000 で末尾) で総合化
+    --   matched_via 優先度 (1〜22) を base + 在庫切れ penalty (+1000 で末尾) で総合化
     (CASE r.matched_via
        WHEN 'products_card_number_exact' THEN 1
        WHEN 'products_jan_code_exact'   THEN 2
@@ -361,7 +347,6 @@ SELECT
        WHEN 'pokemon_dex'               THEN 20
        WHEN 'trainer_dex'               THEN 21
        WHEN 'tcg_series'                THEN 22
-       WHEN 'supplier_alias'            THEN 30
        ELSE 99
      END)
      + CASE WHEN COALESCE(p.stock_quantity, 0) <= 0 THEN 1000 ELSE 0 END
