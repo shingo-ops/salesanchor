@@ -1,0 +1,15 @@
+#!/usr/bin/env sh
+# docs を名乗るコミットに記録（docs/ 配下・*.md）以外のファイルが混ざっていたら止める。
+# 誤り#7（docs(...)と名乗りながら frontend/src を含んだコミット）の再発防止。
+# 判定の中身は frontend/scripts/check-docs-commit-scope.js に置く（試験可能にするため）。
+# 試験: frontend/scripts/test-docs-commit-scope.js
+# 設計: docs/handoff/agent-mistake-guards/design.md 判断1。
+
+REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "⚠️  node が無いため docs コミット範囲チェックを飛ばしました。"
+  exit 0
+fi
+
+node "$REPO_ROOT/frontend/scripts/check-docs-commit-scope.js" "$1"
