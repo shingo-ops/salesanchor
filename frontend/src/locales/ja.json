@@ -2761,6 +2761,8 @@
     "monthlyError": "月次集計を取得できませんでした"
   },
   "compensation": {
+    "subtitle": "月ごとの報酬と、報酬の決め方を管理します。",
+    "detailSubtitle": "注文ごとの内訳と、担当した人を確かめます。",
     "tabReport": "報酬",
     "tabSettings": "報酬設定",
     "prevMonth": "前の月",

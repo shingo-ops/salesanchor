@@ -30,7 +30,7 @@ export default function CompensationPage() {
   };
 
   return (
-    <PageLayout navKey="nav.compensation">
+    <PageLayout navKey="nav.compensation" subtitleKey="compensation.subtitle">
       {loading ? (
         <LoadingBlock />
       ) : (

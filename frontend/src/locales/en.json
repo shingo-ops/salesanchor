@@ -2761,6 +2761,8 @@
     "monthlyError": "Failed to load monthly summary"
   },
   "compensation": {
+    "subtitle": "Manage monthly compensation and how it is calculated.",
+    "detailSubtitle": "Check the breakdown by order and who was in charge.",
     "tabReport": "Compensation",
     "tabSettings": "Compensation settings",
     "prevMonth": "Previous month",

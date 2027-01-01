@@ -64,7 +64,7 @@ export default function CompensationDetailPage() {
 
   if (detailQ.isPending || detailQ.error || !data) {
     return (
-      <PageLayout navKey="nav.compensation" headerStart={back}>
+      <PageLayout navKey="nav.compensation" subtitleKey="compensation.detailSubtitle" headerStart={back}>
         {detailQ.isPending ? (
           <LoadingBlock />
         ) : (
@@ -86,7 +86,7 @@ export default function CompensationDetailPage() {
   );
 
   return (
-    <PageLayout titleText={name} headerStart={back}>
+    <PageLayout titleText={name} subtitleKey="compensation.detailSubtitle" headerStart={back}>
       {saveError && <div className="error-message">{saveError}</div>}
       {monthlyQ.error && <div className="error-message">{monthlyQ.error.message}</div>}
 
