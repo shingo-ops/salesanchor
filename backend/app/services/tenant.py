@@ -404,8 +404,11 @@ CREATE TABLE IF NOT EXISTS {schema}.leads (
     ai_collection_state VARCHAR(20),
     escalation_flag BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW()
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    -- compensation-page card-1（migrations/20270102_100000_add_compensation_tables.sql と同じ）
+    acquired_by_user_id INTEGER CONSTRAINT leads_acquired_by_user_id_fkey REFERENCES public.users(id) ON DELETE SET NULL
 );
+CREATE INDEX IF NOT EXISTS idx_leads_acquired_by_user_id ON {schema}.leads (acquired_by_user_id);
 CREATE INDEX IF NOT EXISTS idx_leads_next_action_date
     ON {schema}.leads (next_action_date) WHERE next_action_date IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_leads_ai_collection_state
@@ -481,6 +484,9 @@ CREATE TABLE IF NOT EXISTS {schema}.orders (
     -- invoice-order-link 便2-DB2（migrations/20261229_120000_add_orders_trouble_reason.sql と同じ）
     trouble_reason TEXT CONSTRAINT chk_orders_trouble_reason
         CHECK (trouble_reason IS NULL OR (btrim(trouble_reason) <> '' AND char_length(trouble_reason) <= 1000)),
+    -- compensation-page card-1（migrations/20270102_100000_add_compensation_tables.sql と同じ）
+    cancelled_at TIMESTAMPTZ,
+    trouble_resolved_at TIMESTAMPTZ,
     CONSTRAINT uq_orders_order_number UNIQUE (order_number)
 );
 CREATE INDEX IF NOT EXISTS idx_orders_company_id ON {schema}.orders (company_id);
@@ -2125,12 +2131,16 @@ CREATE TABLE IF NOT EXISTS {schema}.order_commissions (
     notes text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    -- compensation-page card-1（migrations/20270102_100000_add_compensation_tables.sql と同じ）
+    assigned_by integer CONSTRAINT order_commissions_assigned_by_fkey REFERENCES public.users(id) ON DELETE SET NULL,
+    assigned_at timestamp with time zone,
     CONSTRAINT order_commissions_pkey PRIMARY KEY (id),
     CONSTRAINT order_commissions_order_id_role_key UNIQUE (order_id, role),
     CONSTRAINT fk_order_commissions_staff_id_user FOREIGN KEY (staff_id) REFERENCES public.users(id) ON DELETE SET NULL,
     CONSTRAINT order_commissions_order_id_fkey FOREIGN KEY (order_id) REFERENCES {schema}.orders(id) ON DELETE CASCADE,
-    CONSTRAINT order_commissions_role_check CHECK ((role = ANY (ARRAY['sales'::text, 'order'::text, 'ship'::text, 'purchase'::text, 'trouble'::text])))
+    CONSTRAINT order_commissions_role_check CHECK ((role = ANY (ARRAY['sales'::text, 'order'::text, 'ship'::text, 'purchase'::text, 'trouble'::text, 'sales_acquired'::text, 'sales_current'::text])))
 );
+CREATE INDEX IF NOT EXISTS idx_order_commissions_assigned_by ON {schema}.order_commissions (assigned_by);
 CREATE INDEX IF NOT EXISTS idx_order_commissions_order ON {schema}.order_commissions USING btree (order_id);
 CREATE INDEX IF NOT EXISTS idx_order_commissions_staff ON {schema}.order_commissions USING btree (staff_id);
 CREATE INDEX IF NOT EXISTS idx_order_commissions_tenant ON {schema}.order_commissions USING btree (tenant_id);
@@ -2179,7 +2189,7 @@ CREATE TABLE IF NOT EXISTS {schema}.order_purchase_details (
     purchase_amount numeric(14,2) DEFAULT 0,
     purchase_quantity integer DEFAULT 0,
     purchase_total numeric(14,2) DEFAULT 0,
-    purchase_shipping numeric(14,2) DEFAULT 0,
+    purchase_shipping numeric(14,2),
     carrier_name text,
     waybill_no text,
     purchase_note text,
@@ -2363,6 +2373,120 @@ CREATE TABLE IF NOT EXISTS {schema}.tenant_commission_settings (
     CONSTRAINT tenant_commission_settings_tenant_id_key UNIQUE (tenant_id)
 );
 CREATE INDEX IF NOT EXISTS idx_tenant_commission_settings_tenant ON {schema}.tenant_commission_settings USING btree (tenant_id);
+
+-- compensation-page card-1: 報酬の置き場所（migrations/20270102_100000_add_compensation_tables.sql を当てた後と同じ形・同じ説明）
+CREATE TABLE IF NOT EXISTS {schema}.tenant_commission_setting_versions (
+    id SERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL DEFAULT {tenant_id},
+    effective_from TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    rates JSONB NOT NULL,
+    include_tax_refund BOOLEAN NOT NULL DEFAULT TRUE,
+    created_by INTEGER CONSTRAINT tenant_commission_setting_versions_created_by_fkey REFERENCES public.users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT tenant_commission_setting_versions_rates_check CHECK (jsonb_typeof(rates) = 'object')
+);
+CREATE INDEX IF NOT EXISTS idx_tenant_commission_setting_versions_effective_from ON {schema}.tenant_commission_setting_versions (effective_from DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_tenant_commission_setting_versions_created_by ON {schema}.tenant_commission_setting_versions (created_by);
+CREATE TABLE IF NOT EXISTS {schema}.tenant_supplier_tax_settings (
+    id SERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL DEFAULT {tenant_id},
+    supplier_id INTEGER NOT NULL CONSTRAINT tenant_supplier_tax_settings_supplier_id_fkey REFERENCES public.suppliers(id) ON DELETE CASCADE,
+    price_excludes_tax BOOLEAN NOT NULL DEFAULT FALSE,
+    partial_refund BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_by INTEGER CONSTRAINT tenant_supplier_tax_settings_updated_by_fkey REFERENCES public.users(id) ON DELETE SET NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT tenant_supplier_tax_settings_supplier_id_key UNIQUE (supplier_id)
+);
+CREATE INDEX IF NOT EXISTS idx_tenant_supplier_tax_settings_updated_by ON {schema}.tenant_supplier_tax_settings (updated_by);
+CREATE TABLE IF NOT EXISTS {schema}.commission_payouts (
+    id SERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL DEFAULT {tenant_id},
+    user_id INTEGER NOT NULL CONSTRAINT commission_payouts_user_id_fkey REFERENCES public.users(id) ON DELETE RESTRICT,
+    period_month DATE NOT NULL,
+    total_amount NUMERIC(14,0) NOT NULL,
+    paid_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    paid_by INTEGER CONSTRAINT commission_payouts_paid_by_fkey REFERENCES public.users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT commission_payouts_period_month_check CHECK (EXTRACT(DAY FROM period_month) = 1),
+    CONSTRAINT commission_payouts_total_amount_check CHECK (total_amount >= 0),
+    CONSTRAINT commission_payouts_user_id_period_month_key UNIQUE (user_id, period_month)
+);
+CREATE INDEX IF NOT EXISTS idx_commission_payouts_paid_by ON {schema}.commission_payouts (paid_by);
+CREATE TABLE IF NOT EXISTS {schema}.commission_payout_lines (
+    id SERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL DEFAULT {tenant_id},
+    payout_id INTEGER NOT NULL CONSTRAINT commission_payout_lines_payout_id_fkey REFERENCES {schema}.commission_payouts(id) ON DELETE CASCADE,
+    order_id INTEGER NOT NULL CONSTRAINT commission_payout_lines_order_id_fkey REFERENCES {schema}.orders(id) ON DELETE RESTRICT,
+    role TEXT NOT NULL,
+    basis TEXT NOT NULL,
+    basis_amount NUMERIC(14,0),
+    rate NUMERIC(7,6) NOT NULL,
+    fixed_amount NUMERIC(14,0) NOT NULL,
+    amount NUMERIC(14,0) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT commission_payout_lines_role_check CHECK (role IN ('sales_acquired','sales_current','order','purchase','ship','trouble')),
+    CONSTRAINT commission_payout_lines_basis_check CHECK (basis IN ('sales','gross')),
+    CONSTRAINT commission_payout_lines_rate_check CHECK (rate >= 0 AND rate <= 1),
+    CONSTRAINT commission_payout_lines_fixed_amount_check CHECK (fixed_amount >= 0),
+    CONSTRAINT commission_payout_lines_amount_check CHECK (amount >= 0),
+    CONSTRAINT commission_payout_lines_order_id_role_key UNIQUE (order_id, role)
+);
+CREATE INDEX IF NOT EXISTS idx_commission_payout_lines_payout_id ON {schema}.commission_payout_lines (payout_id);
+CREATE TABLE IF NOT EXISTS {schema}.order_refunds (
+    id SERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL DEFAULT {tenant_id},
+    order_id INTEGER NOT NULL CONSTRAINT order_refunds_order_id_fkey REFERENCES {schema}.orders(id) ON DELETE RESTRICT,
+    order_item_id INTEGER CONSTRAINT order_refunds_order_item_id_fkey REFERENCES {schema}.order_items(id) ON DELETE RESTRICT,
+    quantity INTEGER,
+    amount_jpy NUMERIC(14,0) NOT NULL,
+    refunded_on DATE NOT NULL,
+    reason_code TEXT NOT NULL,
+    reason_note TEXT,
+    created_by INTEGER CONSTRAINT order_refunds_created_by_fkey REFERENCES public.users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT order_refunds_quantity_check CHECK (quantity IS NULL OR (quantity >= 1 AND order_item_id IS NOT NULL)),
+    CONSTRAINT order_refunds_amount_jpy_check CHECK (amount_jpy >= 1),
+    CONSTRAINT order_refunds_reason_code_check CHECK (reason_code IN ('damaged','wrong_item','not_received','defective','customer_request','other')),
+    CONSTRAINT order_refunds_reason_note_check CHECK (reason_code <> 'other' OR (reason_note IS NOT NULL AND btrim(reason_note) <> ''))
+);
+CREATE INDEX IF NOT EXISTS idx_order_refunds_order_id ON {schema}.order_refunds (order_id);
+CREATE INDEX IF NOT EXISTS idx_order_refunds_order_item_id ON {schema}.order_refunds (order_item_id);
+CREATE INDEX IF NOT EXISTS idx_order_refunds_created_by ON {schema}.order_refunds (created_by);
+CREATE TABLE IF NOT EXISTS {schema}.order_return_shipments (
+    id SERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL DEFAULT {tenant_id},
+    order_id INTEGER NOT NULL CONSTRAINT order_return_shipments_order_id_fkey REFERENCES {schema}.orders(id) ON DELETE RESTRICT,
+    carrier VARCHAR(20),
+    tracking_number VARCHAR(100),
+    return_fee_jpy NUMERIC(14,0),
+    label_file_id TEXT,
+    customs_invoice_file_id TEXT,
+    created_by INTEGER CONSTRAINT order_return_shipments_created_by_fkey REFERENCES public.users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT order_return_shipments_carrier_check CHECK (((carrier IS NULL) OR carrier IN ('elogi', 'fedex', 'dhl', 'yamato', 'other'))),
+    CONSTRAINT order_return_shipments_return_fee_jpy_check CHECK (return_fee_jpy IS NULL OR return_fee_jpy >= 0)
+);
+CREATE INDEX IF NOT EXISTS idx_order_return_shipments_order_id ON {schema}.order_return_shipments (order_id);
+CREATE INDEX IF NOT EXISTS idx_order_return_shipments_created_by ON {schema}.order_return_shipments (created_by);
+CREATE TABLE IF NOT EXISTS {schema}.order_return_shipment_items (
+    id SERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL DEFAULT {tenant_id},
+    return_shipment_id INTEGER NOT NULL CONSTRAINT order_return_shipment_items_return_shipment_id_fkey REFERENCES {schema}.order_return_shipments(id) ON DELETE CASCADE,
+    order_item_id INTEGER NOT NULL CONSTRAINT order_return_shipment_items_order_item_id_fkey REFERENCES {schema}.order_items(id) ON DELETE RESTRICT,
+    quantity INTEGER NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT order_return_shipment_items_quantity_check CHECK (quantity >= 1),
+    CONSTRAINT order_return_shipment_items_shipment_id_order_item_id_key UNIQUE (return_shipment_id, order_item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_order_return_shipment_items_order_item_id ON {schema}.order_return_shipment_items (order_item_id);
+COMMENT ON TABLE {schema}.tenant_commission_setting_versions IS '報酬の設定の履歴。発送した時に有効だった行を使う。ADR-1102';
+COMMENT ON TABLE {schema}.tenant_supplier_tax_settings IS '仕入先ごとの消費税の印（税抜き・還付が一部だけ）。ADR-1102';
+COMMENT ON TABLE {schema}.commission_payouts IS '支払い済みにした報酬（月と人ごと）。ADR-1102';
+COMMENT ON TABLE {schema}.commission_payout_lines IS '支払い済みにした時に固定した報酬の明細。ADR-1102';
+COMMENT ON TABLE {schema}.order_refunds IS 'お客様への返金の記録。ADR-1102';
+COMMENT ON TABLE {schema}.order_return_shipments IS 'お客様から返送される荷物の記録。ADR-1102';
+COMMENT ON TABLE {schema}.order_return_shipment_items IS '返送した商品と数。ADR-1102';
 
 -- 既存の表に足す索引
 CREATE UNIQUE INDEX IF NOT EXISTS idx_ccc_unique_channel_purpose ON {schema}.contact_contact_channels USING btree (contact_id, channel, COALESCE(purpose, ''::character varying));
@@ -2660,6 +2784,13 @@ ALTER TABLE {schema}.shifts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE {schema}.staff_reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE {schema}.tenant_calibrations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE {schema}.tenant_commission_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE {schema}.tenant_commission_setting_versions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE {schema}.tenant_supplier_tax_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE {schema}.commission_payouts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE {schema}.commission_payout_lines ENABLE ROW LEVEL SECURITY;
+ALTER TABLE {schema}.order_refunds ENABLE ROW LEVEL SECURITY;
+ALTER TABLE {schema}.order_return_shipments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE {schema}.order_return_shipment_items ENABLE ROW LEVEL SECURITY;
 """
 
 # テナント分離ポリシー（DO $$ ... END $$ ブロックは1ステートメントとして実行する。
@@ -3025,6 +3156,42 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation_tenant_commission_settings' AND schemaname = '{schema_raw}') THEN
         CREATE POLICY tenant_isolation_tenant_commission_settings ON {schema}.tenant_commission_settings
             USING (tenant_id = current_setting('app.tenant_id', true)::INTEGER);
+    END IF;
+    -- compensation-page card-1
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation_tenant_commission_setting_versions' AND schemaname = '{schema_raw}') THEN
+        CREATE POLICY tenant_isolation_tenant_commission_setting_versions ON {schema}.tenant_commission_setting_versions
+            USING (tenant_id = current_setting('app.tenant_id', true)::INTEGER)
+            WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::INTEGER);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation_tenant_supplier_tax_settings' AND schemaname = '{schema_raw}') THEN
+        CREATE POLICY tenant_isolation_tenant_supplier_tax_settings ON {schema}.tenant_supplier_tax_settings
+            USING (tenant_id = current_setting('app.tenant_id', true)::INTEGER)
+            WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::INTEGER);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation_commission_payouts' AND schemaname = '{schema_raw}') THEN
+        CREATE POLICY tenant_isolation_commission_payouts ON {schema}.commission_payouts
+            USING (tenant_id = current_setting('app.tenant_id', true)::INTEGER)
+            WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::INTEGER);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation_commission_payout_lines' AND schemaname = '{schema_raw}') THEN
+        CREATE POLICY tenant_isolation_commission_payout_lines ON {schema}.commission_payout_lines
+            USING (tenant_id = current_setting('app.tenant_id', true)::INTEGER)
+            WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::INTEGER);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation_order_refunds' AND schemaname = '{schema_raw}') THEN
+        CREATE POLICY tenant_isolation_order_refunds ON {schema}.order_refunds
+            USING (tenant_id = current_setting('app.tenant_id', true)::INTEGER)
+            WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::INTEGER);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation_order_return_shipments' AND schemaname = '{schema_raw}') THEN
+        CREATE POLICY tenant_isolation_order_return_shipments ON {schema}.order_return_shipments
+            USING (tenant_id = current_setting('app.tenant_id', true)::INTEGER)
+            WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::INTEGER);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation_order_return_shipment_items' AND schemaname = '{schema_raw}') THEN
+        CREATE POLICY tenant_isolation_order_return_shipment_items ON {schema}.order_return_shipment_items
+            USING (tenant_id = current_setting('app.tenant_id', true)::INTEGER)
+            WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::INTEGER);
     END IF;
 END $$
 """

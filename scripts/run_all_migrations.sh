@@ -1561,6 +1561,8 @@ run_sql migrations/20270101_100000_add_message_translations_flagged_terms.sql
 run_sql migrations/20270101_200000_create_translation_term_tables.sql
 # translation-growth PR3b: 用語カードの行を消す許可をアプリの役割から外す（許可だけ・冪等）
 run_sql migrations/20270101_210000_revoke_translation_term_cards_app_delete.sql
+# compensation-page card-1: 報酬の置き場所（列・表・守りだけ・値なし・冪等）
+run_sql migrations/20270102_100000_add_compensation_tables.sql
 
 # 実行済みの記録の集計（段5 5-3）。新しい手順は、この集計の行より上（上の run_ の並びの末尾）に足す。
 mr_report_summary
