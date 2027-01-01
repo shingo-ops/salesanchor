@@ -36,7 +36,7 @@
 
 ## 非破壊方針
 
-> 2027-01-01 追記: `supplier_aliases` の部分は ADR-1102 で改めた。理由にしていた rule_v1 は 2026-10-02 に無くなった。`knowledge_rules` を残す方針は変わらない。
+> 2027-01-01 追記: `supplier_aliases` の部分は ADR-1103 で改めた。理由にしていた rule_v1 は 2026-10-02 に無くなった。`knowledge_rules` を残す方針は変わらない。
 
 - `knowledge_rules` / `supplier_aliases`（テーブル・API・UI）は**削除しない**。プロンプト未登録の仕入先（12 社）は従来の rule_v1 + 別名 + knowledge で動作する必要があるため。
 - パーサ統合（後続）後に、プロンプト登録済み仕入先のみ新経路へ切り替える想定。
