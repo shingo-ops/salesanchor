@@ -197,8 +197,6 @@
     "tcgLineImport.errorHistoryFailed",
     "tcgLineImport.errorResolveFailed",
     "tcgLineImport.errorUploadFailed",
-    "translation.glossary.loadError",
-    "translation.glossary.saveError",
     "translation.outbound.confirmError",
     "typeMaster.confirmDelete",
     "typeMaster.deleteBlocked",

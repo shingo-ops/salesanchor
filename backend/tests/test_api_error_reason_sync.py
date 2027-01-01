@@ -140,6 +140,13 @@ def test_table_rows_are_read():
         "compensation_order_paid",
         "compensation_month_paid",
         "compensation_own_only",
+        "term_not_found",
+        "term_wrong_status",
+        "term_changed",
+        "term_word_duplicate",
+        "term_words_incomplete",
+        "term_master_not_found",
+        "term_product_not_shared",
     ]
 
 

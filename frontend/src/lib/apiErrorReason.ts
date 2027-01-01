@@ -109,6 +109,13 @@ export const API_ERROR_REASON_KEYS: Readonly<Record<string, string>> = {
   compensation_order_paid: "apiError.compensationOrderPaid",
   compensation_month_paid: "apiError.compensationMonthPaid",
   compensation_own_only: "apiError.compensationOwnOnly",
+  term_not_found: "apiError.termNotFound",
+  term_wrong_status: "apiError.termWrongStatus",
+  term_changed: "apiError.termChanged",
+  term_word_duplicate: "apiError.termWordDuplicate",
+  term_words_incomplete: "apiError.termWordsIncomplete",
+  term_master_not_found: "apiError.termMasterNotFound",
+  term_product_not_shared: "apiError.termProductNotShared",
 };
 
 /** detail が表のコードなら文言キー、そうでなければ null */

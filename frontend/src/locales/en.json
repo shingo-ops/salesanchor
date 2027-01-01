@@ -4719,28 +4719,6 @@
       "confidenceLabel": "Confidence",
       "editAriaLabel": "Edit English draft",
       "confirmError": "Failed to send message"
-    },
-    "glossary": {
-      "title": "Translation Glossary",
-      "addEntry": "Add Term",
-      "sourceTerm": "Source Term (e.g. English)",
-      "targetText": "Translation (empty = do not translate)",
-      "languagePair": "Language Pair",
-      "termType": "Type",
-      "notes": "Notes",
-      "doNotTranslate": "Do not translate (keep as-is)",
-      "global": "Global (all tenants)",
-      "seedProducts": "Import from Product Master",
-      "seededMessage": "Imported {{count}} product names",
-      "deleteConfirm": "Delete this term?",
-      "loadError": "Failed to load glossary",
-      "saveError": "Failed to save glossary entry",
-      "termType_product_name": "Product Name",
-      "termType_brand": "Brand",
-      "termType_grade": "Grade",
-      "termType_abbreviation": "Abbreviation",
-      "termType_jargon": "Jargon",
-      "termType_general": "General"
     }
   },
   "designPreview": {
@@ -7218,7 +7196,14 @@
     "compensationUserNotFound": "That person is not in the staff list. Choose someone from the list.",
     "compensationOrderPaid": "Commission for this order is already paid, so its assignee cannot be changed. Set that payment back to unpaid first.",
     "compensationMonthPaid": "That person's month is already paid, so they cannot be assigned. Set that payment back to unpaid first.",
-    "compensationOwnOnly": "You cannot view other people's commission. Open your own."
+    "compensationOwnOnly": "You cannot view other people's commission. Open your own.",
+    "termNotFound": "This term was not found. Please reload the page.",
+    "termWrongStatus": "The status of this term has changed. Please reload the page.",
+    "termChanged": "This term changed after you opened it. Please reload the page and check it again.",
+    "termWordDuplicate": "The same word is already registered. Please check the existing terms.",
+    "termWordsIncomplete": "Official words are not complete in both Japanese and English. Please add the missing word.",
+    "termMasterNotFound": "The selected product or condition cannot be used. Please choose again.",
+    "termProductNotShared": "A term linked to your company-only product cannot be proposed for all companies. Please create a term linked to a shared product and propose it."
   },
   "paymentMethods": {
     "sectionTitle": "Payment accounts",
