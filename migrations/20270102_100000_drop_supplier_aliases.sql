@@ -13,7 +13,10 @@
 --   - 依存は ai_ro と ai_cloud のビューだけ。
 --
 -- ビューは scripts/run_all_migrations.sh の先頭で外れ、最後に作り直される。
--- 作成の 057 は手動の道具だけが流す。scripts/run_all_migrations.sh の一覧には登録されていない。
+-- 作成の 057 は migrate_inventory_sprint1.py が、索引の 068 は migrate_inventory_sprint5_to_7.py が流す。
+-- この2本の台本は scripts/run_all_migrations.sh の一覧にある。
+-- 実行済みの記録があれば、ふだんの反映（record）では流れない。
+-- 全件の流し直し（full）では表が作り直され、末尾のこの手順でまた消える。
 --
 -- 冪等: IF EXISTS を使用。CASCADE は使わない（想定外の連鎖削除を防ぐ）。
 -- 順序: 表（trigger も一緒に消える） -> 更新日時の関数。

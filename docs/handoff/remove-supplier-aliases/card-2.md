@@ -13,7 +13,11 @@
 - 不可逆。適用には PO 本人の GO #番号 が必要（ADR-136、ADR-1003 の例外）。
 - 事前確認（2027-01-01 の本番の読み取り）: 行数0、外から参照する外部キー0、trigger 1つ、依存は ai_ro と ai_cloud のビューだけ。
 - ビューは `scripts/run_all_migrations.sh` の先頭で外れ、最後に作り直される。
-- 作成の 057 は手動の道具だけが流す。一覧には登録されていない。
+- 作成の 057 は migrate_inventory_sprint1.py が、索引の 068 は migrate_inventory_sprint5_to_7.py が流す。
+- この2本の台本は scripts/run_all_migrations.sh の一覧にある。
+- 実行済みの記録があれば、ふだんの反映（record）では流れない。
+- 全件の流し直し（full）では表が作り直され、末尾のこの手順でまた消える。
+- full が途中で失敗すると、空の表が残ることがある。full を最後まで流し直せば消える。
 - 冪等。CASCADE は使わない。
 
 ## 4. 中身と登録
