@@ -45,21 +45,28 @@ fi
 # commit-msg は git diff --cached しか見ないため、--amend・rebase reword・cherry-pick・
 # commit --no-verify で commit-msg を経ずに成立したコミットはここで止める。
 # 判定は frontend/scripts/check-docs-commit-scope.js の定数・関数をそのまま使う（二重管理にしない）。
+#
+# 独立審査H-1(2回目)対応: 新しい枝(remote shaが全0)では、かつて origin/main..LSHA という
+# 「範囲」を使っていたが、局所の origin/main が古いと既にmainに入っている他人のコミットまで
+# 走査対象に入り、直しようのない理由でpushが止まっていた(Planner実測)。
+# タグpush(refs/tags/*)は対象外にする(隣のCBS節のskip-tagと同じ扱い。審査L-4対応)。
 REPO_ROOT_FOR_DOCS_GUARD="$(git rev-parse --show-toplevel)"
 DOCS_GUARD_SCRIPT="${REPO_ROOT_FOR_DOCS_GUARD}/frontend/scripts/check-pushed-docs-commits.js"
 if command -v node >/dev/null 2>&1 && [ -f "$DOCS_GUARD_SCRIPT" ]; then
   DOCS_GUARD_FAIL=""
   while read -r DG_LREF DG_LSHA DG_RREF DG_RSHA; do
     [ -z "$DG_LSHA" ] && continue
+    case "$DG_RREF" in
+      refs/tags/*) continue ;;  # タグ push は走査しない（審査L-4対応）
+    esac
     case "$DG_LSHA" in
       *[!0]*) ;;            # 通常の push（local sha あり）
       *) continue ;;        # 削除 push（local sha が全0）は範囲が無いのでスキップ
     esac
     case "$DG_RSHA" in
-      *[!0]*) DG_RANGE="${DG_RSHA}..${DG_LSHA}" ;;
-      *) DG_RANGE="origin/main..${DG_LSHA}" ;;   # 新しい枝（remote sha が全0）
+      *[!0]*) node "$DOCS_GUARD_SCRIPT" "${DG_RSHA}..${DG_LSHA}" || DOCS_GUARD_FAIL=1 ;;
+      *) node "$DOCS_GUARD_SCRIPT" --tip "$DG_LSHA" --not-remotes || DOCS_GUARD_FAIL=1 ;;  # 新しい枝
     esac
-    node "$DOCS_GUARD_SCRIPT" "$DG_RANGE" || DOCS_GUARD_FAIL=1
   done < "$PUSH_REFS_FILE"
   if [ -n "$DOCS_GUARD_FAIL" ]; then
     exit 1
