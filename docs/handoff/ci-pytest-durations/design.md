@@ -425,7 +425,7 @@ os.environ.setdefault("CELERY_RESULT_BACKEND", os.environ.get("REDIS_URL") or "c
 ### （１）測ったもの
 - 試しの PR 6080 の枝 release/ci-pytest-shard-trial、head 7fb664026b4bbc3f09d0c70ff8591520a38e6183（§46（３）の4行入り）。
 - 実行 run ID 53017985996 の attempt 1〜10（2026-12-31 18:34 UTC 〜 21:13 UTC）。測り方は §46（１）と同じ（最初の pytest の job の始まり〜まとめる job の終わり）。
-- 直しの前の比べる相手: §46（１）の「時間で配る3台」の10回。
+- 直しの前の比べる相手: §46（１）の「時間で配る3台」の10回（run 52913633562・`docs/handoff/ci-pytest-durations/ci-span-runs-2027-01-01.md`）。
 
 ### （２）全体の時間（秒）
 | 回 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 中央値 | 600秒以内 |
@@ -436,20 +436,22 @@ os.environ.setdefault("CELERY_RESULT_BACKEND", os.environ.get("REDIS_URL") or "c
 ### （３）受入条件の判定（§46（６））
 | 基準 | 結果 | 根拠 |
 |---|---|---|
-| K1 1台の件数が main と同じ・failed 0 | ○ | 直しの PR 6110 の CI と、3台の10回の合計がどれも 11581 passed・79 skipped・1 xfailed（台ごと 3132/3885/4564） |
-| K2 Instagram の12件と line_source の1件が各2秒未満 | ○ | 10回すべての台ごとの `--durations` で、2秒を超える Instagram の試験 0件・line_source の試験は一覧に出ない |
-| K3 中央値が637秒より短い | ×（636.5秒・差0.5秒） | 上の表 |
+| K1 1台の件数が main と同じ・failed 0 | ○ | 直しの PR 6110 の最初の CI（run 53017796127・head 5c02dbc）と main の run 53012222103（52a06f4）がどちらも 11581 passed・79 skipped・1 xfailed。3台の10回の合計も同じ（台ごと 3132/3885/4564） |
+| K2 Instagram の12件と line_source の1件が各2秒未満 | △（待ちは消えた・2秒未満は未確認） | `--durations` は台ごとに遅い30件だけを出す。直しの前は毎回19秒か38秒で一覧に出ていたこの13件が、10回30台すべてで一覧から消えた。一覧の最短は 2.06〜8.05秒なので、分かるのは「その台の最短より短い」まで。2秒未満かは全件の時間を出していないので確かめていない |
+| K3 中央値が637秒より短い | 書いた基準では ○（636.5秒・0.5秒短い）。ただし効き目とは読まない | 同じ流し方の10回の中で 454〜767秒と300秒以上ずれるので、0.5秒の差は回ごとのずれの中に収まる |
 | KGI 600秒以下 | × | 上の表 |
 
 ### （４）pytest 自身の時間（3台の合計・秒）
+出どころ: 各 job の記録の最後の行（`N passed ... in X s`）。直しの前は run 52913633562、直しありは run 53017985996。
+
 | | 中央値 | 最小 | 最大 |
 |---|---|---|---|
 | 直しの前 | 1387 | 1096 | 1624 |
 | 直しあり | 1446 | 1096 | 1688 |
-- 同じ台でも回ごとに 299〜657秒と2倍以上ずれる。30 job はすべて別の機械（runner 名が30通り）。
+- 直しありで、同じ台の回ごとの幅は 台1 328〜657秒・台2 304〜649秒・台3 299〜547秒（1.8〜2.1倍）。30 job はすべて別の機械（runner 名が30通り）。
 - 観測事実: 待ちの約19秒×十数件は消えたが、合計も全体も短くならなかった。
 - 未確認: 短くならない理由。候補は機械ごとの速さのずれと、直しで台の中身が変わったこと（前 2908/3910/4702 → 後 3132/3885/4564）。どちらも確かめていない。
-- 直しあり10回で遅い試験の上位: `test_tcg_result_order` の larger_result_set（33〜49秒）・`test_viewer_isolation`（49秒）・`test_order_flow_pg` の deadlock の試験（約31〜34秒）。
+- 直しあり10回で遅い試験の上位（10回の最小〜最大）: `test_larger_result_set_public_pages_and_read_only_delivery`（24.15〜49.21秒）・`test_viewer_token_gets_401_on_every_app_route`（7.71〜48.92秒・48.92秒は1回目だけ）・`test_f_two_products_in_reverse_order_do_not_deadlock`（17.71〜33.77秒）。
 
 ### （５）次の候補（PO が選ぶ）
 - 機械ごとの速さのずれを調べる（同じ中身を同じ回に何度も流し、ずれの大きさを数える）。
@@ -458,4 +460,5 @@ os.environ.setdefault("CELERY_RESULT_BACKEND", os.environ.get("REDIS_URL") or "c
 
 ### （６）審査（Opus 自己審査）
 - 根拠: run 53017985996 の job の時刻（`gh api .../attempts/N/jobs`）と、各 job の記録の最後の行と `--durations` 行。
+- 審査役（Opus）の指摘で K2・K3 の書き方、遅い試験の秒、出どころを直した。
 - 判定: 記録として APPROVE。3台の本採用は KGI 未達のため出さない。
