@@ -11,7 +11,7 @@ import {
   type PermLike,
 } from "./rolePermissionRows";
 
-// 本番の許可 135 件（鍵, 区分）。出どころ: docs/handoff/role-menu-permissions/perms-135.tsv
+// 本番の許可 136 件（鍵, 区分）。出どころ: docs/handoff/role-menu-permissions/perms-135.tsv と、ADR-1101 の translation.terms.manage
 const PROD: ReadonlyArray<readonly [string, string]> = [
   ["analytics.customer_priority.override", "分析"],
   ["analytics.customer_priority.view", "分析"],
@@ -91,6 +91,7 @@ const PROD: ReadonlyArray<readonly [string, string]> = [
   ["menu.translation_prompt", "メニュー"],
   ["messaging.send", "メッセージ"],
   ["messaging.view", "メッセージ"],
+  ["translation.terms.manage", "メッセージ"],
   ["notifications.manage", "通知"],
   ["notifications.view", "通知"],
   ["orders.create", "注文"],
@@ -160,15 +161,15 @@ const rowOf = (id: string) => {
   return r;
 };
 
-describe("本番の許可 135 件", () => {
-  it("写しは 135 件で、menu.* は 19 件", () => {
-    expect(PERMS.length).toBe(135);
-    expect(new Set(PERMS.map((p) => p.key)).size).toBe(135);
+describe("本番の許可 136 件", () => {
+  it("写しは 136 件で、menu.* は 19 件", () => {
+    expect(PERMS.length).toBe(136);
+    expect(new Set(PERMS.map((p) => p.key)).size).toBe(136);
     expect(MENU_KEYS.length).toBe(19);
-    expect(NON_MENU_KEYS.length).toBe(116);
+    expect(NON_MENU_KEYS.length).toBe(117);
   });
 
-  it("menu.* を除く 116 件が、ちょうど 1 つの行に出る（漏れ 0・重なり 0）", () => {
+  it("menu.* を除く 117 件が、ちょうど 1 つの行に出る（漏れ 0・重なり 0）", () => {
     const counts = new Map<string, number>();
     for (const r of rows) for (const k of r.keys) counts.set(k, (counts.get(k) ?? 0) + 1);
     expect(NON_MENU_KEYS.filter((k) => counts.get(k) !== 1)).toEqual([]);
