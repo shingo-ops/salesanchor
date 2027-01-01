@@ -142,6 +142,30 @@ describe("(i) confirm windows", () => {
     const input = (await screen.findByTestId("action-tracking")) as HTMLInputElement;
     expect(input.value).toBe("TRK-1");
     expect(mock.get).toHaveBeenCalledExactlyOnceWith("/orders/9/shipping");
+    fireEvent.change(screen.getByTestId("action-shipping-fee"), { target: { value: "0" } });
+    fireEvent.click(confirm());
+    await waitFor(() => expect(mock.post).toHaveBeenCalledExactlyOnceWith("/orders/9/ship", { tracking_number: "TRK-1", shipping_fee: 0 }));
+  });
+
+  it("does not record a shipment without the shipping fee", async () => {
+    mock.get.mockResolvedValue({ tracking_number: "TRK-1" });
+    action("ship");
+    const fee = await screen.findByTestId("action-shipping-fee");
+    expect(confirm().disabled).toBe(true);
+    fireEvent.change(fee, { target: { value: "1.5" } });
+    expect(confirm().disabled).toBe(true);
+    fireEvent.change(fee, { target: { value: "0" } });
+    expect(confirm().disabled).toBe(false);
+  });
+
+  it("shows the confirmed shipping fee instead of the field", async () => {
+    mock.permissions = [...ALL, "orders.view_cost"];
+    mock.get.mockImplementation(async (url: string) =>
+      url === "/orders/9/costs" ? { shipping_fee: "1506", shipping_fee_confirmed: true } : { tracking_number: "TRK-1" });
+    mock.post.mockResolvedValue({});
+    action("ship");
+    expect((await screen.findByTestId("action-shipping-confirmed")).textContent).toContain("1,506");
+    expect(screen.queryByTestId("action-shipping-fee")).toBeNull();
     fireEvent.click(confirm());
     await waitFor(() => expect(mock.post).toHaveBeenCalledExactlyOnceWith("/orders/9/ship", { tracking_number: "TRK-1" }));
   });
@@ -151,11 +175,12 @@ describe("(i) confirm windows", () => {
     mock.post.mockResolvedValue({});
     action("ship");
     const input = await screen.findByTestId("action-tracking");
+    fireEvent.change(screen.getByTestId("action-shipping-fee"), { target: { value: "0" } });
     fireEvent.change(input, { target: { value: "  " } });
     expect(confirm().disabled).toBe(true);
     fireEvent.change(input, { target: { value: "TRK-2" } });
     fireEvent.click(confirm());
-    await waitFor(() => expect(mock.post).toHaveBeenCalledExactlyOnceWith("/orders/9/ship", { tracking_number: "TRK-2" }));
+    await waitFor(() => expect(mock.post).toHaveBeenCalledExactlyOnceWith("/orders/9/ship", { tracking_number: "TRK-2", shipping_fee: 0 }));
   });
 
   it("(b) has no field and cannot send before the number is read", () => {
@@ -174,8 +199,9 @@ describe("(i) confirm windows", () => {
     expect(input.value).toBe("");
     expect(screen.queryByRole("alert")).toBeNull();
     fireEvent.change(input, { target: { value: "TRK-3" } });
+    fireEvent.change(screen.getByTestId("action-shipping-fee"), { target: { value: "800" } });
     fireEvent.click(confirm());
-    await waitFor(() => expect(mock.post).toHaveBeenCalledExactlyOnceWith("/orders/9/ship", { tracking_number: "TRK-3" }));
+    await waitFor(() => expect(mock.post).toHaveBeenCalledExactlyOnceWith("/orders/9/ship", { tracking_number: "TRK-3", shipping_fee: 800 }));
   });
 
   it("(d) shows the reason and no field when reading fails otherwise", async () => {
