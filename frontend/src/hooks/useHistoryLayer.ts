@@ -93,6 +93,13 @@ export function useHistoryLayer(options: UseHistoryLayerOptions): UseHistoryLaye
   // （PC の自動選択は URL を書かないまま selectedLeadId を立てるため、ここで
   // 同期すると消してしまう。審査 D3 の再発防止）。
   useEffect(() => {
+    // enabled が false のとき（PC・タブレット）は同期もしない。
+    // ここを囲わないと「PC の挙動を一切変えない」という ADR-1104 の宣言と食い違う:
+    // PC でも URL に lead_id が載る経路（明示的に会話を選ぶと replace で載る）があり、
+    // 左のナビで /lead-chat を押すと lead_id 無しのエントリが push される。その後に
+    // 戻ると POP 同期が走り、変更前は会話の表示が変わらなかったのに変わってしまう。
+    // 独立審査の指摘 F1（2027-01-02）。
+    if (!enabled) return;
     if (navigationType !== "POP") return;
     const next = parseId(searchParams.get(param));
     if (next === value) return;
@@ -101,7 +108,7 @@ export function useHistoryLayer(options: UseHistoryLayerOptions): UseHistoryLaye
     // POP 以外では実行しない作りなので依存に足すと value 変化のたびに再実行され、
     // POP 限定の意図が壊れる。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [navigationType, searchParams, param]);
+  }, [enabled, navigationType, searchParams, param]);
 
   // open/close を毎描画で新しいオブジェクトに包んで返すと、呼び出し側
   // （useInboxState の selectLead 等）の依存配列に historyLayer を入れたときに

@@ -1,4 +1,6 @@
 /* eslint-disable local/no-japanese-literal -- 日本語の表示文を期待値として確かめる試験 */
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../i18n";
 import { LEAD_STATUS_CODES } from "../../constants/leadStatus";
@@ -70,5 +72,57 @@ describe("archive and follow-up exclusion stages", () => {
     for (const stage of [...(archive?.statuses ?? []), ...FOLLOWUP_EXCLUDED]) {
       expect(known.has(stage)).toBe(true);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// SSOT の守り手（ADR-1104・PO 指示 2027-01-02「配線とDBのSSOTは遵守してデータを
+// 分散させることは禁止」）。useFocusTrap.test.tsx の C11 と同じ型。
+//
+// 受信箱の URL のキー（lead_id）と履歴の目印は、読む側・書く側・消す側で別々に
+// 書くと片方だけ直したときに黙って食い違う。定義が1か所だけであることを機械で固定し、
+// 直書きが増えたらここで落とす。
+// ---------------------------------------------------------------------------
+
+describe("受信箱の URL のキーと履歴の目印は1か所でだけ定義する（ADR-1104）", () => {
+  const SRC_ROOT = join(__dirname, "..", "..");
+
+  function walk(dir: string, out: string[] = []): string[] {
+    for (const name of readdirSync(dir)) {
+      const full = join(dir, name);
+      if (statSync(full).isDirectory()) {
+        if (name === "node_modules") continue;
+        walk(full, out);
+      } else if (/\.tsx?$/.test(name)) {
+        out.push(full);
+      }
+    }
+    return out;
+  }
+
+  const files = () => walk(SRC_ROOT).filter((f) => f !== __filename);
+
+  it("LEAD_ID_PARAM の定義は inbox.types.ts だけ", () => {
+    const definers = files()
+      .filter((f) => /\bconst\s+LEAD_ID_PARAM\s*=/.test(readFileSync(f, "utf8")))
+      .map((f) => f.replace(SRC_ROOT, "frontend/src"));
+    expect(definers).toEqual(["frontend/src/pages/inbox/inbox.types.ts"]);
+  });
+
+  it("INBOX_HISTORY_MARKER の定義は inbox.types.ts だけ", () => {
+    const definers = files()
+      .filter((f) => /\bconst\s+INBOX_HISTORY_MARKER\s*=/.test(readFileSync(f, "utf8")))
+      .map((f) => f.replace(SRC_ROOT, "frontend/src"));
+    expect(definers).toEqual(["frontend/src/pages/inbox/inbox.types.ts"]);
+  });
+
+  it('製品コードに "lead_id" の直書きが無い（URL のキーとしての用途）', () => {
+    // API のパス・レスポンス型の属性名（conv.lead_id 等）は対象外。
+    // searchParams の読み書きで文字列リテラルを直に渡している箇所だけを落とす。
+    const offenders = files()
+      .filter((f) => !/\.test\.tsx?$/.test(f))
+      .filter((f) => /searchParams[^\n]*\(\s*"lead_id"|params\.(set|delete|get)\(\s*"lead_id"/.test(readFileSync(f, "utf8")))
+      .map((f) => f.replace(SRC_ROOT, "frontend/src"));
+    expect(offenders).toEqual([]);
   });
 });

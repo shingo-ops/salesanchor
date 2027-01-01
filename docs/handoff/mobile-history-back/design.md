@@ -3,7 +3,7 @@
      守り手: はファイルパスか「人手で守る」のみ -->
 # Phase 3 設計 — スマホの画面遷移を履歴ベースにする（便1）
 
-**対象ADR**: ADR-1103（関連: ADR-137・ADR-140・ADR-1089）
+**対象ADR**: ADR-1104（関連: ADR-137・ADR-140・ADR-1089）
 **recon**: docs/handoff/mobile-history-back/recon.md
 **日付**: 2027-01-02
 **担当**: Planner（Opus メインセッション）
@@ -71,7 +71,7 @@
 
 | 基準（KPI） | 目標値 | 検証方法 |
 |---|---|---|
-| 履歴の増え方 | 会話を1回開いて履歴 +1、往復しても +1 のまま | 単体試験（`frontend/src/hooks/useHistoryLayer.test.ts`）で履歴長を数える |
+| 履歴の増え方 | 会話を1回開いて履歴 +1、往復しても +1 のまま | 単体試験（`frontend/src/hooks/useHistoryLayer.test.tsx`）。実物の `<MemoryRouter>` の上で `open()` の後に別インスタンスの `navigate(-1)` を呼び、1回で元のエントリに戻ることで「積んだのは1つだけ」を確かめる |
 | PC 挙動の不変 | 履歴 +0 | 同上（PC 幅の回帰試験） |
 | 追加した部品の数 | 0（標準の履歴 API のみ。ジェスチャー用ライブラリを足さない） | `frontend/package.json` の差分が空であること |
 | 見た目の不変 | 画面検査の差分 0 | 画面検査（Playwright: `frontend/tests-e2e/visual-language/`） |
@@ -84,8 +84,8 @@
 |------|---------|
 | A1: スマホ幅で会話を開き、ブラウザの戻るで一覧に戻る | 画面検査（Playwright: `frontend/tests-e2e/visual-language/` のスマホ幅 `vl-mobile-390`、`page.goBack()` を使う） |
 | A2: Android のシステム戻るで一覧に戻る | 実機（SC-51G）で `adb shell input keyevent KEYCODE_BACK` を送り、画面を撮って確認。本番反映前後の2枚を残す |
-| A3: 画面内の「←」で戻っても履歴が増えない（往復できる） | 単体試験（`frontend/src/hooks/useHistoryLayer.test.ts`：往復後の履歴長を検証） |
-| A4: URL 直打ち・通知から直接開いた会話では「←」が replace で閉じる（アプリから出ない） | 単体試験（`frontend/src/pages/inbox/useInboxState.test.tsx`：history state の目印が無いときの分岐） |
+| A3: 画面内の「←」で戻っても履歴が増えない（往復できる） | 単体試験（`frontend/src/hooks/useHistoryLayer.test.tsx`）。`open()` が積むのは1つだけであること（`navigate(-1)` 1回で元へ戻る）と、`close()` が目印つきのとき `navigate(-1)` を通ること（＝履歴を足さない）の2本で担保する |
+| A4: URL 直打ち・通知から直接開いた会話では「←」が replace で閉じる（アプリから出ない） | 単体試験（`frontend/src/pages/inbox/useInboxState.historyBack.test.tsx`：history state の目印が無いときの分岐） |
 | A5: 同じ会話を連続で開いても履歴が増えない | 単体試験（同上） |
 | A6: 払って戻ったときに下書きが消えない | 単体試験（POP 経路で `draft` が変化しないこと） |
 | A7: PC・タブレット幅の挙動が完全に同一（自動選択が壊れない） | 単体試験（PC 幅で履歴 +0／POP 以外で `selectedLeadId` を消さない回帰試験） |
@@ -139,15 +139,24 @@
 ## 維持の仕組み
 
 - 守り手: `frontend/src/hooks/useHistoryLayer.ts`（履歴の積み方・戻し方の正本を1か所に固定する）
-- 守り手: `frontend/src/hooks/useHistoryLayer.test.ts`（履歴長・往復・PC幅の回帰を機械で固定する）
+- 守り手: `frontend/src/hooks/useHistoryLayer.test.tsx`・`frontend/src/pages/inbox/useInboxState.historyBack.test.tsx`（積む数・往復・PC幅の不変・POP 同期の範囲を機械で固定する）
 - 守り手: `frontend/src/pages/inbox/inbox.types.ts`（URL のキー `LEAD_ID_PARAM` と履歴の目印 `INBOX_HISTORY_MARKER` の正本を1か所に固定する。直書きに戻すと同じ値が複数箇所に散るため）
-- 守り手: 人手で守る（理由: 「スクロール復元を足さない」「オーバーレイを履歴に載せない」という**足さない約束**は機械で検出しにくいため、ADR-1103 と本設計書に明記して審査で見る）
+- 守り手: `frontend/src/pages/inbox/inbox.types.test.ts`（**SSOT を機械で固定する**。`frontend/src` を走査して ①`LEAD_ID_PARAM` の定義が `inbox.types.ts` の1か所だけ ②`INBOX_HISTORY_MARKER` も同様 ③製品コードに `searchParams` 経由の `"lead_id"` 直書きが無いこと、の3本で落とす。既存の `frontend/src/hooks/useFocusTrap.test.tsx` の C11 と同じ型。直書きを1つ戻すと実際に落ちることを確認済み）
+- 守り手: 人手で守る（理由: 「スクロール復元を足さない」「オーバーレイを履歴に載せない」という**足さない約束**は機械で検出しにくいため、ADR-1104 と本設計書に明記して審査で見る）
+
+## 意図して「やらない」と決めたこと（独立審査で明文化を求められた点）
+
+- **POP（戻る操作）では、会話を選び直したときの副作用を走らせない。** `onHistoryPop` は `selectedLeadId` を合わせ、閉じるときにカルテを畳むだけで、`selectLead` がやっている段階別タブの初期化（ADR-1089）・添付のクリア・エラー回数のリセットは行わない。下書きを消さない（受け入れ基準 A6）ことと同じ考え方で、**戻るは「選び直し」ではなく「前の画面に戻るだけ」**と決めた。到達経路は「戻る→進む」か「別の会話への POP」に限られ、スマホでは会話のエントリが連続して積まれない作りのため実害は小さい。独立審査の指摘 F2（2027-01-02）。
+- **PC・タブレットでは POP 同期そのものを動かさない。** `enabled` が false のときは `open()` が replace のままなのに加え、URL→state の同期も行わない。これを囲わないと「PC は一切変えない」という宣言と食い違う（PC でも明示的に会話を選ぶと URL に `lead_id` が載り、左のナビで `/lead-chat` を押すと `lead_id` 無しのエントリが push されるため、その後の戻るで表示が変わってしまう）。独立審査の指摘 F1（2027-01-02）。試験で固定済み。
+- **画面内の「←」でもカルテを畳む。** `close()` が `navigate(-1)` した後の POP 同期は `next === value`（どちらも null）で早期 return するため `onHistoryPop` が走らず、カルテの覆いが一覧の上に残っていた。OS の戻るでは畳まれるため、同じ「戻る」で結果が2通りになっていた。`backToList` で `closeKartePanel()` を呼んで揃えた。独立審査の指摘 F3（2027-01-02）。試験で固定済み。
+
+---
 
 ## 追記（2027-01-02）PO 決定と、機械で取れた証拠
 
 | 項目 | 決定・結果 |
 |---|---|
-| 「開いている会話」が state と URL の2か所にある件 | PO 決定「今のまま維持する」。既存の決定（審査 D3・機械試験で固定）であり、URL 単一正本にすると未読バッジの挙動が変わるため。詳細は ADR-1103 の追記 |
+| 「開いている会話」が state と URL の2か所にある件 | PO 決定「今のまま維持する」。既存の決定（審査 D3・機械試験で固定）であり、URL 単一正本にすると未読バッジの挙動が変わるため。詳細は ADR-1104 の追記 |
 | スクロール位置の復元 | PO 決定「まず便1を本番で触ってから決める」。本便では復元しない |
 | 受け入れ基準 A1（ブラウザの戻るで一覧に戻る） | **CI の実ブラウザで合格**。`vl-mobile-390`（390×844）で `inbox-history-back.spec.ts:40` が ✓、同 `:76`（2回目の戻るでアプリ外＝履歴を1つしか積んでいない証拠）も ✓。全体 559 passed / 104 skipped / 0 failed |
 | 受け入れ基準 A7（PC・タブレット不変） | 同 spec の `:94` が `vl-tablet-768` と `vl-desktop-1280` の両方で ✓。加えて単体の回帰175本が緑 |

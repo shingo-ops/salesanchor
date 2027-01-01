@@ -739,10 +739,17 @@ export function useInboxState(): UseInboxStateReturn {
 
   const backToList = useCallback(() => {
     setSelectedLeadId(null);
+    // カルテも畳む。ここで呼ばないと「←」と OS の戻るで結果が変わる:
+    // close() が navigate(-1) した後の POP 同期は next === value（どちらも null）で
+    // 早期 return するため onHistoryPop が走らず、カルテの覆い
+    // （InboxPage.tsx の showKartePanel && inboxSettings.showRightPanel。
+    // selectedLeadId を見ていない）が一覧の上に残ってしまう。
+    // 独立審査の指摘 F3（2027-01-02）。
+    closeKartePanel();
     // 自分で積んだ履歴の上にいれば navigate(-1)、そうでない（直リンク・再読込）なら
     // 現状どおり replace で URL の lead_id を消す（design.md §3-2-3）。
     historyLayer.close();
-  }, [historyLayer]);
+  }, [closeKartePanel, historyLayer]);
 
   const onPageFilterChange = useCallback((value: string) => {
     setPageIdFilter(value);
@@ -846,7 +853,7 @@ export function useInboxState(): UseInboxStateReturn {
   //      これを検出した。
   // 判定は ADR-137 の useIsMobile（matchMedia + BREAKPOINTS.MOBILE_MAX）を使い、
   // CSS 側の @media (max-width: 767px) と同じ切替点に揃える。
-  // isMobile 自体は historyLayer（selectLead より前）で使うため上の方（:242）で宣言済み。
+  // isMobile 自体は historyLayer（selectLead より前）で使うため上の方（:244 付近）で宣言済み。
   useEffect(() => {
     if (isMobile) return;
     if (selectedLeadId !== null || convShowLoading || filteredConversations.length === 0) return;

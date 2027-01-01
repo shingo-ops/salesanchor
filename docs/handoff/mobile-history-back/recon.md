@@ -5,7 +5,7 @@
 
 **仕事名**: mobile-history-back
 **日付**: 2027-01-02
-**対象ADR**: ADR-1103（関連: ADR-137・ADR-140・ADR-1089）
+**対象ADR**: ADR-1104（関連: ADR-137・ADR-140・ADR-1089）
 **担当**: architect
 
 ---

@@ -209,4 +209,40 @@ describe("useInboxState - history layer back navigation (design-A)", () => {
     await waitFor(() => expect(result.current.selectedLeadId).toBeNull());
     expect(result.current.draft).toBe("draft-in-progress");
   });
+
+  // 8. 独立審査 F1: PC 幅では POP 同期そのものが走らない
+  //    （ADR-1104 の「PC・タブレットは一切変えない」を機械で固定する）
+  it("desktop: POP does not sync state from the URL at all (F1 guard)", async () => {
+    isMobileStub = false; // PC
+    searchParamsStub = new URLSearchParams("lead_id=2");
+    navigationTypeStub = "PUSH";
+    const { result, rerender } = renderHook(() => useInboxState());
+    await waitFor(() => expect(result.current.selectedLeadId).toBe(2));
+
+    // PC で「戻る」が起きて URL から lead_id が消えた状態を模す
+    searchParamsStub = new URLSearchParams();
+    navigationTypeStub = "POP";
+    rerender();
+
+    // スマホなら null になるが、PC では同期しないので 2 のまま（変更前と同じ挙動）
+    expect(result.current.selectedLeadId).toBe(2);
+  });
+
+  // 9. 独立審査 F3: 画面内の「←」でもカルテが畳まれる
+  //    （OS の戻るでは onPop 経由で畳まれるため、揃っていないと結果が2通りになる）
+  it("backToList also closes the karte panel (F3 guard)", async () => {
+    isMobileStub = true;
+    searchParamsStub = new URLSearchParams("lead_id=1");
+    locationStateStub = { inboxLayer: true }; // 自分で積んだ履歴の上
+    const { result } = renderHook(() => useInboxState());
+    await waitFor(() => expect(result.current.selectedLeadId).toBe(1));
+
+    act(() => { result.current.openKartePanel(); });
+    await waitFor(() => expect(result.current.showKartePanel).toBe(true));
+
+    act(() => { result.current.backToList(); });
+
+    expect(result.current.showKartePanel).toBe(false);
+    expect(navigateMock).toHaveBeenCalledWith(-1);
+  });
 });
