@@ -118,7 +118,6 @@ from app.routers import (
     staff_reports,
     status_master,  # ステータスマスタ テナント用
     super_admin_ai_jobs,  # ADR-1058 段2: AI の担当の画面
-    super_admin_aliases,
     super_admin_condition_defs,  # コンディション定義マスタ中央 admin
     super_admin_conditions,  # 状態マスタ CRUD（中央 admin）
     super_admin_db_schema,  # DB構造ビューア API
@@ -625,9 +624,6 @@ app.include_router(
 # テストでは get_current_tenant は不要 (DB は SQLite で search_path 非対応)。
 app.include_router(
     super_admin_knowledge.router, prefix="/api/v1", tags=["super-admin"],
-)
-app.include_router(
-    super_admin_aliases.router, prefix="/api/v1", tags=["super-admin"],
 )
 # 状態マスタ SSOT admin CRUD
 app.include_router(

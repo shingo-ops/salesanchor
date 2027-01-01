@@ -3,6 +3,7 @@
 この文書は何か（1行）: 報酬の計算・粗利の計算・画面が、いまどこにどう作られているかを実物の行で示す。
 
 子文書: [design.md](./design.md)
+仕様書: [報酬](../../specs/management-center/compensation/README.md)
 実測した版: origin/main `0a16e5b04f07c5ce0ab65c25e9be44b02a77a20f`（2027-01-01）。本番DBは tenant_001 だけを読み取り（2027-01-01 03:57 JST）。
 
 ## 1. 全体像
@@ -17,7 +18,7 @@
 部品＝1か所で作り、複数の場所から呼ぶ物。
 
 - 粗利の部品 `load_order_sales`。呼ぶ側: `backend/app/routers/analytics.py:585`、`backend/app/routers/goals.py:382`、`backend/app/routers/order_financials.py:147`。ホームは `order_totals_query`（`backend/app/routers/dashboard.py:27`）。
-- 既存顧客への切り替え `promote_lead_if_customer`（`backend/app/services/customer_conversion.py:115`）。
+- 既存顧客への切り替え `promote_lead_if_customer`（`backend/app/services/customer_conversion.py:75`）。
 - 権限は `public.permissions` の行を足すと既存の全社のオーナーとシステム管理者に届く（`backend/app/auth/dependencies.py:541`、`backend/app/auth/system_roles.py:40`）。
 - 画面の金型: `frontend/src/components/DataTable.tsx`・`Tabs`・`PageLayout`・`SectionCard`。
 
@@ -47,13 +48,13 @@
 |---|---|---|---|
 | 粗利は全費用を引く（PO 2027-01-01） | 仕入れ代金だけ（`backend/app/services/order_sales.py:9`） | 不足 | 足す |
 | 還付は自動（`docs/adr/ADR-104-sa-payment-confirmation-status-pnl.md`） | 手入力（`backend/app/schemas/order_financial.py:41`） | 不足 | 自動にする |
-| 報酬は発送した月（PO） | 再計算を押した時刻の月（`backend/app/routers/order_commissions.py:506`） | 不足 | 変える |
+| 報酬は発送した月（PO） | 再計算を押した時刻の月（`backend/app/routers/order_commissions.py:539`） | 不足 | 変える |
 | 営業は2つ（PO） | 1つ（`backend/app/services/tenant.py:2132`） | 不足 | 足す |
 | 支払い状況（PO） | 記録が無い | 不足 | 足す |
 | 設定の履歴（PO） | 上書き（`backend/app/services/tenant.py:2356`） | 不足 | 足す |
 | 費用は空なら進めない（PO） | `backend/app/services/order_flow.py` の入金・仕入れ確定・発送とも見ていない | 不足 | 足す |
 | 再計算ボタン | ある | 余剰 | 除く |
-| サイドメニューの報酬管理 | `frontend/src/App.tsx:282` | 余剰 | 除く |
+| サイドメニューの報酬管理 | `frontend/src/components/DesktopShell.tsx:346` | 余剰 | 除く |
 | 役員・社員の印で0円（`backend/app/services/commission_calculator.py:122`） | ある | 一致 | 残す |
 
 ## 7. ノイズと境界
