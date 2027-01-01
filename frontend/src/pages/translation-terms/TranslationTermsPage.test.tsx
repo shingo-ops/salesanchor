@@ -124,13 +124,6 @@ describe("TranslationTermsPage", () => {
     expect(screen.getAllByText("PSA10")).toHaveLength(2);
   });
 
-  it("shows the monthly numbers under the list", async () => {
-    renderPage();
-    expect(await screen.findByText(i18n.t("translationTerms.stats.title"))).toBeTruthy();
-    expect(await screen.findByText(i18n.t("translationTerms.stats.empty"))).toBeTruthy();
-    expect(api.get).toHaveBeenCalledWith("/translation/outbound-stats");
-  });
-
   it("hides proposing and word editing from a viewer", async () => {
     permit("messaging.view");
     renderPage();

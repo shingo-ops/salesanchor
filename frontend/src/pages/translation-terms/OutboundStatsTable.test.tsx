@@ -1,12 +1,15 @@
 /* eslint-disable local/no-japanese-literal -- 試験の架空データ（画面の文字ではない） */
 import { cleanup, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../lib/api";
 import { queryClient } from "../../lib/query/apiQuery";
 import i18n from "../../i18n";
 import OutboundStatsTable from "./OutboundStatsTable";
+import TranslationTermsPage from "./TranslationTermsPage";
 
 vi.mock("../../lib/api", () => ({ api: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
+vi.mock("../../hooks/usePermissions", () => ({ usePermissions: () => ({ hasPermission: () => true }) }));
 vi.mock("../../contexts/AuthContext", () => ({ useAuth: () => ({ user: { uid: "test-user" } }) }));
 
 const t = (key: string, options?: Record<string, unknown>) =>
@@ -44,6 +47,19 @@ describe("OutboundStatsTable", () => {
     expect(within(few).getAllByText("—")).toHaveLength(3);
     expect(screen.getByText(t("minNote", { min: 20 }))).toBeTruthy();
     expect(screen.getByText(t("ratioNote"))).toBeTruthy();
+    expect(api.get).toHaveBeenCalledWith("/translation/outbound-stats");
+  });
+
+  it("is shown under the list on the company page", async () => {
+    vi.mocked(api.get).mockImplementation((async (path: string) =>
+      path === "/translation/outbound-stats" ? { min_count: 20, months: [] } : { items: [], total: 0 }) as typeof api.get);
+    render(
+      <MemoryRouter>
+        <TranslationTermsPage />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(t("title"))).toBeTruthy();
+    expect(await screen.findByText(t("empty"))).toBeTruthy();
     expect(api.get).toHaveBeenCalledWith("/translation/outbound-stats");
   });
 
