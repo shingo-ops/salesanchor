@@ -217,17 +217,22 @@ def test_b2_invoice_orders_refuse_hand_written_amounts(shop):
         assert api(shop, "POST", path, body, status=409, perms=PERMS)["detail"] == "order_value_from_invoice"
     count = f"SELECT COUNT(*) FROM {S}.order_financials WHERE order_id = %s"
     assert _scalar(shop, count, (order.order_id,)) == 0
-    made = api(shop, "POST", path, {"paypal_fee": 100}, status=201, perms=PERMS)
+    # 請求書のある注文では、仕入れ送料・PayPal手数料・報酬の基準額・還付も手で書けない
+    for body in ({"purchase_shipping": 1}, {"paypal_fee": 1}, {"commission_base_amount": 1}, {"tax_refund": 1}):
+        assert api(shop, "POST", path, body, status=409, perms=PERMS)["detail"] == "order_value_from_invoice"
+    made = api(shop, "POST", path, {"wise_fee": 100}, status=201, perms=PERMS)
     assert made["amounts_from_invoice"] is True and made["sales_state"] == "awaiting_payment"
+    assert made["has_invoice"] is True and made["missing_costs"] == []
     assert (made["revenue_amount"], made["purchase_cost"], made["gross_profit"]) == (None, None, None)
-    assert float(made["paypal_fee"]) == 100
+    assert float(made["wise_fee"]) == 100
 
-    stored = f"SELECT revenue_amount, purchase_cost, paypal_fee FROM {S}.order_financials WHERE order_id = %s"
+    stored = f"SELECT revenue_amount, purchase_cost, wise_fee FROM {S}.order_financials WHERE order_id = %s"
     before = _sql(shop, stored, (order.order_id,))
-    for body in ({"revenue_amount": 5}, {"purchase_cost": 5, "paypal_fee": 7}):
+    for body in ({"revenue_amount": 5}, {"purchase_cost": 5, "wise_fee": 7}, {"paypal_fee": 7},
+                 {"purchase_shipping": 7}, {"commission_base_amount": 7}, {"tax_refund": 7}):
         assert api(shop, "PATCH", path, body, status=409, perms=PERMS)["detail"] == "order_value_from_invoice"
     assert _sql(shop, stored, (order.order_id,)) == before
-    assert float(api(shop, "PATCH", path, {"paypal_fee": 200}, perms=PERMS)["paypal_fee"]) == 200
+    assert float(api(shop, "PATCH", path, {"wise_fee": 200}, perms=PERMS)["wise_fee"]) == 200
 
     manual_order = _scalar(
         shop, f"INSERT INTO {S}.orders (tenant_id, company_id, order_number, total_amount) "
@@ -457,13 +462,14 @@ def test_g5_sales_states_and_balances(shop):
     assert money == [3300, 0, 9900, 9900 + 13200 + 6600]
 
 
-def test_h_shipping_and_paypal_fee_are_sales_but_not_profit(shop):
+def test_h_shipping_and_paypal_fee_charged_are_in_the_billed_amount(shop):
     order = make(shop, shipping={"mode": "calculate", "carrier": "架空便", "fee": 1500, "currency": "JPY"})
     _sql(shop, f"UPDATE {S}.invoices SET payment_fee_charged = 300, total_amount = total_amount + 300, "
                "amount_jpy = amount_jpy + 300 WHERE id = %s", (order.invoice_id,))
     month = monthly(shop, 2026, 6)
     assert float(month["revenue_total"]) == invoice_jpy(shop, order) == 6000 + 1500 + 750 + 300
-    assert float(month["gross_profit_total"]) == 3000
+    # 請求の円 = 合計 8550 − 消費税 750 = 7800。仕入れ 3000、費用3つは0円
+    assert float(month["gross_profit_total"]) == 4800
 
 
 # ---------------------------------------------------------------------------
@@ -481,7 +487,8 @@ def _secret_order(shop, monkeypatch):
     inbound_lead(shop, shop.company)
     order = make(shop, price=200000, cost=98712)
     api(shop, "POST", f"/orders/{order.order_id}/financial", {}, status=201, perms=PERMS)
-    api(shop, "POST", f"/orders/{order.order_id}/purchase", {"purchase_shipping": 7728}, status=201, perms=PERMS)
+    # 仕入れ情報の行は、仕入れの確定で作られている
+    api(shop, "PATCH", f"/orders/{order.order_id}/purchase", {"purchase_shipping": 7728}, perms=PERMS)
     return order
 
 
@@ -517,6 +524,8 @@ def test_i_without_view_cost_costs_and_profit_are_empty(shop, monkeypatch):
     single, month, listed, board, totals, channels, allocations, history, detail = [r.json() for r in responses]
     assert [detail[key] for key in PURCHASE_HIDDEN] == [None, None, None, None]
     assert float(single["revenue_amount"]) == 660000 and single["sales_state"] == "sold"
+    assert single["missing_costs"] is None and listed["items"][0]["missing_costs"] is None
+    assert allocations["purchase_shipping"] is None
     for key in ("purchase_cost", "purchase_shipping", "paypal_fee", "cost_total", "gross_profit",
                 "gross_profit_rate", "operating_profit_with_tax_refund"):
         assert single[key] is None, key
@@ -549,7 +558,8 @@ def test_i_change_and_confirm_answers_are_hidden_too(shop):
     kept = {"allocations": [{"id": view["allocations"][0]["id"], "quantity": 3, "unit_cost": 98712}]}
     answers = [
         run(shop, [("PUT", path, kept)], perms=perms)[0],
-        run(shop, [("POST", f"/orders/{order.order_id}/purchase/confirm", None)], perms=perms)[0],
+        run(shop, [("POST", f"/orders/{order.order_id}/purchase/confirm", {"purchase_shipping": 7728})],
+            perms=perms)[0],
         run(shop, [("POST", f"/orders/{order.order_id}/purchase/unconfirm", None)], perms=perms)[0],
     ]
     for response in answers:
@@ -580,10 +590,13 @@ def test_j_with_view_cost_numbers_are_returned(shop, monkeypatch):
     single, month, listed, board, totals, channels, allocations, history, detail = [
         r.json() for r in _answers(shop, order, PERMS)]
     assert float(detail["purchase_shipping"]) == 7728
-    assert (float(single["purchase_cost"]), float(single["gross_profit"])) == (296136, 303864)
-    assert float(month["cost_total"]) == float(listed["cost_total"]) == 296136
+    # 粗利 = 請求の円 600000 − 仕入れ代金 296136 − 仕入れ送料 7728 = 296136
+    assert (float(single["purchase_cost"]), float(single["cost_total"]), float(single["gross_profit"])) == (
+        296136, 303864, 296136)
+    assert float(month["cost_total"]) == float(listed["cost_total"]) == 303864
+    assert float(allocations["purchase_shipping"]) == 7728
     assert board["orders"]["gross_profit"] == totals["gross_margin"]["amount"] == channels["rows"][0][
-        "gross_margin"] == 303864
+        "gross_margin"] == 296136
     assert (allocations["items"][0]["cost_jpy"], allocations["items"][0]["profit_jpy"]) == (296136, 303864)
     assert float(history["items"][0]["purchase_total"]) == 296136
     for method, path, body, current in COMMISSION_REQUESTS:
@@ -662,7 +675,7 @@ def test_m3_without_view_cost_cannot_write_costs(shop):
     api(shop, "POST", "/orders/999999/purchase", {"purchase_total": 1}, status=404, perms=NO_COST)
     invoiced = f"/orders/{make(shop).order_id}/purchase"
     assert api(shop, "POST", invoiced, {"purchase_total": 1}, status=403, perms=NO_COST)["detail"] == FORBIDDEN_COST
-    api(shop, "POST", invoiced, {"purchase_note": "架空"}, status=201, perms=PERMS)
+    api(shop, "PATCH", invoiced, {"purchase_note": "架空"}, perms=PERMS)  # 行は仕入れの確定で作られている
     assert api(shop, "PATCH", invoiced, {"purchase_total": 1}, status=403, perms=NO_COST)["detail"] == FORBIDDEN_COST
     assert api(shop, "PATCH", invoiced, {"purchase_total": 1}, status=409, perms=PERMS)["detail"] == (
         "order_value_from_invoice")
@@ -774,6 +787,10 @@ _NOT_HIDDEN = {
         ("POST", "/invoices/{invoice_id}/void"),
         ("POST", "/invoices/{invoice_id}/paypal-link"),
         ("POST", "/invoices/{invoice_id}/paypal-confirm"),
+    )},
+    **{key: "受け口ごと orders.view_cost が必須（test_order_costs_pg で確かめる）" for key in (
+        ("GET", "/orders/{order_id}/costs"),
+        ("PATCH", "/orders/{order_id}/costs"),
     )},
     # 次の5つは、カード c2 の §3 で理由つきで一覧に入れると決めた受け口
     ("GET", "/purchase-orders/{po_id}"): "発注書は今は使わない。使い始める便で orders.view_cost を付ける（設計 D67）",

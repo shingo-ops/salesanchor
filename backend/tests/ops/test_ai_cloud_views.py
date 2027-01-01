@@ -493,7 +493,7 @@ def test_role_migration_is_idempotent(pg):
     # meta の migration も冪等（分類表の中身は消えない）
     n0 = _rows(pg, "SELECT count(*) FROM ai_cloud_meta.column_class")[0][0]
     c.execute(_read(_META_SQL))
-    assert _rows(pg, "SELECT count(*) FROM ai_cloud_meta.column_class")[0][0] == n0 == 1215
+    assert _rows(pg, "SELECT count(*) FROM ai_cloud_meta.column_class")[0][0] == n0 == 1230
 
 
 # ---------------------------------------------------------------- T10（CI の見張り）
@@ -1347,6 +1347,91 @@ def test_t10_ops_incidents_alertname_severity_are_allowed(cluster):
             assert modes.get(col) == "pass", f"{col} が pass でない: {modes.get(col)}"
         for col in ("labels", "annotations", "fingerprint", "root_cause", "review_note"):
             assert modes.get(col) is not None and modes[col] != "pass", f"{col} が伏せたままでない: {modes.get(col)}"
+    finally:
+        conn.close()
+        cur = cluster.control.cursor()
+        cur.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+# compensation-page card-1: 報酬の置き場所の新しい表と、今ある表に足した列。
+_COMPENSATION_TABLES = (
+    "tenant_commission_setting_versions",
+    "tenant_supplier_tax_settings",
+    "commission_payouts",
+    "commission_payout_lines",
+    "order_refunds",
+    "order_return_shipments",
+    "order_return_shipment_items",
+)
+_COMPENSATION_ADDED_COLUMNS = {
+    ("leads", "acquired_by_user_id"),
+    ("orders", "cancelled_at"),
+    ("orders", "trouble_resolved_at"),
+    ("order_commissions", "assigned_by"),
+    ("order_commissions", "assigned_at"),
+    ("tenant_settings", "receives_tax_refund"),
+}
+_COMPENSATION_ALLOWED = {
+    ("commission_payout_lines", "role"),
+    ("commission_payout_lines", "basis"),
+    ("order_refunds", "reason_code"),
+    ("order_return_shipments", "carrier"),
+}
+_COMPENSATION_MASKED = {
+    ("tenant_commission_setting_versions", "rates"),
+    ("order_refunds", "reason_note"),
+    ("order_refunds", "amount_jpy"),
+    ("order_return_shipments", "tracking_number"),
+    ("order_return_shipments", "label_file_id"),
+    ("order_return_shipments", "customs_invoice_file_id"),
+    ("order_return_shipments", "return_fee_jpy"),
+    ("commission_payouts", "total_amount"),
+    ("commission_payout_lines", "basis_amount"),
+    ("commission_payout_lines", "fixed_amount"),
+    ("commission_payout_lines", "amount"),
+}
+
+
+def test_t10_compensation_columns_are_classified_on_bootstrapped_db(cluster):
+    """新しい表と足した列に分類の漏れが無く、allow はそのまま・金額と文字は伏せてビューに出る。"""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    name, conn = _new_db(cluster.control, "ai_cloud_t10_comp")
+    try:
+        c = conn.cursor()
+        with role_catalog_lock():
+            c.execute(_read(_AI_READER_SQL))
+            c.execute(_read(_ROLE_SQL))
+        c.execute(_read(_META_SQL))
+        url = _psycopg_url(ADMIN_PG_URL, name).replace("postgresql://", "postgresql+asyncpg://", 1)
+        from tests.rls_bootstrap import bootstrap_tenant_schema
+
+        async def build():
+            eng = create_async_engine(url)
+            try:
+                await bootstrap_tenant_schema(eng, 1)
+            finally:
+                await eng.dispose()
+
+        asyncio.run(build())
+        c.execute(_read("070_add_spreadsheet_phase.sql"))
+        c.execute(_read("20270102_100000_add_compensation_tables.sql"))
+        c.execute(_read(_CREATE_SQL))
+        gaps = [
+            g for g in _classification_gaps(conn)
+            if g[1] in _COMPENSATION_TABLES or (g[1], g[2]) in _COMPENSATION_ADDED_COLUMNS
+        ]
+        assert gaps == []
+        modes = {
+            (r[0].split("__", 1)[1], r[1]): r[2]
+            for r in _rows(
+                conn,
+                "SELECT view_name, column_name, mode FROM ai_cloud_meta.build_columns WHERE view_name LIKE 'tenant_001__%%'",
+                params=(),
+            )
+        }
+        assert {k for k in _COMPENSATION_ALLOWED if modes.get(k) != "pass"} == set()
+        assert {k for k in _COMPENSATION_MASKED if modes.get(k) != "mask"} == set()
     finally:
         conn.close()
         cur = cluster.control.cursor()
