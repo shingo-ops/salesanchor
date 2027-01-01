@@ -250,7 +250,13 @@ $ cd frontend && node --test scripts/test-*.js
 # fail 1
 ```
 
-→ 新規追加の `test-docs-commit-scope.js` を含む20ファイルが対象になり、
+→ **【独立審査L-8で訂正】** 「20ファイルが対象になり」は誤り。実際は**3ファイル・20テスト**
+（ファイル数とテスト件数を取り違えていた）:
+```
+$ ls -1 frontend/scripts/test-*.js | wc -l
+3
+```
+新規追加の `test-docs-commit-scope.js`（8件）を含む3ファイル・20テストが走り、
 新規分はすべて合格（8/8）。唯一の失敗 `test-generate-icon-sizes.js` は
 本便と無関係の既存の失敗（`frontend/node_modules` が無く `postcss` を import できないため。
 エラー: `Cannot find package 'postcss'`）で、本便の変更前から存在する環境制約。
@@ -734,3 +740,239 @@ $ echo $?
 | lessons-view本店固定 | 赤（§6-1, §6-3） | 緑（§6-2, §6-3, §6-4） |
 | commit-msgフック未配線の穴(E2E) | 赤（§7-3, §7-4の変異試験で実証） | 緑（§7-2, 11/11） |
 | freshness試験の環境依存(curl/gh) | 赤（§8-1, §8-3。10/15） | 緑（§8-2, 15/15）。変異A=11/15・変異B=10/15（§8-4、件数は従来と同じ） |
+
+---
+
+## §9 独立審査12件の指摘のうち9件（①〜⑨）への対応（追加作業。Planner実測の続き）
+
+直すものは①〜⑨の9件のみ（範囲は増やさない・減らさない。⑥は`executor-preflight.sh`本体も対象に含む）。
+`docs/handoff/agent-mistake-guards/recon.md`・`design.md` は触っていない（Plannerが別途更新）。
+
+### 9-1. ①〜③ 判定の直し（H-3・L-11・M-4）の実測（checklistの6系列を本物のcommit-msgフックで実行）
+
+使い捨てリポジトリに本物の `frontend/.husky/commit-msg`・`frontend/scripts/check-docs-commit-scope.js`
+をコピーして、コーディネーターの checklist をそのまま実行した（本物の repo には触れていない）。
+
+```
+=== 1. docs(x): + docs/scripts/evil.js -> 止まる ===
+❌ commit-msg: docs を名乗るコミットに記録以外のファイルが含まれています
+   （docs/ 配下の非実行ファイル、またはリポジトリ直下の *.md 以外）:
+   - docs/scripts/evil.js
+RC=1 COMMIT_COUNT=0
+
+=== 2. docs(x): + docs/img/a.png -> 通る ===
+[main (root-commit) 4a387ea] docs(x): msg
+RC=0 COMMIT_COUNT=1
+
+=== 3. docs(x): + frontend/src/evil.md -> 止まる ===
+❌ commit-msg: docs を名乗るコミットに記録以外のファイルが含まれています
+   - frontend/src/evil.md
+RC=1 COMMIT_COUNT=0
+
+=== 4a. Docs(x): + frontend/src/evil.md -> 止まる ===  RC=1 COMMIT_COUNT=0
+=== 4b. DOCS: + frontend/src/evil.md -> 止まる ===      RC=1 COMMIT_COUNT=0
+=== 4c. docs(x)!: + frontend/src/evil.md -> 止まる ===  RC=1 COMMIT_COUNT=0
+=== 4d. docs (x): + frontend/src/evil.md -> 止まる ===  RC=1 COMMIT_COUNT=0
+
+=== 5. docs(x): + 日本語ファイル名の.mdだけ(docs/配下) -> 通る ===
+[main (root-commit) 925a029] docs(x): msg
+ create mode 100644 "docs/\346\227\245\346\234\254\350\252\236\343\203\225\343\202\241\343\202\244\343\203\253.md"
+RC=0 COMMIT_COUNT=1
+```
+
+（4a〜4dは出力が同型のため要点のみ転記。各回の生ログは同一形式で全件確認済み）
+
+おまけ（M-4の副次効果・空白入りファイル名）:
+```
+=== docs(x): + docs/配下の空白入りファイル名.md -> 通る ===
+[main (root-commit) fe8079d] docs(x): msg
+ create mode 100644 docs/file with space.md
+RC=0 COMMIT_COUNT=1
+```
+
+**判断した点（報告）**: ①の指示文だけを文字どおり読むと「実行拡張子の除外」のみで、
+`frontend/src/evil.md` が止まる理由が説明できない（`.md`は除外対象拡張子に無いため）。
+checklistは明確にこれを「止まる」と要求しており、H-3の問題提起文（「`.md`を名乗るコードファイルも通る」）
+とも一致するため、`isRecordFile`を「docs/配下 → 許可」「docs/外は**パス区切りを含まない**`*.md`
+（例: リポジトリ直下のREADME.md）のみ許可」と解釈して実装した。これにより①の指示文・checklist・
+既存試験（README.mdがdocs/外でも通る回帰試験）のすべてを同時に満たす。指示文には明記されていない
+解釈なので、判断として報告する。
+
+### 9-2. ④ skipをやめる・#11の照合を絞る（H-2）の実測
+
+git を PATH から外した環境（非Windows）で実行し、**skipではなくassert.fail()で赤になる**ことを確認:
+
+```
+$ PATH=<gitを含まない最小PATH> node --test frontend/scripts/test-docs-commit-scope.js
+...
+not ok 19 - E2E: a real "git commit" with docs(x): … + frontend/src file is actually blocked by the hook
+not ok 20 - E2E: a real "git commit" with fix(x): … + frontend/src file passes through the hook
+ok 21 - the real frontend/.husky/commit-msg exists, is executable, and calls check-docs-commit-scope.js
+not ok 22 - E2E push: --amend to a docs(x): message with a code file is blocked at push time
+not ok 23 - E2E push: a plain docs-only push still succeeds (no false positive)
+# pass 19
+# fail 4
+# skipped 0
+```
+
+→ **skipped 0**（以前の仕組みならここが4件skipになり、フックを壊しても検出できなかった）。
+
+#11（コメントに名前を残す変異）の実証。`commit-msg`の呼び出し行を
+「本当は check-docs-commit-scope.js を呼ぶべきだが、審査の抜け道として削除した / exit 0」に変異:
+
+```
+$ node --test frontend/scripts/test-docs-commit-scope.js 2>&1 | grep -E "^(ok|not ok)|^# (pass|fail)"
+...
+not ok 19 - E2E: a real "git commit" with docs(x): … + frontend/src file is actually blocked by the hook
+ok 20 - E2E: a real "git commit" with fix(x): … + frontend/src file passes through the hook
+not ok 21 - the real frontend/.husky/commit-msg exists, is executable, and calls check-docs-commit-scope.js
+ok 22 - E2E push: --amend to a docs(x): message with a code file is blocked at push time
+ok 23 - E2E push: a plain docs-only push still succeeds (no false positive)
+# pass 21
+# fail 2
+```
+
+→ **#21が赤になった**（以前の単純文字列一致なら、コメントに `check-docs-commit-scope.js` という
+文字列が残っているだけで緑のままだった）。復元後、`git status --short frontend/.husky/commit-msg`
+の差分確認のうえ再実行し23/23に復帰を確認済み。
+
+### 9-3. ⑤ node不在時の静かな素通りをやめる（L-10）の実測
+
+node を含まない最小PATHで、本物の `commit-msg` を通して実行:
+
+```
+=== docs(x): + docs/a.md のみ、node無し -> 止まる(検査できないため) ===
+❌ commit-msg: node が無いため docs コミットの記録範囲チェックができません。
+   docs(...)/docs: を名乗るコミットは、この判定が通らないと記録以外の混入を検出できません。
+   直し方: node を使えるようにするか、コミットの型を docs 以外（fix/feat 等）に変えてください。
+RC=1 COMMIT_COUNT=0
+
+=== fix(x): + docs/b.md、node無し -> 通る(docs型でないので従来どおり) ===
+⚠️  node が無いため docs コミット範囲チェックを飛ばしました（docs 型以外のコミットなので続行します）。
+[main (root-commit) c7f0b9e] fix(x): 何か
+RC=0 COMMIT_COUNT=1
+```
+
+### 9-4. ⑥ `--for-recon` の先行・未保存対応（M-5）の実測
+
+`scripts/dev/executor-preflight.sh` 本体に先行(`origin/main..HEAD`)・未保存(`git status --porcelain`)の
+判定を追加し、OK文言も実測に合わせた。新設試験T6（先行）・T7（未保存）を含め全23件:
+
+```
+$ bash scripts/dev/test_executor_preflight_freshness.sh
+PASS T1 既定でも遅れ0のINFO行が出る
+PASS T1 既定は exit 0
+PASS T2 遅れ3件を表示する(#5)
+PASS T2 既定では止めない(exit 0)
+PASS T2 PREFLIGHT OK のまま
+PASS T3 --for-recon で遅れ1件を表示する
+PASS T3 --for-recon は exit 1(#6)
+PASS T3 PREFLIGHT FAIL
+PASS T3 FAIL行に理由が出る
+PASS T4 --for-recon で遅れ0を表示する
+PASS T4 --for-recon かつ最新は exit 0(#7)
+PASS T4 PREFLIGHT OK
+PASS T4 OK行が出る
+PASS T5 --check --for-recon でも遅れを検出して exit 1
+PASS T5 --check --for-recon の遅れ表示
+PASS T6 --for-recon で先行1件を表示する
+PASS T6 --for-recon は先行があると exit 1
+PASS T6 理由に先行が出る
+PASS T6 OK行は出ない
+PASS T7 --for-recon で未保存1件を表示する
+PASS T7 --for-recon は未保存があると exit 1
+PASS T7 理由に未保存が出る
+PASS T7 OK行は出ない
+PASS 23/23
+```
+
+実際の本worktree（未保存6件・遅れ24件・先行14件の状態）で`--for-recon`を実行した参考ログ:
+```
+$ bash scripts/dev/executor-preflight.sh --for-recon | tail -6
+[fresh] HEAD -> origin/main
+  [INFO] HEAD は origin/main より 24 コミット遅れ
+  [INFO] HEAD は origin/main より 14 コミット先行
+  [INFO] 未保存の変更 6 件
+  [FAIL] --for-recon: 作業ツリーが origin/main と一致していません(遅れ24件 先行14件 未保存6件 )。調査役に『いまの姿』として読ませる前に、遅れ・先行を解消し、変更を保存してください。
+PREFLIGHT FAIL — 上の対策を実施し再実行(深追いしない)
+```
+
+**件数が15/15から23/23に変わった**（T6・T7の新設8件分。既存15件の判定ロジックは変更していない）。
+
+### 9-5. ⑦ 必須チェック経由化（M-6）・L-7対応の実測
+
+`frontend/scripts/test-repo-guards.js` を新設し、`test_executor_preflight_freshness.sh`・
+`test_lessons_view_root.sh` を spawnSync で実行、`PASS n/n`（nが一致）まで確認する。
+
+```
+$ node --test frontend/scripts/test-repo-guards.js
+ok 1 - scripts/dev/test_executor_preflight_freshness.sh passes entirely
+ok 2 - scripts/dev/test_lessons_view_root.sh passes entirely
+# tests 2
+# pass 2
+# fail 0
+```
+
+**増えた時間の実測**（`frontend/`で`node --test scripts/test-*.js`を実行。他の変更を含まない
+単純な前後比較のため、一時的に新設ファイルを退避して計測）:
+
+```
+直す前（test-repo-guards.js 無し。35テスト）:  real 0m5.222s（duration_ms 4960）
+直した後（test-repo-guards.js 有り。37テスト）: real 0m9.630s（duration_ms 9397）
+差分: 約 +4.4秒（duration_ms差 4437ms）
+```
+
+→ 極端な遅化ではないと判断し、そのまま採用した（チェック1本ぶんのシェル試験2本を
+直列実行しているのが主な増分。どちらも数秒で終わる小さな試験のため）。
+
+`.github/workflows/executor-preflight-test.yml`の2ステップを、`| tee`を使わず
+`bash … > ファイル && grep -q "PASS n/n" ファイル`の形に変更した（L-7対応。件数は
+23/23・4/4に更新。既存ワークフローはそのまま残し、二重に走らせる）。
+
+### 9-6. ⑧ pre-pushへの後段の関所（H-1）の実測
+
+`frontend/scripts/check-pushed-docs-commits.js`を新設し、`checkDocsCommitScope()`を再利用。
+`frontend/.husky/pre-push`にstdinを1回だけファイルに退避してから使う節を追加（既存の
+「提出前の入口」節もそのファイルから読むよう変更。標準入力は1回しか読めないため）。
+
+```
+$ node --test frontend/scripts/test-docs-commit-scope.js 2>&1 | grep -E "push"
+ok 22 - E2E push: --amend to a docs(x): message with a code file is blocked at push time
+ok 23 - E2E push: a plain docs-only push still succeeds (no false positive)
+```
+
+使い捨てのbareリポジトリをoriginにした実測（外部通信なし）:
+- `fix: 一時的な型`で`frontend/src/evil.ts`を含むコミットを作る（commit-msgはfix型なので成立）
+- `git commit --amend -m "docs(x): 装ったコミット"`でcommit-msgを経由せず型を書き換える（成立）
+- `git push origin main` → **0以外で終了**。`git -C <bare> rev-parse main`が push 前の
+  sha のまま進んでいないことを確認（originは更新されていない）
+- 対照: 記録だけのdocsコミットの`git push`は成立し、originのmainが進むことも確認
+
+### 9-7. ⑨ measurement.mdの誤りの訂正（L-8）・フック実行時間の実測
+
+§4-1の「20ファイルが対象になり」を「3ファイル・20テスト」に訂正した（本ファイル§4-1に反映済み）。
+
+commit-msgフックの実行時間（使い捨てリポジトリ、`date +%s%N`で計測。3回分）:
+```
+直す前（L-10対応前の版、フック単体実行）: 371ms, 277ms, 292ms
+直した後（L-10対応後の版、フック単体実行）: 375ms, 373ms, 507ms
+git commit 全体（フック込み。直した後）: 334ms, 468ms, 481ms
+```
+→ 独立審査の実測（237〜244ms）より本セッションの実測値は高め（おおむね270〜510ms）。
+差の主因はnodeの起動コスト（本便の追加分はシェルの`head`/`grep`1回で1ms未満）で、
+マシン負荷による実行時ゆらぎと判断する。いずれにしても数百ms台でコミット1回あたりの
+体感を大きく損なう水準ではない。
+
+---
+
+## §9 まとめ
+
+| # | 指摘 | 直す前 | 直した後 |
+|---|---|---|---|
+| ①②③ | H-3・L-11・M-4 | 9-1の赤（evil.js/evil.md/型ゆらぎが全部素通り or 日本語ファイルが誤って止まる） | 9-1で全8系列が期待どおり |
+| ④ | H-2 | skip 4件（仕組みを壊しても検出不能）／#11単純一致 | skipped 0・assert.fail()で赤（9-2） |
+| ⑤ | L-10 | node不在でdocs型も無検査で通る | docs型はnode不在を赤に（9-3） |
+| ⑥ | M-5 | 先行・未保存を無視してOKと誤断定 | 23/23（T6・T7新設。9-4） |
+| ⑦ | M-6 | 鮮度・教訓の守り手が必須チェック外 | test-repo-guards.jsで必須チェック経由化（9-5） |
+| ⑧ | H-1 | amend等4通りがpushまで無検査 | pre-pushで検出・push阻止（9-6） |
+| ⑨ | L-8 | 「20ファイル」誤記・時間未計測 | 訂正済み・270〜510ms実測（9-7） |
