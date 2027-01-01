@@ -109,6 +109,18 @@ class TermCardListOut(BaseModel):
     total: int
 
 
+class TermMasterOptionOut(BaseModel):
+    """用語をつなぐ相手の候補（状態の定義か商品）。"""
+
+    id: int = Field(description="状態の定義か商品の番号")
+    name_ja: str = Field(description="マスタの日本語の名前")
+    name_en: str | None = Field(description="マスタの英語の名前（無ければ null）")
+
+
+class TermMasterOptionListOut(BaseModel):
+    items: list[TermMasterOptionOut] = Field(description="名前・番号の順で最大50件")
+
+
 class TermProposalWordOut(BaseModel):
     lang: Lang
     role: Role
