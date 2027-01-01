@@ -976,3 +976,134 @@ git commit 全体（フック込み。直した後）: 334ms, 468ms, 481ms
 | ⑦ | M-6 | 鮮度・教訓の守り手が必須チェック外 | test-repo-guards.jsで必須チェック経由化（9-5） |
 | ⑧ | H-1 | amend等4通りがpushまで無検査 | pre-pushで検出・push阻止（9-6） |
 | ⑨ | L-8 | 「20ファイル」誤記・時間未計測 | 訂正済み・270〜510ms実測（9-7） |
+
+---
+
+## §10 ①の解釈の訂正（`*.md` はどこにあっても記録に戻す）
+
+Planner実測により、§9-1で入れた「`docs/` 外の `*.md` はリポジトリ直下だけ記録」という制限が
+**日常業務の19.5%（直近200件のdocs型コミット中39件）を誤って止める**ことが判明した
+（`.claude-pipeline/active-work.d/*.md` という台帳を、docs型コミットで触るのが通常運用のため）。
+design.md §4「誤判定の多い検査は、無いより危険」に反するため、**`*.md` は「どこにあっても記録」に
+戻し、実害のある実行拡張子の除外（docs/配下含む）だけを維持する**よう訂正した。
+
+### 10-1. 回帰試験（単体）: 全部期待どおり
+
+```
+$ node --test frontend/scripts/test-docs-commit-scope.js
+ok 12 - H-3 corrected: docs(x): … with frontend/src/evil.md passes (*.md is not an execution path)
+ok 13 - H-3: docs(x): … with top-level README.md still passes
+ok 14 - regression: docs: … with .claude-pipeline/active-work.d/release-x.md (ledger) passes
+ok 15 - regression: docs: … with frontend/AGENTS.md passes
+ok 16 - regression: docs: … with frontend/CLAUDE.md passes
+ok 17 - regression: docs(x): … with docs/handoff/x/insert.sql is still blocked
+ok 18 - regression: docs(x): … with docs/scripts/evil.js is still blocked
+ok 19 - L-11: "Docs(x): msg" + frontend/src/evil.ts is recognized as a docs commit and blocked
+ok 20 - L-11: "DOCS: msg" + frontend/src/evil.ts is recognized as a docs commit and blocked
+ok 21 - L-11: "docs(x)!: msg" + frontend/src/evil.ts is recognized as a docs commit and blocked
+ok 22 - L-11: "docs (x): msg" + frontend/src/evil.ts is recognized as a docs commit and blocked
+...
+ok 29 - E2E push: docs: … touching frontend/AGENTS.md (routine ledger-style edit) still pushes
+# tests 29
+# pass 29
+# fail 0
+```
+
+L-11の型ゆらぎ試験は、`*.md`がもう止められなくなったため対象ファイルを
+`frontend/src/evil.ts`（実行拡張子）に差し替えた（型検出そのものは引き続き全4パターンで確認）。
+
+pre-push経由の回帰試験も1件追加し、使い捨てのbareリポジトリへの実push で確認した:
+```
+ok 29 - E2E push: docs: … touching frontend/AGENTS.md (routine ledger-style edit) still pushes
+```
+（`frontend/AGENTS.md`をdocs:コミットでpushし、originのmainが進むことを確認。
+check-pushed-docs-commits.jsはcheckDocsCommitScope()をそのまま使っているため、
+commit-msgと同じ判定になることも合わせて確認できた）
+
+### 10-2. 実在の履歴での誤判定ゼロの実測
+
+使い捨てスクリプトで、直近の履歴から「先頭行がdocs型」のコミットを200件集め、
+いまの`checkDocsCommitScope()`を当てて何件blockedになるかを数えた
+（`git -c core.quotePath=false show --name-only --format= -z <sha>`でファイル一覧を取得）。
+
+```
+$ node scan-docs-commits.mjs <repoRoot> 200 3000
+SCANNED_COMMITS=3000
+DOCS_TYPE_COMMITS_CHECKED=200
+BLOCKED=3
+--- 82f6f579a docs(sse-jitter-and-guard): バッククォート内をリポジトリrootからの完全なパスに揃える
+    - frontend/src/hooks/useSSE.ts
+    - frontend/src/lib/realtime/RealtimeProvider.tsx
+--- aa81db50b docs(log-archive): add the two age public keys and record where the PO keeps the keys (design 8.5)
+    - monitoring/log-archive/recipients.txt
+--- b6c84adce docs(inbox): 再審査の記録差し戻し(F5〜F8)に対応。コードは不変
+    - frontend/src/pages/inbox/useInboxState.rateLimit429.test.tsx
+```
+
+**0件ではなく3件検出。** 内訳を実測して報告する（いずれも今回の`*.md`訂正が原因ではないことを確認済み）:
+
+1. `82f6f579a` — **本便の発端そのもの**（design.md/recon.mdが言う「誤り#7」の実物）。
+   `frontend/src`の2ファイルを含む、docsと名乗った本物の事故コミット。この検査が
+   本来捕まえるべき対象そのものであり、blockedは**期待どおり**（誤判定ではない）。
+2. `b6c84adce` — `frontend/src/pages/inbox/useInboxState.rateLimit429.test.tsx`（`.tsx`）を含む。
+   コミット本文に「コードは一切触っていない（唯一のテストファイル変更も、宙に浮いた参照コメント1行の
+   訂正のみ）」とあり、実害は無かった模様だが、`.tsx`は①の指示で「そのまま維持」とされた
+   実行拡張子であり、**場所を問わず記録外**という仕様どおりの判定。今回の`*.md`訂正とは無関係
+   （訂正前から`.tsx`はdocs/配下でも非記録）。
+3. `aa81db50b` — `monitoring/log-archive/recipients.txt`（`.txt`、`docs/`配下でもない）を含む。
+   **これは今回の`*.md`訂正より前から存在する挙動**（`isRecordFile`の最初の実装
+   `path.startsWith('docs/') || path.endsWith('.md')`でも、`.txt`は`docs/`配下でない限り
+   記録と判定されない。今回の変更で新たに生じた誤判定ではない）。今回の指示は`*.md`の扱いに
+   限定されており（「直すこと（これだけ）」）、`.txt`を記録に含めるかどうかは指示されていないため、
+   **このセッションでは直していない**。運用上の要否はPlanner判断を仰ぐべき新しい発見として報告する。
+
+→ **今回の`*.md`訂正が原因で新たにblockedになった実在コミットは0件。** 3件のうち2件は
+訂正前から存在する別要因（`.tsx`実行拡張子・`.txt`が`docs/`外）によるもので、1件は
+本便の発端である本物の事故コミット（捕まえるべき対象）。
+
+### 10-2b. 参考: より広い範囲（1000件・全履歴20544コミットを走査）での実測
+
+指示の「`git log --format=%H -1000` 等でもっと広く見てもよい」に従い、全履歴（20544コミット）
+から先頭行がdocs型のコミットを1000件集めて同じ検査を当てた（今回の指示の必須要件ではなく、
+参考情報として追加で実施）。
+
+```
+$ node scan-docs-commits.mjs <repoRoot> 1000 20544
+SCANNED_COMMITS=20544
+DOCS_TYPE_COMMITS_CHECKED=1000
+BLOCKED=31
+```
+
+**31/1000（3.1%）。** 内訳は10-2の3件（発端の事故コミット・`.tsx`1件・`.txt`1件）に加え、
+残り28件はほぼ全て **`docs/`配下の実行拡張子**（`.sql`・`.sh`・`.py`が大半。例:
+`docs/handoff/ai-ops-247/trial-install/*.sh`・`docs/handoff/secretary-voice-input/binW*/*.py`・
+`docs/handoff/inventory-custom-conditions/.../*.sql`）で、少数は`docs/`外の`.ts`/`.tsx`/`.astro`
+（例: `lp/src/pages/privacy.astro`・`ec30f35ff`のfrontend/backend一括コミット）。
+
+**これは今回の指示（①の`*.md`部分の訂正のみ）の範囲外の発見として報告する。** 今回の指示は
+「実行される拡張子（EXECUTABLE_EXTENSIONS）ならどこにあっても記録ではない＝そのまま維持」と
+明記しており、このセッションではその部分を変更していない。しかし実測では、`docs/`配下の
+実行拡張子除外ルールも、実在の運用（投資調査・試験導入の記録としてdocs/handoff配下に
+`.sh`/`.py`/`.sql`を置く docs 型コミット）に対して無視できない件数（1000件中28件、約2.8%）で
+作用することが分かった。これが「実害（schema-check.ymlが実DBに流すsql）」と「記録としての
+使い捨てスクリプト（trial-install等）」のどちらに該当するかはPlannerの実測・判断が必要であり、
+**このセッションでは変更していない**（指示「直すこと（これだけ）」を超えるため）。
+
+### 10-3. 3本＋新設の試験・`env -i`
+
+```
+$ node --test frontend/scripts/test-docs-commit-scope.js | tail -6
+# pass 29
+# fail 0
+$ bash scripts/dev/test_executor_preflight_freshness.sh | tail -2
+PASS 23/23
+$ bash scripts/dev/test_lessons_view_root.sh | tail -2
+PASS 4/4
+$ EMPTY_HOME=$(mktemp -d); env -i HOME="$EMPTY_HOME" PATH="/usr/bin:/bin" node --test frontend/scripts/test-repo-guards.js | tail -6
+# pass 2
+# fail 0
+```
+
+### 10-4. 作業ツリー
+
+`git status --short` が空であることをコミット後に確認（下記コミット一覧参照）。
