@@ -23,6 +23,7 @@ needs_ci_pg = pytest.mark.skipif(
 )
 
 NEW_MIGRATION = "20270101_200000_create_translation_term_tables.sql"
+REVOKE_MIGRATION = "20270101_210000_revoke_translation_term_cards_app_delete.sql"
 CONDITION_DEFINITIONS_MIGRATION = "20260921_090000_create_condition_definitions.sql"
 RLS_CHECK_SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "check_public_tenant_rls.py"
 
@@ -53,14 +54,21 @@ def _app_conn(conn):
 
 
 def _setup(conn):
-    """管理者の接続で、新しい migration を 2 回流し（冪等）、会社 999・998 と利用者を各社 1 人ずつ用意する。"""
+    """管理者の接続で、新しい migration を 2 回ずつ流し（冪等）、会社 999・998 と利用者を各社 1 人ずつ用意する。
+
+    本番と同じく、public に作る表へ4つの許可が salesanchor_app に自動で付く状態で表を作る（使い捨て DB の中だけ）。
+    """
     cur = conn.cursor()
     cur.execute("SELECT to_regclass('public.condition_definitions') IS NULL")
     if cur.fetchone()[0]:
         cur.execute((MIGRATIONS / CONDITION_DEFINITIONS_MIGRATION).read_text())
-    sql_text = (MIGRATIONS / NEW_MIGRATION).read_text()
-    cur.execute(sql_text)
-    cur.execute(sql_text)
+    cur.execute(
+        "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO salesanchor_app"
+    )
+    for name in (NEW_MIGRATION, REVOKE_MIGRATION):
+        sql_text = (MIGRATIONS / name).read_text()
+        cur.execute(sql_text)
+        cur.execute(sql_text)
     cur.execute(
         "INSERT INTO public.tenants (id, tenant_code, tenant_name, company_name) "
         "VALUES (998, 'tenant_998', 'Test Tenant B', 'Test Tenant B') ON CONFLICT (id) DO NOTHING"
@@ -514,3 +522,41 @@ def test_tables_are_covered_by_rls_check(pg):  # noqa: F811
         assert check.run(conn, allowlist, report_only=False) == 1
         cur.execute(f"ALTER TABLE public.{table} ENABLE ROW LEVEL SECURITY")
         assert check.run(conn, allowlist, report_only=False) == 0
+
+
+@needs_ci_pg
+def test_app_role_cannot_delete_cards_even_with_default_privileges(pg):  # noqa: F811
+    conn, _, _ = pg
+    cur = _setup(conn)
+    # 前提の確認: 何もしなければ4つ付く（この接続の役割が public に作る表の、既定の権限の登録を読む）
+    cur.execute(
+        "SELECT acl.privilege_type FROM pg_default_acl d"
+        " JOIN pg_namespace n ON n.oid = d.defaclnamespace"
+        " CROSS JOIN LATERAL aclexplode(d.defaclacl) acl"
+        " JOIN pg_roles grantee ON grantee.oid = acl.grantee"
+        " JOIN pg_roles owner ON owner.oid = d.defaclrole"
+        " WHERE n.nspname = 'public' AND d.defaclobjtype = 'r'"
+        " AND grantee.rolname = 'salesanchor_app' AND owner.rolname = current_user"
+    )
+    defaults = cur.fetchall()
+    assert sorted(row[0] for row in defaults) == ["DELETE", "INSERT", "SELECT", "UPDATE"], defaults
+
+    def check_privileges():
+        for table, delete_allowed in ((CARDS, False), (WORDS, True)):
+            for name, expected in (("SELECT", True), ("INSERT", True), ("UPDATE", True), ("DELETE", delete_allowed)):
+                cur.execute("SELECT has_table_privilege('salesanchor_app', %s, %s)", (f"public.{table}", name))
+                assert cur.fetchone() == (expected,), (table, name)
+
+    check_privileges()
+    cards, _words = _seed(cur)
+    app_conn = _app_conn(conn)
+    try:
+        acur = app_conn.cursor()
+        _ctx(acur, tenant=999)
+        _fails(app_conn, DENIED,
+               lambda: acur.execute("DELETE FROM public.translation_term_cards WHERE id = %s", (cards[999],)))  # fmt: skip
+    finally:
+        app_conn.close()
+
+    cur.execute((MIGRATIONS / NEW_MIGRATION).read_text())
+    check_privileges()
