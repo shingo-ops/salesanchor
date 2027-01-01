@@ -90,13 +90,11 @@ def _po_data() -> PODataForRender:
             POItemForRender(
                 product_id=10,
                 standard_name="リザードン eX",
-                alias_text="リザ eX SAR",
                 quantity=3,
                 unit_cost=4000.0,
                 subtotal=12000.0,
             ),
         ],
-        unregistered_aliases=[],
     )
 
 

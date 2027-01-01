@@ -33,21 +33,21 @@ const rule = (id: number, extra: object = {}) => ({
   id, category: "message_exclude", pattern_type: "substring", pattern: `fake pattern ${id}`,
   normalized_to: null, priority: 100, language: "ja", is_active: true, created_at: "", ...extra,
 });
-const alias = { id: 21, supplier_id: 7, alias_text: "fake alias", language: "ja", product_id: null, source: "manual" };
+
+const onNavigate = vi.fn();
 
 type Reply = () => Promise<unknown>;
 const ok = (value: unknown): Reply => () => Promise.resolve(value);
 const fail: Reply = () => Promise.reject(new Error("server text"));
-let replies: { rules: Reply; aliases: Reply; categories: Reply };
+let replies: { rules: Reply; categories: Reply };
 
 beforeEach(async () => {
   vi.resetAllMocks();
   await i18n.changeLanguage("en");
-  replies = { rules: ok([rule(11)]), aliases: ok([alias]), categories: ok(CATEGORIES) };
+  replies = { rules: ok([rule(11)]), categories: ok(CATEGORIES) };
   get.mockImplementation((url: string) => {
     if (url === "/super-admin/knowledge/categories") return replies.categories() as never;
     if (url.startsWith("/super-admin/knowledge?per_page=500")) return replies.rules() as never;
-    if (url.startsWith("/super-admin/aliases")) return replies.aliases() as never;
     return Promise.resolve([]) as never;
   });
   post.mockResolvedValue({} as never);
@@ -72,7 +72,7 @@ it("(K6) has a name for every category in ja and en", () => {
 });
 
 it("(K6) offers the categories received from the server", async () => {
-  render(<KnowledgeAliasesTab />);
+  render(<KnowledgeAliasesTab onNavigate={onNavigate} />);
   await screen.findByTestId("rule-row-11");
   const dialog = await openRule();
   expect([...selects(dialog)[0].options].map((o) => o.value)).toEqual(["", ...USED]);
@@ -80,24 +80,23 @@ it("(K6) offers the categories received from the server", async () => {
 
 describe.each([
   ["rules", "rule-row-11"],
-  ["aliases", "alias-row-21"],
 ] as const)("(K7) %s load states", (group, rowId) => {
   const errorText = () => i18n.t(`superAdmin.knowledge.loadError.${group}`);
 
   it("(K7) shows only the failure, then clears it on the next success", async () => {
     replies[group] = fail;
-    render(<KnowledgeAliasesTab />);
+    render(<KnowledgeAliasesTab onNavigate={onNavigate} />);
     expect(await screen.findByText(errorText())).toBeTruthy();
     expect(screen.queryByText("server text")).toBeNull();
     expect(noData()).toHaveLength(0);
-    replies[group] = ok(group === "rules" ? [rule(11)] : [alias]);
+    replies[group] = ok([rule(11)]);
     fireEvent.click(screen.getByTestId(`${group}-search-btn`));
     expect(await screen.findByTestId(rowId)).toBeTruthy();
     expect(screen.queryByText(errorText())).toBeNull();
   });
 
   it("(K7) drops the previous rows when a reload fails", async () => {
-    render(<KnowledgeAliasesTab />);
+    render(<KnowledgeAliasesTab onNavigate={onNavigate} />);
     await screen.findByTestId(rowId);
     replies[group] = fail;
     fireEvent.click(screen.getByTestId(`${group}-search-btn`));
@@ -108,8 +107,8 @@ describe.each([
 
   it("(K7) shows loading, not no-data, while reading", async () => {
     replies[group] = () => new Promise(() => {});
-    render(<KnowledgeAliasesTab />);
-    await screen.findByTestId(group === "rules" ? "alias-row-21" : "rule-row-11");
+    render(<KnowledgeAliasesTab onNavigate={onNavigate} />);
+    await act(async () => {});
     // 画面の言語は en（beforeEach）。LoadingBlock の読み上げ名を JSON の値で確かめる。
     expect(screen.getByRole("status", { name: en.common.loading })).toBeTruthy();
     expect(noData()).toHaveLength(0);
@@ -118,7 +117,7 @@ describe.each([
 
 it("(K8) sends null for an empty value of a category that does not need it", async () => {
   replies.rules = ok([rule(11, { normalized_to: null })]);
-  render(<KnowledgeAliasesTab />);
+  render(<KnowledgeAliasesTab onNavigate={onNavigate} />);
   const dialog = await openRule("rule-edit-11");
   expect(textInputs(dialog)[1].required).toBe(false);
   expect(textInputs(dialog)[1].value).toBe("");
@@ -130,7 +129,7 @@ it("(K8) sends null for an empty value of a category that does not need it", asy
 
 it("(K8) switches required with the category", async () => {
   replies.rules = ok([rule(11, { category: "normalize" })]);
-  render(<KnowledgeAliasesTab />);
+  render(<KnowledgeAliasesTab onNavigate={onNavigate} />);
   const dialog = await openRule("rule-edit-11");
   expect(textInputs(dialog)[1].required).toBe(true);
   fireEvent.change(textInputs(dialog)[0], { target: { value: "fake" } });
@@ -144,7 +143,7 @@ it("(K8) switches required with the category", async () => {
 
 it("(K8) keeps a stored category that is not in the list", async () => {
   replies.rules = ok([rule(11, { category: "fake_category" })]);
-  render(<KnowledgeAliasesTab />);
+  render(<KnowledgeAliasesTab onNavigate={onNavigate} />);
   const dialog = await openRule("rule-edit-11");
   expect((selects(dialog)[0] as HTMLSelectElement).value).toBe("fake_category");
   expect(textInputs(dialog)[1].required).toBe(false);
@@ -152,7 +151,7 @@ it("(K8) keeps a stored category that is not in the list", async () => {
 
 it("(K8) shows a save failure in one place only, and clears it on close", async () => {
   post.mockRejectedValue(new Error("fake save failure"));
-  render(<KnowledgeAliasesTab />);
+  render(<KnowledgeAliasesTab onNavigate={onNavigate} />);
   await screen.findByTestId("rule-row-11");
   const dialog = await openRule();
   fireEvent.change(selects(dialog)[0], { target: { value: "followup_plural_word" } });
@@ -166,7 +165,7 @@ it("(K8) shows a save failure in one place only, and clears it on close", async 
 
 it("(K8) shows the category load failure in the form", async () => {
   replies.categories = fail;
-  render(<KnowledgeAliasesTab />);
+  render(<KnowledgeAliasesTab onNavigate={onNavigate} />);
   await screen.findByTestId("rule-row-11");
   const dialog = await openRule();
   expect(within(dialog).getByText(i18n.t("superAdmin.knowledge.loadError.categories"))).toBeTruthy();
@@ -175,17 +174,40 @@ it("(K8) shows the category load failure in the form", async () => {
 
 it("(K9) shows active or inactive for each rule", async () => {
   replies.rules = ok([rule(11), rule(12, { is_active: false })]);
-  render(<KnowledgeAliasesTab />);
+  render(<KnowledgeAliasesTab onNavigate={onNavigate} />);
   const active = await screen.findByTestId("rule-row-11");
   expect(within(active).getByText(i18n.t("common.active"))).toBeTruthy();
   expect(within(screen.getByTestId("rule-row-12")).getByText(i18n.t("common.inactive"))).toBeTruthy();
   expect(within(active).getByText("—")).toBeTruthy();
 });
 
+it("shows where to register instead of the supplier alias list", async () => {
+  render(<KnowledgeAliasesTab onNavigate={onNavigate} />);
+  await screen.findByTestId("rule-row-11");
+  expect(screen.getByText(i18n.t("superAdmin.knowledge.whereToRegister.title"))).toBeTruthy();
+  expect(document.querySelector('[data-testid^="alias-row-"]')).toBeNull();
+  expect(screen.queryByTestId("aliases-new")).toBeNull();
+});
+
+it("moves to the two places to register", async () => {
+  render(<KnowledgeAliasesTab onNavigate={onNavigate} />);
+  await screen.findByTestId("rule-row-11");
+  fireEvent.click(screen.getByTestId("open-extraction-rules"));
+  fireEvent.click(screen.getByTestId("open-product-master"));
+  expect(onNavigate.mock.calls).toEqual([["extraction-rules"], ["product-master"]]);
+});
+
+it("does not read the removed supplier alias endpoints", async () => {
+  render(<KnowledgeAliasesTab onNavigate={onNavigate} />);
+  await screen.findByTestId("rule-row-11");
+  const urls = get.mock.calls.map(([url]) => url);
+  expect(urls.filter((url) => url.startsWith("/super-admin/aliases") || url.startsWith("/super-admin/product-options"))).toEqual([]);
+});
+
 const unusedText = () => i18n.t("supplierExtractionRules.usage.unused");
 
 it("(F4) starts a new rule with no category and does not send it", async () => {
-  render(<KnowledgeAliasesTab />);
+  render(<KnowledgeAliasesTab onNavigate={onNavigate} />);
   await screen.findByTestId("rule-row-11");
   const dialog = await openRule();
   const category = selects(dialog)[0] as HTMLSelectElement;
@@ -204,7 +226,7 @@ it("(F4) starts a new rule with no category and does not send it", async () => {
 
 it("(F5) keeps an unused category of a stored rule and says it is not used", async () => {
   replies.rules = ok([rule(11, { category: "normalize", normalized_to: "fake to" }), rule(12), rule(13, { category: "fake_category" })]);
-  render(<KnowledgeAliasesTab />);
+  render(<KnowledgeAliasesTab onNavigate={onNavigate} />);
   const unused = await screen.findByTestId("rule-row-11");
   expect((await within(unused).findByText(unusedText())).tagName).toBe("SMALL");
   expect(within(screen.getByTestId("rule-row-12")).queryByText(unusedText())).toBeNull();
@@ -223,7 +245,7 @@ it("(F5) keeps an unused category of a stored rule and says it is not used", asy
 it("(F5) says nothing about usage while the category list is missing", async () => {
   replies.categories = fail;
   replies.rules = ok([rule(11, { category: "normalize" })]);
-  render(<KnowledgeAliasesTab />);
+  render(<KnowledgeAliasesTab onNavigate={onNavigate} />);
   const dialog = await openRule("rule-edit-11");
   expect(screen.queryByText(unusedText())).toBeNull();
   expect((selects(dialog)[0] as HTMLSelectElement).value).toBe("normalize");
@@ -237,13 +259,6 @@ const GROUPS = {
     box: (id: number) => `rule-select-${id}`,
     reply: (ids: number[]) => ok(ids.map((id) => rule(id))),
   },
-  aliases: {
-    path: "aliases",
-    ids: [21, 22],
-    row: (id: number) => `alias-row-${id}`,
-    box: (id: number) => `alias-select-${id}`,
-    reply: (ids: number[]) => ok(ids.map((id) => ({ ...alias, id, alias_text: `fake alias ${id}` }))),
-  },
 };
 
 function deferred() {
@@ -253,7 +268,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-describe.each(["rules", "aliases"] as const)("%s list actions", (group) => {
+describe.each(["rules"] as const)("%s list actions", (group) => {
   const g = GROUPS[group];
   const [first, second] = g.ids;
   const del = () => vi.mocked(api.delete);
@@ -271,7 +286,7 @@ describe.each(["rules", "aliases"] as const)("%s list actions", (group) => {
 
   it("(F6) deletes only the rows still shown after a search", async () => {
     del().mockResolvedValue({} as never);
-    render(<KnowledgeAliasesTab />);
+    render(<KnowledgeAliasesTab onNavigate={onNavigate} />);
     await screen.findByTestId(g.row(first));
     fireEvent.click(screen.getByTestId(g.box(first)));
     fireEvent.click(screen.getByTestId(g.box(second)));
@@ -284,7 +299,7 @@ describe.each(["rules", "aliases"] as const)("%s list actions", (group) => {
   });
 
   it.each(["success", "failure"] as const)("(F7) ignores an old %s that arrives late", async (late) => {
-    render(<KnowledgeAliasesTab />);
+    render(<KnowledgeAliasesTab onNavigate={onNavigate} />);
     await screen.findByTestId(g.row(first));
     const old = deferred();
     replies[group] = () => old.promise;
@@ -303,7 +318,7 @@ describe.each(["rules", "aliases"] as const)("%s list actions", (group) => {
 
   it("(F8) clears the previous failure when a bulk delete starts again", async () => {
     del().mockRejectedValueOnce(new Error("server text"));
-    render(<KnowledgeAliasesTab />);
+    render(<KnowledgeAliasesTab onNavigate={onNavigate} />);
     await screen.findByTestId(g.row(first));
     fireEvent.click(screen.getByTestId(g.box(first)));
     await bulkDelete();
