@@ -91,3 +91,17 @@
 | `npm run test:coverage` | `Test Files 290 passed (290)`・`Tests 3556 passed (3556)`・終了コード 0 |
 | `npm run check:uncalled-api` | `基準どおり（API の道 614 本・届くファイル 499・呼ぶ所が見つからない 196 本）`。表に差なし |
 | `npm run check:all` | 終了コード 0 |
+
+## 追加の直し3（`card-1d.md`）: main の取り込み後の直し
+
+- `origin/main` を merge で取り込んだ（衝突なし）。
+- `backend/tests/test_pdf_date_jst.py` の `_po_data()` から、便1で外した項目の2行を消した。
+- 表 `uncalled-api-baseline.json` は 196 本 → 197 本。増えたのは `/api/v1/staff/join-invites/{invite_id}/reissue` の1本だけで、理由を書いた。
+- `executor-preflight.sh` はクラウドで2項目が FAIL（GitHub API への到達、`gh` の `shingo-cc` 認証）。この便は PR を作らないため、先へ進めた。
+- カードの pytest の命令は、試験は 22 件合格。ただし2ファイルだけなので、全体のカバレッジ基準（`--cov-fail-under=60`）の FAIL が出る。`--no-cov` を付けた同じ試験は終了コード 0。
+
+| 確かめ | 終わりの行 |
+|---|---|
+| `python -m pytest tests/test_pdf_date_jst.py tests/test_po_renderer.py -q` | `22 passed`（`FAIL Required test coverage of 60% not reached. Total coverage: 1.29%`） |
+| 同じ命令に `--no-cov` | `22 passed`・終了コード 0 |
+| `npm run check:uncalled-api` | `基準どおり（API の道 614 本・届くファイル 499・呼ぶ所が見つからない 197 本）` |

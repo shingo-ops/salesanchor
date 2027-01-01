@@ -136,6 +136,7 @@
   "/api/v1/shipping/zones": "導入時点（2027-01-01）",
   "/api/v1/shipping/zones/{zone_id}": "導入時点（2027-01-01）",
   "/api/v1/staff-reports/{report_id}/review": "導入時点（2027-01-01）",
+  "/api/v1/staff/join-invites/{invite_id}/reissue": "画面からは呼ばない。docs/handoff/staff-invite-cleanup/design.md で残すと決めた。消すなら別の PR",
   "/api/v1/super-admin/condition-definitions/{def_id}/links": "導入時点（2027-01-01）",
   "/api/v1/super-admin/conditions/aliases/{alias_id}": "導入時点（2027-01-01）",
   "/api/v1/super-admin/conditions/{condition_id}/aliases": "導入時点（2027-01-01）",
