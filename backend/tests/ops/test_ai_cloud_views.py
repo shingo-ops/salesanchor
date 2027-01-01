@@ -1387,6 +1387,7 @@ _COMPENSATION_MASKED = {
     ("order_return_shipments", "return_fee_jpy"),
     ("commission_payouts", "total_amount"),
     ("commission_payout_lines", "basis_amount"),
+    ("commission_payout_lines", "rate"),
     ("commission_payout_lines", "fixed_amount"),
     ("commission_payout_lines", "amount"),
 }
