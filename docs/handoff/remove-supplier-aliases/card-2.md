@@ -6,7 +6,7 @@
 
 ## 3. 新しい migration
 
-新規 `migrations/20270102_100000_drop_supplier_aliases.sql` を作る。見本は `migrations/20261013_180000_drop_extraction_shadow_tables.sql`。冒頭の説明に書くこと:
+新規 `migrations/20270102_190000_drop_supplier_aliases.sql` を作る。見本は `migrations/20261013_180000_drop_extraction_shadow_tables.sql`。冒頭の説明に書くこと:
 
 - 目的: 使われていない仕入元別の呼び名の表を消す。読む処理は便1（PR #6118）で外し、2027-01-02 に本番反映済み。
 - 設計の場所と ADR-1103。PO 決定 2027-01-01。
