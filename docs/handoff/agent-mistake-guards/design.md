@@ -325,12 +325,12 @@ PO の作業は**なし**（開発の進め方の仕組みであり、画面も�
 
 ## 維持の仕組み
 
-守り手（いずれも新設。frontend/scripts/test-*.js は `test:scripts`→`check:all` が自動で拾う）:
+守り手: `frontend/scripts/test-docs-commit-scope.js`, `frontend/scripts/test-repo-guards.js`, `scripts/dev/test_executor_preflight_freshness.sh`, `scripts/dev/test_lessons_view_root.sh`
 
-- `frontend/scripts/test-docs-commit-scope.js`（**30件**。判定・フックの実体・push 経由の通し試験）
-- `frontend/scripts/test-repo-guards.js`（**2件**。下の2本を `check:all` から呼び、件数の行まで照合）
-- `scripts/dev/test_executor_preflight_freshness.sh`（**23件**）
-- `scripts/dev/test_lessons_view_root.sh`（**4件**）
+いずれも新設。frontend/scripts/test-*.js は `test:scripts`→`check:all` が自動で拾う。
+件数は順に **37件・3件・23件・4件**（`frontend/scripts/test-docs-commit-scope.js` は
+判定・フックの実体・push 経由の通し試験を含む。`frontend/scripts/test-repo-guards.js` は
+下の2本のシェル試験を `check:all` から呼び、件数の行まで照合する）。
 
 | 戻す内容 | 赤になる守り手 |
 |---|---|
