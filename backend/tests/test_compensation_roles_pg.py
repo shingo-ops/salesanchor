@@ -10,7 +10,7 @@ import os
 import pytest
 
 from tests.test_compensation_pg import A, B, MANAGER, ME, add_staff, version
-from tests.test_item_candidates_pg import TID, _scalar, _sql
+from tests.test_item_candidates_pg import _MIGRATIONS_DIR, TID, _scalar, _sql
 from tests.test_item_candidates_pg import world as world  # noqa: F401  fixture
 from tests.test_item_candidates_pg import world_template as world_template  # noqa: F401  fixture
 from tests.test_order_costs_pg import confirm, invoiced, pay, ship
@@ -154,9 +154,8 @@ def test_h7_acquirer_is_not_rewritten_and_follows_a_lead_merge(staffed):
     keep = _scalar(staffed, f"INSERT INTO {S}.leads (tenant_id, customer_name) VALUES (%s,'残す側') RETURNING id",
                    (TID,))
     _sql(staffed, f"UPDATE {S}.leads SET status = 'lead' WHERE id = %s", (lead,))
-    # 統合が付け替える public の表のうち、土台に無いもの
-    _sql(staffed, "CREATE TABLE IF NOT EXISTS public.registration_tokens (id SERIAL PRIMARY KEY, "
-                  "tenant_id INTEGER, lead_id INTEGER)")
+    # 統合が付け替える public の表のうち、土台に無いもの（本番の移行をそのまま流す）
+    _sql(staffed, (_MIGRATIONS_DIR / "20260604_080000_create_registration_tokens.sql").read_text("utf-8"))
     api(staffed, "POST", f"/leads/{keep}/merge", {"loser_id": lead},
         perms=MANAGER | {"leads.delete", "leads.view"})
     assert _scalar(staffed, f"SELECT acquired_by_user_id FROM {S}.leads WHERE id = %s", (keep,)) == A
