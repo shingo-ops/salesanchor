@@ -35,6 +35,8 @@ describe("apiErrorReasonKey", () => {
     expect(apiErrorReasonKey("no_fields_to_update")).toBe("apiError.noFieldsToUpdate");
     expect(apiErrorReasonKey("conflict_constraint")).toBe("apiError.conflictConstraint");
     expect(apiErrorReasonKey("role_not_assignable")).toBe("apiError.roleNotAssignable");
+    expect(apiErrorReasonKey("role_super_admin_only")).toBe("apiError.roleSuperAdminOnly");
+    expect(apiErrorReasonKey("role_not_invitable")).toBe("apiError.roleNotInvitable");
     expect(apiErrorReasonKey("merge_target_archived")).toBe("apiError.mergeTargetArchived");
     expect(apiErrorReasonKey("viewer_already_linked")).toBeNull();
     expect(apiErrorReasonKey("toString")).toBeNull();
@@ -73,7 +75,7 @@ describe("merge_target_archived", () => {
 
 describe("backend sync", () => {
   it("every table code is used in backend/app", () => {
-    expect(Object.keys(API_ERROR_REASON_KEYS).length).toBe(86);
+    expect(Object.keys(API_ERROR_REASON_KEYS).length).toBe(88);
     for (const code of Object.keys(API_ERROR_REASON_KEYS)) {
       expect(sources.includes(`"${code}"`), code).toBe(true);
     }
