@@ -493,7 +493,7 @@ def test_role_migration_is_idempotent(pg):
     # meta の migration も冪等（分類表の中身は消えない）
     n0 = _rows(pg, "SELECT count(*) FROM ai_cloud_meta.column_class")[0][0]
     c.execute(_read(_META_SQL))
-    assert _rows(pg, "SELECT count(*) FROM ai_cloud_meta.column_class")[0][0] == n0 == 1206
+    assert _rows(pg, "SELECT count(*) FROM ai_cloud_meta.column_class")[0][0] == n0 == 1215
 
 
 # ---------------------------------------------------------------- T10（CI の見張り）
@@ -978,6 +978,70 @@ def test_t10_secretary_rules_columns_are_classified_on_bootstrapped_db(cluster):
         assert missing == set(), f"column_class に行が無い: {sorted(missing)}"
 
         gaps = [g for g in _classification_gaps(conn) if g[1] in _SECRETARY_RULES_TABLES]
+        assert gaps == [], f"分類の漏れ（表名・列名）: {[(g[1], g[2]) for g in gaps]}"
+    finally:
+        conn.close()
+        cur = cluster.control.cursor()
+        cur.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+_CONDITION_DEFINITIONS_SQL = "20260921_090000_create_condition_definitions.sql"
+_TERM_TABLES_SQL = "20270101_200000_create_translation_term_tables.sql"
+_TERM_TABLES = {"translation_term_cards", "translation_term_words"}
+_TERM_CLASSIFIED = {
+    ("translation_term_cards", "kind"),
+    ("translation_term_cards", "note"),
+    ("translation_term_cards", "share_status"),
+    ("translation_term_cards", "status"),
+    ("translation_term_words", "card_status"),
+    ("translation_term_words", "lang"),
+    ("translation_term_words", "role"),
+    ("translation_term_words", "word"),
+    ("translation_term_words", "word_norm"),
+}
+
+
+def test_t10_translation_term_columns_are_classified_on_bootstrapped_db(cluster):
+    """translation-growth PR3: 用語カードの2表の9列に column_class の行があり、分類の漏れが無い。
+
+    流す順: bootstrap → pipeline の public 表 → llm_usage_events → 状態の定義（無ければ）→ 用語カード（2回・冪等）
+    → ai_cloud の分類。専用の DB を作り、終わったら消す。"""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    assert len(_TERM_CLASSIFIED) == 9
+    name, conn = _new_db(cluster.control, "ai_cloud_t10_terms")
+    try:
+        c = conn.cursor()
+        with role_catalog_lock():
+            c.execute(_read(_AI_READER_SQL))
+            c.execute(_read(_ROLE_SQL))
+        c.execute(_read(_META_SQL))
+        url = _psycopg_url(ADMIN_PG_URL, name).replace("postgresql://", "postgresql+asyncpg://", 1)
+        from tests.rls_bootstrap import bootstrap_tenant_schema
+
+        async def build():
+            eng = create_async_engine(url)
+            try:
+                await bootstrap_tenant_schema(eng, 1)
+            finally:
+                await eng.dispose()
+
+        asyncio.run(build())
+        c.execute(_read(_PIPELINE_PUBLIC_SQL))
+        c.execute(_read(_LLM_USAGE_SQL))
+        if _rows(conn, "SELECT to_regclass('public.condition_definitions') IS NULL")[0][0]:
+            c.execute(_read(_CONDITION_DEFINITIONS_SQL))
+        c.execute(_read(_TERM_TABLES_SQL))
+        c.execute(_read(_TERM_TABLES_SQL))  # 冪等
+        c.execute(_read(_CREATE_SQL))
+        rows = _rows(
+            conn, "SELECT table_name, column_name FROM ai_cloud_meta.column_class WHERE schema_pattern = 'public'"
+        )
+        have = {(r[0], r[1]) for r in rows}
+        missing = _TERM_CLASSIFIED - have
+        assert missing == set(), f"column_class に行が無い: {sorted(missing)}"
+
+        gaps = [g for g in _classification_gaps(conn) if g[1] in _TERM_TABLES]
         assert gaps == [], f"分類の漏れ（表名・列名）: {[(g[1], g[2]) for g in gaps]}"
     finally:
         conn.close()

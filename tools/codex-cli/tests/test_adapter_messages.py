@@ -101,3 +101,119 @@ def test_k16b_bash_path_calls_cw_guard_with_only_cw08(env, monkeypatch, tmp_path
     with pytest.raises(adapter.Denied):
         adapter.process_event(cfg, bash_event, {"TERM_SESSION_ID": "T"})
     assert adapter.json.loads(args_file.read_text()) == ["--only", "CW08"]
+
+
+# ---- 第18版（§28）: B1 の原文・K1・K2・K3 ----
+
+B1_COMMAND = r"""python3 - <<'PY'
+try:
+    import markdown
+except Exception as exc:
+    print(f'markdown module unavailable: {exc}')
+else:
+    source = '| x | y |\n|---|---|\n| `git grep -E \'terra\\|reserve\'` | z |\n'
+    print(markdown.markdown(source, extensions=['tables']))
+PY
+command -v pandoc || true
+command -v cmark || true
+command -v markdown || true"""
+
+INVALID_QUOTING = "PR command contains invalid quoting."
+MISSING_DIR = "{label}: {value} はありません（フォルダではありません）。場所の名前を確かめてください。"
+
+
+def test_k1_b1_original_returns_none(env, monkeypatch, tmp_path):
+    assert B1_COMMAND.count("\n") == 11 and not B1_COMMAND.endswith("\n")
+    wt = env.worktree("foo")
+    assert adapter.extract_pr_body(B1_COMMAND, wt) is None
+    quiet = tmp_path / "quiet.sh"
+    quiet.write_text("#!/bin/bash\nexit 0\n")
+    quiet_cw = tmp_path / "quiet_cw.py"
+    quiet_cw.write_text("pass\n")
+    cfg = adapter.AdapterConfig(quiet, quiet, quiet_cw, GUARD, GUARD, GUARD, GUARD)
+    monkeypatch.setattr(adapter, "ensure_started_and_claimed", lambda *a, **k: None)
+    bash_event = {"hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "Bash",
+                  "cwd": str(wt), "tool_input": {"command": B1_COMMAND}}
+    assert adapter.process_event(cfg, bash_event, {"TERM_SESSION_ID": "T"}) is None
+
+
+def test_k2_01_split_word_with_unclosed_quote_is_denied(env):
+    with pytest.raises(adapter.UnsplittableCommand) as info:
+        adapter.extract_pr_body("g''h pr create --body x '", env.worktree("foo"))
+    assert str(info.value) == INVALID_QUOTING
+
+
+def test_k2_02_gh_with_unclosed_quote_is_denied(env):
+    with pytest.raises(adapter.UnsplittableCommand) as info:
+        adapter.extract_pr_body("gh pr create --body-file a.md '", env.worktree("foo"))
+    assert str(info.value) == INVALID_QUOTING
+
+
+def test_k2_03_split_gh_word_is_checked(env):
+    assert adapter.extract_pr_body("g''h pr create --body x", env.worktree("foo")) == adapter.PrBody("x", "inline")
+
+
+def test_k2_04_backslash_newline_inside_word_is_joined(env):
+    assert adapter.extract_pr_body("g\\\nh pr create --body x", env.worktree("foo")) == adapter.PrBody("x", "inline")
+
+
+def test_k2_05_leading_cd_stays_denied(env):
+    with pytest.raises(adapter.Denied) as info:
+        adapter.tokenize_single_command("cd $HOME && gh pr create --body x")
+    assert not isinstance(info.value, adapter.UnsplittableCommand)
+    assert str(info.value) == "PR command has an unsupported leading cd."
+
+
+def test_k2_06_unclosed_quote_without_gh_passes(env):
+    assert adapter.extract_pr_body("echo 'a", env.worktree("foo")) is None
+
+
+def test_k2_07_join_splits_word(env):
+    assert adapter.join_line_continuations("g\\\nh") == "gh"
+
+
+def test_k2_08_join_keeps_single_quoted(env):
+    text = "'a\\\nb'"
+    assert adapter.join_line_continuations(text) == text
+
+
+def test_k2_09_join_removes_inside_double_quotes(env):
+    assert adapter.join_line_continuations('"a\\\nb"') == '"ab"'
+
+
+def test_k2_10_join_keeps_after_escaped_backslash(env):
+    text = "x\\\\\n"
+    assert adapter.join_line_continuations(text) == text
+
+
+def test_k2_11_join_double_quote_with_apostrophe(env):
+    assert adapter.join_line_continuations('"it\'s a\\\nb"') == '"it\'s ab"'
+
+
+def test_k2_12_create_with_continuation_is_checked(env):
+    assert adapter.extract_pr_body("gh pr create \\\n--body x", env.worktree("foo")) == adapter.PrBody("x", "inline")
+
+
+def test_k2_13_edit_with_continuation_is_checked(env):
+    assert adapter.extract_pr_body("gh pr edit 1 \\\n--body x", env.worktree("foo")) == adapter.PrBody("x", "inline")
+
+
+def test_k3_missing_workdir_is_denied_in_japanese(env, tmp_path):
+    wt = env.worktree("foo")
+    missing = str(tmp_path / "no-such-dir")
+    event = {"hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "Bash",
+             "cwd": str(wt), "tool_input": {"command": "ls", "workdir": missing}}
+    with pytest.raises(adapter.Denied) as info:
+        adapter.effective_bash_cwd(event)
+    assert str(info.value) == MISSING_DIR.format(label="Bash working directory", value=missing)
+
+
+def test_k3_file_as_workdir_is_denied_in_japanese(env, tmp_path):
+    wt = env.worktree("foo")
+    not_dir = tmp_path / "plain.txt"
+    not_dir.write_text("x")
+    event = {"hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "Bash",
+             "cwd": str(wt), "tool_input": {"command": "ls", "workdir": str(not_dir)}}
+    with pytest.raises(adapter.Denied) as info:
+        adapter.effective_bash_cwd(event)
+    assert str(info.value) == MISSING_DIR.format(label="Bash working directory", value=str(not_dir))

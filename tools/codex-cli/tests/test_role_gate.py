@@ -35,6 +35,15 @@ if [ "$1" = "pr" ] && [ "$2" = "checks" ]; then
   exit 0
 fi
 if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
+  prev=""; want_comments=""
+  for a in "$@"; do [ "$prev" = "--json" ] && [ "$a" = "comments" ] && want_comments=1; prev="$a"; done
+  if [ -n "$want_comments" ]; then
+    [ -n "${FAKE_COMMENTS_FAIL:-}" ] && exit 1
+    if [ -n "${FAKE_COMMENTS_JSON:-}" ]; then printf '%s\\n' "$FAKE_COMMENTS_JSON"; else printf '{"comments":[{"body":"確認済み：%s"}]}\\n' "$(cat "$FAKE_HEAD_FILE")"; fi
+    exit 0
+  fi
+fi
+if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
   repo="o/r"; prev=""
   for a in "$@"; do [ "$prev" = "--repo" ] && repo="$a"; prev="$a"; done
   [ -n "${FAKE_URL_REPO:-}" ] && repo="$FAKE_URL_REPO"
@@ -69,7 +78,8 @@ class World:
         monkeypatch.setenv("REVIEW_GATE_GH", str(self.gh))
         monkeypatch.setenv("REVIEW_GATE_DIR", str(tmp_path / "claude-gate"))
         monkeypatch.setenv("FAKE_HEAD_FILE", str(self.head_file))
-        for name in ("FAKE_GH_FAIL", "FAKE_URL_REPO", "FAKE_CHECKS_JSON", "ROLE_GATE_DETECT"):
+        for name in ("FAKE_GH_FAIL", "FAKE_URL_REPO", "FAKE_CHECKS_JSON", "ROLE_GATE_DETECT",
+                     "FAKE_COMMENTS_FAIL", "FAKE_COMMENTS_JSON"):
             monkeypatch.delenv(name, raising=False)
         self.monkeypatch = monkeypatch
         self.cfg = role_gate.Config(state_dir=self.state, gh=str(self.gh), gate_path=GATE_PY)
@@ -225,6 +235,39 @@ def test_form1_checks_not_green_or_unreadable(w, checks):
     w.record()
     w.monkeypatch.setenv("FAKE_CHECKS_JSON", checks)
     assert_denied(w.run(form1()))
+
+
+NO_CONFIRM = "role_gate: PR #5 に今の HEAD の「確認済み：」のコメントがないため止めます。"
+NO_READ = "role_gate: PR #5 のコメントを gh で読めないため止めます（再実行してください）。"
+
+
+def test_form1_without_confirmation_comment_is_denied(w):
+    w.record()
+    w.monkeypatch.setenv("FAKE_COMMENTS_JSON", '{"comments":[]}')
+    out = w.run(form1())
+    assert_denied(out)
+    assert reason(out) == NO_CONFIRM
+
+
+def test_form1_confirmation_comment_for_old_head_is_denied(w):
+    w.record()
+    w.monkeypatch.setenv("FAKE_COMMENTS_JSON", '{"comments":[{"body":"確認済み：%s"}]}' % OLD)
+    out = w.run(form1())
+    assert_denied(out)
+    assert reason(out) == NO_CONFIRM
+
+
+def test_form1_comments_unreadable_is_denied(w):
+    w.record()
+    w.monkeypatch.setenv("FAKE_COMMENTS_FAIL", "1")
+    out = w.run(form1())
+    assert_denied(out)
+    assert reason(out) == NO_READ
+
+
+def test_form1_confirmation_comment_for_current_head_passes(w):
+    w.record()
+    assert w.run(form1()) is None
 
 
 def test_form1_checks_skipping_is_ok(w):
