@@ -1248,3 +1248,218 @@ $ EMPTY_HOME=$(mktemp -d); env -i HOME="$EMPTY_HOME" PATH="/usr/bin:/bin" node -
 $ git status --short
 (出力なし)
 ```
+
+---
+
+## §12 2回目の独立審査 CHANGES_REQUESTED（8件）への対応。pre-pushの節に入った新しい欠陥
+
+1回目の独立審査対応で足した `pre-push` の節（H-1対応）自体に、2回目の独立審査で
+H-1・H-2 の新しい欠陥（Planner も再現）が見つかった。以下①〜⑧を直す。
+
+### 12-1. ①【H-1】push範囲の決め方（最重要）
+
+使い捨てのbareリポジトリで、「古い局所origin/mainから生やした新しい枝」を構成し、
+旧形式(`origin/main..LSHA`)と新形式(`--tip LSHA --not-remotes`)を同じ状況で比較した。
+
+```
+upstream main tip: c54de59a...
+BASE_SHA=876ee74948... (work local origin/mainをここに固定=BADより前)
+BAD_SHA=2e0ae2fbe3...  (docs(x)+コード。既にmainに入っている想定)
+work local origin/main = 876ee74948... (BASE_SHAと同じ=古い)
+BADが stale origin/main の祖先か: no
+BADが TIP の祖先か: yes
+
+=== 直す前(旧ロジック相当): origin/main(stale)..TIP ===
+❌ pre-push: docs を名乗るのに記録以外のファイルを含むコミットがあります
+   2e0ae2fbe docs(x): 装ったコミット(BAD・本来は既にmainに入っている想定)
+     - frontend/src/bad.ts
+OLD_RC=1
+
+=== 直した後(新ロジック): --tip TIP --not-remotes ===
+NEW_RC=0
+```
+
+→ **直す前はrc=1（誤判定）・直した後はrc=0。** この構成と同じ考え方を
+`frontend/scripts/test-docs-commit-scope.js` に自動試験として2本追加した
+（`H-1(2回目): stale local origin/main misjudges...` / `--tip --not-remotes does not misjudge...`）。
+
+### 12-2. ②【H-2】範囲が解決できないとき無言で通る
+
+```
+=== H-2: 直す前(旧) ===
+fatal: ambiguous argument 'origin/nonexistent..HEAD': unknown revision or path not in the working tree.
+OLD_RC=0        ← 違反0件として黙って通っていた
+
+=== H-2: 直した後(新) ===
+fatal: ambiguous argument 'origin/nonexistent..HEAD': unknown revision or path not in the working tree.
+❌ pre-push: push する範囲を解決できませんでした（違反0件ではありません）
+   push する範囲を解決できませんでした（origin/nonexistent..HEAD）
+   直し方: git fetch origin を実行してから push し直してください。
+NEW_RC=1
+```
+
+本物のpushでも確認（`refs/remotes/origin/main` が存在しない＝まだfetchしていない新しい枝の初回push）:
+
+```
+=== 直す前(旧pre-push + 旧check-pushed-docs-commits.js) ===
+[OLD] refs/remotes/origin/main の有無: なし
+[OLD] push RC=0
+[OLD] origin main の状態: main ref あり(pushされた=悪いコミットがリモートに到達)
+
+=== 直した後(新pre-push + 新check-pushed-docs-commits.js) ===
+[NEW] refs/remotes/origin/main の有無: なし
+❌ pre-push: docs を名乗るのに記録以外のファイルを含むコミットがあります
+   0895d9c2b docs(x): 装ったコミット(commit-msgをno-verifyで回避)
+     - frontend/src/bad.ts
+[NEW] push RC=1
+[NEW] origin main の状態: main ref なし(push阻止された)
+```
+
+→ **直す前は通り（悪いコミットがリモートに到達）・直した後は止まる。** 自動試験
+（`H-2: an unresolvable range is reported as an error...`）も追加済み。
+
+### 12-3. ③【L-4】タグpushの除外
+
+```
+=== 直す前(L-4なし) ===
+[BEFORE] タグpush RC=1  （docs(x)+コードのタグが誤って走査され、阻止された）
+[BEFORE] タグがoriginに届いたか: いいえ
+
+=== 直した後(L-4あり) ===
+[AFTER] タグpush RC=0  （タグは走査対象から除外。隣のCBS節のskip-tagと同じ扱い）
+[AFTER] タグがoriginに届いたか: はい
+```
+
+### 12-4. ④【M-1】`.github/workflows/e2e.yml` の frontend フィルタ
+
+`scripts/guard-files-gate.js` の GROUP_A・GROUP_B（保護ファイル一覧）を確認し、
+`.github/workflows/e2e.yml` がどちらにも含まれていないことを確認してから編集した。
+
+```
+$ grep -rln "e2e\.yml" scripts/*.js scripts/agent-hooks/**/*.py
+(出力なし=保護ファイル一覧に無い)
+```
+
+足した4行とその前後（diff、これだけ）:
+```diff
+               - 'backend/app/routers/translation.py'
+               - 'backend/app/routers/leads.py'
+               - 'backend/app/services/translation_errors.py'
++              # 独立審査M-1対応: ...
++              - 'scripts/dev/executor-preflight.sh'
++              - 'scripts/dev/test_executor_preflight_freshness.sh'
++              - 'scripts/lessons-view.sh'
++              - 'scripts/dev/test_lessons_view_root.sh'
+```
+
+この枝の実際の差分ファイル一覧とフィルタの突き合わせ（frontend/・docs/ 以外）:
+```
+$ git diff --name-only origin/main...HEAD | grep -v '^frontend/' | grep -v '^docs/'
+.github/workflows/executor-preflight-test.yml
+AGENTS.md
+scripts/dev/executor-preflight.sh          ← 新フィルタに一致
+scripts/dev/test_executor_preflight_freshness.sh  ← 新フィルタに一致
+scripts/dev/test_lessons_view_root.sh      ← 新フィルタに一致
+scripts/lessons-view.sh                    ← 新フィルタに一致
+```
+→ 指定した4ファイルすべてが一致。`.github/workflows/executor-preflight-test.yml`・`AGENTS.md`
+は対象外（指示の4つだけを足す方針どおり、触っていない）。
+
+### 12-5. ⑤【M-2】`win32` 判定の無効化検知
+
+```
+$ sed -i "s/if (process.platform === 'win32') {/if (true) {/" frontend/scripts/test-docs-commit-scope.js
+$ PATH=<gitを含まない最小PATH> node --test frontend/scripts/test-docs-commit-scope.js
+...（E2E試験8件がSKIPに）
+not ok 34 - M-2: no E2E test was silently skipped on a non-Windows environment
+# pass 25
+# fail 1
+# skipped 8
+```
+同じ変異を `frontend/scripts/test-repo-guards.js` にも当てた:
+```
+$ sed -i "s/if (process.platform === 'win32') {/if (true) {/" frontend/scripts/test-repo-guards.js
+ok 1 - ... # SKIP Windows環境のためスキップ（bashが無い前提）
+ok 2 - ... # SKIP Windows環境のためスキップ（bashが無い前提）
+not ok 3 - M-2: no shell guard was silently skipped on a non-Windows environment
+# pass 0
+# fail 1
+# skipped 2
+```
+→ **どちらも赤になった。** 検知は `os.platform()`（process.platformとは別の出どころ）で行う。
+復元後、`git status --short` の差分確認のうえ再実行し全緑に復帰することを確認済み。
+
+### 12-6. ⑥【L-3】4経路すべての push 通し試験
+
+`frontend/scripts/test-docs-commit-scope.js` に rebase reword・cherry-pick・commit --no-verify の
+3経路を追加（`--amend` は既存）。全部「docs(x):を名乗るのに記録以外を含む」コミットをpushで止める。
+
+```
+ok 31 - E2E push: --amend to a docs(x): message with a code file is blocked at push time
+ok 34 - E2E push: rebase -i reword to docs(x): with a code file is blocked at push time
+ok 35 - E2E push: cherry-pick of a docs(x): commit with a code file is blocked at push time
+ok 36 - E2E push: commit --no-verify with a docs(x): message and a code file is blocked at push time
+```
+cherry-pick・rebase reword は commit-msg を経由しないことも実測で確認済み（`git cherry-pick`・
+`git rebase -i reword` 単体の実行が commit-msg なしで成立する。測定は別途実施し、上の自動試験に反映）。
+
+### 12-7. ⑦【L-1】シェルの型判定とnodeの正規表現の差（NBSP）
+
+`frontend/.husky/commit-msg` のコメントを「同じ正規表現」という断定から、
+「意図は同じだが厳密には同じではない（JSの`\s`はNBSP等のUnicode空白を含むがPOSIXの
+`[[:space:]]`はASCIIの空白のみ。node不在かつNBSPという二重の条件でしか起きないため
+シェル側のロジックは直さない）」に訂正した。シェル側のロジック自体は変更していない。
+
+### 12-8. ⑧【M-4】①を直した後の実行時間（範囲別3点）
+
+使い捨てのbareリポジトリで、`--tip --not-remotes` を使う新形式の実行時間を計測した
+（範囲＝自分の新しいコミット数。commit-msgフックの時間とは別行にする）。
+
+```
+N=10  elapsed_ms=941   rc=0
+N=50  elapsed_ms=3000  rc=0
+N=150 elapsed_ms=8612  rc=0
+```
+→ 1コミットあたり約57〜94ms（独立審査の実測110ms/コミットと近い水準）。
+
+### 12-9. 4本の試験・`env -i`・作業ツリー
+
+```
+$ node --test frontend/scripts/test-docs-commit-scope.js | tail -6
+# tests 37
+# pass 37
+# fail 0
+# skipped 0
+$ node --test frontend/scripts/test-repo-guards.js | tail -6
+# tests 3
+# pass 3
+# fail 0
+# skipped 0
+$ bash scripts/dev/test_executor_preflight_freshness.sh | tail -2
+PASS 23/23
+$ bash scripts/dev/test_lessons_view_root.sh | tail -2
+PASS 4/4
+$ EMPTY_HOME=$(mktemp -d); env -i HOME="$EMPTY_HOME" PATH="/usr/bin:/bin" node --test frontend/scripts/test-docs-commit-scope.js | tail -6
+# pass 37
+# fail 0
+$ env -i HOME="$EMPTY_HOME" PATH="/usr/bin:/bin" node --test frontend/scripts/test-repo-guards.js | tail -6
+# pass 3
+# fail 0
+$ git status --short
+(出力なし)
+```
+
+---
+
+## §12 まとめ
+
+| # | 指摘 | 直す前 | 直した後 |
+|---|---|---|---|
+| ① | H-1（push範囲） | 12-1: rc=1（誤判定） | rc=0。自動試験2本追加 |
+| ② | H-2（範囲解決失敗の無視） | 12-2: rc=0（黙って通る・本物のpushでも到達） | rc=1・明示エラー。自動試験1本追加 |
+| ③ | L-4（タグ除外なし） | 12-3: タグpushが誤って阻止 | タグpushは走査対象外 |
+| ④ | M-1（必須チェック未経由） | 12-4: frontend外10ファイルのうち一致0件 | 指定4ファイルすべて一致 |
+| ⑤ | M-2（skip無効化） | 12-5: win32判定の変異でskipped、exit 0 | 赤になる（2ファイルとも） |
+| ⑥ | L-3（3経路の試験なし） | 12-6: --amendのみ試験あり | 4経路すべて自動試験化 |
+| ⑦ | L-1（NBSPの断定誤り） | コメントが「同じ正規表現」と誤断定 | 訂正済み。ロジックは不変 |
+| ⑧ | M-4（時間未計測） | 12-8: ①後の時間が未計測 | 3点計測（57〜94ms/commit） |
