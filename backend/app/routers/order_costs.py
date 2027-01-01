@@ -98,6 +98,10 @@ async def update_order_costs(
     current_user: User = Depends(get_current_user),
 ):
     sent = data.model_dump(exclude_unset=True)
+    # 同時の直しや支払いの確定で監査の「直す前」が古くならないよう、読む前に注文の行の鍵を取る
+    await db.execute(
+        text(f"SELECT id FROM {_tables(db, tenant_id)('orders')} WHERE id = :id FOR UPDATE"), {"id": order_id},
+    )
     source = await _load_source(db, tenant_id, order_id)
     if source["invoice_id"] is None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="order_costs_need_invoice")

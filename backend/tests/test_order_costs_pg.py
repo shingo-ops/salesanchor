@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -435,6 +436,26 @@ def test_g2_refusals_and_audit(shop):
     old, new = (json.loads(v) if isinstance(v, str) else v for v in (old, new))
     assert old == {"payment_fee": "30.00", "purchase_shipping": None}
     assert new == {"payment_fee": "45", "purchase_shipping": 0}
+
+
+def test_g2b_patch_waits_while_the_order_row_is_locked(shop):
+    order = invoiced(shop)
+    pay(shop, order, 30)
+    # 手数料だけの直しは注文を指す行を書かないので、待つのは受け口が取る注文の行の鍵だけ
+    waiting = ("SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() "
+               "AND wait_event_type = 'Lock' AND query LIKE '%%FOR UPDATE%%'")
+    # with は後ろから閉じるので、失敗しても鍵を放してから PATCH の終わりを待つ
+    with ThreadPoolExecutor(max_workers=1) as pool, shop.pg[1].connect() as holder:
+        holder.exec_driver_sql(f"SELECT id FROM {S}.orders WHERE id = {int(order.order_id)} FOR UPDATE")
+        patched = pool.submit(api, shop, "PATCH", f"/orders/{order.order_id}/costs", {"payment_fee": 45},
+                              perms=PERMS)
+        deadline = time.monotonic() + 30
+        while _scalar(shop, waiting, ()) == 0:
+            assert not patched.done(), "注文の行の鍵を待たずに終わった"
+            assert time.monotonic() < deadline, "鍵を待つ取引が現れない"
+            time.sleep(0.05)
+        holder.rollback()
+        assert float(patched.result(timeout=30)["payment_fee"]) == 45
 
 
 def test_g3_hand_made_order_and_other_tenant(shop):
