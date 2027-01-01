@@ -542,6 +542,184 @@ $ node --test frontend/scripts/test-docs-commit-scope.js 2>&1 | grep -E "^# (pas
 
 ---
 
+## §8 `test_executor_preflight_freshness.sh` の環境依存（ネット到達・gh認証）の穴と修正（追加作業。Planner実測）
+
+### 8-1. 直す前（実測・Plannerからの引き継ぎをこのセッションでも再現）
+
+この端末でネット到達・gh認証の状態が変わり（起動時は到達していたが、現在は到達不可）、
+直す前の `test_executor_preflight_freshness.sh`（本物の `executor-preflight.sh` をそのまま呼ぶ版）は
+**鮮度とは無関係な検査1（ネット到達）が先に `[FAIL]` になり、`PREFLIGHT` 自体が常に赤になる**ため、
+`exit 0`/`PREFLIGHT OK` を期待する T1・T2・T4 が軒並み赤になった:
+
+```
+$ bash scripts/dev/test_executor_preflight_freshness.sh
+PASS T1 既定でも遅れ0のINFO行が出る
+FAIL T1 既定は exit 0
+PASS T2 遅れ3件を表示する(#5)
+FAIL T2 既定では止めない(exit 0)
+FAIL T2 PREFLIGHT OK のまま
+PASS T3 --for-recon で遅れ1件を表示する
+PASS T3 --for-recon は exit 1(#6)
+PASS T3 PREFLIGHT FAIL
+PASS T3 FAIL行に理由が出る
+PASS T4 --for-recon で遅れ0を表示する
+FAIL T4 --for-recon かつ最新は exit 0(#7)
+FAIL T4 PREFLIGHT OK
+PASS T4 OK行が出る
+PASS T5 --check --for-recon でも遅れを検出して exit 1
+PASS T5 --check --for-recon の遅れ表示
+PASS 10/15
+```
+
+→ Plannerの実測（10/15・FAIL行も同一）と一致。CIのランナーでは `gh` が未認証のため、
+実際にはもっと確実にこの壊れ方になる（検査2でも `bad` が呼ばれる）。
+
+### 8-2. 直した内容
+
+**`scripts/dev/executor-preflight.sh` 本体は変更していない**（逃げ道を作らない方針。design.md §4）。
+試験側 (`scripts/dev/test_executor_preflight_freshness.sh`) だけを直した:
+
+- 使い捨ての `bin/` ディレクトリに偽 `curl`（何を渡されても `exit 0`）と
+  偽 `gh`（`auth status --active` に `account shingo-cc` を含む行を返して `exit 0`）を置き、
+  `run()` で `PATH="$BIN_DIR:$PATH"` として先頭に差し込む
+- `run()` で `HOME="$FAKE_HOME"`（使い捨てディレクトリ）にして、グローバルな `~/.gitconfig` 等の
+  影響を排除する（`$WORK` 側には既にローカルな `user.name`/`user.email` を設定済みなので、
+  HOMEを変えても鮮度判定には影響しない）
+
+直した後、このworktree上で再実行:
+
+```
+$ bash scripts/dev/test_executor_preflight_freshness.sh
+PASS T1 既定でも遅れ0のINFO行が出る
+PASS T1 既定は exit 0
+PASS T2 遅れ3件を表示する(#5)
+PASS T2 既定では止めない(exit 0)
+PASS T2 PREFLIGHT OK のまま
+PASS T3 --for-recon で遅れ1件を表示する
+PASS T3 --for-recon は exit 1(#6)
+PASS T3 PREFLIGHT FAIL
+PASS T3 FAIL行に理由が出る
+PASS T4 --for-recon で遅れ0を表示する
+PASS T4 --for-recon かつ最新は exit 0(#7)
+PASS T4 PREFLIGHT OK
+PASS T4 OK行が出る
+PASS T5 --check --for-recon でも遅れを検出して exit 1
+PASS T5 --check --for-recon の遅れ表示
+PASS 15/15
+```
+
+### 8-3. 仕掛けを外すと10/15に戻ることの実測（仕掛けが効いている証拠）
+
+`run()` の `PATH="$BIN_DIR:$PATH" HOME="$FAKE_HOME"` だけを取り除いた状態（本物の `curl`・`gh`・
+グローバル環境に戻す）で再実行:
+
+```
+$ # run() を OUT="$(cd "$WORK" && bash "$SCRIPT" "$@" 2>&1)" に戻して実行
+PASS T1 既定でも遅れ0のINFO行が出る
+FAIL T1 既定は exit 0
+PASS T2 遅れ3件を表示する(#5)
+FAIL T2 既定では止めない(exit 0)
+FAIL T2 PREFLIGHT OK のまま
+PASS T3 --for-recon で遅れ1件を表示する
+PASS T3 --for-recon は exit 1(#6)
+PASS T3 PREFLIGHT FAIL
+PASS T3 FAIL行に理由が出る
+PASS T4 --for-recon で遅れ0を表示する
+FAIL T4 --for-recon かつ最新は exit 0(#7)
+FAIL T4 PREFLIGHT OK
+PASS T4 OK行が出る
+PASS T5 --check --for-recon でも遅れを検出して exit 1
+PASS T5 --check --for-recon の遅れ表示
+PASS 10/15
+```
+
+→ **8-1と完全に一致する10/15に戻った（仕掛けが効いている証拠）。** 実験後、
+`git diff` で差分を確認しながら直した版に戻し、再実行で15/15に復帰することを確認済み。
+
+### 8-4. 変異試験のやり直し（偽物を置いたことで数が変わるか）
+
+`scripts/dev/executor-preflight.sh` を一時的に変異させ（実験後に原本へ復元。
+`git status --short scripts/dev/executor-preflight.sh` が空であることを確認済み）、
+直した試験(`test_executor_preflight_freshness.sh`、偽curl/gh入り)を当てた。
+
+**変異A: `--for-recon` の閾値を `-gt 999999` に壊す**（103行目 `if [ "$behind_head" -gt 0 ]` →
+`if [ "$behind_head" -gt 999999 ]`）
+
+```
+$ bash scripts/dev/test_executor_preflight_freshness.sh
+PASS T1 既定でも遅れ0のINFO行が出る
+PASS T1 既定は exit 0
+PASS T2 遅れ3件を表示する(#5)
+PASS T2 既定では止めない(exit 0)
+PASS T2 PREFLIGHT OK のまま
+PASS T3 --for-recon で遅れ1件を表示する
+FAIL T3 --for-recon は exit 1(#6)
+FAIL T3 PREFLIGHT FAIL
+FAIL T3 FAIL行に理由が出る
+PASS T4 --for-recon で遅れ0を表示する
+PASS T4 --for-recon かつ最新は exit 0(#7)
+PASS T4 PREFLIGHT OK
+PASS T4 OK行が出る
+FAIL T5 --check --for-recon でも遅れを検出して exit 1
+PASS T5 --check --for-recon の遅れ表示
+PASS 11/15
+```
+
+→ **11/15**（以前と同じ件数）。偽curl/ghのおかげで、今回は鮮度と無関係な検査1・2の汚染が無く、
+純粋に閾値の変異だけが赤（T3の3件・T5の1件）として現れている。
+
+**変異B: 遅れの表示行を消す**（101行目 `echo "  [INFO] HEAD は origin/main より ${behind_head} コミット遅れ"` を削除）
+
+```
+$ bash scripts/dev/test_executor_preflight_freshness.sh
+FAIL T1 既定でも遅れ0のINFO行が出る
+PASS T1 既定は exit 0
+FAIL T2 遅れ3件を表示する(#5)
+PASS T2 既定では止めない(exit 0)
+PASS T2 PREFLIGHT OK のまま
+FAIL T3 --for-recon で遅れ1件を表示する
+PASS T3 --for-recon は exit 1(#6)
+PASS T3 PREFLIGHT FAIL
+PASS T3 FAIL行に理由が出る
+FAIL T4 --for-recon で遅れ0を表示する
+PASS T4 --for-recon かつ最新は exit 0(#7)
+PASS T4 PREFLIGHT OK
+PASS T4 OK行が出る
+PASS T5 --check --for-recon でも遅れを検出して exit 1
+FAIL T5 --check --for-recon の遅れ表示
+PASS 10/15
+```
+
+→ **10/15**（以前と同じ件数）。どちらの変異も、偽物を置いたことで件数が変わらなかった
+（今回の環境変化＝ネット到達不可、が無ければ元々この2種の変異の赤件数は11/15・10/15のままだった）。
+復元後、`git status --short scripts/dev/executor-preflight.sh` が空、かつ再実行で15/15に復帰することを確認済み。
+
+### 8-5. `test_lessons_view_root.sh` の環境依存の確認
+
+```
+$ EMPTY_HOME=$(mktemp -d)
+$ env -i HOME="$EMPTY_HOME" PATH="/usr/bin:/bin" bash scripts/dev/test_lessons_view_root.sh
+PASS T1 作業ツリーから実行すると新しい教訓(new.md)が出る
+PASS T2 作業ツリーから実行すると古い教訓(old.md, mainから継承)も出る
+PASS T3 本店から実行すると古い教訓(old.md)が出る(退行なし)
+PASS T4 本店から実行すると work だけの新しい教訓(new.md)は出ない(本店には無いファイルなので)
+PASS 4/4
+$ echo $?
+0
+```
+
+→ `scripts/lessons-view.sh` は `curl`・`gh` を一切使わず（`grep -n "curl\|gh auth\|network" scripts/lessons-view.sh` で
+該当なしを確認）、`HOME` を空にしグローバル環境を消した `env -i` 実行でも4/4緑。**環境依存は無い。**
+
+### 8-6. `.github/workflows/executor-preflight-test.yml` の変更要否
+
+**変更不要と判断した。** 理由: このワークフローは `gh auth` のセットアップや実ネットワークへの
+到達を前提にしていない（単に `bash scripts/dev/test_executor_preflight_freshness.sh` /
+`test_lessons_view_root.sh` を呼ぶだけ）。今回の直しは試験スクリプト内部で完結しており、
+ワークフロー側に追加の設定（`gh auth login` 等）を足す必要はない。
+
+---
+
 ## まとめ
 
 | # | 直す前 | 直した後 |
@@ -555,3 +733,4 @@ $ node --test frontend/scripts/test-docs-commit-scope.js 2>&1 | grep -E "^# (pas
 | 7 | （該当なし。機能自体が無かった） | 緑（§2-2） |
 | lessons-view本店固定 | 赤（§6-1, §6-3） | 緑（§6-2, §6-3, §6-4） |
 | commit-msgフック未配線の穴(E2E) | 赤（§7-3, §7-4の変異試験で実証） | 緑（§7-2, 11/11） |
+| freshness試験の環境依存(curl/gh) | 赤（§8-1, §8-3。10/15） | 緑（§8-2, 15/15）。変異A=11/15・変異B=10/15（§8-4、件数は従来と同じ） |
