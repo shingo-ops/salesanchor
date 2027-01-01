@@ -218,6 +218,10 @@ _REVIEWED: dict[str, tuple[str, str]] = {
         "own_database",
         "pg fixture（:18 の import → test_tcg_work_matching_integration.py:474）。削除はアプリの役割で同じ使い捨て DB へ",
     ),
+    "test_translation_term_tables_pg.py::test_app_role_cannot_delete_cards_even_with_default_privileges": (
+        "own_database",
+        "pg fixture（:18 の import → test_tcg_work_matching_integration.py:474）。削除は拒否の確認（42501）",
+    ),
     "test_translation_term_tables_pg.py::test_deleting_tenant_and_user": (
         "own_database",
         "pg fixture（:18 の import → test_tcg_work_matching_integration.py:474）。削除は pg[0] の接続",

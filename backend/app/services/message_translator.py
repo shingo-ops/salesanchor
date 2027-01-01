@@ -4,7 +4,7 @@ from __future__ import annotations
 ADR-110: 会話ログ翻訳サブシステム — コアサービス。
 
 ADR-088 基盤を拡張:
-  - グロッサリ適用（専門用語・商品名・スラング の正確な訳 / 原語保持）
+  - 認めた用語とマスタの正式な名前のうち、文に当たった物を渡す（translation_terms.py。ADR-1101）
   - 確信度スコアリング（0–1）
   - AI の担当（ADR-1058）: 担当の表を会社の番号で読み、Gemini の会社は Gemini、ChatGPT の会社は容器に頼み、
     OpenAI の会社は会社の鍵で OpenAI の API に頼む（ADR-1096）
@@ -51,8 +51,8 @@ from app.services.translation_errors import (
     ledger_error_code,
     openai_failure,
 )
-from app.services.translation_glossary import GlossaryEntry, format_glossary_for_prompt, load_glossary
 from app.services.translation_prompts import compose
+from app.services.translation_terms import load_terms_block
 
 logger = logging.getLogger(__name__)
 
@@ -326,10 +326,9 @@ async def confirm_outbound_draft(
 def _build_inbound_prompt(
     message_text: str,
     target_language: str,
-    glossary_entries: Sequence[GlossaryEntry],
+    glossary_block: str,
 ) -> str:
-    """受信メッセージ翻訳プロンプト。グロッサリ注入 + structured JSON 出力。"""
-    glossary_block = format_glossary_for_prompt(glossary_entries)
+    """受信メッセージ翻訳プロンプト。用語の文字の差し込み + structured JSON 出力。"""
     lang_label = "Japanese" if target_language == "ja" else target_language
 
     parts = [
@@ -360,10 +359,9 @@ def _build_inbound_prompt(
 def _build_outbound_prompt(
     draft_text: str,
     target_language: str,
-    glossary_entries: Sequence[GlossaryEntry],
+    glossary_block: str,
 ) -> str:
     """送信英訳プロンプト（担当者の日本語下書き → 相手言語）。"""
-    glossary_block = format_glossary_for_prompt(glossary_entries)
     lang_label = "English" if target_language == "en" else target_language
 
     parts = [
@@ -747,7 +745,7 @@ async def _external_translate(
     text_in: str,
     target_language: str,
     direction: str,
-    glossary: Sequence[GlossaryEntry],
+    glossary_block: str,
     customer_messages: list[str],
     background: bool,
 ) -> tuple[str, float, str | None, list[FlaggedTerm]]:
@@ -767,7 +765,7 @@ async def _external_translate(
         "target_language": target_language,
         "direction": direction,
         "model": assignment.model,
-        "glossary": format_glossary_for_prompt(glossary),
+        "glossary": glossary_block,
         "customer_messages": customer_messages,
     }
     if api_key is None:
@@ -887,15 +885,15 @@ async def translate_inbound(
 
     escalation = await get_ai_assignment(db, "translation_inbound_escalation", tenant_id)
 
-    # 2. グロッサリロード
-    glossary = await load_glossary(db, tenant_id, language_pair="en->ja")
+    # 2. 用語の読み込み（1回だけ。取り直しでも同じ文字を使う）
+    glossary_block = await load_terms_block(db, tenant_id, message_text, target_language)
 
     # 3. 初回呼び出し: 安いモデル
     model = assignment.model
     company_key = await _load_company_key(
         db, tenant_id, purpose="translation_inbound", model=model, source_ref=message_id
     )
-    prompt = _build_inbound_prompt(message_text, target_language, glossary)
+    prompt = _build_inbound_prompt(message_text, target_language, glossary_block)
     if company_key is not None:
         # 読むものは全部読んだ。取引を閉じてから呼び、返ったら会社の文脈を張り直す（取り直しも同じ）
         async with _outside_transaction(db, tenant_id):
@@ -909,7 +907,7 @@ async def translate_inbound(
                 )
                 t2, c2, ol2, ft2 = await _company_translate(
                     tenant_id, company_key,
-                    _build_inbound_prompt(message_text, target_language, glossary), escalation.model,
+                    _build_inbound_prompt(message_text, target_language, glossary_block), escalation.model,
                     purpose="translation_inbound_escalation", source_ref=message_id,
                 )
                 if c2 > confidence:
@@ -939,7 +937,7 @@ async def translate_inbound(
             escalation.model, confidence, message_id,
         )
         if await check_budget(db, tenant_id) not in (BudgetStatus.HARD_STOP, BudgetStatus.NO_BUDGET_ROW):
-            prompt2 = _build_inbound_prompt(message_text, target_language, glossary)
+            prompt2 = _build_inbound_prompt(message_text, target_language, glossary_block)
             resp2, in2, out2, counts2 = await _call_gemini(prompt2, escalation.model)
             await record_cost(db, tenant_id, in2, out2, model=escalation.model)
             await record_usage_event(
@@ -994,7 +992,7 @@ async def _translate_inbound_external(
         cached = await _get_cached_translation(db, table_ref, message_id, language)
         if cached is not None:
             return _cached_result(cached, original_language_override)
-    glossary = await load_glossary(db, tenant_id, language_pair="en->ja")
+    glossary_block = await load_terms_block(db, tenant_id, message_text, language)
     translated_text, confidence, original_language, flagged_terms = await _external_translate(
         db,
         tenant_id,
@@ -1004,7 +1002,7 @@ async def _translate_inbound_external(
         text_in=message_text,
         target_language=language,
         direction="outbound" if direction == "outbound" else "inbound",
-        glossary=glossary,
+        glossary_block=glossary_block,
         customer_messages=[],
         background=background,
     )
@@ -1104,7 +1102,7 @@ async def generate_outbound_draft(
 
     if assignment.provider in (_CODEX, _OPENAI):
         language = _codex_language(target_language)
-        glossary = await load_glossary(db, tenant_id, language_pair="ja->en")
+        glossary_block = await load_terms_block(db, tenant_id, draft_text, language)
         # 相手の文を渡すのは英訳の時だけ。読むものは commit の前に全部読む
         customer_messages: list[str] = []
         if language == "en" and lead_id is not None:
@@ -1118,16 +1116,16 @@ async def generate_outbound_draft(
             text_in=draft_text,
             target_language=language,
             direction="outbound",
-            glossary=glossary,
+            glossary_block=glossary_block,
             customer_messages=customer_messages,
             background=False,
         )
     else:
-        glossary = await load_glossary(db, tenant_id, language_pair="ja->en")
+        glossary_block = await load_terms_block(db, tenant_id, draft_text, target_language)
         company_key = await _load_company_key(
             db, tenant_id, purpose="translation_outbound", model=model, source_ref=source_ref
         )
-        prompt = _build_outbound_prompt(draft_text, target_language, glossary)
+        prompt = _build_outbound_prompt(draft_text, target_language, glossary_block)
         if company_key is not None:
             async with _outside_transaction(db, tenant_id):
                 translated_text, confidence, _, flagged_terms = await _company_translate(

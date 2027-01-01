@@ -49,6 +49,17 @@ _PG_AFTER_TENANTS_MIGRATIONS = (
     # translation-growth card-1: public.users に message_display（本番の移行をそのまま流す・CHECK も付く）
     "20261231_200000_add_users_message_display.sql",
 )
+# 翻訳が用語を選ぶ時に読む表（ADR-1101）。bootstrap_tenant_schema の後に、この順で流す（本番の移行をそのまま）
+TRANSLATION_TERMS_MIGRATIONS = (
+    "20260909_000000_public_products_phase2b_columns.sql",  # products.is_active
+    "061_create_tcg_and_dex_masters.sql",  # tcg_series_master
+    "20260921_090000_create_condition_definitions.sql",
+    "20260921_100000_add_analysis_master_fk.sql",  # units
+    "20260920_030000_units_add_tenant_id.sql",
+    "20260922_080000_rename_line_analysis_tables.sql",  # units → line_units
+    "20261017_220100_add_line_units_display_names.sql",
+    "20270101_200000_create_translation_term_tables.sql",
+)
 _TENANT_BOOTSTRAP_MIGRATIONS = [
     "20260611_100000_create_channel_masters.sql",
     "20260614_100000_create_sales_form_tables.sql",
