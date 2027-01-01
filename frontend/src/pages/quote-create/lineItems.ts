@@ -92,6 +92,13 @@ export function weightForState(
   return w === null || w === undefined ? null : w;
 }
 
+/** 重さを打つ。空・数でない・マイナスは null。ほかは小数 3 けたに丸める（保存の列が小数 3 けた） */
+export function applyWeight(row: LineItem, text: string): LineItem {
+  const n = Number(text);
+  const weight = text.trim() === "" || !Number.isFinite(n) || n < 0 ? null : Math.round(n * 1000) / 1000;
+  return { ...row, weight };
+}
+
 /** 仕入元の数は、その行の在庫で止める（在庫の数が分からなければ止めない） */
 function limitToStock(quantity: number, stock: number | null): number {
   return stock !== null && quantity > stock ? stock : quantity;
@@ -235,11 +242,14 @@ export function reconvertPrices(rows: LineItem[], currency: string, rate: number
 
 export type RowStatus = "empty" | "needsState" | "weightMissing" | "invalid" | "sources" | "ready";
 
-/** 行の状態。空の行は送らない。状態が無い・重さが無い・数や単価が正しくない行があれば作成を止める（§3-3・K20・K21） */
+/** 1 個の重さの上限（商品の登録の上限と同じ。backend/app/routers/tcg_product_import.py） */
+const MAX_WEIGHT_KG = 99999.999;
+
+/** 行の状態。空の行は送らない。状態が無い・重さが正しくない（無い・0 以下・上限超え）・数や単価が正しくない行があれば作成を止める（§3-3・K20・K21） */
 export function rowStatus(row: LineItem): RowStatus {
   if (row.product_id === null && row.product_name.trim() === "") return "empty";
   if (!row.condition) return "needsState";
-  if (row.weight === null || row.weight === undefined) return "weightMissing";
+  if (row.weight === null || row.weight === undefined || !(row.weight > 0) || row.weight > MAX_WEIGHT_KG) return "weightMissing";
   if (!isCreatableItem(row)) return "invalid";
   return sourcesBlocked(row) ? "sources" : "ready";
 }

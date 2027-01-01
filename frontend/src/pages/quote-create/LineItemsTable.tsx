@@ -9,7 +9,6 @@
 import { useRef, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { AsyncCombobox } from "../../components/AsyncCombobox";
-import { Badge } from "../../components/Badge";
 import type { AsyncComboboxOption } from "../../components/AsyncCombobox";
 import { Button } from "../../components/Button";
 import { DataTable } from "../../components/DataTable";
@@ -25,11 +24,13 @@ import {
   applyDefaultPrice,
   applyQuantity,
   applyUnitPrice,
+  applyWeight,
   changeCategory,
   emptyRow,
   pricePending,
   rowStatus,
   rowSubtotal,
+  weightForState,
 } from "./lineItems";
 import type { LineItem } from "./quoteDraft";
 import type { ItemCandidate, ItemCandidatesState } from "./useItemCandidates";
@@ -188,30 +189,30 @@ export function LineItemsTable({ rows, onChange, candidates, currency, rate, sho
     {
       key: "weight",
       header: t("lineItems.colWeight"),
-      width: "96px",
+      width: "112px",
       align: "right",
       renderCell: (v) => {
-        const status = rowStatus(v.row);
-        if (status === "weightMissing") {
-          return (
-            <Stack direction="column" gap="1">
-              <span data-testid={`invoice-item-weight-${v.index}`}>
-                <Badge variant="warning" appearance="soft" size="sm">
-                  {t("common.unregistered")}
-                </Badge>
-              </span>
-              {showErrors && (
-                <span role="alert" data-testid={`invoice-item-weight-missing-${v.index}`}>
-                  {t("lineItems.weightMissing")}
-                </span>
-              )}
-            </Stack>
-          );
-        }
+        // 「未登録」は、選んだ商品に登録の重さが無い時だけ（打った値を消しただけの時は出さない）
+        const unregistered =
+          !!v.row.condition &&
+          weightForState(
+            { box_weight_kg: v.row.box_weight_kg ?? null, case_weight_kg: v.row.case_weight_kg ?? null },
+            v.row.condition,
+          ) === null;
         return (
-          <span data-testid={`invoice-item-weight-${v.index}`}>
-            {v.row.weight === null || v.row.weight === undefined ? "" : t("lineItems.weightKg", { value: v.row.weight })}
-          </span>
+          <TextField
+            size="sm"
+            type="number"
+            min={0}
+            step={0.001}
+            value={v.row.weight ?? ""}
+            disabled={disabled || !v.row.condition}
+            error={showErrors && rowStatus(v.row) === "weightMissing" ? t("lineItems.weightMissing") : undefined}
+            helperText={unregistered ? t("common.unregistered") : undefined}
+            aria-label={t("lineItems.weightAria", { n: v.index + 1 })}
+            data-testid={`invoice-item-weight-${v.index}`}
+            onChange={(e) => setRow(v.index, applyWeight(v.row, e.target.value))}
+          />
         );
       },
     },
