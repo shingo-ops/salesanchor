@@ -7,10 +7,21 @@
  * （frontend/package.json の test:scripts が scripts/test-*.js を自動で拾うため、
  *   npm run check:all から自動で実行される。どこからも実行されないという
  *   欠陥を繰り返さないための配線は design.md 判断3を参照）
+ *
+ * 追加（通し試験・E2E）: 上の単体試験は判定関数しか見ておらず、
+ * `frontend/.husky/commit-msg` そのものを消しても全部緑のままだった
+ * （事故当時「守り手16件が全部緑だった」のと同じ壊れ方）。
+ * これを防ぐため、使い捨ての git リポジトリに本物の `frontend/.husky/commit-msg` と
+ * `frontend/scripts/check-docs-commit-scope.js` をコピーし、本物の `git commit` を
+ * 実際に実行してフックが効くかを確かめる試験を追加する。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkDocsCommitScope } from './check-docs-commit-scope.js';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, chmodSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
 
 // #1: docs(x): … + frontend/src/useSSE.ts → 止める（実際の事故の型）
 test('#1 docs(x): … commit containing frontend/src/useSSE.ts is blocked', () => {
@@ -83,4 +94,124 @@ test('a docs commit with zero staged files is not blocked', () => {
   assert.equal(result.isDocsCommit, true);
   assert.equal(result.blocked, false);
   assert.deepEqual(result.offending, []);
+});
+
+// ========== ここから通し試験（E2E）。フックの実体が本当に git を止めるかを確かめる ==========
+
+const REPO_ROOT = new URL('../..', import.meta.url).pathname; // frontend/scripts/../.. → リポジトリ root
+const REAL_HOOK = join(REPO_ROOT, 'frontend', '.husky', 'commit-msg');
+const REAL_CHECKER = join(REPO_ROOT, 'frontend', 'scripts', 'check-docs-commit-scope.js');
+
+function git(cwd, args) {
+  return spawnSync(
+    'git',
+    ['-c', 'user.name=e2e-tester', '-c', 'user.email=e2e-tester@example.com', ...args],
+    { cwd, encoding: 'utf8' },
+  );
+}
+
+function gitAvailable() {
+  const res = spawnSync('git', ['--version']);
+  return !res.error && res.status === 0;
+}
+
+// この環境で core.hooksPath が実際に効くかを、本物とは無関係の「必ず止まる」最小フックで確かめる。
+// 効かない環境（例: Windows の素の cmd 等）では試験を赤にせず skip する。
+function hooksPathSupported() {
+  const dir = mkdtempSync(join(tmpdir(), 'hookspath-probe-'));
+  try {
+    const init = spawnSync('git', ['init', '-q', '-b', 'main', dir]);
+    if (init.error || init.status !== 0) return false;
+    const huskyDir = join(dir, '.husky');
+    mkdirSync(huskyDir, { recursive: true });
+    const probeHook = join(huskyDir, 'commit-msg');
+    writeFileSync(probeHook, '#!/usr/bin/env sh\nexit 1\n');
+    chmodSync(probeHook, 0o755);
+    if (git(dir, ['config', 'core.hooksPath', '.husky']).status !== 0) return false;
+    writeFileSync(join(dir, 'probe.txt'), 'x');
+    git(dir, ['add', 'probe.txt']);
+    const commit = git(dir, ['commit', '-m', 'probe']);
+    return commit.status !== 0; // 止まっていれば、この環境では hooksPath が効いている
+  } catch {
+    return false;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// 使い捨ての git リポジトリに、本物の commit-msg フックと check-docs-commit-scope.js を
+// 「読んでコピー」する（内容を書き写さない）。
+function setupFixtureRepo() {
+  const dir = mkdtempSync(join(tmpdir(), 'docs-commit-scope-e2e-'));
+  spawnSync('git', ['init', '-q', '-b', 'main', dir]);
+  const huskyDir = join(dir, 'frontend', '.husky');
+  const scriptsDir = join(dir, 'frontend', 'scripts');
+  mkdirSync(huskyDir, { recursive: true });
+  mkdirSync(scriptsDir, { recursive: true });
+  mkdirSync(join(dir, 'docs'), { recursive: true });
+  mkdirSync(join(dir, 'frontend', 'src'), { recursive: true });
+
+  copyFileSync(REAL_HOOK, join(huskyDir, 'commit-msg'));
+  chmodSync(join(huskyDir, 'commit-msg'), 0o755);
+  copyFileSync(REAL_CHECKER, join(scriptsDir, 'check-docs-commit-scope.js'));
+
+  git(dir, ['config', 'core.hooksPath', 'frontend/.husky']);
+  return dir;
+}
+
+function commitCount(dir) {
+  const res = git(dir, ['rev-list', '--count', 'HEAD']);
+  if (res.status !== 0) return 0;
+  return parseInt(res.stdout.trim(), 10) || 0;
+}
+
+// この環境で git / core.hooksPath が使えるかを一度だけ判定する（無ければ各 E2E 試験を skip する）。
+const GIT_OK = gitAvailable();
+const HOOKS_OK = GIT_OK && hooksPathSupported();
+
+test('E2E: a real "git commit" with docs(x): … + frontend/src file is actually blocked by the hook', (t) => {
+  if (!GIT_OK) { t.skip('git が無い環境のためスキップ'); return; }
+  if (!HOOKS_OK) { t.skip('この環境では core.hooksPath が効かないためスキップ'); return; }
+
+  const dir = setupFixtureRepo();
+  try {
+    writeFileSync(join(dir, 'docs', 'a.md'), '記録\n');
+    writeFileSync(join(dir, 'frontend', 'src', 'b.ts'), 'console.log(1);\n');
+    git(dir, ['add', 'docs/a.md', 'frontend/src/b.ts']);
+    const commit = git(dir, ['commit', '-m', 'docs(x): 記録のはずがコードを含む']);
+
+    assert.notEqual(commit.status, 0, 'git commit は0以外で終わるはず');
+    assert.equal(commitCount(dir), 0, 'コミットは1件も作られていないはず');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('E2E: a real "git commit" with fix(x): … + frontend/src file passes through the hook', (t) => {
+  if (!GIT_OK) { t.skip('git が無い環境のためスキップ'); return; }
+  if (!HOOKS_OK) { t.skip('この環境では core.hooksPath が効かないためスキップ'); return; }
+
+  const dir = setupFixtureRepo();
+  try {
+    writeFileSync(join(dir, 'docs', 'a.md'), '記録\n');
+    writeFileSync(join(dir, 'frontend', 'src', 'b.ts'), 'console.log(1);\n');
+    git(dir, ['add', 'docs/a.md', 'frontend/src/b.ts']);
+    const commit = git(dir, ['commit', '-m', 'fix(x): バグ修正']);
+
+    assert.equal(commit.status, 0, 'git commit は成立するはず');
+    assert.equal(commitCount(dir), 1, 'コミットが1件作られているはず');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// フックの実体そのものが消えたり、呼び出し行が抜かれたりしたら赤になることの固定
+// （これは使い捨てリポジトリではなく、本物の frontend/.husky/commit-msg を直接見る）。
+test('the real frontend/.husky/commit-msg exists, is executable, and calls check-docs-commit-scope.js', () => {
+  const stat = statSync(REAL_HOOK);
+  assert.equal(stat.isFile(), true, 'frontend/.husky/commit-msg が存在するはず');
+  assert.notEqual(stat.mode & 0o111, 0, '実行権限が付いているはず');
+
+  const content = readFileSync(REAL_HOOK, 'utf8');
+  assert.match(content, /check-docs-commit-scope\.js/, 'check-docs-commit-scope.js を呼んでいるはず');
 });
