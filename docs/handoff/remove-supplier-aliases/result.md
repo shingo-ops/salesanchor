@@ -1,6 +1,6 @@
 # 結果（便1）: 使われていない「仕入元個別ルール」を外す
 
-- 枝: `release/remove-supplier-aliases`。PR は作っていない。
+- 枝: `release/remove-supplier-aliases`。実装の時点では PR は無い。その後、設計担当が PR #6118 を出した。
 - カード: `docs/handoff/remove-supplier-aliases/card.md`
 
 ## commit
