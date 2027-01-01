@@ -77,3 +77,17 @@
 - `/api/v1/public/register`
 - `/api/v1/public/register/address`
 - `/api/v1/public/register/change-billing`
+
+## 追加の直し2（`card-1c.md`）: 件数の試験と、ファイル名の大文字小文字
+
+- `apiErrorReason.test.ts`: 表の行数の期待を 87 から 86 にした。表 `API_ERROR_REASON_KEYS` の行は、構文の解析で数えて 86（同じ名前の行は無い）。
+- `check-uncalled-api.js`: `isFile` は、フォルダの一覧に同じつづりの名前がある時だけ「ある」と答える。自己点検に「`Thing.tsx`（呼ぶ所なし）と `thing.ts`（呼ぶ）があり、画面が `./thing` を読み込む → 緑」を足した。足した2つのファイルは点検の後に消す。
+- クラウドは Linux なので、この自己点検は直す前でも緑になる。Mac での確かめは設計担当が行う（この便では未確認）。
+- 画面の試験を全部流す命令は、`frontend-check.yml` ではなく `e2e.yml` の `unit-run` にある（`npm run test:coverage`）。
+
+| 確かめ | 終わりの行 |
+|---|---|
+| `npx vitest run src/lib/apiErrorReason.test.ts` | `Tests 16 passed (16)` |
+| `npm run test:coverage` | `Test Files 290 passed (290)`・`Tests 3556 passed (3556)`・終了コード 0 |
+| `npm run check:uncalled-api` | `基準どおり（API の道 614 本・届くファイル 499・呼ぶ所が見つからない 196 本）`。表に差なし |
+| `npm run check:all` | 終了コード 0 |

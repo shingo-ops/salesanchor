@@ -13,6 +13,7 @@
  *     画面の側も、頭の /api/v1 は外して比べる。
  *   - api-contract/openapi.json の道（頭の /api/v1 を外し、{…} はどんな値でもよい 1 区切り）。
  *     区切りの数が同じで、API の決まった語が全部合えば「呼ばれている」。
+ * ファイルは、名前が大文字小文字まで同じ時だけ読む（Mac でも Linux と同じ結果にする）。
  * 基準: scripts/uncalled-api-baseline.json（呼ぶ所が見つからない道 → 理由）。
  * 赤になる時:
  *   1. 基準に無い道を呼ぶ所が無い
@@ -26,9 +27,9 @@
  * CI: npm run check:uncalled-api（check:all に入っている）
  */
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { dirname, join, resolve } from 'path';
+import { basename, dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import ts from 'typescript';
 
@@ -42,7 +43,8 @@ const WILD = '\u0000';
 const NEXT_ACTION =
   'API が要らなければ消す。その API が読む登録欄に、ほかの使い道があるかも確かめる。画面のほかから呼ぶなら、表に理由を1行書く';
 
-const isFile = (path) => existsSync(path) && statSync(path).isFile();
+const isFile = (path) => existsSync(path) && statSync(path).isFile()
+  && readdirSync(dirname(path)).includes(basename(path));
 
 function entryFiles(root, problems) {
   const entries = [];
@@ -236,6 +238,13 @@ function selfTest() {
     results.push(!green());
     put('src/Page.ts', 'export const load = (api, id) => api.get(`/api/v1/things/${id}`);\n');
     results.push(green());
+    // 大文字小文字だけ違う名前があっても、書いたつづりのファイルを読む。
+    put('src/Thing.tsx', 'export const Thing = () => null;\n');
+    put('src/thing.ts', page);
+    put('src/main.ts', "import { load } from './thing';\nload();\n");
+    results.push(green());
+    rmSync(join(root, 'src/Thing.tsx'));
+    rmSync(join(root, 'src/thing.ts'));
     return results.every(Boolean);
   } finally {
     rmSync(root, { recursive: true, force: true });
