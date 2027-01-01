@@ -462,6 +462,15 @@ public	translation_glossary	source_ref	mask		character varying
 public	translation_glossary	source_term	mask		text
 public	translation_glossary	target_text	mask		text
 public	translation_glossary	term_type	mask	テナントの利用者が画面から書ける表のため伏せる（初期は最小）	character varying
+public	translation_term_cards	kind	allow	値の決まり ck_translation_term_cards_kind で値が限られる	text
+public	translation_term_cards	note	mask		text
+public	translation_term_cards	share_status	allow	値の決まり ck_translation_term_cards_share_status で値が限られる	text
+public	translation_term_cards	status	allow	値の決まり ck_translation_term_cards_status で値が限られる	text
+public	translation_term_words	card_status	allow	値の決まり ck_translation_term_words_card_status で値が限られる	text
+public	translation_term_words	lang	allow	値の決まり ck_translation_term_words_lang で値が限られる	text
+public	translation_term_words	role	allow	値の決まり ck_translation_term_words_role で値が限られる	text
+public	translation_term_words	word	mask		text
+public	translation_term_words	word_norm	mask		text
 public	type_master	code	allow	共用マスタ（運営が入れる一覧）。共用の一覧表の記号（tenant 側も一覧表だけに出る）	character varying
 public	type_master	name_en	allow	【名前を含む】共用マスタ（運営が入れる一覧）。作品のタイプ名	character varying
 public	type_master	name_ja	allow	【名前を含む】共用マスタ（運営が入れる一覧）。同上	character varying

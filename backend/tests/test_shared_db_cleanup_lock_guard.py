@@ -214,6 +214,14 @@ _REVIEWED: dict[str, tuple[str, str]] = {
         "own_database",
         "pg fixture（:17 の import → test_tcg_work_matching_integration.py:398）。削除は拒否の確認（:211 42501）",
     ),
+    "test_translation_term_tables_pg.py::test_visibility_by_tenant_and_operator": (
+        "own_database",
+        "pg fixture（:18 の import → test_tcg_work_matching_integration.py:474）。削除はアプリの役割で同じ使い捨て DB へ",
+    ),
+    "test_translation_term_tables_pg.py::test_deleting_tenant_and_user": (
+        "own_database",
+        "pg fixture（:18 の import → test_tcg_work_matching_integration.py:474）。削除は pg[0] の接続",
+    ),
     "test_tcg_condition_review.py::set_max_age_hours": (
         "own_database",
         "pg fixture が CREATE DATABASE（:60）",
@@ -329,6 +337,10 @@ _REVIEWED: dict[str, tuple[str, str]] = {
     "test_tenant_payment_versioning_pg.py::_check_rules": (
         "denied_check",
         "TRUNCATE は拒否される前提（:292-294）で取引は rollback（:341）。呼び出し元 :302 は tenant_schema_lock（:305）の中",
+    ),
+    "test_supplier_alias_import_pg.py::test_k6_exported_csv_imports_into_empty_table": (
+        "own_database",
+        "pg fixture（test_tcg_work_matching_integration）が作る使い捨て DB。行を外す cur も同じ DB への接続",
     ),
 }
 
