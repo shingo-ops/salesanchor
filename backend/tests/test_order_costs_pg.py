@@ -182,7 +182,7 @@ def test_a8_other_costs(shop):
     made = api(shop, "POST", f"/orders/{order.order_id}/financial", body, status=201, perms=PERMS)
     assert money(sale(shop, order)) == (3400, 2600)  # その他 100+50+200+30+10+5+5=400、6000−3000−400
     assert (float(made["purchase_cost"]), float(made["cost_total"]), float(made["gross_profit"])) == (3000, 3400, 2600)
-    assert made["operating_profit_with_tax_refund"] is None
+    assert float(made["operating_profit_with_tax_refund"]) == 2872  # 2600 + floor(3000×10÷110)=272
 
 
 def test_a9_loss(shop):

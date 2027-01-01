@@ -55,6 +55,9 @@ COMMISSION_REQUESTS = (
 @pytest.fixture
 def shop(world, monkeypatch):
     monkeypatch.setattr(dashboard_router, "get_redis", lambda: None)
+    # 土台の public.tenant_settings は報酬の移行を流していないので、集計が読む列だけ足す
+    _sql(world, "ALTER TABLE public.tenant_settings ADD COLUMN IF NOT EXISTS "
+                "receives_tax_refund BOOLEAN NOT NULL DEFAULT TRUE")
     return world
 
 

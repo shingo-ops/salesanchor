@@ -162,7 +162,9 @@ async def _build_response(
             cost_total=sale.total_cost if shipped else None,
             gross_profit=gross,
             gross_profit_rate=profit_rate(gross, sale.billed_jpy if sale else None),
-            operating_profit_with_tax_refund=None,  # 還付はカード3
+            operating_profit_with_tax_refund=(
+                None if gross is None or sale.tax_refund is None else gross + sale.tax_refund
+            ),
         )
     enriched["missing_costs"] = list(sale.missing_costs) if sale and sale.shipped else []
     enriched["has_invoice"] = order["invoice_id"] is not None

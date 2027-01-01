@@ -20,7 +20,7 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services import item_sources, order_costs
+from app.services import compensation_roles, item_sources, order_costs
 from app.services.audit import record_audit_log
 from app.services.customer_conversion import promote_lead_if_customer
 from app.services.inventory_reservation import release_reservation, reserve_available, reserve_qty, ship_qty
@@ -343,6 +343,7 @@ async def create_order_from_invoice(
                 await reserve_qty(db, int(a["own_inventory_id"]), a["quantity"], tenant_id)
                 await _set_reserved(db, a["id"], a["quantity"])
 
+    await compensation_roles.record_role(db, tenant_id, order_id, "order", actor_user_id)
     await _audit(
         audit, db, tenant_id, actor_user_id, "create", {"id": order_id, "order_number": order_number},
         before=None, after=status, items=len(items),
@@ -441,7 +442,7 @@ async def cancel_order(
     if order["status"] not in _CANCELLABLE or shipped:
         raise OrderFlowError("order_status_not_allowed")
     released = await _release_all(db, tenant_id, await _lock_order_stock(db, tenant_id, order_id))
-    await _change_status(db, order_id, order["status"], CANCELLED)
+    await _change_status(db, order_id, order["status"], CANCELLED, set_sql=", cancelled_at = NOW()")
     await _audit(
         audit, db, tenant_id, actor_user_id, "cancel", order, before=order["status"], after=CANCELLED, released=released,
     )
@@ -671,6 +672,7 @@ async def confirm_purchase(
         {"user": actor_user_id, **params},
     )
     await order_costs.save_purchase_shipping(db, tenant_id, order_id, purchase_shipping)
+    await compensation_roles.record_role(db, tenant_id, order_id, "purchase", actor_user_id)
     await _change_status(db, order_id, SOURCING, AWAITING_SHIPPING)
     await _audit(
         audit, db, tenant_id, actor_user_id, "purchase_confirm", order, before=SOURCING, after=AWAITING_SHIPPING,
@@ -697,6 +699,7 @@ async def unconfirm_purchase(
         ),
         {"oid": order_id},
     )
+    await compensation_roles.clear_purchase(db, order_id)
     await _change_status(db, order_id, AWAITING_SHIPPING, SOURCING)
     await _audit(
         audit, db, tenant_id, actor_user_id, "purchase_unconfirm", order, before=AWAITING_SHIPPING, after=SOURCING,
@@ -768,6 +771,7 @@ async def ship_order(
         {"oid": order_id},
     )
     await _change_status(db, order_id, AWAITING_SHIPPING, COMPLETED, set_sql=", shipped_at = NOW()")
+    await compensation_roles.record_shipping(db, tenant_id, order_id, actor_user_id)
     await _audit(
         audit, db, tenant_id, actor_user_id, "ship", order, before=AWAITING_SHIPPING, after=COMPLETED,
         allocations=len(allocations),
@@ -806,7 +810,8 @@ async def resolve_trouble(
         target = AWAITING_SHIPPING
     else:
         target = SOURCING
-    await _change_status(db, order_id, TROUBLE, target)
+    await _change_status(db, order_id, TROUBLE, target, set_sql=", trouble_resolved_at = NOW()")
+    await compensation_roles.record_trouble(db, tenant_id, order_id, actor_user_id)
     await _audit(audit, db, tenant_id, actor_user_id, "trouble_resolve", order, before=TROUBLE, after=target)
 
 
