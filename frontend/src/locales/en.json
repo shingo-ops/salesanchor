@@ -2949,7 +2949,7 @@
     "boxCount": "Box count",
     "itemPriceUsd": "USD unit price",
     "exchangeRate": "Exchange rate",
-    "estShippingFee": "Est. shipping fee",
+    "estShippingFee": "Est. shipping fee (JPY)",
     "carrier": "Carrier",
     "carrierUnspecified": "Unspecified",
     "carrierElogi": "eLogi",

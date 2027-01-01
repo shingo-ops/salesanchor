@@ -2949,7 +2949,7 @@
     "boxCount": "個口数",
     "itemPriceUsd": "USD単価",
     "exchangeRate": "為替レート",
-    "estShippingFee": "予定配送料",
+    "estShippingFee": "予定配送料（円）",
     "carrier": "キャリア",
     "carrierUnspecified": "未指定",
     "carrierElogi": "eLogi",
