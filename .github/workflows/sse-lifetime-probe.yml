@@ -1,0 +1,657 @@
+name: SSE lifetime probe (read-only)
+
+# 常時接続(SSE)の寿命を測る見張り（便E の宿題 H1 の前段）
+# docs/handoff/sse-lifetime-probe/design.md の §2〜§4 を実装したもの
+# Prometheus を読むだけで、何も書き込まない。秘密（secrets）は一切使わない
+# 公開リポジトリの self-hosted runner なので workflow_dispatch だけで動かす
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "何日分さかのぼって測るか。0 なら Prometheus の保存期間いっぱい（超える値は保存期間に自動で丸める）"
+        required: false
+        default: "0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sse-lifetime-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: 常時接続の実測（Q1〜Q5）
+    runs-on: [self-hosted, salesanchor-vps]
+    timeout-minutes: 10
+
+    steps:
+      - name: 前回の生データを削除
+        run: rm -rf probe-raw
+
+      - name: Prometheus の到達確認
+        run: |
+          code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:9090/-/ready)
+          echo "prometheus_ready=$code"
+          if [ "$code" != "200" ]; then
+            echo "Prometheus に到達できません（http_code=$code）"
+            exit 1
+          fi
+
+      - name: 接続数の実測
+        env:
+          DAYS: ${{ inputs.days }}
+        run: |
+          python3 << 'PYEOF'
+          import json
+          import os
+          import re
+          import sys
+          import time
+          import urllib.error
+          import urllib.request
+          from urllib.parse import urlencode
+          from datetime import datetime, timedelta, timezone
+
+          BASE = "http://127.0.0.1:9090"
+          JST = timezone(timedelta(hours=9))
+          RAW_DIR = "probe-raw"
+          # F: 前回の生データの削除は本ステップより前の独立したステップ（rm -rf probe-raw）に移した。
+          # ここでは単にディレクトリの存在を保証するだけ
+          os.makedirs(RAW_DIR, exist_ok=True)
+
+          UP_ZERO_REASON = (
+              "up=0（/metrics が既定の取り込み時間内に応答しなかった"
+              "＝backend停止・経路障害・DB/Redisの遅延のいずれか）"
+          )
+
+
+          def warn(msg):
+              print(f"::warning::{msg}")
+
+
+          def save_raw(name, body_bytes):
+              with open(os.path.join(RAW_DIR, name), "wb") as f:
+                  f.write(body_bytes)
+
+
+          def prom_get(path, params, raw_name):
+              url = f"{BASE}{path}?{urlencode(params)}"
+              # D7: 30日ぶんの quantile_over_time は重いため長めに待つ。
+              # Prometheus が 4xx/5xx を返した場合は本文を添えて例外で止める（握り潰さない）
+              # F: 応答本文は JSON 解析の前に、成功/失敗どちらでも生のまま保存する
+              try:
+                  with urllib.request.urlopen(url, timeout=180) as resp:
+                      body = resp.read()
+              except urllib.error.HTTPError as e:
+                  err_body = e.read()
+                  save_raw(raw_name, err_body)
+                  raise RuntimeError(
+                      f"Prometheus がエラーを返した url={url} code={e.code} "
+                      f"body={err_body.decode('utf-8', errors='replace')}"
+                  ) from e
+              save_raw(raw_name, body)
+              data = json.loads(body)
+              if data.get("status") != "success":
+                  raise RuntimeError(f"Prometheus status!=success url={url} body={data}")
+              return data["data"]
+
+
+          def query_range(query, start, end, step, raw_name):
+              return prom_get(
+                  "/api/v1/query_range",
+                  {"query": query, "start": start, "end": end, "step": step},
+                  raw_name,
+              )
+
+
+          def query_instant(query, at, raw_name):
+              return prom_get("/api/v1/query", {"query": query, "time": at}, raw_name)
+
+
+          def series_values(data):
+              """query_range の result[0].values を {timestamp(int): value(float)} にする。
+              系列が無ければ空dict。result が2件以上あれば、PromQL 側の集約漏れ（D4）として例外で止める"""
+              result = data.get("result") or []
+              if len(result) > 1:
+                  raise RuntimeError(
+                      f"series_values: 宛先が複数あり系列が1つに集約されていない result={result}"
+                  )
+              if not result:
+                  return {}
+              values = result[0].get("values") or []
+              return {int(round(float(ts))): float(v) for ts, v in values}
+
+
+          def vector_value(data):
+              """query の result[0].value を float で返す。系列が無ければ None。
+              result が2件以上あれば、PromQL 側の集約漏れ（D4）として例外で止める"""
+              result = data.get("result") or []
+              if len(result) > 1:
+                  raise RuntimeError(
+                      f"vector_value: 宛先が複数あり系列が1つに集約されていない result={result}"
+                  )
+              if not result:
+                  return None
+              return float(result[0]["value"][1])
+
+
+          def by_stream(data):
+              out = {}
+              for item in data.get("result") or []:
+                  stream = item.get("metric", {}).get("stream", "(stream不明)")
+                  out[stream] = float(item["value"][1])
+              return out
+
+
+          def longest_run(statuses, continue_statuses):
+              """statuses( (t, status, reason) のリスト)のうち、status が continue_statuses に
+              含まれる区間の最長連続長を返す。(長さ, 開始index, 区間内のUNKNOWN点数)"""
+              longest_len = 0
+              longest_start_idx = None
+              longest_unknown = 0
+              cur_len = 0
+              cur_start_idx = None
+              cur_unknown = 0
+              for i, (_t, s, _reason) in enumerate(statuses):
+                  if s in continue_statuses:
+                      if cur_len == 0:
+                          cur_start_idx = i
+                      cur_len += 1
+                      if s == UNKNOWN:
+                          cur_unknown += 1
+                  else:
+                      if cur_len > longest_len:
+                          longest_len, longest_start_idx, longest_unknown = (
+                              cur_len,
+                              cur_start_idx,
+                              cur_unknown,
+                          )
+                      cur_len = 0
+                      cur_start_idx = None
+                      cur_unknown = 0
+              if cur_len > longest_len:
+                  longest_len, longest_start_idx, longest_unknown = (
+                      cur_len,
+                      cur_start_idx,
+                      cur_unknown,
+                  )
+              return longest_len, longest_start_idx, longest_unknown
+
+
+          _DURATION_RE = re.compile(r"(\d+)(y|w|d|h|ms|m|s)")
+          _DURATION_UNIT_SECONDS = {
+              "y": 365 * 86400,
+              "w": 7 * 86400,
+              "d": 86400,
+              "h": 3600,
+              "m": 60,
+              "s": 1,
+              "ms": 0.001,
+          }
+
+
+          def parse_prom_duration_seconds(s):
+              """Prometheus の model.Duration 文字列（例: "30d"・"2w"・"4w2d"）を秒に変換する。
+              解釈できなければ None を返す（G: 政策値を持ち込まず、サーバー自身の表記に従う）"""
+              if not s:
+                  return None
+              total = 0.0
+              pos = 0
+              for m in _DURATION_RE.finditer(s):
+                  if m.start() != pos:
+                      return None
+                  total += int(m.group(1)) * _DURATION_UNIT_SECONDS[m.group(2)]
+                  pos = m.end()
+              if pos == 0 or pos != len(s):
+                  return None
+              return total
+
+
+          # ============================================================
+          # G: 保存期間はサーバー自身に聞く（monitoring/tokens.yml の値をここで複製しない）
+          # ============================================================
+          flags = prom_get("/api/v1/status/flags", {}, "status_flags.json")
+          retention_raw = flags.get("storage.tsdb.retention.time")
+          retention_seconds = parse_prom_duration_seconds(retention_raw)
+          if retention_seconds is None:
+              print(
+                  f"::error::Prometheus の保存期間(storage.tsdb.retention.time="
+                  f"{retention_raw!r})を解釈できません"
+              )
+              sys.exit(1)
+          retention_days = int(retention_seconds // 86400)
+          if retention_days <= 0:
+              print(
+                  f"::error::Prometheus の保存期間が0日以下です"
+                  f"(storage.tsdb.retention.time={retention_raw!r})"
+              )
+              sys.exit(1)
+
+          # --- days の検証（0は保存期間いっぱい、超える値は保存期間に丸める） ---
+          raw_days = os.environ.get("DAYS", "0")
+          try:
+              days_input = int(raw_days)
+              if days_input < 0:
+                  raise ValueError("negative")
+          except ValueError:
+              warn(f"days={raw_days!r} は0以上の整数ではないため0（保存期間いっぱい）を使います")
+              days_input = 0
+
+          if days_input == 0:
+              days = retention_days
+          elif days_input > retention_days:
+              warn(
+                  f"days={days_input} は Prometheus の保存期間 {retention_days} 日を超えるため"
+                  f"{retention_days} 日に丸めます"
+              )
+              days = retention_days
+          else:
+              days = days_input
+
+          print(f"days={days}（Prometheus の保存期間 {retention_days} 日）")
+
+          END_TS = int(time.time())
+          START_TS = END_TS - days * 86400
+
+
+          # ============================================================
+          # A/C: 本計算の前に、使う指標が本当に記録されているかを確認する。
+          # 「指標名が変わった」「ラベルがずれた」「取り込みが止まった」場合も
+          # or vector(0) 等により静かに0が出てしまうため、ここで大声で落とす
+          # ============================================================
+          def require_metric_present(label, count_query, raw_name):
+              data = query_instant(count_query, END_TS, raw_name)
+              val = vector_value(data)
+              if val is None or val == 0:
+                  print(
+                      f"::error::{label} が直近{days}日間に1件も記録されていません"
+                      "（指標名が変わった・ラベルがずれた・取り込みが止まっている、のいずれか）"
+                  )
+                  sys.exit(1)
+
+
+          print("--- 指標の存在確認 ---")
+          require_metric_present(
+              'sse_connections_active{job="backend"}',
+              f'count(count_over_time(sse_connections_active{{job="backend"}}[{days}d]))',
+              "exist_sse_connections_active.json",
+          )
+          require_metric_present(
+              'up{job="backend"}',
+              f'count(count_over_time(up{{job="backend"}}[{days}d]))',
+              "exist_up.json",
+          )
+          require_metric_present(
+              'process_start_time_seconds{job="backend"}',
+              f'count(count_over_time(process_start_time_seconds{{job="backend"}}[{days}d]))',
+              "exist_process_start_time_seconds.json",
+          )
+
+          # ============================================================
+          # Q1/Q5 用データ取得: 5分刻み（判断2）
+          # D3: 接続数の問い合わせは「系列が無い＝接続0」として or vector(0) を必ず付ける
+          # D4: up は宛先が複数あり得るので min() で1系列に集約してから取る
+          # E: 「不明」の判定は素の count_over_time（サブクエリではない）で行う。
+          #    サブクエリ（[5m:]）内部の評価は既定5分の lookback を持つため、
+          #    min_over_time だけに頼ると短い欠測が黙って前の値で埋まってしまう
+          # G: 副問い合わせの解像度（旧 15s）は外す。Prometheus 自身の評価間隔に従わせる
+          # ============================================================
+          print("--- Q1/Q5 用データ取得 ---")
+          STEP_5M = 300
+          conn_range = query_range(
+              'min_over_time((sum(sse_connections_active{job="backend"}) or vector(0))[5m:])',
+              START_TS,
+              END_TS,
+              STEP_5M,
+              "q1_connections_range.json",
+          )
+          up_presence_range = query_range(
+              'max(count_over_time(up{job="backend"}[5m]))',
+              START_TS,
+              END_TS,
+              STEP_5M,
+              "q5_up_presence_range.json",
+          )
+          up_range = query_range(
+              'min_over_time(min(up{job="backend"})[5m:])',
+              START_TS,
+              END_TS,
+              STEP_5M,
+              "q5_up_range.json",
+          )
+          conn_vals = series_values(conn_range)
+          up_presence_vals = series_values(up_presence_range)
+          up_vals = series_values(up_range)
+
+          # D2: プロセスの入れ替え検出用。窓内の最小・最大の起動時刻を両方取る
+          pst_min_range = query_range(
+              'min_over_time(min(process_start_time_seconds{job="backend"})[5m:])',
+              START_TS,
+              END_TS,
+              STEP_5M,
+              "process_start_min_range.json",
+          )
+          pst_max_range = query_range(
+              'max_over_time(max(process_start_time_seconds{job="backend"})[5m:])',
+              START_TS,
+              END_TS,
+              STEP_5M,
+              "process_start_max_range.json",
+          )
+          pst_min_vals = series_values(pst_min_range)
+          pst_max_vals = series_values(pst_max_range)
+
+          grid = list(range(START_TS, END_TS + 1, STEP_5M))
+
+          # ============================================================
+          # D2: backend のプロセス入れ替え検出
+          # 窓の中で min≠max、または前の窓と値が変わっていれば、その窓で入れ替わったとみなす
+          # （up が一度も0にならないまま blue-green で入れ替わるケースを拾うため）
+          # ============================================================
+          RESTART_EPS = 1.0  # 浮動小数の丸め誤差を無視するための許容差（秒）。業務上の閾値ではない
+          restart_flags = {}
+          restart_count = 0
+          prev_rep = None
+          for t in grid:
+              wmin = pst_min_vals.get(t)
+              wmax = pst_max_vals.get(t)
+              flagged = False
+              if wmin is not None and wmax is not None and abs(wmax - wmin) > RESTART_EPS:
+                  flagged = True  # D2条件1: 窓の中で min ≠ max
+              rep = wmax if wmax is not None else wmin
+              if rep is not None and prev_rep is not None and abs(rep - prev_rep) > RESTART_EPS:
+                  flagged = True  # D2条件2: 前の窓と値が変わった
+              if flagged:
+                  restart_count += 1
+              restart_flags[t] = flagged
+              if rep is not None:
+                  prev_rep = rep
+
+          # ============================================================
+          # D1/E: up/接続数の意味を3つに分ける
+          #   up の5分窓に1件もサンプルが無い          → 不明（Prometheus自身が記録していない）
+          #   up == 0                                  → 確実に0（D: backend停止・経路障害等）
+          #   それ以外（up>0）                          → D2の入れ替え検知 or 接続数で判定
+          # ============================================================
+          ZERO, NONZERO, UNKNOWN = "zero", "nonzero", "unknown"
+          statuses = []  # (timestamp, status, reason)
+          for t in grid:
+              presence = up_presence_vals.get(t)
+              if presence is None or presence == 0:
+                  statuses.append((t, UNKNOWN, "up系列なし"))
+                  continue
+              u = up_vals.get(t)
+              if u is None:
+                  statuses.append((t, UNKNOWN, "up系列なし"))
+                  continue
+              if u == 0.0:
+                  statuses.append((t, ZERO, UP_ZERO_REASON))
+                  continue
+              if restart_flags.get(t):
+                  statuses.append((t, ZERO, "プロセス入れ替わり"))
+                  continue
+              c = conn_vals.get(t)
+              if c is None or c <= 0:
+                  statuses.append((t, ZERO, "接続0"))
+              else:
+                  statuses.append((t, NONZERO, "接続あり"))
+
+          # ============================================================
+          # Q1: 接続数が0に戻らなかった最長の連続区間（D1/D2/D5/E 反映）
+          # ============================================================
+          print("=== Q1: 接続数が0に戻らなかった最長時間 ===")
+          print(f"入れ替わりを検知した窓の数 {restart_count}")
+          if restart_count == 0:
+              warn(
+                  "この期間に backend が一度も入れ替わっていないことになる。"
+                  "本番は main への取り込みごとに入れ替わるため、Q2 の値と突き合わせて"
+                  "本当かを確かめること"
+              )
+          if not grid:
+              print("データなし（測定期間が不正）")
+          else:
+              # 1) 確実な最長: 「確実に0」でも「不明」でも連続を切る（控えめな答え）
+              conservative_len, conservative_idx, _ = longest_run(statuses, {NONZERO})
+              # 2) 参考の最長: 「不明」は跨いでよい（不明の点数も併記）
+              reference_len, reference_idx, reference_unknown = longest_run(
+                  statuses, {NONZERO, UNKNOWN}
+              )
+
+              def fmt_run(length, idx):
+                  if length == 0:
+                      return "0.0時間（該当区間なし）"
+                  duration_hours = length * STEP_5M / 3600.0
+                  # 各点は直近5分の窓の最小値なので、区間の開始目安は点の時刻から5分引いたもの
+                  start_dt = datetime.fromtimestamp(statuses[idx][0] - STEP_5M, JST)
+                  return f"{duration_hours:.1f}時間、開始目安 {start_dt.strftime('%Y-%m-%d %H:%M:%S %Z')}"
+
+              conservative_text = fmt_run(conservative_len, conservative_idx)
+              reference_text = fmt_run(reference_len, reference_idx)
+
+              print(f"確実な最長（不明でも連続を切る） {conservative_text}")
+              print(
+                  f"参考の最長（不明は跨いでよい） {reference_text}"
+                  f"（区間内の不明な点数 {reference_unknown}）"
+              )
+              if reference_unknown == 0:
+                  print("不明は挟まれていない（確実な最長と参考の最長は同じ）")
+              else:
+                  print("参考の最長には不明な点が挟まっている（確実な最長とは別の区間の可能性がある）")
+
+          # ============================================================
+          # Q2: backend が入れ替わらずに動き続けた最長時間
+          # D4: 宛先が複数あっても1系列に集約してから取る
+          # ============================================================
+          print("=== Q2: backend が入れ替わらずに動き続けた最長時間 ===")
+          q2_data = query_instant(
+              f'max(max_over_time((time() - process_start_time_seconds{{job="backend"}})[{days}d:1m]))',
+              END_TS,
+              "q2_uptime.json",
+          )
+          q2_val = vector_value(q2_data)
+          if q2_val is None:
+              print("データなし")
+          else:
+              print(f"最長 {q2_val / 3600.0:.1f} 時間")
+
+          # ============================================================
+          # Q3: 1分ごとの接続数の度数分布（7日ずつに分割して取得・判断2）
+          # B: sum(...) or vector(0) は必ず1点返すため、取れた点数だけでは
+          #    「測れていない」を検知できない（構造的に差が必ず0になる死んだ検査だった）。
+          #    同じ1分刻みで up の有無・値も取得し、測れた分(up>0)だけで度数分布を作る
+          # ============================================================
+          print("=== Q3: 1分ごとの接続数の度数分布 ===")
+          CHUNK_SECONDS = 7 * 86400
+          STEP_1M = 60
+
+          boundaries = []
+          t = START_TS
+          while t < END_TS:
+              boundaries.append(t)
+              t += CHUNK_SECONDS
+          boundaries.append(END_TS)
+
+          points = {}  # timestamp -> 接続数（境界の重複取得はここで自然に統合される）
+          up_count_points = {}  # timestamp -> その1分間の up サンプル数（0/無し＝測れていない）
+          up_min_points = {}  # timestamp -> その1分間の up の最小値（0が混じれば0）
+          for i in range(len(boundaries) - 1):
+              chunk_start = boundaries[i] if i == 0 else boundaries[i] + STEP_1M
+              chunk_end = boundaries[i + 1]
+              if chunk_start > chunk_end:
+                  continue
+              conn_data = query_range(
+                  'sum(sse_connections_active{job="backend"}) or vector(0)',
+                  chunk_start,
+                  chunk_end,
+                  STEP_1M,
+                  f"q3_chunk_{i + 1}.json",
+              )
+              points.update(series_values(conn_data))
+              up_count_data = query_range(
+                  'max(count_over_time(up{job="backend"}[1m]))',
+                  chunk_start,
+                  chunk_end,
+                  STEP_1M,
+                  f"q3_up_count_chunk_{i + 1}.json",
+              )
+              up_count_points.update(series_values(up_count_data))
+              up_min_data = query_range(
+                  'min_over_time(min(up{job="backend"})[1m:])',
+                  chunk_start,
+                  chunk_end,
+                  STEP_1M,
+                  f"q3_up_min_chunk_{i + 1}.json",
+              )
+              up_min_points.update(series_values(up_min_data))
+
+          expected_points = (END_TS - START_TS) // STEP_1M + 1
+
+          not_measured = 0
+          measured_zero = 0
+          measured_nonzero_points = {}
+          for tt in points:
+              cnt = up_count_points.get(tt)
+              if cnt is None or cnt == 0:
+                  not_measured += 1
+                  continue
+              mn = up_min_points.get(tt)
+              if mn is None or mn == 0.0:
+                  measured_zero += 1
+                  continue
+              measured_nonzero_points[tt] = points[tt]
+
+          if not measured_nonzero_points:
+              print("データなし（測れた分(up>0)が無い）")
+          else:
+              dist = {}
+              for v in measured_nonzero_points.values():
+                  k = int(round(v))
+                  dist[k] = dist.get(k, 0) + 1
+              total = sum(dist.values())
+              for k in sorted(dist):
+                  n = dist[k]
+                  pct = n / total * 100.0
+                  print(f"接続数 {k}: {n} 分 ({pct:.1f}%)（測れた分(up>0)のみ・分母={total}）")
+              print(f"合計（測れた分(up>0)） {total} 分")
+
+          print(f"総点数（1分刻み・測定期間 ÷ 60秒） {expected_points}")
+          if expected_points > 0:
+              print(
+                  f"測れていない（upの点が無い） {not_measured} 分 "
+                  f"({not_measured / expected_points * 100:.1f}%)"
+              )
+              print(
+                  f"測れたがup=0 {measured_zero} 分 "
+                  f"({measured_zero / expected_points * 100:.1f}%)"
+              )
+              print(
+                  f"測れてup>0（度数分布の分母） {len(measured_nonzero_points)} 分 "
+                  f"({len(measured_nonzero_points) / expected_points * 100:.1f}%)"
+              )
+
+          # ============================================================
+          # Q4: stream別の最大・中央値・95%点
+          # D4: 同じ stream の複数宛先を1つにまとめる（stream 別はそのまま残す）
+          # ============================================================
+          print("=== Q4: stream別の最大・中央値・95%点 ===")
+          q4_max = query_instant(
+              f'max(max_over_time(sse_connections_active{{job="backend"}}[{days}d])) by (stream)',
+              END_TS,
+              "q4_max.json",
+          )
+          q4_p50 = query_instant(
+              f'max(quantile_over_time(0.5, sse_connections_active{{job="backend"}}[{days}d])) by (stream)',
+              END_TS,
+              "q4_p50.json",
+          )
+          q4_p95 = query_instant(
+              f'max(quantile_over_time(0.95, sse_connections_active{{job="backend"}}[{days}d])) by (stream)',
+              END_TS,
+              "q4_p95.json",
+          )
+
+          max_by = by_stream(q4_max)
+          p50_by = by_stream(q4_p50)
+          p95_by = by_stream(q4_p95)
+          streams = sorted(set(max_by) | set(p50_by) | set(p95_by))
+
+          if not streams:
+              print("データなし")
+          else:
+              def fmt(v):
+                  return f"{v:.1f}" if v is not None else "データなし"
+
+              print(f"{'stream':<20}{'最大':>12}{'中央値':>12}{'95%点':>12}")
+              for s in streams:
+                  print(
+                      f"{s:<20}{fmt(max_by.get(s)):>12}{fmt(p50_by.get(s)):>12}{fmt(p95_by.get(s)):>12}"
+                  )
+
+          # ============================================================
+          # Q5: 測れていない時間の割合（D1: 3つの意味に分けて数える／D: up=0の文言修正）
+          # ============================================================
+          print("=== Q5: 測れていない時間の割合 ===")
+          total_points = len(grid)
+          if total_points == 0:
+              print("データなし")
+          else:
+              reason_count = {}
+              for _t, _s, reason in statuses:
+                  reason_count[reason] = reason_count.get(reason, 0) + 1
+
+              seriesless_count = reason_count.get("up系列なし", 0)
+              up0_count = reason_count.get(UP_ZERO_REASON, 0)
+              restart_forced_count = reason_count.get("プロセス入れ替わり", 0)
+              conn_zero_count = reason_count.get("接続0", 0)
+              nonzero_count = reason_count.get("接続あり", 0)
+              definite_zero_count = up0_count + restart_forced_count + conn_zero_count
+
+              print(f"総点数 {total_points}")
+              print(
+                  f"不明（up系列が存在しない） {seriesless_count} 点 "
+                  f"({seriesless_count / total_points * 100:.1f}%)"
+              )
+              print(
+                  f"確実に0・{UP_ZERO_REASON} {up0_count} 点 "
+                  f"({up0_count / total_points * 100:.1f}%)"
+              )
+              print(
+                  f"確実に0・プロセス入れ替わり(upは0にならず) {restart_forced_count} 点 "
+                  f"({restart_forced_count / total_points * 100:.1f}%)"
+              )
+              print(
+                  f"確実に0・backend稼働中で接続0 {conn_zero_count} 点 "
+                  f"({conn_zero_count / total_points * 100:.1f}%)"
+              )
+              print(
+                  f"確実に0の合計 {definite_zero_count} 点 "
+                  f"({definite_zero_count / total_points * 100:.1f}%)"
+              )
+              print(
+                  f"接続あり {nonzero_count} 点 "
+                  f"({nonzero_count / total_points * 100:.1f}%)"
+              )
+
+              # D: up=0 は「backend停止」と断言できないため、取り込みにかかった時間も併記する
+              # （この数字で自動判定はしない。もたつきか停止かは読み手が判断する）
+              scrape_dur_data = query_instant(
+                  f'max_over_time(scrape_duration_seconds{{job="backend"}}[{days}d])',
+                  END_TS,
+                  "q5_scrape_duration_max.json",
+              )
+              scrape_dur_val = vector_value(scrape_dur_data)
+              if scrape_dur_val is None:
+                  print("取り込みにかかった最長秒数 データなし")
+              else:
+                  print(f"取り込みにかかった最長秒数 {scrape_dur_val:.2f} 秒")
+          PYEOF
+
+      - name: 生データを添付
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sse-lifetime-probe-raw-${{ github.run_id }}
+          path: probe-raw
+          retention-days: 30
+          if-no-files-found: warn
