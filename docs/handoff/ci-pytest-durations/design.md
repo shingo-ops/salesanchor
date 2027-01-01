@@ -602,7 +602,7 @@ PO の返事「1」（2027-01-02・4台をふだんの確かめに入れ、そ�
   - `backend/tests/test_lead_country_control.py`（+6: scripts を読む道を自分で足す。§39）
   - `backend/tests/conftest.py`（Celery の送り先。同じ直しは既に main にある: `backend/tests/conftest.py:23-24`）
 - 試しの枝が分かれた点 bb8ffd565 から main 0fec58691 までに、`.github/workflows/test.yml`・`backend/tests/test_lead_country_control.py`・`scripts/ci/` は変わっていない（`git diff --stat` が空）。変わったのは `backend/tests/conftest.py` だけ。
-- main の試験ファイルは 554 個（`backend/tests` の `test_*.py`・`tests/sandbox/` を除く）。秒数の表に無いのは 12 個で、台本は表の中央値で数える（`scripts/ci/split_test_files.py` の `split`）。表にあって今は無いのは 1 個で、配る対象にならないだけ。
+- main の試験ファイルは 554 個（`backend/tests` の test_ で始まる .py・`tests/sandbox/` を除く）。秒数の表に無いのは 12 個で、台本は表の中央値で数える（`scripts/ci/split_test_files.py` の `split`）。表にあって今は無いのは 1 個で、配る対象にならないだけ。
 - リポジトリは公開（`gh api repos/shingo-ops/salesanchor` の `private: false`）。公開のリポジトリの標準の機械は無料で、使う量の上限も無い。同時に動かせる job は無料の契約で 20 個（GitHub の公式資料・Context7 `/websites/github_en_actions` で確認）。
 - 持ち主の契約の種類は、shingo-cc の名義では読めない（`gh api user` の plan が null）。未確認。
 
