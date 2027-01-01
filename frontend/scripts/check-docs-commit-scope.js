@@ -13,14 +13,24 @@
  * 独立審査での指摘（H-3・L-11・M-4）への対応:
  * - H-3: `docs/` 配下にも CI が実行する拡張子（.sql/.sh/.py/.js 等）のファイルが実在し
  *   （例: .github/workflows/schema-check.yml が docs/ 配下の .sql を実DBに流す）、
- *   「docs/ 配下なら無条件で記録」では無検査の変更を許してしまう。また `*.md` を
- *   「どこにあっても記録」とみなすと、コード置き場に紛れ込んだ `evil.md` のような
- *   ファイルも素通りする。→ 実行される拡張子は記録から外し、`docs/` 配下でない `*.md` は
- *   リポジトリ直下（パス区切りを含まない）のものだけ記録として認める。
+ *   「docs/ 配下なら無条件で記録」では無検査の変更を許してしまう。→ 実行される拡張子は
+ *   docs/ 配下であっても記録から外す。
  * - L-11: 型の判定が大文字小文字・`!`（breaking change）・空白のゆらぎを見ておらず、
  *   `Docs(x):`・`DOCS:`・`docs(x)!:`・`docs (x):` 等がすり抜けていた。
  * - M-4: git が既定で非ASCIIパスを8進エスケープ付きで出すため、日本語ファイル名だけの
  *   記録コミットが誤って止まっていた。`core.quotePath=false` と `-z` 区切りで直す。
+ *
+ * 【訂正・2回目の実測】当初は H-3 の副次的な懸念として「`*.md` を名乗るコードファイル
+ * （例: frontend/src/evil.md）が通る」も塞ぎ、`docs/` 外の `*.md` はリポジトリ直下のみ
+ * 記録として認める実装にしたが、これは実測で誤りだった。直近200件の docs 型コミットの
+ * 19.5%（39件）が `.claude-pipeline/active-work.d/*.md`（台帳。docs型で触るのが通常運用）
+ * を含み、`frontend/AGENTS.md`・`frontend/CLAUDE.md` 等も同様に誤って止まってしまう
+ * （design.md §4「誤判定の多い検査は、無いより危険」に反する）。一方 `*.md` が実行される
+ * 経路は存在しない（`frontend/src` に `.md` の import なし・`vite.config.ts` に markdown
+ * ローダーなし）ため、`evil.md` は理論上の懸念であって `docs/` 配下の `.sql` のような実在の
+ * 露出ではない。よって `*.md` は「どこにあっても記録」に戻し、実害のある実行拡張子の
+ * 除外と `docs/` 配下の扱いだけを維持する（測定: docs/handoff/agent-mistake-guards/
+ * measurement.md）。
  *
  * 使用方法（frontend/.husky/commit-msg から呼ばれる。単独実行も可）:
  *   node frontend/scripts/check-docs-commit-scope.js <コミットメッセージファイル>
@@ -53,10 +63,11 @@ function isExecutableExtension(path) {
 function isRecordFile(path) {
   if (isExecutableExtension(path)) return false;
   if (path.startsWith('docs/')) return true;
-  // docs/ の外で *.md を記録として認めるのは、リポジトリ直下（パス区切りを含まない。
-  // 例: README.md）だけ。frontend/src/evil.md のようなコード置き場に紛れ込んだ
-  // *.md は対象外（H-3: 「.md を名乗るコードファイルも通る」の再発防止）。
-  if (!path.includes('/') && path.toLowerCase().endsWith('.md')) return true;
+  // *.md はどこにあっても記録として認める（リポジトリ直下限定はしない）。
+  // 理由: *.md が実行される経路は存在せず、限定すると .claude-pipeline/active-work.d/*.md
+  // （台帳）・frontend/AGENTS.md・frontend/CLAUDE.md 等の通常運用が誤って止まる
+  // （実測: 直近200件のdocs型コミットの19.5%が該当。measurement.md参照）。
+  if (path.toLowerCase().endsWith('.md')) return true;
   return false;
 }
 
@@ -67,7 +78,7 @@ function isRecordFile(path) {
  * 戻り値: { isDocsCommit, blocked, offending }
  *   isDocsCommit: 先頭行の型が docs(...) / docs: か（大文字小文字・!・空白のゆらぎを許容）
  *   blocked: 止めるべきか（isDocsCommit かつ offending が1件以上）
- *   offending: 記録（docs/ 配下の非実行拡張子、またはリポジトリ直下の *.md）でないファイルの一覧
+ *   offending: 記録（docs/ 配下の非実行拡張子、または *.md）でないファイルの一覧
  */
 export function checkDocsCommitScope(message, files) {
   const firstLine = (message ?? '').split('\n', 1)[0].trim();
@@ -97,7 +108,7 @@ function main() {
 
   if (blocked) {
     console.error('❌ commit-msg: docs を名乗るコミットに記録以外のファイルが含まれています');
-    console.error('   （docs/ 配下の非実行ファイル、またはリポジトリ直下の *.md 以外）:');
+    console.error('   （docs/ 配下の非実行ファイル、または *.md 以外）:');
     for (const f of offending) console.error(`   - ${f}`);
     console.error('');
     console.error('   直し方のどちらか:');
