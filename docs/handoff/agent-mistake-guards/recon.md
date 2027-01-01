@@ -257,3 +257,57 @@ before=20522 after=20522  HEAD一致=yes
 
 **事故のコミットメッセージそのもの・事故のファイルそのもので止まり、コミットは1件も増えなかった。**
 後片付けは `git restore --staged` と `git checkout --` のみ（`git reset --hard` は不使用）。
+
+---
+
+## §8 数え方の明示（誤り#4 の再発防止をこの文書自身に適用する）
+
+教訓の枚数について**2つの違う数**が出たので、出どころを明示する（どちらも実測・どちらも正しい）。
+
+| 数 | 何を数えたか | 直す前 | 直した後 |
+|---|---|---|---|
+| **ファイル数** | `find docs/ai-agents/lessons.d -maxdepth 1 -name '*.md' \| wc -l` | 20（本店） | **22**（作業ツリー） |
+| **ポスト枚数** | `bash scripts/lessons-view.sh` の末尾が報告する数 | 26 | **28** |
+
+**差6枚の理由（実測で特定）**: `lessons-view.sh` は `分類:` のタグごとにファイルを印字するため、
+**1つのファイルに `分類:` が複数あると、その回数だけ全文が印字される**。
+
+```
+$ for f in docs/ai-agents/lessons.d/*.md; do n=$(grep -c "^分類: 6-" "$f"); [ "$n" -gt 1 ] && echo "$f: $n"; done
+docs/ai-agents/lessons.d/20260721-server-resource-lessons.md: 2
+docs/ai-agents/lessons.d/20260724-guard-drill-verification.md: 3
+docs/ai-agents/lessons.d/20260724-merge-gate-mechanics.md: 3
+docs/ai-agents/lessons.d/20260725-merge-waits.md: 2
+```
+
+22 + (2-1) + (3-1) + (3-1) + (2-1) = **28**。計算が合う。
+
+→ この重複印字は**本便では直さない**（読めること自体は壊れていないため）。design.md の継続 I1.5 に記録。
+
+---
+
+## §9 もう1つの穴（判断5・検証中に発覚）
+
+判断1 の試験8件は**判定関数しか見ていない**。`frontend/.husky/commit-msg` を消しても8件は緑のまま。
+
+```
+$ node --test frontend/scripts/test-docs-commit-scope.js | grep "^ok "
+ok 1 - #1 docs(x): … commit containing frontend/src/useSSE.ts is blocked
+…（8件すべて judge 関数への直接入力。フックの実体も core.hooksPath も登場しない）
+```
+
+**前便 B-2（検査を作ったが対象0件でも通った）・事故当時「守り手16件が全部緑」と同じ壊れ方。**
+→ 通し試験を足す（design.md 判断5）。
+
+配線そのものは現物で確認済み（直す必要なし）:
+
+```
+$ python3 -c "import json;d=json.load(open('frontend/package.json'))['scripts'];print(d['test:scripts']);print('test:scripts' in d['check:all'])"
+node --test scripts/test-*.js
+True
+$ grep -rn "check:all" .github/workflows/
+.github/workflows/frontend-check.yml:54:        run: npm run check:all
+.github/workflows/e2e.yml:91:        run: npm run check:all
+```
+
+`frontend/.husky/**` は `frontend-check.yml` の paths filter `frontend/**` に入るので PR で必ず起動する。
