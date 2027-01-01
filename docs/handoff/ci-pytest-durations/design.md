@@ -638,9 +638,10 @@ PO の返事「1」（2027-01-02・4台をふだんの確かめに入れ、そ�
   （１）`git -C <wt> checkout 885178b834222089bdbf3ab51c5c77787a91872f -- .github/workflows/test.yml scripts/ci/split_test_files.py scripts/ci/test_file_durations.tsv backend/tests/test_lead_country_control.py`
   （２）`git -C <wt> diff --cached --stat` が4ファイルで、`.github/workflows/test.yml` の差分が §50（２）のとおりか見る。
   （３）`.github/workflows/test.yml` の `pytest-combine:` の `runs-on: ubuntu-latest` の次の行に `    timeout-minutes: 10` を足す（字下げは空白4つ）。
-  （４）`python3 -I scripts/ci/check_workflow_script_paths.py`・`python3 -I scripts/ci/check_ci_aggregators.py`・`bash scripts/dev/check-before-submit.sh` を流し、どれも 0 で終わることを確かめる。試験は手元で流さない。
-  （５）commit は1つ。文は `ci: run backend tests on 4 machines (design §50)`。最後の行に `Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>`。
-  （６）`git -C <wt> push origin release/ci-pytest-four-shard-main`（力ずくの push はしない）。
+  （４）commit は1つ。文は `ci: run backend tests on 4 machines (design §50)`。最後の行に `Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>`。
+  （５）commit の後で `python3 -I scripts/ci/check_workflow_script_paths.py`・`python3 -I scripts/ci/check_ci_aggregators.py`・`bash scripts/dev/check-before-submit.sh` を流し、どれも 0 で終わることを確かめる。0 でなければ push せずに止まる。試験は手元で流さない。
+  （６）`git -C <wt> push -u origin release/ci-pytest-four-shard-main`（力ずくの push はしない）。
+- 順番の理由: 1つ目の検査は実在の一覧を `git ls-tree -r --name-only HEAD` で作る（`scripts/ci/check_workflow_script_paths.py:44`）。3つ目は commit していない変更があると止まる（`scripts/dev/check-before-submit.sh:129`）。どちらも commit の後でないと 0 にならない。
 - 終わりの報告: 先頭の SHA・`git diff origin/main --stat` の全文・（３）の足した行の前後5行・3つの検査の終了番号。CI の結果は待たない。
 - 止まる条件: 先頭が合わない・（２）で4ファイル以外が出た・守られたファイルの見張りに止められた・検査が 0 で終わらない・push を断られた。止まって理由と出力を報告する。
 
@@ -649,3 +650,4 @@ PO の返事「1」（2027-01-02・4台をふだんの確かめに入れ、そ�
 - 危ない場所: `scripts/` と `.github/workflows/` を含むので、合流の前に GO 記録が要る（`scripts/check-process-artifacts.js` の `DANGEROUS_PATTERNS`）。GO は「POの委任に基づくClaude Opus発行」で、PO の返事「1」の範囲。
 - 未確認: 持ち主の契約の種類（同時の上限が 20 より多いかどうか）。上限が 20 でも成り立つ前提で設計した。
 - 判定: APPROVE（実装に進めてよい）。
+- 直し（2027-01-02）: クラウドの1回目と2回目は BLOCKED。カードが検査を commit の前に流す順だったため、1つ目と3つ目の検査が 0 にならなかった（担当の報告を PO が画面から写した・上の2つの行で Opus が裏付けた）。（８）の順を「commit → 検査 → push」に直した。直す前の順を書いたのは Opus の設計漏れ。
