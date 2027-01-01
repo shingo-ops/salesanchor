@@ -45,6 +45,7 @@ from app.services.translation_glossary import (
     seed_glossary_from_products,
     update_glossary_entry,
 )
+from app.services.translation_number_check import find_number_mismatch
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +68,11 @@ class FlaggedTermOut(BaseModel):
     reason: str
 
 
+class NumberMismatchOut(BaseModel):
+    missing: list[str] = Field(description="元の文にあって訳に無い数")
+    extra: list[str] = Field(description="訳にあって元の文に無い数")
+
+
 class OutboundPreviewResponse(BaseModel):
     draft_id: int
     draft_text: str
@@ -74,6 +80,9 @@ class OutboundPreviewResponse(BaseModel):
     flagged_terms: list[FlaggedTermOut]
     model: str
     is_low_confidence: bool
+    number_mismatch: NumberMismatchOut = Field(
+        description="元の文と訳の数の食い違い。無い時は空の一覧2つ。送信は止めない"
+    )
 
 
 class ConfirmOutboundRequest(BaseModel):
@@ -167,6 +176,7 @@ async def outbound_preview(
         raise translation_errors.http_error(translation_errors.FAILED) from None
 
     await reset_tenant_context(db, tenant_id)
+    mismatch = find_number_mismatch(body.draft_text, result.translated_text)
     return OutboundPreviewResponse(
         draft_id=draft_id,
         draft_text=result.translated_text,
@@ -177,6 +187,7 @@ async def outbound_preview(
         ],
         model=result.engine,
         is_low_confidence=result.confidence < CONF_THRESHOLD_SEND,
+        number_mismatch=NumberMismatchOut(missing=mismatch.missing, extra=mismatch.extra),
     )
 
 
