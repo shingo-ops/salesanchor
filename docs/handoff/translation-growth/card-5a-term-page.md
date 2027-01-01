@@ -154,6 +154,7 @@ GET `/translation/terms/master-options`（`messaging.send`）。
 - 止まるのは、取り消せない操作・本番に影響する操作が要る時、設計と違う作りが要る時だけ。数や行番号の食い違いは記録して続ける。
 - フックや権限に止められたら、言い換えや別の道具で通さない。止まって報告する。
 - 長い待ち（sleep）と、入力待ちになる命令は使わない。ファイルは Write / Edit で書く。
+- リポジトリのファイルを、Bash の heredoc や Python の台本で作らない・書き換えない。1回目はこれで `master-register-rules-guard` に止められた（試験が架空の商品を使い捨ての DB に入れる文を含むため）。作業場所の `backend/` などへ Write / Edit で書くのが、この見張りの決めた正しい形。Write / Edit でも止められたら、印を書き足して通さず、止まって報告する。
 - ファイルを消さない。掃除は不要。Python は下の手順で作る venv の物を使う。
 - SQL は試験の中だけで流す。データベースを作らない・立ち上げない。PostgreSQL の試験は skipped でよい（GitHub の自動確認で確かめる）。
 - PR は作らない。active-work.d のファイルは commit しない。
