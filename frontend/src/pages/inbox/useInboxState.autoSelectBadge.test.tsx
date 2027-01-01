@@ -42,6 +42,10 @@ let searchParamsStub = new URLSearchParams();
 vi.mock("react-router-dom", () => ({
   useNavigate: () => vi.fn(),
   useSearchParams: () => [searchParamsStub, setSearchParamsMock],
+  // useHistoryLayer（便1・案A）が内部で使う。このファイルの検査は POP（戻る操作）を
+  // 扱わないため、POP 以外の中立値・state 無しで固定する。
+  useNavigationType: () => "PUSH" as const,
+  useLocation: () => ({ state: null }),
 }));
 // t を毎レンダー新規生成しないよう安定した参照にする（本物の react-i18next の t は
 // 安定している）。不安定だと loadMessages（useCallback の依存に t を持つ）の参照が
