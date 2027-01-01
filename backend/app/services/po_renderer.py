@@ -40,6 +40,8 @@ from reportlab.pdfgen import canvas
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.time import jst_date_text
+
 logger = logging.getLogger(__name__)
 
 # ─────────────────────────────────────────────────────────────────────
@@ -365,7 +367,7 @@ def render_po_pdf(data: PODataForRender) -> bytes:
     y -= 4 * mm
     if data.ordered_at:
         c.setFont(font, 9)
-        c.drawCentredString(width / 2, y, f"発注日: {data.ordered_at[:10]}")
+        c.drawCentredString(width / 2, y, f"発注日: {jst_date_text(data.ordered_at)}")
         y -= 6 * mm
     else:
         y -= 4 * mm
