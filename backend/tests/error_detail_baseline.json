@@ -85,7 +85,7 @@
   "app/routers/tenant_admin_inventory_visibility.py": 4,
   "app/routers/tenant_policy.py": 3,
   "app/routers/tenant_profile.py": 2,
-  "app/routers/translation.py": 3,
+  "app/routers/translation.py": 1,
   "app/routers/webhook.py": 4,
   "app/services/role_assignment.py": 3,
   "app/services/tcg_condition_review_svc.py": 7,

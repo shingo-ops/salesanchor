@@ -1,7 +1,8 @@
 """ADR-1101: 認めた用語とマスタの正式な名前を選んで、翻訳の AI へ渡す文字を作る。
 
 設計: docs/specs/inbox/translation-glossary/design.md §2-2（語の選び方）。
-用語の表とマスタを読む SQL はこのファイルにだけ書く。読むだけ（書き込み・commit はしない）。
+翻訳に渡すために読む SQL はこのファイルにだけ書く。書き込みと一覧は `translation_term_cards.py`。
+読むだけ（書き込み・commit はしない）。
 RLS（会社の文脈）に加えて、tenant_id の列がある表は WHERE でも「全社共通か自分の会社」に絞る。
 語・文・訳はログに出さない。
 """
