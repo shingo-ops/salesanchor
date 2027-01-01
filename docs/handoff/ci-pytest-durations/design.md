@@ -580,3 +580,72 @@ PO が §48（５）の「4台で10回流して確かめる」を選び、その
 - 根拠は run 53172138585 の10回の job の時刻・`lscpu`・最後の行。表は集計の台本の出力どおり。
 - 回3の失敗は1件の観測で、原因も出やすさも確かめていないと書き分けた。
 - 判定: 記録として APPROVE。
+
+## 50. 4台を main の設定に入れる（2027-01-02・Opus）
+PO の返事「1」（2027-01-02・4台をふだんの確かめに入れ、そのあと遅い試験を減らす）を受けた設計。試しの枝で10回確かめた形（§49）を、そのまま main に入れる。
+
+### （１）目的と成功条件
+| 基準 | 検証方法 |
+|---|---|
+| 合流後、main への push で走った Backend Tests を続けて10回数え、全体の時間（最初の `pytest-run-internal (N)` の始まり〜`pytest-combine-internal` の終わり）の中央値が 600 秒以下 | job の開始・終了の時刻から数える（§49 と同じ数え方）。今の1台は、main の push で成功した直近10回の `pytest-run-internal` の job だけで中央値 1087.5 秒（最小 798・最大 1364。run 53208085701〜53020690366・Opus が 2027-01-02 に数えた） |
+| この PR の CI で、4台・まとめる job・まとめ役 `pytest (SQLite + PostgreSQL RLS)` がすべて success | `gh pr view --json statusCheckRollup` |
+| 試験の件数が分ける前と同じ | この PR の4台の passed・skipped・xfailed の合計が、main の先頭 0fec58691 の1台の回（run 53208085701: 11739 passed・75 skipped・1 xfailed）と一致する。PR が main を取り込み直して試験が増減した場合は、取り込んだ先の main の回と比べる |
+| カバレッジがまとめて 60% 以上で、分ける前との差が 1 点以内 | まとめる job の `TOTAL` を、同じ回の1台の `TOTAL`（run 53208085701 は 76%）と比べる |
+| 必須チェックの名前が変わらない | `docs/specs/rule-enforcement/required-checks.txt` を変えない。まとめ役の名前 `pytest (SQLite + PostgreSQL RLS)` を変えない |
+| 台の配り忘れ 0 件 | 各台の記録の `all=<全体> shard=<台の数>` で、4台の shard の合計が all と一致する |
+
+### （２）現在地（観測事実）
+- 試しの枝 `origin/release/ci-pytest-shard-trial` の先頭は 885178b834222089bdbf3ab51c5c77787a91872f。main との違いは次の5つ（`git diff origin/main...origin/release/ci-pytest-shard-trial --stat`）。
+  - `.github/workflows/test.yml`（+70 −7: 4台の matrix・CPU の記録・台ごとのファイルの選び方・カバレッジの付け替えと上げ下ろし・まとめる job・まとめ役の needs と判定）
+  - `scripts/ci/split_test_files.py`（新規 75 行: 秒数の表で台へ配る）
+  - `scripts/ci/test_file_durations.tsv`（新規 544 行: run 52868586056 のファイルごとの秒）
+  - `backend/tests/test_lead_country_control.py`（+6: scripts を読む道を自分で足す。§39）
+  - `backend/tests/conftest.py`（Celery の送り先。同じ直しは既に main にある: `backend/tests/conftest.py:23-24`）
+- 試しの枝が分かれた点 bb8ffd565 から main 0fec58691 までに、`.github/workflows/test.yml`・`backend/tests/test_lead_country_control.py`・`scripts/ci/` は変わっていない（`git diff --stat` が空）。変わったのは `backend/tests/conftest.py` だけ。
+- main の試験ファイルは 554 個（`backend/tests` の `test_*.py`・`tests/sandbox/` を除く）。秒数の表に無いのは 12 個で、台本は表の中央値で数える（`scripts/ci/split_test_files.py` の `split`）。表にあって今は無いのは 1 個で、配る対象にならないだけ。
+- リポジトリは公開（`gh api repos/shingo-ops/salesanchor` の `private: false`）。公開のリポジトリの標準の機械は無料で、使う量の上限も無い。同時に動かせる job は無料の契約で 20 個（GitHub の公式資料・Context7 `/websites/github_en_actions` で確認）。
+- 持ち主の契約の種類は、shingo-cc の名義では読めない（`gh api user` の plan が null）。未確認。
+
+### （３）変更（触ってよいファイルは4つだけ）
+（１）`.github/workflows/test.yml`・`scripts/ci/split_test_files.py`・`scripts/ci/test_file_durations.tsv`・`backend/tests/test_lead_country_control.py` を、試しの枝の先頭 885178b83 のものと同じにする（`git checkout 885178b834222089bdbf3ab51c5c77787a91872f -- <4つ>`）。10回確かめた形をそのまま使う。
+（２）`backend/tests/conftest.py` は持ってこない。main のほうが新しく、同じ直しが入り済み。
+（３）足すのは1つだけ。まとめる job `pytest-combine` に `timeout-minutes: 10` を足す（今は書いていないので既定の 360 分。止まったときに長く待たないため）。
+
+### （４）代替案と選ばない理由
+- 3台: 中央値 636.5 秒で、600 秒以下は10回中2回（§47）。届かない。
+- 5台以上: 試していない。まとめる job までの待ちと台の開始のずれが、台が増えるほど大きくなる見込み【推測】。確かめずに入れない。
+- 遅い試験を先に減らす: 効き目が出るまで日数がかかる。PO は4台を先に選んだ。
+
+### （５）影響範囲と弊害
+- 変わるのは CI の Backend Tests の中の job の数だけ。製品のコード・本番・データは変わらない。
+- 1回の確かめで同時に動く job が 1→4 に増え、まとめる job が1つ増える。同時に多くの PR が動くと、上限の 20 個に当たって待ちが増え、短くなった分が減ることがある。合流後の10回で待ちも数える。
+- 台の名前が `pytest-run-internal` から `pytest-run-internal (1)`〜`(4)` になる。必須チェックではない（`docs/specs/rule-enforcement/required-checks.txt`）。`docs/specs/client-ip/kgi.md:35` の記述は過去の記録なので直さない。
+- 秒数の表は古くなる。古くなっても全部のファイルは必ず走る（一覧は毎回 `find` で作り、台本が全部を1回ずつ配ったかを確かめて、違えば止まる）。ずれるのは台の釣り合いだけ。
+- 前からある時々の deadlock（§49（４））は、分けても分けなくても出る。この変更では直さない。
+- `backend/pyproject.toml:62` の「2 vCPU」の注記は古い（§35（11））。この変更では直さない。
+
+### （６）戻し方
+- この PR を取り消す（revert の PR）。1台の形に戻る。
+
+### （７）維持
+- 秒数の表の作り直しは、次の「遅い試験を減らす」で、その時点の main の4台の記録（junit の成果物 `junit-shard-<N>`）から作り直す。
+- 合流後の10回の数えは Opus が行い、この文書に §51 として残す。中央値が 600 秒を超えたら、原因（待ち・遅い機械・試験）を分けて PO に伝える。
+
+### （８）実装カード（クラウドの Sonnet へ）
+- 場所: `bash scripts/new-worktree.sh release/ci-pytest-four-shard-main` で作る。そのあと `git -C <wt> fetch origin` と `git -C <wt> switch -C release/ci-pytest-four-shard-main origin/release/ci-pytest-four-shard-main` で、Opus が先に push したこの設計の commit に合わせる。先頭が `origin/release/ci-pytest-four-shard-main` と同じことを確かめる。
+- 触ってよいファイル: （３）の4つだけ。設計・台帳は触らない。
+- 手順:
+  （１）`git -C <wt> checkout 885178b834222089bdbf3ab51c5c77787a91872f -- .github/workflows/test.yml scripts/ci/split_test_files.py scripts/ci/test_file_durations.tsv backend/tests/test_lead_country_control.py`
+  （２）`git -C <wt> diff --cached --stat` が4ファイルで、`.github/workflows/test.yml` の差分が §50（２）のとおりか見る。
+  （３）`.github/workflows/test.yml` の `pytest-combine:` の `runs-on: ubuntu-latest` の次の行に `    timeout-minutes: 10` を足す（字下げは空白4つ）。
+  （４）`python3 -I scripts/ci/check_workflow_script_paths.py`・`python3 -I scripts/ci/check_ci_aggregators.py`・`bash scripts/dev/check-before-submit.sh` を流し、どれも 0 で終わることを確かめる。試験は手元で流さない。
+  （５）commit は1つ。文は `ci: run backend tests on 4 machines (design §50)`。最後の行に `Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>`。
+  （６）`git -C <wt> push origin release/ci-pytest-four-shard-main`（力ずくの push はしない）。
+- 終わりの報告: 先頭の SHA・`git diff origin/main --stat` の全文・（３）の足した行の前後5行・3つの検査の終了番号。CI の結果は待たない。
+- 止まる条件: 先頭が合わない・（２）で4ファイル以外が出た・守られたファイルの見張りに止められた・検査が 0 で終わらない・push を断られた。止まって理由と出力を報告する。
+
+### （９）審査（Opus 自己審査）
+- 根拠: 試しの10回（§49）・今の1台の10回（（１））・`git diff` の結果・Context7 の公式資料。
+- 危ない場所: `scripts/` と `.github/workflows/` を含むので、合流の前に GO 記録が要る（`scripts/check-process-artifacts.js` の `DANGEROUS_PATTERNS`）。GO は「POの委任に基づくClaude Opus発行」で、PO の返事「1」の範囲。
+- 未確認: 持ち主の契約の種類（同時の上限が 20 より多いかどうか）。上限が 20 でも成り立つ前提で設計した。
+- 判定: APPROVE（実装に進めてよい）。
