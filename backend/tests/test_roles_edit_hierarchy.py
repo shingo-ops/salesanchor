@@ -91,13 +91,13 @@ async def test_role_page_list_hides_even_for_super_admin(client, db_session, rol
     assert roles["admin"] not in ids and roles["owner"] not in ids
 
 
-async def test_unscoped_list_is_unchanged(client, db_session, roles):
-    """K5: scope 無しはスタッフ画面用。オーナーも点検用も今までどおり出る（admin だけ super admin 以外に隠す）。"""
+async def test_unscoped_list_hides_only_super_admin_only_roles(client, db_session, roles):
+    """scope 無しはスタッフ画面用。オーナーと admin は super admin 以外に出さず、点検用とスモーク専用は出る。"""
     await _act_as(db_session, roles, "manager")
     res = await client.get("/api/v1/roles")
     ids = {r["id"] for r in res.json()}
-    assert roles["owner"] in ids and roles["inspector"] in ids and roles["smoke"] in ids
-    assert roles["admin"] not in ids
+    assert roles["inspector"] in ids and roles["smoke"] in ids
+    assert roles["owner"] not in ids and roles["admin"] not in ids
 
 
 async def test_unknown_scope_is_422(client, db_session, roles):
@@ -230,7 +230,7 @@ async def test_manager_check_assignable_role_blocks_owner_admin_only(db_session,
     with pytest.raises(HTTPException) as exc:
         await check_assignable_role(db_session, 999, granter, roles[target])
     assert exc.value.status_code == 403
-    assert exc.value.detail == "role_not_assignable"
+    assert exc.value.detail == ("role_super_admin_only" if target == "owner" else "role_not_assignable")
 
 
 @pytest.mark.parametrize("target", ["sales", "low"])
