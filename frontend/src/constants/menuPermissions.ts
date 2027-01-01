@@ -135,7 +135,7 @@ export const ROLE_ROWS: readonly RoleRowDef[] = [
   { id: "schedule", section: "sidebar", menus: ["schedule"], keys: [], fixed: "always" },
   {
     id: "chat", section: "sidebar", menus: ["leadChat"],
-    keys: ["messaging.view", "messaging.send"], noteKey: "roles.noteChatPrefs",
+    keys: ["messaging.view", "messaging.send", "translation.terms.manage"], noteKey: "roles.noteChatPrefs",
   },
   {
     id: "inventory", section: "sidebar", menus: ["inventory"],

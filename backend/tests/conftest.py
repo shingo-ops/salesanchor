@@ -2235,6 +2235,8 @@ ALL_TEST_PERMISSIONS = {
     "tenant.inventory_visibility.edit",
     # メッセージング
     "messaging.view", "messaging.send",
+    # ADR-1101: 翻訳の用語カード
+    "translation.terms.manage",
 }
 
 

@@ -11,7 +11,7 @@ import {
   type PermLike,
 } from "./rolePermissionRows";
 
-// 本番の許可 135 件（鍵, 区分）。出どころ: docs/handoff/role-menu-permissions/perms-135.tsv
+// 本番の許可 136 件（鍵, 区分）。出どころ: docs/handoff/role-menu-permissions/perms-135.tsv と、ADR-1101 の translation.terms.manage
 const PROD: ReadonlyArray<readonly [string, string]> = [
   ["analytics.customer_priority.override", "分析"],
   ["analytics.customer_priority.view", "分析"],
@@ -91,6 +91,7 @@ const PROD: ReadonlyArray<readonly [string, string]> = [
   ["menu.translation_prompt", "メニュー"],
   ["messaging.send", "メッセージ"],
   ["messaging.view", "メッセージ"],
+  ["translation.terms.manage", "メッセージ"],
   ["notifications.manage", "通知"],
   ["notifications.view", "通知"],
   ["orders.create", "注文"],
