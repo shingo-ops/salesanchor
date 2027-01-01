@@ -127,10 +127,12 @@ export function useOrderSourcing(orderId: number, canViewCost: boolean) {
       if (saved) reload();
     });
 
-  const confirm = () =>
+  const confirm = (purchaseShipping: number) =>
     run(async () => {
       try {
-        const next = await api.post<AllocationsResponse>(`/orders/${orderId}/purchase/confirm`, {});
+        const next = await api.post<AllocationsResponse>(`/orders/${orderId}/purchase/confirm`, {
+          purchase_shipping: purchaseShipping,
+        });
         cache.write(path, next);
         setWarnings(next.warnings ?? []);
         reload();
