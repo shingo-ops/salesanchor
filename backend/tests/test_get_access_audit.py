@@ -24,7 +24,6 @@ _EXPORT_PATHS = [
     "/api/v1/status-master/export",
     "/api/v1/suppliers/export",
     "/api/v1/units/export",
-    "/api/v1/super-admin/aliases/export",
     "/api/v1/super-admin/conditions/export",
     "/api/v1/super-admin/knowledge/export",
     "/api/v1/super-admin/note-master/export",

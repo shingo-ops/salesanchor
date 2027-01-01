@@ -1922,7 +1922,7 @@
       "displayConditionsNote": "Show only rows matching the selected conditions (no selection in a group = all)."
     },
     "search": {
-      "placeholder": "Search by product name, card number, JAN, expansion code, or supplier alias",
+      "placeholder": "Search by product name, card number, JAN, or expansion code",
       "opGroupLabel": "Multi-keyword join mode",
       "opAnd": "AND (all match)",
       "opOr": "OR (any match)",
@@ -1950,8 +1950,7 @@
         "products_expansion_code": "Expansion code",
         "pokemon_dex": "Pokemon dex",
         "trainer_dex": "Trainer dex",
-        "tcg_series": "TCG series",
-        "supplier_alias": "Supplier alias"
+        "tcg_series": "TCG series"
       }
     },
     "itemSourceSettings": {
@@ -3125,20 +3124,18 @@
       "llmBudget": "LLM Budget"
     },
     "knowledge": {
-      "title": "Normalization Rules + Per-Supplier Rules",
+      "title": "Normalization Rules",
       "rulesSection": "Normalization Rules",
       "rulesHelp": "Word rules used when LINE posts are analyzed: words that exclude a post, words for multiple items, and product block delimiters.",
-      "aliasesSection": "Per-Supplier Rules",
-      "aliasesHelp": "Register which supplier an alias (a supplier nickname seen in inbound messages) should be parsed as.",
       "newRule": "New Rule",
-      "newAlias": "New Per-Supplier Rule",
-      "selectSupplier": "Please select a supplier",
+      "whereToRegister": {
+        "title": "Where to register supplier rules and product names",
+        "body": "Set how each supplier's posts are read in \"Supplier Rules\". Register other names for a product as search keywords in \"Product Master\"."
+      },
       "bulkDeleteConfirm": "Delete the {{count}} selected items. Are you sure?",
       "categoryHelp": "Choose the rule type. \"Message Exclude\" filters before Gemini is called; \"Product Block Delimiter\" determines how product blocks are split. \"Words for Multiple Items\" works only with the \"Substring\" match method. You can leave \"Convert To\" blank for types where it has no *. \"Product Block Delimiter\" works only for suppliers that select it in the extraction rule settings.",
       "loadError": {
         "rules": "Could not load the rules. Please check your connection and press \"Search\" again.",
-        "aliases": "Could not load the per-supplier rules. Please check your connection and press \"Search\" again.",
-        "suppliers": "Could not load the suppliers. Please check your connection and open this page again.",
         "categories": "Could not load the rule types. Please check your connection and open this page again."
       },
       "patternTypeHelp": "How the search keyword is matched. Regex is an advanced pattern (e.g. \"^Closed.*today\" matches text that starts with \"Closed\" and later has \"today\").",
@@ -3172,13 +3169,8 @@
         "normalizedTo": "Convert To",
         "priority": "Priority",
         "language": "Language",
-        "isActive": "Active",
-        "supplierId": "Supplier ID",
-        "supplierName": "Supplier",
-        "aliasText": "Inbound word",
-        "resolvedProduct": "Resolved product"
+        "isActive": "Active"
       },
-      "resolvedProductHelp": "Choose which product this word should resolve to when parsed (optional).",
       "csvImport": "CSV Import",
       "csvExport": "CSV Export",
       "csvDryRun": "Preview (dry-run)",
@@ -7196,8 +7188,7 @@
     "paypalAlreadyPaid": "Payment is already complete in PayPal. The invoice has been marked as paid.",
     "paypalStatusNotAllowed": "This action is not available because of a special status in PayPal. Please check in PayPal.",
     "knowledgeNormalizedToRequired": "This rule type needs a \"Convert To\" value. Enter one and save again.",
-    "knowledgePatternRequired": "\"Search Keyword\" is blank. Enter a word and save again.",
-    "supplierAliasTextRequired": "\"Inbound word\" is blank. Enter a word and save again."
+    "knowledgePatternRequired": "\"Search Keyword\" is blank. Enter a word and save again."
   },
   "paymentMethods": {
     "sectionTitle": "Payment accounts",
