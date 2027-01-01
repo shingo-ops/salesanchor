@@ -18,6 +18,10 @@ import os
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
 # data_deletion / celery_app の import-time guard 用に管理者接続も同じ SQLite を使う。
 os.environ.setdefault("ADMIN_DATABASE_URL", os.environ["DATABASE_URL"])
+# 試験を台に分けても Celery の送り先を同じにする（docs/handoff/ci-pytest-durations/wait-cause-detail-2027-01-01.md）。
+# CI は REDIS_URL があるので今の1台の流し方と同じ値、無い場所では memory を使う。
+os.environ.setdefault("CELERY_BROKER_URL", os.environ.get("REDIS_URL") or "memory://")
+os.environ.setdefault("CELERY_RESULT_BACKEND", os.environ.get("REDIS_URL") or "cache+memory://")
 
 # Sprint 2 Reviewer Out-of-scope #1 (PR #510 follow-up) は別 Issue で起票推奨。
 # 本 PR では各テスト側 (test_super_admin_*.py / test_tenant_admin_*.py 等) で
