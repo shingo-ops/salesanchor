@@ -17,8 +17,6 @@ export type MenuId =
   | "leads"
   | "orders"
   | "sales"
-  | "commissions"
-  | "commissionSettings"
   | "staff"
   | "roles"
   | "teams"
@@ -61,8 +59,6 @@ export const MENUS: Record<MenuId, MenuDef> = {
   leads: { labelKey: "nav.leads", anyOf: ["leads.view", "customers.view"] },
   orders: { labelKey: "nav.orders", anyOf: ["orders.view"] },
   sales: { labelKey: "nav.sales", anyOf: ["orders.view"] },
-  commissions: { labelKey: "nav.commissions", anyOf: ["orders.view"] },
-  commissionSettings: { labelKey: "nav.commissionSettings", anyOf: ["orders.view"] },
   staff: { labelKey: "nav.staff", anyOf: ["staff.view"] },
   roles: { labelKey: "nav.roles", anyOf: ["roles.view", "roles.create"] },
   teams: { labelKey: "nav.teams", anyOf: ["teams.view"] },
@@ -100,12 +96,13 @@ export function canSeeMenu(id: MenuId, hasAny: (...keys: string[]) => boolean): 
  * 許可では出し分けないメニュー（役割の画面の行の名前にだけ使う）。
  * canSeeMenu の対象ではない。
  */
-export type UngatedMenuId = "schedule" | "leadChat" | "reports" | "tenantLoginRequests";
+export type UngatedMenuId = "schedule" | "leadChat" | "reports" | "compensation" | "tenantLoginRequests";
 
 export const UNGATED_MENU_LABELS: Record<UngatedMenuId, string> = {
   schedule: "nav.schedule",
   leadChat: "nav.leadChat",
   reports: "nav.reports",
+  compensation: "nav.compensation",
   tenantLoginRequests: "nav.tenantLoginRequests",
 };
 
@@ -162,7 +159,7 @@ export const ROLE_ROWS: readonly RoleRowDef[] = [
     ],
   },
   {
-    id: "orders", section: "sidebar", menus: ["orders", "sales", "commissions", "commissionSettings"],
+    id: "orders", section: "sidebar", menus: ["orders", "sales"],
     keys: ["orders.view", "orders.create", "orders.update", "orders.delete"],
   },
   // ── チーム ──
@@ -183,6 +180,10 @@ export const ROLE_ROWS: readonly RoleRowDef[] = [
   {
     id: "reports", section: "team", menus: ["reports"],
     keys: ["reports.view", "reports.export"], noteKey: "roles.noteReports",
+  },
+  {
+    id: "compensation", section: "team", menus: ["compensation"],
+    keys: ["compensation.manage"], noteKey: "roles.noteCompensation",
   },
   // ── データ ──
   {

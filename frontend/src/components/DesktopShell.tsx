@@ -182,7 +182,8 @@ export default function DesktopShell({ onOpenSecretary }: { onOpenSecretary?: ()
     canSeeMenu("quotesInvoices", hasAny);
   const salesLinkTo = hasPermission("quotes.view") ? "/quotes" : "/invoices";
 
-  // 管理センターリンクを表示する権限チェック（いずれか1つでも持っていれば表示）
+  // 管理センターの入口は全員に出す（自分の報酬を見られるように）。この権限があれば行き先は管理センターの先頭、
+  // 無ければ報酬のページ。
   // ※ isSuperAdmin は管理センターとは別に専用メニューを持つため除外
   const showManagementCenter = hasAny(
     "staff.view", "teams.view", "roles.view", "bots.view",
@@ -339,29 +340,19 @@ export default function DesktopShell({ onOpenSecretary }: { onOpenSecretary?: ()
                 </NavLink>
               )}
 
-              {/* 区切り4 (ADR-021 改修): 報酬管理（売上管理の直下）。
-                  専用権限 commissions.view は未定義のため orders.view を流用。 */}
-              {canSeeMenu("commissions", hasAny) && (
-                <NavLink
-                  to="/commissions"
-                  className={({ isActive }) => `sidebar-item${isActive ? " active" : ""}`}
-                  onClick={handleSidebarNavClick}
-                >
-                  <span className="sidebar-icon"><NAV_ICONS.commissions size={ICON.base} aria-hidden="true" /></span>
-                  <span className="sidebar-label">{t("nav.commissions")}</span>
-                </NavLink>
-              )}
-
-              {showManagementCenter && (
-                <NavLink
-                  to="/management-center"
-                  className={({ isActive }) => `sidebar-item${isActive ? " active" : ""}`}
-                  onClick={handleSidebarNavClick}
-                >
-                  <span className="sidebar-icon"><NAV_ICONS.admin size={ICON.base} /></span>
-                  <span className="sidebar-label">{t("nav.managementCenter")}</span>
-                </NavLink>
-              )}
+              <NavLink
+                to={showManagementCenter ? "/management-center" : "/management-center/compensation"}
+                className={() => {
+                  const on =
+                    location.pathname === "/management-center" ||
+                    location.pathname.startsWith("/management-center/");
+                  return `sidebar-item${on ? " active" : ""}`;
+                }}
+                onClick={handleSidebarNavClick}
+              >
+                <span className="sidebar-icon"><NAV_ICONS.admin size={ICON.base} /></span>
+                <span className="sidebar-label">{t("nav.managementCenter")}</span>
+              </NavLink>
 
               {/* 通知設定は管理センター（/management-center/notifications）に統合済み */}
 
