@@ -19,11 +19,39 @@ has_re() { printf '%s\n' "$OUT" | grep -qE -- "$1"; }
 
 UPSTREAM="${T:?}/upstream.git"
 WORK="${T:?}/work"
+FAKE_HOME="${T:?}/home"
+BIN_DIR="${T:?}/bin"
+
+# executor-preflight.sh の検査1(ネット到達)・検査2(gh認証)は、この試験の対象(鮮度)とは無関係。
+# 本物の curl・gh をそのまま使うと、ネット不通やgh未認証の環境(CIのランナー含む)で
+# 検査1・2が先に [FAIL] になり、鮮度が正しくても PREFLIGHT は常に赤になってしまう
+# (executor-preflight.sh 本体には逃げ道[環境変数での飛ばし]を足さない方針のため、試験側で
+# 環境を作る。design.md §4「逃げ道を作らない」)。
+# 偽の curl・gh を PATH の先頭に置き、常にネット到達・shingo-cc認証済みとして応答させる。
+install_fakes() {
+  rm -rf "$BIN_DIR"
+  mkdir -p "$BIN_DIR"
+  cat > "$BIN_DIR/curl" <<'EOF'
+#!/usr/bin/env bash
+# 偽curl: 何を渡されても成功扱い(execution-preflight.shのネット到達チェック用)
+exit 0
+EOF
+  cat > "$BIN_DIR/gh" <<'EOF'
+#!/usr/bin/env bash
+# 偽gh: auth status --active には shingo-cc でログイン済みと応答する
+case "${1:-} ${2:-}" in
+  "auth status") echo "  ✓ Logged in to github.com account shingo-cc (fake)"; exit 0 ;;
+  *) exit 0 ;;
+esac
+EOF
+  chmod +x "$BIN_DIR/curl" "$BIN_DIR/gh"
+}
 
 # 偽の origin（main ブランチに数コミット積んだ bare リポジトリ）と、
 # それを origin に持つ作業ツリーを作り直す。
 setup() {
-  rm -rf "${T:?}/upstream.git" "${T:?}/work"
+  rm -rf "${T:?}/upstream.git" "${T:?}/work" "${T:?}/home"
+  mkdir -p "$FAKE_HOME"
   git init --bare -q -b main "$UPSTREAM"
 
   git init -q -b main "$WORK"
@@ -49,9 +77,13 @@ make_behind() {
 }
 
 run() {
-  OUT="$(cd "$WORK" && bash "$SCRIPT" "$@" 2>&1)"
+  # PATH の先頭に偽curl・偽ghを置き、HOME を使い捨てディレクトリに向ける
+  # (グローバルな ~/.gitconfig 等の影響を消す。鮮度とは無関係な検査1・2を常に通すため)。
+  OUT="$(cd "$WORK" && PATH="$BIN_DIR:$PATH" HOME="$FAKE_HOME" bash "$SCRIPT" "$@" 2>&1)"
   RC=$?
 }
+
+install_fakes
 
 # T1 既定(引数なし): 遅れを表示する。最新(遅れ0)でも INFO 行が出る
 setup; run
