@@ -7224,6 +7224,735 @@
         "title": "CompatEngineStats",
         "type": "object"
       },
+      "CompensationDetailResponse": {
+        "properties": {
+          "calculated_at": {
+            "format": "date-time",
+            "title": "Calculated At",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/CompensationLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "month_closed": {
+            "title": "Month Closed",
+            "type": "boolean"
+          },
+          "pending_orders": {
+            "items": {
+              "$ref": "#/components/schemas/CompensationPendingOrder"
+            },
+            "title": "Pending Orders",
+            "type": "array"
+          },
+          "row": {
+            "$ref": "#/components/schemas/CompensationRow"
+          }
+        },
+        "required": [
+          "month",
+          "calculated_at",
+          "month_closed",
+          "row",
+          "lines",
+          "pending_orders"
+        ],
+        "title": "CompensationDetailResponse",
+        "type": "object"
+      },
+      "CompensationLine": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "basis": {
+            "enum": [
+              "sales",
+              "gross"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "basis_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis Amount"
+          },
+          "company_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Name"
+          },
+          "editable": {
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "fixed_amount": {
+            "title": "Fixed Amount",
+            "type": "string"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "integer"
+          },
+          "order_number": {
+            "title": "Order Number",
+            "type": "string"
+          },
+          "rate": {
+            "title": "Rate",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "sales_acquired",
+              "sales_current",
+              "order",
+              "purchase",
+              "ship",
+              "trouble"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "shipped_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shipped Date"
+          }
+        },
+        "required": [
+          "order_id",
+          "order_number",
+          "company_name",
+          "role",
+          "shipped_date",
+          "basis",
+          "basis_amount",
+          "rate",
+          "fixed_amount",
+          "amount",
+          "editable"
+        ],
+        "title": "CompensationLine",
+        "type": "object"
+      },
+      "CompensationMonthlyResponse": {
+        "properties": {
+          "calculated_at": {
+            "format": "date-time",
+            "title": "Calculated At",
+            "type": "string"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "month_closed": {
+            "title": "Month Closed",
+            "type": "boolean"
+          },
+          "pending_orders": {
+            "items": {
+              "$ref": "#/components/schemas/CompensationPendingOrder"
+            },
+            "title": "Pending Orders",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/CompensationRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "unassigned_orders": {
+            "items": {
+              "$ref": "#/components/schemas/CompensationUnassignedOrder"
+            },
+            "title": "Unassigned Orders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "month",
+          "calculated_at",
+          "month_closed",
+          "rows",
+          "pending_orders",
+          "unassigned_orders"
+        ],
+        "title": "CompensationMonthlyResponse",
+        "type": "object"
+      },
+      "CompensationPayoutUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "month": {
+            "pattern": "^2\\d{3}-(0[1-9]|1[0-2])$",
+            "title": "Month",
+            "type": "string"
+          },
+          "paid": {
+            "title": "Paid",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "month",
+          "paid"
+        ],
+        "title": "CompensationPayoutUpdate",
+        "type": "object"
+      },
+      "CompensationPendingOrder": {
+        "properties": {
+          "company_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Name"
+          },
+          "missing_costs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Costs",
+            "type": "array"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "integer"
+          },
+          "order_number": {
+            "title": "Order Number",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id",
+          "order_number",
+          "company_name",
+          "missing_costs"
+        ],
+        "title": "CompensationPendingOrder",
+        "type": "object"
+      },
+      "CompensationRates": {
+        "additionalProperties": false,
+        "properties": {
+          "order": {
+            "$ref": "#/components/schemas/CompensationRule"
+          },
+          "purchase": {
+            "$ref": "#/components/schemas/CompensationRule"
+          },
+          "sales_acquired": {
+            "$ref": "#/components/schemas/CompensationRule"
+          },
+          "sales_current": {
+            "$ref": "#/components/schemas/CompensationRule"
+          },
+          "ship": {
+            "$ref": "#/components/schemas/CompensationRule"
+          },
+          "trouble": {
+            "$ref": "#/components/schemas/CompensationRule"
+          }
+        },
+        "required": [
+          "sales_acquired",
+          "sales_current",
+          "order",
+          "purchase",
+          "ship",
+          "trouble"
+        ],
+        "title": "CompensationRates",
+        "type": "object"
+      },
+      "CompensationRoleResponse": {
+        "properties": {
+          "order_id": {
+            "title": "Order Id",
+            "type": "integer"
+          },
+          "role": {
+            "enum": [
+              "sales_acquired",
+              "sales_current",
+              "order",
+              "purchase",
+              "ship",
+              "trouble"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "order_id",
+          "role",
+          "user_id"
+        ],
+        "title": "CompensationRoleResponse",
+        "type": "object"
+      },
+      "CompensationRoleUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "user_id": {
+            "minimum": 1.0,
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "title": "CompensationRoleUpdate",
+        "type": "object"
+      },
+      "CompensationRow": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "blocked_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blocked Reasons",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "paid_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid At"
+          },
+          "paid_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid By Name"
+          },
+          "role_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Name"
+          },
+          "status": {
+            "enum": [
+              "paid",
+              "unpaid",
+              "none"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "role_name",
+          "amount",
+          "status",
+          "paid_at",
+          "paid_by_name",
+          "blocked_reasons"
+        ],
+        "title": "CompensationRow",
+        "type": "object"
+      },
+      "CompensationRule": {
+        "additionalProperties": false,
+        "properties": {
+          "basis": {
+            "enum": [
+              "sales",
+              "gross"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "fixed": {
+            "maximum": 1000000000.0,
+            "minimum": 0.0,
+            "title": "Fixed",
+            "type": "integer"
+          },
+          "rate": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Rate"
+          }
+        },
+        "required": [
+          "fixed",
+          "basis",
+          "rate"
+        ],
+        "title": "CompensationRule",
+        "type": "object"
+      },
+      "CompensationRuleValue": {
+        "properties": {
+          "basis": {
+            "enum": [
+              "sales",
+              "gross"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "fixed": {
+            "title": "Fixed",
+            "type": "integer"
+          },
+          "rate": {
+            "title": "Rate",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fixed",
+          "basis",
+          "rate"
+        ],
+        "title": "CompensationRuleValue",
+        "type": "object"
+      },
+      "CompensationSettingsCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "include_tax_refund": {
+            "title": "Include Tax Refund",
+            "type": "boolean"
+          },
+          "rates": {
+            "$ref": "#/components/schemas/CompensationRates"
+          }
+        },
+        "required": [
+          "rates",
+          "include_tax_refund"
+        ],
+        "title": "CompensationSettingsCreate",
+        "type": "object"
+      },
+      "CompensationSettingsResponse": {
+        "properties": {
+          "effective_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective From"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/CompensationSettingsVersion"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "include_tax_refund": {
+            "title": "Include Tax Refund",
+            "type": "boolean"
+          },
+          "is_owner": {
+            "title": "Is Owner",
+            "type": "boolean"
+          },
+          "rates": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CompensationRuleValue"
+            },
+            "title": "Rates",
+            "type": "object"
+          },
+          "receives_tax_refund": {
+            "title": "Receives Tax Refund",
+            "type": "boolean"
+          },
+          "saved": {
+            "title": "Saved",
+            "type": "boolean"
+          },
+          "suppliers": {
+            "items": {
+              "$ref": "#/components/schemas/CompensationSupplier"
+            },
+            "title": "Suppliers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "saved",
+          "effective_from",
+          "rates",
+          "include_tax_refund",
+          "history",
+          "suppliers",
+          "receives_tax_refund",
+          "is_owner"
+        ],
+        "title": "CompensationSettingsResponse",
+        "type": "object"
+      },
+      "CompensationSettingsVersion": {
+        "properties": {
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "created_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Name"
+          },
+          "effective_from": {
+            "format": "date-time",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "include_tax_refund": {
+            "title": "Include Tax Refund",
+            "type": "boolean"
+          },
+          "rates": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CompensationRuleValue"
+            },
+            "title": "Rates",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "effective_from",
+          "rates",
+          "include_tax_refund",
+          "created_by",
+          "created_by_name"
+        ],
+        "title": "CompensationSettingsVersion",
+        "type": "object"
+      },
+      "CompensationSupplier": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "partial_refund": {
+            "title": "Partial Refund",
+            "type": "boolean"
+          },
+          "price_excludes_tax": {
+            "title": "Price Excludes Tax",
+            "type": "boolean"
+          },
+          "supplier_id": {
+            "title": "Supplier Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "supplier_id",
+          "name",
+          "price_excludes_tax",
+          "partial_refund"
+        ],
+        "title": "CompensationSupplier",
+        "type": "object"
+      },
+      "CompensationSupplierUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "partial_refund": {
+            "title": "Partial Refund",
+            "type": "boolean"
+          },
+          "price_excludes_tax": {
+            "title": "Price Excludes Tax",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "price_excludes_tax",
+          "partial_refund"
+        ],
+        "title": "CompensationSupplierUpdate",
+        "type": "object"
+      },
+      "CompensationTaxRefundResponse": {
+        "properties": {
+          "receives_tax_refund": {
+            "title": "Receives Tax Refund",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "receives_tax_refund"
+        ],
+        "title": "CompensationTaxRefundResponse",
+        "type": "object"
+      },
+      "CompensationTaxRefundUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "receives_tax_refund": {
+            "title": "Receives Tax Refund",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "receives_tax_refund"
+        ],
+        "title": "CompensationTaxRefundUpdate",
+        "type": "object"
+      },
+      "CompensationUnassignedOrder": {
+        "properties": {
+          "company_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Name"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "integer"
+          },
+          "order_number": {
+            "title": "Order Number",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "enum": [
+                "sales_acquired",
+                "sales_current",
+                "order",
+                "purchase",
+                "ship",
+                "trouble"
+              ],
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "order_id",
+          "order_number",
+          "company_name",
+          "roles"
+        ],
+        "title": "CompensationUnassignedOrder",
+        "type": "object"
+      },
       "ConditionAliasCreate": {
         "properties": {
           "alias_text": {
@@ -54243,6 +54972,423 @@
         "summary": "Merge Companies",
         "tags": [
           "companies"
+        ]
+      }
+    },
+    "/api/v1/compensation/monthly": {
+      "get": {
+        "description": "月の報酬。鍵の無い人には自分の行と、自分が担当の入力待ちだけを返す。",
+        "operationId": "get_monthly_api_v1_compensation_monthly_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "pattern": "^2\\d{3}-(0[1-9]|1[0-2])$",
+              "title": "Month",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompensationMonthlyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Monthly",
+        "tags": [
+          "compensation"
+        ]
+      }
+    },
+    "/api/v1/compensation/monthly/{user_id}": {
+      "get": {
+        "description": "1人の月の明細。支払い済みの月は固定した明細を返す。",
+        "operationId": "get_monthly_detail_api_v1_compensation_monthly__user_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "pattern": "^2\\d{3}-(0[1-9]|1[0-2])$",
+              "title": "Month",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompensationDetailResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Monthly Detail",
+        "tags": [
+          "compensation"
+        ]
+      }
+    },
+    "/api/v1/compensation/monthly/{user_id}/payout": {
+      "put": {
+        "description": "支払い済みにする（paid=true）／未払いに戻す（false）。同じ指示が2回来たら今の状態を返す。",
+        "operationId": "put_payout_api_v1_compensation_monthly__user_id__payout_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompensationPayoutUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompensationRow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Payout",
+        "tags": [
+          "compensation"
+        ]
+      }
+    },
+    "/api/v1/compensation/orders/{order_id}/roles/{role}": {
+      "put": {
+        "description": "担当を直す。支払い済みの明細にある注文・支払い済みの月の人へは直せない。",
+        "operationId": "put_order_role_api_v1_compensation_orders__order_id__roles__role__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "enum": [
+                "sales_acquired",
+                "sales_current",
+                "order",
+                "purchase",
+                "ship",
+                "trouble"
+              ],
+              "title": "Role",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompensationRoleUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompensationRoleResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Order Role",
+        "tags": [
+          "compensation"
+        ]
+      }
+    },
+    "/api/v1/compensation/settings": {
+      "get": {
+        "description": "今の設定（保存が1件も無ければ初めの値と saved=false）・履歴・仕入先の印・切り替え。",
+        "operationId": "get_settings_api_v1_compensation_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompensationSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Settings",
+        "tags": [
+          "compensation"
+        ]
+      },
+      "post": {
+        "description": "設定の版を足す。使い始めはサーバーの今の時刻。最初の保存より前の発送は報酬の対象外になる。",
+        "operationId": "create_settings_api_v1_compensation_settings_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompensationSettingsCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompensationSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Settings",
+        "tags": [
+          "compensation"
+        ]
+      }
+    },
+    "/api/v1/compensation/suppliers/{supplier_id}": {
+      "put": {
+        "description": "仕入先の消費税の印を保存する。この会社から見えない仕入先は 404。",
+        "operationId": "put_supplier_api_v1_compensation_suppliers__supplier_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "supplier_id",
+            "required": true,
+            "schema": {
+              "title": "Supplier Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompensationSupplierUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompensationSupplier"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Supplier",
+        "tags": [
+          "compensation"
+        ]
+      }
+    },
+    "/api/v1/compensation/tax-refund": {
+      "put": {
+        "description": "会社が消費税の還付を受けるかを保存する（オーナーだけ）。",
+        "operationId": "put_tax_refund_api_v1_compensation_tax_refund_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompensationTaxRefundUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompensationTaxRefundResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Tax Refund",
+        "tags": [
+          "compensation"
         ]
       }
     },

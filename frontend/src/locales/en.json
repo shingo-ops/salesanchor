@@ -7206,7 +7206,15 @@
     "paypalStatusNotAllowed": "This action is not available because of a special status in PayPal. Please check in PayPal.",
     "knowledgeNormalizedToRequired": "This rule type needs a \"Convert To\" value. Enter one and save again.",
     "knowledgePatternRequired": "\"Search Keyword\" is blank. Enter a word and save again.",
-    "supplierAliasTextRequired": "\"Inbound word\" is blank. Enter a word and save again."
+    "supplierAliasTextRequired": "\"Inbound word\" is blank. Enter a word and save again.",
+    "compensationMonthNotClosed": "This month has not ended yet. Mark it as paid after the month ends.",
+    "compensationCostsMissing": "Some orders are still waiting for costs. Enter the costs, then mark as paid again.",
+    "compensationSalesUnassigned": "Some orders have no sales person yet. Choose one, then mark as paid again.",
+    "compensationNothingToPay": "The commission for this month is 0, so it cannot be marked as paid. Check the month and the person.",
+    "compensationUserNotFound": "That person is not in the staff list. Choose someone from the list.",
+    "compensationOrderPaid": "Commission for this order is already paid, so its assignee cannot be changed. Set that payment back to unpaid first.",
+    "compensationMonthPaid": "That person's month is already paid, so they cannot be assigned. Set that payment back to unpaid first.",
+    "compensationOwnOnly": "You cannot view other people's commission. Open your own."
   },
   "paymentMethods": {
     "sectionTitle": "Payment accounts",

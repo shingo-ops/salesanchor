@@ -127,6 +127,14 @@ def test_table_rows_are_read():
         "knowledge_normalized_to_required",
         "knowledge_pattern_required",
         "supplier_alias_text_required",
+        "compensation_month_not_closed",
+        "compensation_costs_missing",
+        "compensation_sales_unassigned",
+        "compensation_nothing_to_pay",
+        "compensation_user_not_found",
+        "compensation_order_paid",
+        "compensation_month_paid",
+        "compensation_own_only",
     ]
 
 
