@@ -25,6 +25,8 @@ let permissions: string[];
 
 const URL_1 = "https://app.example.test/staff-join#k=1.fixturekey";
 const roles = [{ id: 2, name: "Fixture role" }];
+// スタッフの一覧にだけあり、招待の一覧には無い役割
+const NOT_INVITABLE = { id: 3, name: "Fixture hidden role" };
 // 消した一覧のボタンの英語名（この試験の表示は英語）
 const REMOVED_LIST_BUTTON = "Invite links";
 const REVOKE_PATH = "/staff/join-invites/11/revoke";
@@ -68,7 +70,8 @@ beforeEach(async () => {
   mock.get.mockImplementation(async (url: string) => {
     if (url === "/staff/me") throw new Error("Fixture staff unlinked");
     if (url === "/staff") return [];
-    if (url === "/roles") return roles;
+    if (url === "/roles") return [...roles, NOT_INVITABLE];
+    if (url === "/roles?scope=role_page") return roles;
     if (url === "/me/permissions") return { permissions };
     throw new Error("Unexpected GET " + url);
   });
@@ -100,6 +103,15 @@ describe("StaffPage invite link modals (ADR-1068)", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: tr("staff.join.copy") }));
     expect(writeText).toHaveBeenCalledWith(URL_1);
     expect(await within(dialog).findByRole("button", { name: tr("staff.join.copied") })).toBeTruthy();
+  });
+
+  it("offers only the roles shown on the roles page", async () => {
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: tr("staff.join.createButton") }));
+    const dialog = screen.getByRole("dialog", { name: tr("staff.join.createTitle") });
+
+    expect(await within(dialog).findByRole("option", { name: "Fixture role" })).toBeTruthy();
+    expect(within(dialog).queryByRole("option", { name: NOT_INVITABLE.name })).toBeNull();
   });
 
   it("has the create button and no invite list button", async () => {

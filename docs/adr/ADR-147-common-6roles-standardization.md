@@ -62,3 +62,11 @@
 ## Amendment（2026-11-09）
 
 ロール画面を開いて直せるのはオーナー・システム管理者・マネージャー（system_key=manager）。画面に出さないのは owner/admin/inspector/smoke。見分けは roles.system_key で行い（名前・priority では見分けない）、ロール画面の鍵（roles.*）は保存行ではなく役割から計算で決める（backend/app/auth/system_roles.py の ROLE_PAGE_HIDDEN_KEYS・ROLE_EDITOR_KEYS・compute_permission_keys）。それ以外のロールの人は roles.* を持たず、メニューにも出ない。マネージャーはロールの作成・削除・人への割当もできるが、system_key を持つロールの削除と、owner/admin/manager/inspector/smoke の割当はできない。設計: docs/handoff/role-edit-hierarchy/design.md。PO 決定 2026-11-09。
+
+## 追補（2027-01-02）: オーナーとシステム管理者を付けられるのは super admin だけ
+
+- 決めたこと: オーナー（system_key=owner）とシステム管理者（admin）を人に付けられるのは、super admin（public.users.is_super_admin）だけにする。スタッフの登録・編集・招待・`PUT /users/{user_id}/roles` の全部で同じ。super admin は順位の比べを飛ばす。ただし自分自身の役割は変えられない。
+- 見え方: super admin 以外のスタッフのロール選択に、2つとも出さない。スタッフ一覧の役割名の「オーナー」は今までどおり出す。
+- なぜ: 2つとも会社の全部の機能を使える役割で、作れるのはアプリの管理者だけと PO が決めた（2027-01-02）。それまでオーナーを付けられなかったのは、順位が一番高いという偶然によるもので、決まりとして書かれていなかった。
+- マネージャー・点検用・スモーク専用を付けられるのはオーナーとシステム管理者、という今の決まりは変えない。
+- 設計: `docs/handoff/staff-privileged-roles/design.md`

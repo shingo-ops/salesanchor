@@ -19,6 +19,7 @@ import { useApiQuery } from "../../lib/query/apiQuery";
 import { useSeededForm } from "../../lib/query/useSeededForm";
 import { hasEnglishNames } from "../../lib/staffProfile";
 import { useUiPrefs } from "../../contexts/UiPrefsContext";
+import { roleOptionsWithCurrent } from "./StaffFormFields";
 import { TextFieldControl } from "../../components/TextField";
 import { Checkbox } from "../../components/Checkbox";
 
@@ -48,6 +49,7 @@ interface Staff {
   primary_email: string;
   discord_user_id: string | null;
   role_id: number;
+  role_name: string | null;
   status: string;
   ui_preferences: StaffUIPreferences | null;
 }
@@ -178,7 +180,7 @@ export default function StaffEditPage() {
             value={form.role_id}
             onChange={(e) => setForm({ ...form, role_id: e.target.value })}
             placeholder={t("common.pleaseSelect")}
-            options={roles.map((r) => ({ value: String(r.id), label: r.name }))}
+            options={roleOptionsWithCurrent(roles, staffQ.data?.role_id, staffQ.data?.role_name)}
           />
           <Select
             label={t("staff.status")}
