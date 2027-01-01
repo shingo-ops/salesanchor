@@ -311,3 +311,110 @@ $ grep -rn "check:all" .github/workflows/
 ```
 
 `frontend/.husky/**` は `frontend-check.yml` の paths filter `frontend/**` に入るので PR で必ず起動する。
+
+---
+
+## §10 独立審査への回答（2027-01-02・CHANGES_REQUESTED → 対応）
+
+独立審査が **B=0 / H=3 / M=3 / L=6 の12件**を指摘した。**すべて実測で再現を確認**してから対応した。
+
+### 直したもの（9件）
+
+| 指摘 | 実測した事実 | 対応 |
+|---|---|---|
+| **H-1** `--amend`・`rebase reword`・`cherry-pick`・`--no-verify` で docs 名義のコードコミットが成立 | 4通りすべて審査が実証 | `frontend/.husky/pre-push` に後段の関所を新設（`check-pushed-docs-commits.js`）。**`git push --no-verify` は塞げないので追わない**（§11） |
+| **H-2** 試験の skip 条件を常に真にすると、フックを骨抜きにしても全件緑 | `# pass 9 / # fail 0 / # skipped 2` で exit 0 を実証 | Windows 以外は skip せず `assert.fail()` で赤にする。実体の照合を「コメントでない実行行」に絞る |
+| **H-3(b)** `docs/` 分岐に試験が1件も無く、変異が生き残る | `'docs/'`→`'zzz-docs/'` で **11/11 緑のまま**（Planner も再現） | 試験を追加。変異を当てて**4件赤**になることを実測 |
+| **M-4** 非ASCIIファイル名で**記録だけのコミットが止まる**（案内まで誤り） | `"docs/\350\250\255…"` で RC=1 | `git -c core.quotePath=false … -z` に変更 |
+| **M-5** `--for-recon` が先行・未保存を見ず「origin/main と同じ」と嘘をつく | 先行3＋未保存ありで `[OK] … 遅れ0` / RC=0 | 遅れ0 **かつ** 先行0 **かつ** 未保存0 のときだけ OK。試験2件追加（23/23） |
+| **M-6** 鮮度と教訓の守り手が必須チェック外＝赤でもマージできる | 必須17本に `Executor Preflight Test` が無いことを `gh api` で実証 | `frontend/scripts/test-repo-guards.js` を新設し、必須の `check:all` 経由で2本のシェル試験を実行（**L-7 の「最終判定行を消すと rc 0」も同時に塞がる**）。`check:all` への追加時間は **+4.4秒**（5.2s→9.6s） |
+| **L-8** measurement.md の「20ファイル」は誤り（実際は3ファイル・20テスト） | `ls -1 frontend/scripts/test-*.js \| wc -l` → **3** | 訂正し、何を数えたかを明記 |
+| **L-10** node 不在時に静かに素通り | `commit-msg:10-13` | 型の判定だけシェルで行い、**docs 型のときだけ**赤にする |
+| **L-11** `Docs(x):`・`DOCS:`・`docs(x)!:`・`docs (x):` がすり抜け（`docs(x)!:` は正規の docs 型） | 全部 PASSED_THROUGH | `/^\s*docs\s*(\([^)]*\))?\s*!?\s*:/i` に変更 |
+
+### 審査の指摘が誤っていたもの（1件）
+
+- **L-12「枝に別便のコミットが混ざっている」**: 審査は古い基準 `fce2e1e5f` と比べていた。
+  `git diff origin/main...HEAD --stat` で比べると**本便のファイルだけ**。欠陥ではない。
+
+### 追わないと判断したもの（2件。§11 に理由）
+
+- **H-3(a)** `docs/**` の実行ファイルを記録から外す
+- **M-6 の必須チェック登録**（PO 判断が要る。代わりに必須の経路へ載せ替えた）
+
+### 審査が「問題なし」として列挙したもの（そのまま受け入れ）
+
+`git commit -a`／部分コミット（pathspec）／モード変更のみ／merge コミット／1000ファイル／深い階層からの commit
+／`docs/img/a.png` のみ／`.gitkeep` のみ／空白入りファイル名／絵文字＋改行入りメッセージ。
+フック単体の実行時間 **237〜244ms**（1000ファイルでも同じ＝node 起動が支配的）。
+
+---
+
+## §11 追わないと決めたこと（数字で判断した）
+
+### 11-1 `docs/**` の実行ファイル（審査 H-3(a)）
+
+審査は「CI が実DBに流す SQL が `docs/` 配下にあり、`docs(...)` 名義で無検査に通る」と指摘した。
+**実行拡張子（`.sql .sh .py .js …`）を記録から外す**案を一度実装し、**実在の履歴3000件に当てて数えた**:
+
+```
+docs型 1170 件中 35 件が止まる（3.0%）
+拡張子の内訳: .sh 38 / .py 26 / .sql 13 / .tsx 11 / .ts 9 / .yml 3 / .astro 2 / .txt 1
+```
+
+中身が**2種類にはっきり分かれた**:
+
+- **(A) 止めるのが正しい 7件** — 本番に出るコードを docs 名義にしていたもの
+- **(B) 止めてはいけない 約25件** — `docs/handoff/**` の測定台本・データ修正SQL
+  （設計書と同じ場所に置くのが**この repo の確立した運用**）
+
+→ **`docs/` の中は拡張子を問わず記録とみなす**と決めた。理由3つ（すべて現物で確認）:
+
+1. この関所が守るのは**コミットの名乗りの正直さ**であって、SQL の実行は止めていない
+   （どの型で commit しても `schema-check.yml` はその SQL を流す）
+2. `schema-check.yml` は**必須チェック**なので、SQL が壊れれば CI が赤になる
+3. 止めると**確立した運用の約2.1%を誤って止める**。design.md §4「誤判定の多い検査は、無いより危険」に反する
+
+**決めた後の再走査（Planner と実装役が独立に同じ結果）**:
+
+```
+docs型 1170 件中 9 件が止まる
+  (A) 止めるのが正しい 7件:
+    82f6f579a docs(sse-jitter-and-guard): …  → frontend/src/hooks/useSSE.ts ほか1  ← 本便の発端の事故
+    b7fa56582 docs: fix the stale note on …  → frontend/src/pages/inbox/useInboxState.ts
+    b6c84adce docs(inbox): 再審査の記録差し戻し… → frontend/src/pages/inbox/…test.tsx
+    ae79f4610 docs(lp): プライバシーポリシーの… → lp/src/pages/privacy.astro
+    579b0ed88 docs(lp): 個人情報のページに …    → lp/src/pages/privacy.astro
+    df5fee1c6 docs(phone-secretary): ADR-1094 … → .github/workflows/deploy.yml + backend/app/… + backend/tests/…
+    ec30f35ff docs: 顧客転換テーマの ADR 番号を… → backend/app/routers/… ほか計21ファイル
+  許容 2件:
+    aa81db50b monitoring/log-archive/recipients.txt （docs/ 外の .txt）
+    e9f1b4887 docker-compose.ai-*.yml （コメントのみ）
+```
+
+**`ec30f35ff` は `docs:` と名乗って本番のコード21ファイルを変えている。
+`df5fee1c6` は `docs(...)` と名乗って配備設定 `.github/workflows/deploy.yml` を変えている。**
+見張りの必要性は、この repo の実際の履歴が証明している。
+
+### 11-2 `git push --no-verify`（審査 H-1 の残り）
+
+フックは `--no-verify` で飛ばせる。**塞ぐ手段が無い**（CI 側に同じ検査を置くしかないが、
+それは必須チェックの追加＝PO 判断）。**「必ず通る」とは書かず、塞げないことを明記する**。
+
+### 11-3 `Executor Preflight Test` の必須チェック登録（審査 M-6）
+
+必須チェックの増減は Branch Protection の変更で **PO 確認が必要**（AGENTS.md「不可逆操作」）。
+代わりに**既に必須である経路（`check:all`）へ載せ替えた**ので、実害は解消している。
+必須チェックとしての二重化は継続課題。
+
+### 11-4 `core.hooksPath` についての設計文の誤り（審査 L-9）
+
+design.md 判断1 に「`core.hooksPath` は repo の設定なので…どの端末でも必ず通る」と書いたが**誤り**。
+
+```
+$ grep -n '"prepare"' frontend/package.json
+52:    "prepare": "git --git-dir=../.git config core.hooksPath frontend/.husky || exit 0",
+```
+
+**実際はローカル設定**で、`npm install` が走って初めて設定される（git 公式どおりフックは clone されない）。
+`npm install` 前のクローンでは関所は存在しない。→ design.md を訂正した。
