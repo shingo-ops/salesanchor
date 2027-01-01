@@ -458,6 +458,29 @@ def test_g2b_patch_waits_while_the_order_row_is_locked(shop):
         assert float(patched.result(timeout=30)["payment_fee"]) == 45
 
 
+def test_g2c_patch_takes_the_invoice_lock_before_the_order_lock(shop):
+    order = invoiced(shop)
+    pay(shop, order, 30)
+    waiting = ("SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() "
+               "AND wait_event_type = 'Lock' AND query LIKE '%%FOR UPDATE%%'")
+    # with は後ろから閉じるので、失敗しても鍵を放してから PATCH の終わりを待つ
+    with ThreadPoolExecutor(max_workers=1) as pool, shop.pg[1].connect() as holder, shop.pg[1].connect() as probe:
+        holder.exec_driver_sql(f"SELECT id FROM {S}.invoices WHERE id = {int(order.invoice_id)} FOR UPDATE")
+        patched = pool.submit(api, shop, "PATCH", f"/orders/{order.order_id}/costs", {"payment_fee": 45},
+                              perms=PERMS)
+        deadline = time.monotonic() + 30
+        while _scalar(shop, waiting, ()) == 0:
+            assert not patched.done(), "請求書の行の鍵を待たずに終わった"
+            assert time.monotonic() < deadline, "鍵を待つ取引が現れない"
+            time.sleep(0.05)
+        # 請求書の鍵を待つ間は、注文の行の鍵を持っていない（持っていれば NOWAIT が失敗する）
+        probe.exec_driver_sql(f"SELECT id FROM {S}.orders WHERE id = {int(order.order_id)} FOR UPDATE NOWAIT")
+        probe.rollback()
+        holder.rollback()
+        assert float(patched.result(timeout=30)["payment_fee"]) == 45
+    assert _scalar(shop, f"SELECT payment_fee FROM {S}.invoices WHERE id = %s", (order.invoice_id,)) == Decimal("45")
+
+
 def test_g3_hand_made_order_and_other_tenant(shop):
     manual_order = _scalar(
         shop, f"INSERT INTO {S}.orders (tenant_id, company_id, order_number, total_amount) "
