@@ -1,0 +1,309 @@
+# 測定記録 — エージェントの作業ミスを機械で止める
+
+設計: docs/handoff/agent-mistake-guards/design.md §5。すべて生の出力（コピペ）。
+実測日: 2027-01-02。実測場所: /root/worktrees/sa-main-ro/release-agent-mistake-guards
+（`release/agent-mistake-guards`、実測開始時 HEAD `388634cc2`）。
+
+---
+
+## §1 直す前（実装前）の赤の実測
+
+### 1-1. 守り手 #1（`docs` を名乗り `frontend/src` を含むコミット → 止まるはず）
+
+まだ `frontend/.husky/commit-msg` が無い状態を、使い捨ての検証用リポジトリ
+（`mktemp -d`）で再現。本物の repo には一切触れていない。
+
+```
+$ mkdir -p frontend/src docs && echo "console.log(1)" > frontend/src/b.ts && echo "record" > docs/a.md
+$ git add docs/a.md frontend/src/b.ts
+$ git commit -q -m "docs(x): 記録だけのはず"
+$ git log --oneline
+19ba3ec docs(x): 記録だけのはず
+RESULT: 通った（＝止められない）＝ before is red
+```
+
+→ **赤（期待どおり）**: `docs(x):` と名乗りながら `frontend/src/b.ts` を含むコミットが、
+何の抵抗もなく成立した。
+
+### 1-2. 守り手 #5（作業開始前の点検が遅れのコミット数を必ず表示する）
+
+直す前の `scripts/dev/executor-preflight.sh`（変更前の内容）をそのまま実行。
+
+```
+$ bash /tmp/.../before-check/executor-preflight.sh
+== executor preflight (identity=shingo-cc, mode=fix) ==
+[1/3] network -> api.github.com
+  [OK]   GitHub API 到達
+[2/3] gh auth = shingo-cc
+  [OK]   gh は shingo-cc
+[3/3] git config user.name = shingo-cc
+  [OK]   git user.name は shingo-cc
+[4/4] long-lived branch -> origin/main
+  [OK]   origin/main は存在
+==============================================
+PREFLIGHT OK — 作業続行可
+```
+
+→ **赤（期待どおり）**: 「いま居る作業ツリーが origin/main から何コミット遅れているか」を
+示す行が**どこにも無い**（本店 `/root/projects/salesanchor` 向けの G2.2 警告は、
+閾値30コミット以下だと何も出さないうえ、今回のworktree自身の遅れではない）。
+
+### 1-3. 守り手 #6（`--for-recon` で1コミットでも遅れていたら赤になる）
+
+同じ変更前のスクリプトに `--for-recon` を渡す。
+
+```
+$ bash /tmp/.../before-check/executor-preflight.sh --for-recon
+== executor preflight (identity=shingo-cc, mode=fix) ==
+...(1-2と同じ4項目)...
+==============================================
+PREFLIGHT OK — 作業続行可
+$ echo $?
+0
+```
+
+→ **赤（期待どおり）**: `--for-recon` という引数自体が存在しないため、
+遅れがあっても exit 0 のまま（機能そのものが無い）。
+
+### 1-4. 守り手 #5・#6・#7 まとめて（新しい試験を変更前のスクリプトに当てた結果）
+
+新設する `scripts/dev/test_executor_preflight_freshness.sh` を、変更前の
+`executor-preflight.sh`（`git show HEAD:scripts/dev/executor-preflight.sh` から復元した版）
+に対して実行。
+
+```
+$ bash /tmp/.../before-check/test_before.sh
+FAIL T1 既定でも遅れ0のINFO行が出る
+PASS T1 既定は exit 0
+FAIL T2 遅れ3件を表示する(#5)
+PASS T2 既定では止めない(exit 0)
+PASS T2 PREFLIGHT OK のまま
+FAIL T3 --for-recon で遅れ1件を表示する
+FAIL T3 --for-recon は exit 1(#6)
+FAIL T3 PREFLIGHT FAIL
+FAIL T3 FAIL行に理由が出る
+FAIL T4 --for-recon で遅れ0を表示する
+PASS T4 --for-recon かつ最新は exit 0(#7)
+PASS T4 PREFLIGHT OK
+FAIL T4 OK行が出る
+FAIL T5 --check --for-recon でも遅れを検出して exit 1
+FAIL T5 --check --for-recon の遅れ表示
+PASS 5/15
+(exit code 1)
+```
+
+→ **10/15 が赤**（#5・#6 に対応する項目が軒並み失敗。#7 はたまたま一部通るが、
+「遅れ0のINFO行」を出す要件は満たしていない）。
+
+---
+
+## §2 実装後（直した後）の緑の実測
+
+### 2-1. 守り手 #1〜#4（`test-docs-commit-scope.js`、node:test 単体試験）
+
+```
+$ node --test frontend/scripts/test-docs-commit-scope.js
+TAP version 13
+# Subtest: \#1 docs(x): … commit containing frontend/src/useSSE.ts is blocked
+ok 1 - \#1 docs(x): … commit containing frontend/src/useSSE.ts is blocked
+# Subtest: \#2 docs(x): … commit with only docs/a.md passes
+ok 2 - \#2 docs(x): … commit with only docs/a.md passes
+# Subtest: \#3 docs: … commit with docs/a.md and README.md (*.md outside docs/) passes
+ok 3 - \#3 docs: … commit with docs/a.md and README.md (*.md outside docs/) passes
+# Subtest: \#4 fix(x): … commit containing frontend/src/useSSE.ts passes (not a docs commit)
+ok 4 - \#4 fix(x): … commit containing frontend/src/useSSE.ts passes (not a docs commit)
+# Subtest: regression: the actual incident file list (docs + 2 code files) is blocked
+ok 5 - regression: the actual incident file list (docs + 2 code files) is blocked
+# Subtest: only the first line decides the type; later lines are ignored
+ok 6 - only the first line decides the type; later lines are ignored
+# Subtest: a type that merely starts with "docs" but is not docs(...)/docs: is not treated as a docs commit
+ok 7 - a type that merely starts with "docs" but is not docs(...)/docs: is not treated as a docs commit
+# Subtest: a docs commit with zero staged files is not blocked
+ok 8 - a docs commit with zero staged files is not blocked
+1..8
+# tests 8
+# pass 8
+# fail 0
+```
+
+→ **緑（8/8）**。
+
+### 2-2. 守り手 #5〜#7（`test_executor_preflight_freshness.sh`、実装後のスクリプトに対して）
+
+```
+$ bash scripts/dev/test_executor_preflight_freshness.sh
+PASS T1 既定でも遅れ0のINFO行が出る
+PASS T1 既定は exit 0
+PASS T2 遅れ3件を表示する(#5)
+PASS T2 既定では止めない(exit 0)
+PASS T2 PREFLIGHT OK のまま
+PASS T3 --for-recon で遅れ1件を表示する
+PASS T3 --for-recon は exit 1(#6)
+PASS T3 PREFLIGHT FAIL
+PASS T3 FAIL行に理由が出る
+PASS T4 --for-recon で遅れ0を表示する
+PASS T4 --for-recon かつ最新は exit 0(#7)
+PASS T4 PREFLIGHT OK
+PASS T4 OK行が出る
+PASS T5 --check --for-recon でも遅れを検出して exit 1
+PASS T5 --check --for-recon の遅れ表示
+PASS 15/15
+```
+
+→ **緑（15/15）**。
+
+### 2-3. 守り手 #2・#3・#4（記録だけ／コードだけ／`docs:`+`docs/`外の`.md` → 通る）
+
+使い捨ての検証用リポジトリで、本物の `frontend/.husky/commit-msg` と
+`frontend/scripts/check-docs-commit-scope.js` をそのまま配置して実行（本物の repo には触れていない）。
+
+```
+=== #4: docs: (no scope) + docs/a.md + README.md (*.md outside docs/) -> should PASS ===
+$ git commit -m "docs: 記録だけのはず（scopeなし）"
+[main (root-commit) b84a11f] docs: 記録だけのはず（scopeなし）
+ 2 files changed, 2 insertions(+)
+ create mode 100644 README.md
+ create mode 100644 docs/a.md
+RC=0
+COMMIT_COUNT=1
+```
+
+→ **緑**: `docs:`（スコップなし）＋`docs/a.md`＋`README.md`（`docs/` 配下でない `*.md`）は通った。
+
+守り手 #2・#3 は、後述§3の本物の作業ツリーでの実測（§3-2・§3-3）でも実地確認済み。
+
+---
+
+## §3 本物の作業ツリーでの実測（実際にコミットを作って試す）
+
+### 3-1. 守り手 #1: `docs(...)` を名乗り `frontend/src` のファイルを含むコミット → 止まること
+
+```
+$ BEFORE_COUNT=$(git log --oneline | wc -l); echo "BEFORE_COUNT=$BEFORE_COUNT"
+BEFORE_COUNT=20518
+$ echo "// guard-test-temporary-line (will be reverted)" >> frontend/src/hooks/useSSE.ts
+$ git add frontend/src/hooks/useSSE.ts
+$ git commit -m "docs(agent-mistake-guards): 記録のはずが誤ってコードを含む試験用コミット"
+🔍 ADR-067: ダークモード色規約チェック中...
+⚠️  frontend/node_modules が無いため、書き方の検査（lint-staged）を飛ばしました。CI の Lint & Dark Mode Check で検査されます
+✅ ADR-067チェック完了
+✅ CLAUDE.md サイズチェック PASSED
+❌ commit-msg: docs を名乗るコミットに記録以外のファイルが含まれています
+   （docs/ 配下でも *.md でもないファイル）:
+   - frontend/src/hooks/useSSE.ts
+
+   直し方のどちらか:
+   ① コードを含めるなら、コミットの型を docs 以外（fix/feat 等）に変える
+   ② 記録だけのコミットにするなら、コードのファイルを外す: git restore --staged <path>
+COMMIT_RC=1
+$ AFTER_COUNT=$(git log --oneline | wc -l); echo "AFTER_COUNT=$AFTER_COUNT"
+AFTER_COUNT=20518
+```
+
+→ **止まった（COMMIT_RC=1）。コミットは増えていない（20518 → 20518）。**
+後片付け: `git restore --staged frontend/src/hooks/useSSE.ts && git checkout -- frontend/src/hooks/useSSE.ts`
+で復元済み（`git status --short` で差分なしを確認。`git reset --hard` は使っていない）。
+
+### 3-2. 守り手 #2: `docs(...)` を名乗り記録（`docs/*.md`）だけのコミット → 通ること（実コミット）
+
+```
+$ git add docs/ai-agents/lessons.d/20270102-agent-mistake-guards-recap.md AGENTS.md
+$ git commit -m "docs(agent-mistake-guards): 機械で守れない誤り6件をlessons.dに記録しAGENTS.mdから導線を足す"
+...
+✅ CLAUDE.md サイズチェック PASSED
+[release/agent-mistake-guards 747e4c650] docs(agent-mistake-guards): ...
+ 2 files changed, 47 insertions(+)
+ create mode 100644 docs/ai-agents/lessons.d/20270102-agent-mistake-guards-recap.md
+```
+
+→ **通った（実コミット成立。AGENTS.md は `*.md` として記録扱い）。**
+
+### 3-3. 守り手 #3: コードを含むが `docs` を名乗らないコミット → 通ること（実コミット）
+
+```
+$ git commit -m "feat(agent-mistake-guards): docsコミットに記録以外が混ざったら止めるcommit-msgフックを追加"
+[release/agent-mistake-guards 006054970] feat(agent-mistake-guards): ...
+ 3 files changed, 187 insertions(+)
+
+$ git commit -m "feat(agent-mistake-guards): executor-preflightに作業ツリーの鮮度表示と--for-reconを追加"
+[release/agent-mistake-guards 15942dc26] feat(agent-mistake-guards): ...
+ 3 files changed, 157 insertions(+), 3 deletions(-)
+```
+
+→ **どちらも通った**（`feat(...)` はコードを含んでも commit-msg の対象外）。
+
+---
+
+## §4 `npm run check:all` の代替確認（`frontend/node_modules` が無いため個別実行）
+
+この端末には `frontend/node_modules` が無いため `npm run check:all` 全体は回せない
+（task の前提どおり）。個々のスクリプトを node 単体で実行して確認した。
+
+### 4-1. `node --test scripts/test-*.js`（`test:scripts` が拾う形そのもの）
+
+```
+$ cd frontend && node --test scripts/test-*.js
+...
+1..20
+# tests 20
+# pass 19
+# fail 1
+```
+
+→ 新規追加の `test-docs-commit-scope.js` を含む20ファイルが対象になり、
+新規分はすべて合格（8/8）。唯一の失敗 `test-generate-icon-sizes.js` は
+本便と無関係の既存の失敗（`frontend/node_modules` が無く `postcss` を import できないため。
+エラー: `Cannot find package 'postcss'`）で、本便の変更前から存在する環境制約。
+
+### 4-2. `node frontend/scripts/check-claude-size.js`（AGENTS.md の行数確認）
+
+```
+$ node frontend/scripts/check-claude-size.js
+⚠️  tools/claude-channels/intake/CLAUDE.md: LIMITS 未登録 — check-claude-size.js の LIMITS 配列に追加してください（ADR-076・ADR-1040）
+✅ CLAUDE.md サイズチェック PASSED
+$ echo $?
+0
+```
+
+→ **PASSED（exit 0）**。警告1件は本便と無関係の既存ファイル（本便では触っていない）。
+`wc -l AGENTS.md` = **48行**（上限80行に対し余白32行。足したのは2行＋見出し無しの
+地続き2行で計3行増）。
+
+---
+
+## §5 `docs/ai-agents/lessons.d/` の表示確認
+
+`bash scripts/lessons-view.sh` は `git rev-parse --git-common-dir` から
+**本店**（このworktreeとは別の `/root/projects/salesanchor`）を算出して読む作りのため、
+この作業ツリー単体では本物の本店を書き換えずに実行結果を得られない
+（本店は別リポジトリであり、本タスクの指示「この作業ツリーの中だけで作業する」に反するため触っていない）。
+
+代わりに、スクリプトが使っているのと同じ照合（`^分類: 6-3` への前方一致）を
+このworktreeの `docs/ai-agents/lessons.d/` に対して直接実行し、新設ファイルが
+正しく拾われることを確認した。
+
+```
+$ for tag in 6-1 6-2 6-3 6-4 6-5; do
+    for f in docs/ai-agents/lessons.d/*.md; do
+      grep -q "^分類: ${tag}" "$f" && echo "[tag=$tag] $(basename "$f")"
+    done
+  done | grep agent-mistake
+[tag=6-3] 20270102-agent-mistake-guards-recap.md
+```
+
+→ 新設ファイルは `分類: 6-3` として正しく拾われる（`lessons-view.sh` の
+「未清書ポスト」節に表示される書式要件を満たす）。
+
+---
+
+## まとめ
+
+| # | 直す前 | 直した後 |
+|---|---|---|
+| 1 | 赤（§1-1） | 緑（§2-3, §3-1） |
+| 2 | （該当なし） | 緑（§2-3, §3-2） |
+| 3 | （該当なし） | 緑（§3-3） |
+| 4 | （該当なし） | 緑（§2-3） |
+| 5 | 赤（§1-2, §1-4） | 緑（§2-2） |
+| 6 | 赤（§1-3, §1-4） | 緑（§2-2） |
+| 7 | （該当なし。機能自体が無かった） | 緑（§2-2） |
