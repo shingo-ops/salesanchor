@@ -322,6 +322,8 @@ export interface OutboundPreviewResponse {
   flagged_terms: FlaggedTerm[];
   model: string;
   is_low_confidence: boolean;
+  /** 元の文と訳の数の食い違い。無い時は空の一覧2つ */
+  number_mismatch: { missing: string[]; extra: string[] };
 }
 
 export interface ConfirmOutboundResponse {
@@ -359,55 +361,4 @@ export async function confirmOutboundDraft(
     `/translation/outbound-confirm/${draftId}`,
     { final_text: finalText },
   );
-}
-
-// ---------------------------------------------------------------------------
-// ADR-110: グロッサリ
-// ---------------------------------------------------------------------------
-
-export interface GlossaryEntry {
-  id: number;
-  tenant_id: number | null;
-  source_term: string;
-  target_text: string | null;
-  language_pair: string;
-  term_type: string;
-  is_active: boolean;
-  source_ref: string | null;
-  notes: string | null;
-}
-
-export interface GlossaryListResponse {
-  items: GlossaryEntry[];
-  total: number;
-  page: number;
-  per_page: number;
-}
-
-export async function listGlossary(
-  page = 1,
-  perPage = 50,
-  languagePair?: string,
-): Promise<GlossaryListResponse> {
-  const params = new URLSearchParams({ page: String(page), per_page: String(perPage) });
-  if (languagePair) params.set("language_pair", languagePair);
-  return api.get<GlossaryListResponse>(`/translation/glossary?${params}`);
-}
-
-export async function createGlossaryEntry(data: {
-  source_term: string;
-  target_text: string | null;
-  language_pair: string;
-  term_type: string;
-  notes?: string | null;
-}): Promise<GlossaryEntry> {
-  return api.post<GlossaryEntry>("/translation/glossary", data);
-}
-
-export async function deleteGlossaryEntry(id: number): Promise<void> {
-  await api.delete(`/translation/glossary/${id}`);
-}
-
-export async function seedGlossaryFromProducts(): Promise<{ seeded: number; message: string }> {
-  return api.post("/translation/glossary/seed-products", {});
 }

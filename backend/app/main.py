@@ -140,6 +140,7 @@ from app.routers import (
     super_admin_tax_rates,  # ADR-1061 便2-2a: 消費税率
     super_admin_tcg,
     super_admin_tenants,
+    super_admin_translation_terms,  # ADR-1101: 翻訳の用語カード（運営）
     super_admin_unit_ignore_phrases,  # 単位にしない言い回し中央 admin
     super_admin_units,  # 単位マスタ中央 admin
     super_admin_viewers,  # ADR-1019 段4a-2: 閲覧者管理
@@ -162,7 +163,8 @@ from app.routers import (
     tenant_login_requests,  # ADR-1063: 会社のオーナーが社員のログインを許可する
     tenant_policy,  # ADR-106: テナントポリシー設定
     tenant_profile,  # Sprint 8 / F8: PO PDF / メール差出人情報
-    translation,  # ADR-110: 翻訳サブシステム（グロッサリ CRUD + 送信下訳）
+    translation,  # ADR-110: 翻訳サブシステム（送信下訳）
+    translation_terms,  # ADR-1101: 翻訳の用語カード（会社）
     units,  # 単位マスタ テナント用
     viewer,  # ADR-1019 段2: 閲覧専用ページ API
     webhook,
@@ -690,6 +692,10 @@ app.include_router(
 app.include_router(
     super_admin_condition_defs.router, prefix="/api/v1", tags=["super-admin"],
 )
+# ADR-1101: 翻訳の用語カード（運営。会社の文脈は張らない）
+app.include_router(
+    super_admin_translation_terms.router, prefix="/api/v1", tags=["super-admin"],
+)
 # 重量クラスマスタ中央 admin
 app.include_router(
     super_admin_weight_classes.router, prefix="/api/v1", tags=["super-admin"],
@@ -772,9 +778,14 @@ app.include_router(
     dependencies=[Depends(get_current_tenant)],
 )
 
-# ADR-110: 翻訳サブシステム（グロッサリ CRUD + 送信下訳生成・確認）
+# ADR-110: 翻訳サブシステム（送信下訳生成・確認）
 app.include_router(
     translation.router, prefix="/api/v1", tags=["translation"],
+    dependencies=[Depends(get_current_tenant)],
+)
+# ADR-1101: 翻訳の用語カード（会社）
+app.include_router(
+    translation_terms.router, prefix="/api/v1", tags=["translation-terms"],
     dependencies=[Depends(get_current_tenant)],
 )
 
