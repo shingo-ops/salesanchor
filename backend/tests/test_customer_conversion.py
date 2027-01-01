@@ -97,7 +97,7 @@ async def _pay_by_invoice(client, db_session, company_id: int, keep_billing_defa
             text("UPDATE company_addresses SET is_default = FALSE WHERE company_id = :c"), {"c": company_id}
         )
         await db_session.commit()
-    r = await client.post(f"/api/v1/invoices/{inv_id}/pay")
+    r = await client.post(f"/api/v1/invoices/{inv_id}/pay", json={"payment_fee": "0"})
     assert r.status_code == 200, r.text
 
 

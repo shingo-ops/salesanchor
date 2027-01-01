@@ -81,7 +81,6 @@ import {
   PencilSquareIcon as PencilSquareOutlineIcon,
   TrashIcon as TrashOutlineIcon,
   CommandLineIcon,
-  BanknotesIcon as BanknotesOutlineIcon,
   Bars3Icon as Bars3OutlineIcon,
   PlusIcon as PlusOutlineIcon,
   HeartIcon as HeartOutlineIcon,
@@ -163,7 +162,6 @@ const MapPinOutline       = hi(MapPinOutlineIcon);
 const Bars3BottomLeftOutline = hi(Bars3BottomLeftOutlineIcon);
 const SwatchOutline       = hi(SwatchOutlineIcon);
 const CommandLine         = hi(CommandLineIcon);
-const BanknotesOutline    = hi(BanknotesOutlineIcon);
 const EyeOutline          = hi(EyeOutlineIcon);
 const EyeSlashOutline     = hi(EyeSlashOutlineIcon);
 const ArrowPathOutline    = hi(ArrowPathIcon);
@@ -237,7 +235,6 @@ export const NAV_ICONS = {
   fileText:    FileTextOutline,    // outline
   orders:      TruckOutline,       // outline
   sales:       ChartBarOutline,    // outline — 売上管理
-  commissions: BanknotesOutline,   // outline — 報酬管理
   report:      ChartBarOutline,    // outline
   schedule:    CalendarBlank,      // outline
   help:        QuestionOutline,    // outline

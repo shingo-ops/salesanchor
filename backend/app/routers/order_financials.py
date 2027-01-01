@@ -48,7 +48,7 @@ from app.schemas.order_financial import (
     SalesOrderItem,
     compute_derived,
 )
-from app.services import order_flow
+from app.services import order_costs, order_flow
 from app.services.audit import record_audit_log
 from app.services.order_sales import (
     ACCOUNTS_RECEIVABLE,
@@ -90,7 +90,12 @@ _HIDDEN_WITHOUT_VIEW_COST: tuple[str, ...] = (
     "purchase_cost", "purchase_shipping", "paypal_fee", "wise_fee", "exchange_fee",
     "outsource_fee", "packing_fee", "ad_cost", "return_fee", "refund_amount",
     "commission_base_amount", "tax_refund",
-    "cost_total", "gross_profit", "gross_profit_rate", "operating_profit_with_tax_refund",
+    "cost_total", "gross_profit", "gross_profit_rate", "operating_profit_with_tax_refund", "missing_costs",
+)
+
+# 請求書のある注文では、ほかの正本があるので手で書けない列（設計 §4-5）
+_REFUSED_WITH_INVOICE: frozenset[str] = frozenset(
+    {"purchase_shipping", "paypal_fee", "commission_base_amount", "tax_refund"}
 )
 
 _SELECT_COLS = """
@@ -150,18 +155,19 @@ async def _build_response(
     if order["invoice_id"] is not None:
         shipped = sale is not None and sale.shipped
         revenue = sale.revenue if shipped else None
-        cost = sale.cost if shipped else None
         gross = sale.gross if shipped else None
         enriched.update(
             revenue_amount=revenue,
-            purchase_cost=cost,
-            cost_total=cost,
+            purchase_cost=sale.purchase_cost if shipped else None,
+            cost_total=sale.total_cost if shipped else None,
             gross_profit=gross,
-            gross_profit_rate=profit_rate(gross, sale.billed_goods_jpy if sale else None),
+            gross_profit_rate=profit_rate(gross, sale.billed_jpy if sale else None),
             operating_profit_with_tax_refund=(
-                None if gross is None else gross + Decimal(str(row["tax_refund"] or 0))
+                None if gross is None or sale.tax_refund is None else gross + sale.tax_refund
             ),
         )
+    enriched["missing_costs"] = list(sale.missing_costs) if sale and sale.shipped else []
+    enriched["has_invoice"] = order["invoice_id"] is not None
     enriched["sales_state"] = sale.sales_state if sale else None
     enriched["amounts_from_invoice"] = order_flow.is_invoice_order(order)
 
@@ -171,9 +177,16 @@ async def _build_response(
 
 
 async def _refuse_values_from_invoice(db: AsyncSession, order_id: int, sent: set[str]) -> None:
-    """請求書から作った注文では、売上と仕入れの金額を手で書けない（設計 §3-4）。"""
+    """請求書から作った注文では、売上と仕入れの金額を手で書けない（設計 §3-4）。
+
+    請求書のある注文では、仕入れ送料・手数料・報酬の基準額・還付も手で書けない（正本がほかにある）。
+    """
     if sent & {"revenue_amount", "purchase_cost"} and await order_flow.load_invoice_order_flag(db, order_id):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="order_value_from_invoice")
+    if sent & _REFUSED_WITH_INVOICE:
+        source = await order_costs.load_cost_source(db, order_id)
+        if source is not None and source["invoice_id"] is not None:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="order_value_from_invoice")
 
 
 @router.post(
@@ -448,9 +461,10 @@ async def list_sales_orders(
                 currency=row.currency,
                 created_at=row.created_at,
                 revenue_amount=row.revenue,
-                cost_total=row.cost if show_cost else None,
+                cost_total=row.total_cost if show_cost else None,
                 gross_profit=row.gross if show_cost else None,
-                gross_profit_rate=profit_rate(row.gross, row.billed_goods_jpy) if show_cost else None,
+                gross_profit_rate=profit_rate(row.gross, row.billed_jpy) if show_cost else None,
+                missing_costs=(list(row.missing_costs) if row.shipped else []) if visible else None,
                 paid_at=row.paid_at,
                 shipped_at=row.shipped_at,
                 sales_state=row.sales_state,

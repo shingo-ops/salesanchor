@@ -96,6 +96,18 @@ export const API_ERROR_REASON_KEYS: Readonly<Record<string, string>> = {
   knowledge_normalized_to_required: "apiError.knowledgeNormalizedToRequired",
   knowledge_pattern_required: "apiError.knowledgePatternRequired",
   supplier_alias_text_required: "apiError.supplierAliasTextRequired",
+  order_shipping_fee_required: "apiError.orderShippingFeeRequired",
+  order_shipping_fee_confirmed: "apiError.orderShippingFeeConfirmed",
+  order_payment_not_recorded: "apiError.orderPaymentNotRecorded",
+  order_costs_need_invoice: "apiError.orderCostsNeedInvoice",
+  compensation_month_not_closed: "apiError.compensationMonthNotClosed",
+  compensation_costs_missing: "apiError.compensationCostsMissing",
+  compensation_sales_unassigned: "apiError.compensationSalesUnassigned",
+  compensation_nothing_to_pay: "apiError.compensationNothingToPay",
+  compensation_user_not_found: "apiError.compensationUserNotFound",
+  compensation_order_paid: "apiError.compensationOrderPaid",
+  compensation_month_paid: "apiError.compensationMonthPaid",
+  compensation_own_only: "apiError.compensationOwnOnly",
 };
 
 /** detail が表のコードなら文言キー、そうでなければ null */
