@@ -978,7 +978,7 @@ command -v markdown || true
 ### 30-2. 決めたこと
 
 - F1 指示: `tools/codex-cli/agents/reviewer.toml` の「次を読んで判定します。」の3項目の後ろに、見張りの7つの語（`GUARD` と同じ字）と、次の5項を足す。①命令の文に7つの語を書かない ②名前に7つの語を含むファイルの中身は、形を変えても読まない ③差分に名前に7つの語を含むファイルがあれば審査せず、「見張りのファイルを含むため、Claude 側の審査に回します」と書いて REVISE ④無ければそのファイルを読まずに審査する。`tools/codex-cli/` の中の検索はファイルを名前で1つずつ指定する。試験は `python3 -m pytest -q tools/codex-cli/tests` をそのまま流す ⑤止められたら言い換えず、命令と止めた文の全文を書く。
-- ③は README（`tools/codex-cli/README.md:21`「`role_gate.py` を直す PR は … Codex だけでは作れない。Claude 側で作る」）と同じ向き。
+- ③は README（`tools/codex-cli/README.md:21`の「見張りを直す PR は Codex だけでは作れない。Claude 側で作る」という決まり（見張りは `tools/codex-cli/role_gate.py`））と同じ向き。
 
 ### 30-3. 代替案
 
