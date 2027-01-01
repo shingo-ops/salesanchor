@@ -2,6 +2,8 @@ name: Executor Preflight Test
 
 # scripts/dev/executor-preflight.sh の「作業ツリーの鮮度」機能の試験（偽の origin・作業ツリーだけを使う）。
 # 設計: docs/handoff/agent-mistake-guards/design.md 判断2・判断3。
+# scripts/lessons-view.sh の読み先（本店ではなく作業ツリーから読む）の試験も同居させる
+# （本店固定の写し間違いの再発防止。新しいワークフローを増やさない方針のためここに足す）。
 # ※ 必須チェック（Branch Protection）には登録しない。
 
 on:
@@ -9,6 +11,8 @@ on:
     paths:
       - 'scripts/dev/executor-preflight.sh'
       - 'scripts/dev/test_executor_preflight_freshness.sh'
+      - 'scripts/lessons-view.sh'
+      - 'scripts/dev/test_lessons_view_root.sh'
       - '.github/workflows/executor-preflight-test.yml'
   push:
     branches-ignore:
@@ -16,6 +20,8 @@ on:
     paths:
       - 'scripts/dev/executor-preflight.sh'
       - 'scripts/dev/test_executor_preflight_freshness.sh'
+      - 'scripts/lessons-view.sh'
+      - 'scripts/dev/test_lessons_view_root.sh'
       - '.github/workflows/executor-preflight-test.yml'
   workflow_dispatch:
 
@@ -31,3 +37,6 @@ jobs:
 
       - name: Run test_executor_preflight_freshness.sh
         run: bash scripts/dev/test_executor_preflight_freshness.sh
+
+      - name: Run test_lessons_view_root.sh
+        run: bash scripts/dev/test_lessons_view_root.sh
