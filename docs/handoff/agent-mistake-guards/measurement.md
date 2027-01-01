@@ -1107,3 +1107,144 @@ $ EMPTY_HOME=$(mktemp -d); env -i HOME="$EMPTY_HOME" PATH="/usr/bin:/bin" node -
 ### 10-4. 作業ツリー
 
 `git status --short` が空であることをコミット後に確認（下記コミット一覧参照）。
+
+---
+
+## §11 H-3の実行拡張子除外そのものを撤回（Planner実測・3000件走査）
+
+Planner が直近3000件の履歴（うち docs 型コミット1170件）に §10 時点の判定（docs/配下は
+実行拡張子を除外・*.mdはどこでも記録）を当てて中身を1件ずつ確認した結果、
+**「docs/配下の実行拡張子除外」自体が、この repo の確立した運用
+（設計書と一緒に、その便の測定台本・データ修正SQLを docs/handoff/ に置く）を
+1170件中約25件（約2.1%）誤って止める**ことが判明した。
+
+### 11-1. 確定した判断と直した内容
+
+`isRecordFile` を当初の単純な3行に戻した:
+1. `docs/` 配下なら記録（拡張子を問わない）
+2. `*.md` ならどこにあっても記録
+3. それ以外は記録ではない
+
+`EXECUTABLE_EXTENSIONS`・`isExecutableExtension()` は削除した。
+H-3の「`docs/**/*.sql` を無検査で変えられる」懸念は、設計判断として追わない
+（`schema-check.yml` は必須チェックであり、どの型で commit してもSQLの実行自体は
+止まらない。承知のうえで設計のコメントに理由を明記した）。
+
+### 11-2. 回帰試験の訂正（全部期待どおり。生の出力）
+
+```
+$ node --test frontend/scripts/test-docs-commit-scope.js
+ok 9 - docs(x): … with docs/scripts/evil.js (docs/配下なら拡張子を問わず記録) passes
+ok 10 - docs(x): … with docs/handoff/x/insert.sql (docs/配下の測定台本・データ修正SQL) passes
+ok 11 - docs(x): … with docs/img/a.png (non-executable under docs/) passes
+ok 12 - docs(x): … with frontend/src/evil.md passes (*.md is not an execution path)
+ok 13 - docs(x): … with top-level README.md passes
+ok 14 - regression: docs: … with .claude-pipeline/active-work.d/release-x.md (ledger) passes
+ok 15 - regression: docs: … with frontend/AGENTS.md passes
+ok 16 - regression: docs: … with frontend/CLAUDE.md passes
+ok 17 - regression: docs(x): … with frontend/src/evil.ts (outside docs/, executable) is still blocked
+ok 18 - H-3(b): docs(x): … with docs/handoff/x/probe.py (inside docs/) passes
+ok 19 - H-3(b): docs(x): … with handoff/x/probe.py (outside docs/, no docs/ prefix) is blocked
+ok 20 - L-11: "Docs(x): msg" + frontend/src/evil.ts is recognized as a docs commit and blocked
+ok 21 - L-11: "DOCS: msg" + frontend/src/evil.ts is recognized as a docs commit and blocked
+ok 22 - L-11: "docs(x)!: msg" + frontend/src/evil.ts is recognized as a docs commit and blocked
+ok 23 - L-11: "docs (x): msg" + frontend/src/evil.ts is recognized as a docs commit and blocked
+...
+# tests 30
+# pass 30
+# fail 0
+```
+
+- `docs/handoff/x/insert.sql`・`docs/scripts/evil.js` → 「止まる」から「通る」に訂正済み（#9・#10）
+- `frontend/src/evil.ts`（docs/の外・実行拡張子）→ 引き続き「止まる」を維持（#17）
+- `.claude-pipeline/active-work.d/x.md`・`frontend/AGENTS.md` → 引き続き「通る」を維持（#15・#16）
+
+### 11-3. 審査H-3(b)「docs/ 分岐に試験が1件も無い」の実測
+
+新設試験（#18・#19）と、`'docs/'` → `'zzz-docs/'` に壊す変異試験:
+
+```
+$ # isRecordFile の 'docs/' を 'zzz-docs/' に変異
+$ node --test frontend/scripts/test-docs-commit-scope.js | grep -E "^(ok|not ok)|^# (pass|fail)"
+...
+not ok 9 - docs(x): … with docs/scripts/evil.js (docs/配下なら拡張子を問わず記録) passes
+not ok 10 - docs(x): … with docs/handoff/x/insert.sql (docs/配下の測定台本・データ修正SQL) passes
+not ok 11 - docs(x): … with docs/img/a.png (non-executable under docs/) passes
+ok 12 - docs(x): … with frontend/src/evil.md passes (*.md is not an execution path)
+ok 13 - docs(x): … with top-level README.md passes
+ok 14 - regression: docs: … with .claude-pipeline/active-work.d/release-x.md (ledger) passes
+ok 15 - regression: docs: … with frontend/AGENTS.md passes
+ok 16 - regression: docs: … with frontend/CLAUDE.md passes
+ok 17 - regression: docs(x): … with frontend/src/evil.ts (outside docs/, executable) is still blocked
+not ok 18 - H-3(b): docs(x): … with docs/handoff/x/probe.py (inside docs/) passes
+ok 19 - H-3(b): docs(x): … with handoff/x/probe.py (outside docs/, no docs/ prefix) is blocked
+...
+# pass 26
+# fail 4
+```
+
+→ **赤になった（#9・#10・#11・#18）。** 新設した#18（`docs/` プレフィックス判定そのもの）が
+正しく検出している。復元後、`git status --short frontend/scripts/check-docs-commit-scope.js`
+の差分確認のうえ再実行し30/30に復帰することを確認済み。
+
+### 11-4. 実在履歴での再実測（3000件走査。`(A)`7件＋許容2件=9件であることの確認）
+
+```
+$ node scan-docs-commits.mjs <repoRoot> 5000 3000
+SCANNED_COMMITS=3000
+DOCS_TYPE_COMMITS_CHECKED=1170
+BLOCKED=9
+--- 82f6f579a docs(sse-jitter-and-guard): バッククォート内をリポジトリrootからの完全なパスに揃える
+    - frontend/src/hooks/useSSE.ts
+    - frontend/src/lib/realtime/RealtimeProvider.tsx
+--- aa81db50b docs(log-archive): add the two age public keys and record where the PO keeps the keys (design 8.5)
+    - monitoring/log-archive/recipients.txt
+--- b6c84adce docs(inbox): 再審査の記録差し戻し(F5〜F8)に対応。コードは不変
+    - frontend/src/pages/inbox/useInboxState.rateLimit429.test.tsx
+--- b7fa56582 docs: fix the stale note on the insert result
+    - frontend/src/pages/inbox/useInboxState.ts
+--- ae79f4610 docs(lp): プライバシーポリシーの効力発生日と改定日を更新
+    - lp/src/pages/privacy.astro
+--- 579b0ed88 docs(lp): 個人情報のページに Google Calendar Integration の節（14）を追加
+    - lp/src/pages/privacy.astro
+--- df5fee1c6 docs(phone-secretary): ADR-1094 の設計・下調べ・審査記録と、置き場の所有者の直し
+    - .github/workflows/deploy.yml
+    - backend/app/ops/phone_secretary/server.py
+    - backend/tests/ops/test_phone_secretary.py
+--- e9f1b4887 docs(compose): fixed command comments pass production .env first
+    - docker-compose.ai-dev001-writer.yml
+    - docker-compose.ai-reader.yml
+--- ec30f35ff docs: 顧客転換テーマの ADR 番号を 1090 から 1091 に付け替え
+    - backend/app/routers/companies.py ほか20ファイル（backend/frontend）
+```
+
+**内訳（9件）**:
+- **(A) 止めるのが正しい（7件）**: `82f6f579a`・`b6c84adce`・`b7fa56582`・`ae79f4610`・
+  `579b0ed88`（指示の(A)リストには明示されていなかったが、`ae79f4610`と同じ
+  `lp/src/pages/privacy.astro`を触る同種のコミット。本番に出るコードをdocs名義にした
+  同じ類型と判断）・`df5fee1c6`・`ec30f35ff`
+- **許容2件**: `aa81db50b`（`.txt`1件。指示で「残ってよい」と明記）・
+  `e9f1b4887`（`.yml`＝docker-compose。指示で「残ってよい」と明記）
+
+→ **(A)7件＋許容2件（.txt 1件・.yml 1件）＝9件。指示どおりの内訳になっている。**
+それ以外の`docs/handoff/**`の測定台本・データ修正SQL（約25件）はすべて通るようになった。
+
+### 11-5. 4本の試験・`env -i`・作業ツリー
+
+```
+$ node --test frontend/scripts/test-docs-commit-scope.js | tail -6
+# pass 30
+# fail 0
+$ bash scripts/dev/test_executor_preflight_freshness.sh | tail -2
+PASS 23/23
+$ bash scripts/dev/test_lessons_view_root.sh | tail -2
+PASS 4/4
+$ node --test frontend/scripts/test-repo-guards.js | tail -6
+# pass 2
+# fail 0
+$ EMPTY_HOME=$(mktemp -d); env -i HOME="$EMPTY_HOME" PATH="/usr/bin:/bin" node --test frontend/scripts/test-docs-commit-scope.js | tail -6
+# pass 30
+# fail 0
+$ git status --short
+(出力なし)
+```
