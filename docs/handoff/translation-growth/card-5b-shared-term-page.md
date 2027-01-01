@@ -165,15 +165,15 @@ GET `/super-admin/translation-terms/master-options`。
     cd 作業場所 && git merge origin/release/translation-term-shared-page
     期待する出力: 作られた作業場所の絶対パス。以後「作業場所」はこのパスに読み替える。末尾の `Input must be provided` のエラーは無害。
 
-手順2 前の点検
+手順2 前の点検と Python の準備（必ず1行ずつ、別の Bash の呼び出しで流す。2行目と3行目を1つの呼び出しにつなぐと、venv がまだ無いので py312-guard が止める。「作業場所」は絶対パスの文字で書き、相対の .venv は使わない）
     cd 作業場所 && ./scripts/dev/executor-preflight.sh
+    cd 作業場所/backend && python3.12 -m venv 作業場所/backend/.venv
+    cd 作業場所/backend && 作業場所/backend/.venv/bin/python -m pip install -q -r requirements.txt -r requirements-dev.txt
     期待する出力: 失敗が GitHub API と `gh` だけなら、記録して続ける。
 
 手順3 §3-1 から §3-7 を作る。
 
 手順4 返事の形を書き出し、試験を流す（1行ずつ別の呼び出しで、作業場所は絶対パスの文字で書く）
-    cd 作業場所/backend && python3.12 -m venv 作業場所/backend/.venv
-    cd 作業場所/backend && 作業場所/backend/.venv/bin/python -m pip install -q -r requirements.txt -r requirements-dev.txt
     cd 作業場所/backend && ENVIRONMENT=test 作業場所/backend/.venv/bin/python -m tools.export_openapi ../frontend/api-contract/openapi.json
     cd 作業場所/frontend && npm ci
     cd 作業場所/frontend && npm run generate:api-types

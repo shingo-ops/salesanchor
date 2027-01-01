@@ -322,7 +322,9 @@
     "units": "単位",
     "noteMaster": "備考",
     "buybackPrices": "買取相場",
-    "translationTerms": "翻訳の用語"
+    "translationTerms": "翻訳の用語",
+    "superAdminSharedTerms": "全社共通の用語",
+    "superAdminTermProposals": "会社からの用語の提案"
   },
   "translationTerms": {
     "subtitle": "翻訳に使う言葉を登録して、認めた物だけを使います",
@@ -391,7 +393,25 @@
       "removeButton": "外す",
       "proposeTitle": "全社共通に提案しますか？",
       "proposeMessage": "種類・商品か状態・語だけが渡ります。会社の名前・人・メモは渡りません。",
-      "proposeButton": "提案する"
+      "proposeButton": "提案する",
+      "removeSharedMessage": "外した用語は、すべての会社の訳で使われなくなります。"
+    },
+    "sharedUsageNote": "この用語は、すべての会社の訳に使われます",
+    "proposals": {
+      "subtitle": "会社から出た用語の提案を確かめます。どの会社からの提案かは表示しません。",
+      "detailTitle": "提案の中身",
+      "empty": "提案はありません",
+      "updatedAt": "更新日時",
+      "approve": "全社共通に認める",
+      "reject": "見送る",
+      "confirm": {
+        "approveTitle": "全社共通に認めますか？",
+        "approveMessage": "新しい全社共通の用語が1つでき、すべての会社の訳に使われます。",
+        "approveButton": "認める",
+        "rejectTitle": "この提案を見送りますか？",
+        "rejectMessage": "見送った提案は、全社共通の用語になりません。",
+        "rejectButton": "見送る"
+      }
     }
   },
   "buybackPrices": {
@@ -3124,6 +3144,7 @@
   "superAdmin": {
     "settings": {
       "groupMoney": "金額の設定",
+      "groupTranslation": "翻訳",
       "comingSoon": "この画面は準備中です。"
     },
     "users": {
