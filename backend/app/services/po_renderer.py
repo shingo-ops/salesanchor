@@ -1,27 +1,24 @@
 """PO PDF レンダラ (Sprint 8 / F8)
 
 設計:
-  - 内部表示は標準名 (public.products.name)、PDF / メール出力時のみ
-    public.supplier_aliases.alias_text で置換 (該当 supplier_id × product_id、
-    言語 = supplier.default_language を優先)。
+  - 商品名は内部表示も PDF / メールも標準名 (public.products.name)。
+    supplier.default_language が ja 以外なら name_en (空なら name)。
   - 宛名: supplier_type で 「{name} 御中」(corporate) / 「{name} 様」(individual)
     (A4 確定)。
   - 差出人: {tenant_xxx}.tenant_profile から会社名・住所・連絡先 (A6 確定)。
-  - alias 未登録の商品は標準名 + PDF 末尾 Notes 欄に「alias 未登録:」列挙。
 
 依存:
   reportlab (PDF 生成、純 Python)
   日本語フォント: 環境変数 PO_PDF_FONT_PATH があればそれを使う。
-                  なければ reportlab 標準 Helvetica にフォールバックし、
-                  英 alias / 英 supplier_name_en を優先する (AC8.4 連携)。
+                  なければ TrueType の日本語フォントを探し、それも無ければ
+                  reportlab 標準 Helvetica にフォールバックする (日本語は化ける)。
 
 呼出元:
   backend/app/routers/purchase_orders.py (PDF download endpoint)
   backend/app/services/po_mailer.py (添付 PDF メール送信)
 
 関連:
-  .claude-pipeline/spec.md F8 / AC8.1 / AC8.3 / AC8.4 / AC8.7 / AC8.8
-  migrations/057_create_supplier_aliases.sql (alias 解決)
+  .claude-pipeline/spec.md F8 / AC8.4 / AC8.7 / AC8.8
   migrations/069_create_tenant_profile.sql (差出人源泉)
   migrations/063_tenant_rbac_extensions.sql (snapshot 列)
 """
@@ -32,7 +29,7 @@ import glob
 import io
 import logging
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Optional
 
 from reportlab.lib.pagesizes import A4
@@ -154,7 +151,6 @@ class SupplierInfo:
 class POItemForRender:
     product_id: int
     standard_name: str  # public.products.name (内部標準名)
-    alias_text: Optional[str]  # supplier_aliases.alias_text (該当言語、無ければ None)
     quantity: int
     unit_cost: float
     subtotal: float
@@ -170,7 +166,6 @@ class PODataForRender:
     supplier: SupplierInfo
     tenant: TenantProfile
     items: list[POItemForRender]
-    unregistered_aliases: list[str] = field(default_factory=list)  # AC8.3
 
 
 # ─────────────────────────────────────────────────────────────────────
@@ -190,7 +185,7 @@ async def gather_po_render_data(
         tenant_schema: テナントスキーマ名 (e.g. "tenant_006")
 
     Returns:
-        PODataForRender (alias 解決 / 敬称 / 差出人すべて埋まった状態)
+        PODataForRender (商品の標準名 / 宛先 / 差出人すべて埋まった状態)
     """
     # 1. PO 本体 + items (テナント schema)
     po_row = (await db.execute(
@@ -272,10 +267,8 @@ async def gather_po_render_data(
         default_language=tp_row["default_language"] if tp_row else "ja",
     )
 
-    # 4. items の alias 解決 (public.supplier_aliases から該当 supplier_id ×
-    #    product_id × language で SELECT、無ければ標準名 + unregistered list へ)
+    # 4. items の商品名 (public.products の標準名)
     items: list[POItemForRender] = []
-    unregistered: list[str] = []
     lang = supplier.default_language or "ja"
 
     for ir in item_rows:
@@ -290,27 +283,9 @@ async def gather_po_render_data(
         else:
             standard_name = f"商品 #{prod_id}"
 
-        # alias 解決: 該当 supplier × product × language を最優先、
-        # 同 supplier × product で別 language を fallback
-        alias_row = (await db.execute(
-            text("""
-                SELECT alias_text, language
-                FROM public.supplier_aliases
-                WHERE supplier_id = :sid AND product_id = :pid
-                ORDER BY (language = :lang) DESC, id
-                LIMIT 1
-            """),
-            {"sid": supplier.id, "pid": prod_id, "lang": lang},
-        )).mappings().first()
-
-        alias_text = alias_row["alias_text"] if alias_row else None
-        if alias_text is None:
-            unregistered.append(standard_name)
-
         items.append(POItemForRender(
             product_id=prod_id,
             standard_name=standard_name,
-            alias_text=alias_text,
             quantity=ir["quantity"],
             unit_cost=float(ir["unit_cost"] or 0),
             subtotal=float(ir["subtotal"] or 0),
@@ -325,7 +300,6 @@ async def gather_po_render_data(
         supplier=supplier,
         tenant=tenant,
         items=items,
-        unregistered_aliases=unregistered,
     )
 
 
@@ -343,11 +317,6 @@ def format_supplier_addressee(supplier: SupplierInfo) -> str:
     return f"{name} 御中"
 
 
-def display_name_for_pdf(item: POItemForRender) -> str:
-    """PDF / メール表示用の商品名: alias_text 優先、なければ標準名 (AC8.3)。"""
-    return item.alias_text or item.standard_name
-
-
 def render_po_pdf(data: PODataForRender) -> bytes:
     """PO PDF を bytes で返す (純粋関数、I/O なし、テスト容易)。
 
@@ -355,8 +324,8 @@ def render_po_pdf(data: PODataForRender) -> bytes:
       - 上: 差出人 (tenant_profile)
       - 中央上: タイトル "発注書 / Purchase Order" + PO 番号
       - 左: 宛先 (supplier 敬称付き)
-      - 表: items (display_name / qty / unit_cost / subtotal)
-      - 末尾: total + notes + 「alias 未登録」列挙 (unregistered)
+      - 表: items (standard_name / qty / unit_cost / subtotal)
+      - 末尾: total + notes
     """
     font = _register_japanese_font()
     buf = io.BytesIO()
@@ -424,7 +393,7 @@ def render_po_pdf(data: PODataForRender) -> bytes:
             c.showPage()
             c.setFont(font, 10)
             y = height - 20 * mm
-        display_name = display_name_for_pdf(item)
+        display_name = item.standard_name
         # 長すぎる名前は折り返し (簡易、最大 50 文字)
         if len(display_name) > 50:
             display_name = display_name[:47] + "..."
@@ -443,7 +412,7 @@ def render_po_pdf(data: PODataForRender) -> bytes:
     c.drawRightString(190 * mm, y, f"¥{data.total_amount:,.0f}")
     y -= 10 * mm
 
-    # ── 6. Notes (本文 + AC8.3 「alias 未登録」列挙) ──
+    # ── 6. Notes ──
     if data.notes:
         c.setFont(font, 10)
         c.drawString(20 * mm, y, "備考 / Notes:")
@@ -455,19 +424,6 @@ def render_po_pdf(data: PODataForRender) -> bytes:
                 c.setFont(font, 9)
                 y = height - 20 * mm
             c.drawString(22 * mm, y, line[:90])
-            y -= 4 * mm
-
-    if data.unregistered_aliases:
-        y -= 4 * mm
-        c.setFont(font, 9)
-        c.drawString(20 * mm, y, "※ alias 未登録 / unregistered alias:")
-        y -= 4 * mm
-        for std_name in data.unregistered_aliases:
-            if y < 25 * mm:
-                c.showPage()
-                c.setFont(font, 9)
-                y = height - 20 * mm
-            c.drawString(22 * mm, y, f"  - {std_name}")
             y -= 4 * mm
 
     c.save()
@@ -484,11 +440,11 @@ async def render_po_pdf_for(
 
 
 def build_email_subject_and_body(data: PODataForRender) -> tuple[str, str]:
-    """件名 / 本文を生成。alias_text のみ含み、標準名は含まない (AC8.2)。"""
+    """件名 / 本文を生成。商品名は標準名。"""
     addressee = format_supplier_addressee(data.supplier)
     # 件名
     subject = f"【発注書】{data.tenant.company_name or 'Sales Anchor'} {data.po_number}"
-    # 本文: 商品リストは alias_text 優先 (alias 無ければ標準名)、AC8.2 では標準名なし
+    # 本文: 商品リストは標準名
     lines = [
         addressee,
         "",
@@ -504,9 +460,7 @@ def build_email_subject_and_body(data: PODataForRender) -> tuple[str, str]:
         "発注内容:",
     ]
     for item in data.items:
-        # alias_text を最優先 (AC8.2: 標準名は含まない)
-        name = item.alias_text or item.standard_name
-        lines.append(f"  - {name} × {item.quantity}")
+        lines.append(f"  - {item.standard_name} × {item.quantity}")
     lines.append("")
     if data.tenant.company_name:
         lines.append(f"-- {data.tenant.company_name}")
