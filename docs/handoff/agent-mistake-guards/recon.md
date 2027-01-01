@@ -163,3 +163,97 @@ RESULT: 止まった（期待どおり）
    よって本物の作業ツリーでも「止まること」の実測は安全に行える（`git reset --hard` は不要）
 
 → **§4 の不明点6、§5 の2点とも解消。不透明なまま進める箇所は無い。**
+
+---
+
+## §7 訂正と追加の発見（2027-01-02・Planner が検証で発見）
+
+**原文を消さずに訂正を足す**（誤り#3「測れないものを測ったと書いた」の再発を避けるため、
+間違えた記述をそのまま残し、何がどう違ったかを書く）。
+
+### 7-1 【訂正】「鮮度を見ていない」は不正確だった
+
+§1 と §3 に「`scripts/dev/executor-preflight.sh` は作業ツリーの鮮度を見ていない」と書いた。
+**これは不正確。** 実際には **G2.2 という鮮度の確認が以前から入っていた**（本便の変更前から存在）。
+
+```
+$ git show fce2e1e5f:scripts/dev/executor-preflight.sh | grep -n "G2.2"
+79:# --- G2.2: 本店鮮度検査（警告のみ・停止しない。設計: docs/specs/ledger-guard/design-g2.md §G2.2） ---
+```
+
+ただし**事故は防げない**。理由は3つで、すべて実測した:
+
+1. **警告だけで止めない。** 閾値を下げて必ず警告が出る状態にしても **exit 0**:
+   ```
+   $ G22_THRESHOLD=-1 bash scripts/dev/executor-preflight.sh
+   [G2.2 WARN] 本店(/root/projects/salesanchor)が origin/main より 13881 コミット遅れています
+   [G2.2 WARN] 本店に台帳以外の未保存 888 件あり — ff-pull不能の可能性。本店掃除便を検討してください
+   PREFLIGHT OK — 作業続行可
+   実際のexit=0
+   ```
+2. **閾値が30コミット。** 30以下の遅れは何も出ない。
+3. **見ているのが「本店」であって「いま居る作業ツリーの HEAD」ではない。**
+   事故の `/root/sa-main-ro` は**それ自体が別のリポジトリ**（`git -C /root/sa-main-ro rev-parse
+   --show-toplevel` = `/root/sa-main-ro`）なので、他所から点検を叩いても**そのツリーは視界に入らない**。
+
+→ 本便で足したのは **①いま居る `HEAD` 自身の遅れを必ず表示 ②`--for-recon` では0コミット以外を赤**。
+§1・§3 の記述は「**鮮度を見ていない**」ではなく「**警告どまりで、見ている対象も違う**」が正しい。
+
+### 7-2 【追加の発見】教訓の束ね表示が13,881コミット前のものを見せていた
+
+本便の設計の**半分（機械で守れない6件を記録に残す）が、このままでは届かない**ことが分かった。
+
+`scripts/lessons-view.sh:6-9` は読み先を**本店**に固定している。実測:
+
+```
+$ git -C /root/projects/salesanchor log --oneline -1
+b16a42241 Merge pull request #3427 from shingo-ops/release/frontend-icon-contract
+$ git -C /root/projects/salesanchor rev-list --count HEAD..origin/main
+13881
+$ ls /root/projects/salesanchor/docs/ai-agents/lessons.d/ | wc -l
+20
+$ ls docs/ai-agents/lessons.d/ | wc -l
+22
+$ diff <(ls /root/projects/salesanchor/docs/ai-agents/lessons.d/) <(ls docs/ai-agents/lessons.d/)
+20a21,22
+> 20261015-go-record-delegated-issuer.md
+> 20270102-agent-mistake-guards-recap.md
+```
+
+**`bash scripts/lessons-view.sh`（`AGENTS.md`・`docs/INDEX.md` が全 AI に案内しているコマンド）は、
+2026-10-15 の教訓も、本便で足した教訓も表示しない。**
+
+`docs/specs/lessons-guard/design.md` §3 は
+「束ね表示を経由しない読み方だとポストを見落とす。対策: L4で読み動線を正本に固定」と書いており、
+**この束ね表示こそが正本の読み動線**。それが黙って古いものを見せていた。
+
+本店読みは同 §1 の「`ledger-view.sh` の型を流用」に由来する**写し間違い**で、設計上の要件ではない
+（§1〜§5 の全文を確認したが、本店から読めという記述は無い）。台帳は本店にしか無い共有1枚なので
+本店読みが正しいが、**教訓はリポジトリの中身なので、いま作業しているツリーから読むのが正しい**。
+
+→ **本便の範囲に追加**（設計の前提が崩れるため。design.md 判断4）。
+
+### 7-3 守り手が本物であることの実証（変異試験・Planner 実施）
+
+| 壊し方 | 結果 |
+|---|---|
+| `blocked: offending.length > 0` → `blocked: false` | 試験 **8件中2件が赤** |
+| `DOCS_TYPE_PATTERN` を一致しない式に置換 | 試験 **8件中5件が赤** |
+| `--for-recon` の閾値 `-gt 0` → `-gt 999999` | 試験 **15件中4件が赤** |
+| 遅れの表示行を削除 | 試験 **15件中5件が赤** |
+| 元に戻す | **8/8・15/15 とも緑**、`git status` も空 |
+
+さらに**本物の作業ツリーで、事故と同じ形のコミットを実際に試みた**:
+
+```
+$ git add frontend/src/hooks/useSSE.ts
+$ git commit -m "docs(sse-jitter-and-guard): バッククォート内をリポジトリrootからの完全なパスに揃える"
+❌ commit-msg: docs を名乗るコミットに記録以外のファイルが含まれています
+   （docs/ 配下でも *.md でもないファイル）:
+   - frontend/src/hooks/useSSE.ts
+COMMIT_RC=1
+before=20522 after=20522  HEAD一致=yes
+```
+
+**事故のコミットメッセージそのもの・事故のファイルそのもので止まり、コミットは1件も増えなかった。**
+後片付けは `git restore --staged` と `git checkout --` のみ（`git reset --hard` は不使用）。
