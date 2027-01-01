@@ -5,7 +5,7 @@ spec.md v1.1 F7:
 
   - 全 7 種横断 (products name/name_en/expansion_code/card_number/jan_code +
     pokemon_dex name_ja/name_en + trainer_dex name_ja/name_en +
-    tcg_series_master name_ja/name_en + supplier_aliases.alias_text)
+    tcg_series_master name_ja/name_en)
   - AND / OR トグル
   - ranking + 在庫 0 末尾配置 + supplier 名同梱
   - inventory.visibility.full / .staff / .viewer のいずれか必須
