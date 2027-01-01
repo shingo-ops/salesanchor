@@ -1,0 +1,33 @@
+name: Executor Preflight Test
+
+# scripts/dev/executor-preflight.sh の「作業ツリーの鮮度」機能の試験（偽の origin・作業ツリーだけを使う）。
+# 設計: docs/handoff/agent-mistake-guards/design.md 判断2・判断3。
+# ※ 必須チェック（Branch Protection）には登録しない。
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/dev/executor-preflight.sh'
+      - 'scripts/dev/test_executor_preflight_freshness.sh'
+      - '.github/workflows/executor-preflight-test.yml'
+  push:
+    branches-ignore:
+      - 'gh-readonly-queue/**'
+    paths:
+      - 'scripts/dev/executor-preflight.sh'
+      - 'scripts/dev/test_executor_preflight_freshness.sh'
+      - '.github/workflows/executor-preflight-test.yml'
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: executor-preflight.sh freshness test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Run test_executor_preflight_freshness.sh
+        run: bash scripts/dev/test_executor_preflight_freshness.sh

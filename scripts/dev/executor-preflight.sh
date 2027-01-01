@@ -3,15 +3,26 @@
 # 実行役(Claude Code / Codex / 将来のエージェント)が作業開始前に必ず1回叩く preflight。
 # 目的: 「gh無効」系で深い所で詰まる前に、ネット / gh認証 / git identity を数秒で切り分ける。
 # 使い方(リポジトリ root で):
-#   ./scripts/dev/executor-preflight.sh           # 確認＋安全な範囲で自動修復
-#   ./scripts/dev/executor-preflight.sh --check    # 確認のみ(修復しない)
+#   ./scripts/dev/executor-preflight.sh             # 確認＋安全な範囲で自動修復
+#   ./scripts/dev/executor-preflight.sh --check      # 確認のみ(修復しない)
+#   ./scripts/dev/executor-preflight.sh --for-recon  # 上記に加え、作業ツリーが
+#                                                     # origin/main から1コミットでも
+#                                                     # 遅れていたら赤にする（調査役に
+#                                                     # 「いまの姿」として読ませる前に使う）
 # タスク先頭で `./scripts/dev/executor-preflight.sh || exit 1` とすればゲートに使える。
 # 終了コード: 全OK=0 / 失敗あり=1
 
 set -uo pipefail
 
 EXPECTED_USER="shingo-cc"
-MODE="fix"; [ "${1:-}" = "--check" ] && MODE="check"
+MODE="fix"
+FOR_RECON=0
+for arg in "$@"; do
+  case "$arg" in
+    --check) MODE="check" ;;
+    --for-recon) FOR_RECON=1 ;;
+  esac
+done
 
 fail=0
 ok()   { printf '  [OK]   %s\n' "$1"; }
@@ -72,6 +83,29 @@ if printf '%s\n' "$remote_heads" | grep -q $'\trefs/heads/main'; then
   ok "origin/main は存在"
 else
   bad "origin/main が欠落。main は消失させない運用に戻してから再実行。"
+fi
+
+# 5) 作業ツリーの鮮度: いま居る HEAD が origin/main から何コミット遅れているか
+# (誤り#1: 参照用の作業ツリーが170コミット遅れたまま調査役に読ませた再発防止。
+#  設計: docs/handoff/agent-mistake-guards/design.md 判断2)
+# 既定では表示のみで止めない(作業中の枝は遅れていて当たり前なので誤判定になる)。
+# --for-recon のときだけ、1コミットでも遅れていたら赤にする
+# (調査役に「いまの姿」として読ませる作業ツリーは完全に最新でなければならないため)。
+echo "[fresh] HEAD -> origin/main"
+git fetch origin main --quiet 2>/dev/null
+behind_head="$(git rev-list --count HEAD..origin/main 2>/dev/null || true)"
+if [ -z "$behind_head" ]; then
+  echo "  [INFO] HEAD が origin/main から何コミット遅れているか判定できず(fetch/rev-list 失敗)"
+  [ "$FOR_RECON" -eq 1 ] && bad "--for-recon: 鮮度を判定できないため赤にします。"
+else
+  echo "  [INFO] HEAD は origin/main より ${behind_head} コミット遅れ"
+  if [ "$FOR_RECON" -eq 1 ]; then
+    if [ "$behind_head" -gt 0 ]; then
+      bad "--for-recon: 作業ツリーが origin/main より ${behind_head} コミット遅れています。調査役に『いまの姿』として読ませる前に、最新の作業ツリーを用意してください。"
+    else
+      ok "--for-recon: 作業ツリーは origin/main と同じ(遅れ0)"
+    fi
+  fi
 fi
 
 echo "=============================================="
