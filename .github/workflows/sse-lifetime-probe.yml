@@ -1,0 +1,346 @@
+name: SSE lifetime probe (read-only)
+
+# 常時接続(SSE)の寿命を測る見張り（便E の宿題 H1 の前段）
+# docs/handoff/sse-lifetime-probe/design.md の §2〜§4 を実装したもの
+# Prometheus を読むだけで、何も書き込まない。秘密（secrets）は一切使わない
+# 公開リポジトリの self-hosted runner なので workflow_dispatch だけで動かす
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "何日分さかのぼって測るか（1〜30、範囲外は30に丸める）"
+        required: false
+        default: "30"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sse-lifetime-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: 常時接続の実測（Q1〜Q5）
+    runs-on: [self-hosted, salesanchor-vps]
+    timeout-minutes: 10
+
+    steps:
+      - name: Prometheus の到達確認
+        run: |
+          code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:9090/-/ready)
+          echo "prometheus_ready=$code"
+          if [ "$code" != "200" ]; then
+            echo "Prometheus に到達できません（http_code=$code）"
+            exit 1
+          fi
+
+      - name: 接続数の実測
+        env:
+          DAYS: ${{ inputs.days }}
+        run: |
+          python3 << 'PYEOF'
+          import json
+          import os
+          import time
+          import urllib.request
+          from urllib.parse import urlencode
+          from datetime import datetime, timedelta, timezone
+
+          BASE = "http://127.0.0.1:9090"
+          JST = timezone(timedelta(hours=9))
+          RAW_DIR = "probe-raw"
+          os.makedirs(RAW_DIR, exist_ok=True)
+
+
+          def warn(msg):
+              print(f"::warning::{msg}")
+
+
+          # --- days の検証（1〜30の範囲外、または整数でなければ30に丸める） ---
+          raw_days = os.environ.get("DAYS", "30")
+          try:
+              days = int(raw_days)
+              if not (1 <= days <= 30):
+                  raise ValueError("out of range")
+          except ValueError:
+              warn(f"days={raw_days!r} は1〜30の整数ではないため30に丸めます")
+              days = 30
+
+          print(f"days={days}")
+
+          END_TS = int(time.time())
+          START_TS = END_TS - days * 86400
+
+
+          def save_raw(name, obj):
+              with open(os.path.join(RAW_DIR, name), "w", encoding="utf-8") as f:
+                  json.dump(obj, f, ensure_ascii=False)
+
+
+          def prom_get(path, params, raw_name):
+              url = f"{BASE}{path}?{urlencode(params)}"
+              with urllib.request.urlopen(url, timeout=30) as resp:
+                  body = resp.read()
+              data = json.loads(body)
+              save_raw(raw_name, data)
+              if data.get("status") != "success":
+                  raise RuntimeError(f"Prometheus status!=success url={url} body={data}")
+              return data["data"]
+
+
+          def query_range(query, start, end, step, raw_name):
+              return prom_get(
+                  "/api/v1/query_range",
+                  {"query": query, "start": start, "end": end, "step": step},
+                  raw_name,
+              )
+
+
+          def query_instant(query, at, raw_name):
+              return prom_get("/api/v1/query", {"query": query, "time": at}, raw_name)
+
+
+          def series_values(data):
+              """query_range の result[0].values を {timestamp(int): value(float)} にする。系列が無ければ空dict"""
+              result = data.get("result") or []
+              if not result:
+                  return {}
+              values = result[0].get("values") or []
+              return {int(round(float(ts))): float(v) for ts, v in values}
+
+
+          def vector_value(data):
+              """query の result[0].value を float で返す。系列が無ければ None"""
+              result = data.get("result") or []
+              if not result:
+                  return None
+              return float(result[0]["value"][1])
+
+
+          def by_stream(data):
+              out = {}
+              for item in data.get("result") or []:
+                  stream = item.get("metric", {}).get("stream", "(stream不明)")
+                  out[stream] = float(item["value"][1])
+              return out
+
+
+          # ============================================================
+          # Q1/Q5 用データ取得: 5分刻み・窓の中は15秒の全数（判断2）
+          # ============================================================
+          print("--- Q1/Q5 用データ取得 ---")
+          STEP_5M = 300
+          conn_range = query_range(
+              'min_over_time(sum(sse_connections_active{job="backend"})[5m:15s])',
+              START_TS,
+              END_TS,
+              STEP_5M,
+              "q1_connections_range.json",
+          )
+          up_range = query_range(
+              'min_over_time(up{job="backend"}[5m:15s])',
+              START_TS,
+              END_TS,
+              STEP_5M,
+              "q5_up_range.json",
+          )
+          conn_vals = series_values(conn_range)
+          up_vals = series_values(up_range)
+
+          grid = list(range(START_TS, END_TS + 1, STEP_5M))
+
+          ZERO, NONZERO, UNKNOWN = "zero", "nonzero", "unknown"
+          statuses = []
+          for t in grid:
+              u = up_vals.get(t)
+              if u is None or u == 0.0:
+                  # backend が止まっていた、または up 自体が測れていない＝「不明」（連続は切らさない）
+                  statuses.append((t, UNKNOWN))
+                  continue
+              c = conn_vals.get(t)
+              if c is None or c <= 0:
+                  statuses.append((t, ZERO))
+              else:
+                  statuses.append((t, NONZERO))
+
+          # ============================================================
+          # Q1: 接続数が0に戻らなかった最長の連続区間
+          # ============================================================
+          print("=== Q1: 接続数が0に戻らなかった最長時間 ===")
+          if not grid:
+              print("データなし（測定期間が不正）")
+          else:
+              longest_len = 0
+              longest_start_idx = None
+              longest_has_unknown = False
+              cur_len = 0
+              cur_start_idx = None
+              cur_has_unknown = False
+
+              for i, (t, s) in enumerate(statuses):
+                  if s in (NONZERO, UNKNOWN):
+                      if cur_len == 0:
+                          cur_start_idx = i
+                      cur_len += 1
+                      if s == UNKNOWN:
+                          cur_has_unknown = True
+                  else:
+                      if cur_len > longest_len:
+                          longest_len = cur_len
+                          longest_start_idx = cur_start_idx
+                          longest_has_unknown = cur_has_unknown
+                      cur_len = 0
+                      cur_start_idx = None
+                      cur_has_unknown = False
+              if cur_len > longest_len:
+                  longest_len = cur_len
+                  longest_start_idx = cur_start_idx
+                  longest_has_unknown = cur_has_unknown
+
+              if longest_len == 0:
+                  print("最長0.0時間 — 観測期間中、5分刻みの各点で min>0 の区間は見つからなかった")
+              else:
+                  duration_hours = longest_len * STEP_5M / 3600.0
+                  # 各点は直近5分の窓の最小値なので、区間の開始目安は点の時刻から5分引いたもの
+                  start_dt = datetime.fromtimestamp(
+                      statuses[longest_start_idx][0] - STEP_5M, JST
+                  )
+                  flag = "（不明を含む区間）" if longest_has_unknown else ""
+                  print(
+                      f"最長 {duration_hours:.1f} 時間 連続、開始目安 "
+                      f"{start_dt.strftime('%Y-%m-%d %H:%M:%S %Z')} {flag}"
+                  )
+
+          # ============================================================
+          # Q2: backend が入れ替わらずに動き続けた最長時間
+          # ============================================================
+          print("=== Q2: backend が入れ替わらずに動き続けた最長時間 ===")
+          q2_data = query_instant(
+              f'max_over_time((time() - process_start_time_seconds{{job="backend"}})[{days}d:1m])',
+              END_TS,
+              "q2_uptime.json",
+          )
+          q2_val = vector_value(q2_data)
+          if q2_val is None:
+              print("データなし")
+          else:
+              print(f"最長 {q2_val / 3600.0:.1f} 時間")
+
+          # ============================================================
+          # Q3: 1分ごとの接続数の度数分布（7日ずつに分割して取得・判断2）
+          # ============================================================
+          print("=== Q3: 1分ごとの接続数の度数分布 ===")
+          CHUNK_SECONDS = 7 * 86400
+          STEP_1M = 60
+
+          boundaries = []
+          t = START_TS
+          while t < END_TS:
+              boundaries.append(t)
+              t += CHUNK_SECONDS
+          boundaries.append(END_TS)
+
+          points = {}  # timestamp -> value（境界の重複取得はここで自然に統合される）
+          for i in range(len(boundaries) - 1):
+              chunk_start = boundaries[i] if i == 0 else boundaries[i] + STEP_1M
+              chunk_end = boundaries[i + 1]
+              if chunk_start > chunk_end:
+                  continue
+              data = query_range(
+                  'sum(sse_connections_active{job="backend"})',
+                  chunk_start,
+                  chunk_end,
+                  STEP_1M,
+                  f"q3_chunk_{i + 1}.json",
+              )
+              points.update(series_values(data))
+
+          if not points:
+              print("データなし（系列が見つからなかった）")
+          else:
+              dist = {}
+              for v in points.values():
+                  k = int(round(v))
+                  dist[k] = dist.get(k, 0) + 1
+              total = sum(dist.values())
+              for k in sorted(dist):
+                  n = dist[k]
+                  pct = n / total * 100.0
+                  print(f"接続数 {k}: {n} 分 ({pct:.1f}%)")
+              print(f"合計 {total} 分、取得できた点数 {len(points)}")
+
+          # ============================================================
+          # Q4: stream別の最大・中央値・95%点
+          # ============================================================
+          print("=== Q4: stream別の最大・中央値・95%点 ===")
+          q4_max = query_instant(
+              f'max_over_time(sse_connections_active{{job="backend"}}[{days}d])',
+              END_TS,
+              "q4_max.json",
+          )
+          q4_p50 = query_instant(
+              f'quantile_over_time(0.5, sse_connections_active{{job="backend"}}[{days}d])',
+              END_TS,
+              "q4_p50.json",
+          )
+          q4_p95 = query_instant(
+              f'quantile_over_time(0.95, sse_connections_active{{job="backend"}}[{days}d])',
+              END_TS,
+              "q4_p95.json",
+          )
+
+          max_by = by_stream(q4_max)
+          p50_by = by_stream(q4_p50)
+          p95_by = by_stream(q4_p95)
+          streams = sorted(set(max_by) | set(p50_by) | set(p95_by))
+
+          if not streams:
+              print("データなし")
+          else:
+              def fmt(v):
+                  return f"{v:.1f}" if v is not None else "データなし"
+
+              print(f"{'stream':<20}{'最大':>12}{'中央値':>12}{'95%点':>12}")
+              for s in streams:
+                  print(
+                      f"{s:<20}{fmt(max_by.get(s)):>12}{fmt(p50_by.get(s)):>12}{fmt(p95_by.get(s)):>12}"
+                  )
+
+          # ============================================================
+          # Q5: 測れていない時間の割合（「接続0」と区別する・最重要の落とし穴）
+          # ============================================================
+          print("=== Q5: 測れていない時間の割合 ===")
+          total_points = len(grid)
+          if total_points == 0:
+              print("データなし")
+          else:
+              up0_count = sum(1 for tt in grid if up_vals.get(tt) == 0.0)
+              seriesless_count = sum(1 for tt in grid if tt not in up_vals)
+              zero_count = sum(1 for _, s in statuses if s == ZERO)
+              nonzero_count = sum(1 for _, s in statuses if s == NONZERO)
+              unknown_count = sum(1 for _, s in statuses if s == UNKNOWN)
+              up1_count = zero_count + nonzero_count
+
+              print(f"総点数 {total_points}")
+              print(f"up==1 の点数 {up1_count}")
+              print(f"up==0 の点数 {up0_count}")
+              print(f"系列が存在しない点数（up自体が取得できない） {seriesless_count}")
+              print(
+                  f"接続0（backend稼働中・接続無し） {zero_count} 点 "
+                  f"({zero_count / total_points * 100:.1f}%)"
+              )
+              print(
+                  f"測れていない（backend停止中または不明＝up==0+系列なし） {unknown_count} 点 "
+                  f"({unknown_count / total_points * 100:.1f}%)"
+              )
+          PYEOF
+
+      - name: 生データを添付
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sse-lifetime-probe-raw
+          path: probe-raw
+          retention-days: 30
+          if-no-files-found: warn
