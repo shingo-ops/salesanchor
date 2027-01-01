@@ -23166,6 +23166,32 @@
         "title": "NotificationEventType",
         "type": "string"
       },
+      "NumberMismatchOut": {
+        "properties": {
+          "extra": {
+            "description": "訳にあって元の文に無い数",
+            "items": {
+              "type": "string"
+            },
+            "title": "Extra",
+            "type": "array"
+          },
+          "missing": {
+            "description": "元の文にあって訳に無い数",
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          }
+        },
+        "required": [
+          "missing",
+          "extra"
+        ],
+        "title": "NumberMismatchOut",
+        "type": "object"
+      },
       "OpsControlChange": {
         "additionalProperties": false,
         "properties": {
@@ -28080,6 +28106,10 @@
           "model": {
             "title": "Model",
             "type": "string"
+          },
+          "number_mismatch": {
+            "$ref": "#/components/schemas/NumberMismatchOut",
+            "description": "元の文と訳の数の食い違い。無い時は空の一覧2つ。送信は止めない"
           }
         },
         "required": [
@@ -28088,7 +28118,8 @@
           "confidence",
           "flagged_terms",
           "model",
-          "is_low_confidence"
+          "is_low_confidence",
+          "number_mismatch"
         ],
         "title": "OutboundPreviewResponse",
         "type": "object"
