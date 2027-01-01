@@ -3,7 +3,7 @@
 > このファイルは `scripts/generate-adr-index.js` により自動生成されます。
 > **手動編集禁止。** ADR ファイルを追加・変更後に `node scripts/generate-adr-index.js` を実行してください。
 
-最終更新: 2026-12-31 / ADR 総数: 258 件
+最終更新: 2026-12-31 / ADR 総数: 259 件
 
 ## 維持ルール（整合性を保つ・必須）
 
@@ -277,6 +277,7 @@
 | [ADR-1099](./ADR-1099-tenant-unit-shared-word-block.md) | ADR-1099: 会社独自の単位で、全社共通の単位と同じ語を登録させない | Accepted | — | 2026-12-29 |
 | [ADR-1100](./ADR-1100-no-reuse-of-gemini-readings.md) | ADR-1100: 同じ文面の再投稿でも、AI の読み取りを使い回さない | Accepted | — | 2026-12-31 |
 | [ADR-1101](./ADR-1101-translation-term-cards-and-message-display.md) | ADR-1101: 翻訳は「認めた用語カード」で育て、メッセージの表示は人ごとに3通りから選ぶ | Proposed | — | 2026-12-31 |
+| [ADR-1102](./ADR-1102-compensation-and-gross-profit.md) | ADR-1102: 粗利は全費用を引いた額に1本化し、報酬は発送した月に自動で数える | Accepted | — | 2027-01-01 |
 
 ## ステータス凡例
 

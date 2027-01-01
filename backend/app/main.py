@@ -41,6 +41,7 @@ from app.routers import (
     buyback_prices,  # ADR-157: 買取相場ログ API
     close_reasons,  # ADR-138 PR3: 成約・失注理由マスタ CRUD
     companies,  # Phase 1-B-2 Step 5b-1
+    compensation,  # compensation-page: 報酬の自動計算・支払い・設定
     conditions,  # 状態マスタ CRUD（テナント版）
     contact,  # LP問い合わせフォーム受付
     contact_channel_links,  # SA-05: 担当者チャンネルリンク生成 API
@@ -91,6 +92,7 @@ from app.routers import (
     ops_error_reports,  # ADR-1025 便2: 自動セッション用の口
     ops_guard,  # ADR-1012 守衛 便G1: 守衛の口
     order_commissions,  # ADR-021 Phase 5 / Sprint 5: 報酬計算 MVP
+    order_costs,  # compensation-page: 注文の費用の入力
     order_financials,  # ADR-021 Phase 2 / Sprint 2: 売上計算 MVP
     order_purchase_details,  # ADR-021 Phase 4 / Sprint 4: 仕入情報 MVP
     order_shipping_details,  # ADR-021 Phase 3 / Sprint 3: 発送情報 MVP
@@ -412,6 +414,14 @@ app.include_router(
 # ADR-021 Phase 2 / Sprint 2: 受注売上情報 + 月次集計
 app.include_router(
     order_financials.router, prefix="/api/v1", tags=["order_financials"],
+    dependencies=[Depends(get_current_tenant)],
+)
+app.include_router(
+    order_costs.router, prefix="/api/v1", tags=["order_costs"],
+    dependencies=[Depends(get_current_tenant)],
+)
+app.include_router(
+    compensation.router, prefix="/api/v1", tags=["compensation"],
     dependencies=[Depends(get_current_tenant)],
 )
 # ADR-021 Phase 3 / Sprint 3: 発送情報 + eLogi CSV エクスポート

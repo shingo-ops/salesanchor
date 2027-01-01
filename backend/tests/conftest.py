@@ -347,6 +347,8 @@ async def test_engine():
             statement = statement.replace("public.channel_master_tenant_settings", "channel_master_tenant_settings")
         if "public.tenant_settings" in statement:
             statement = statement.replace("public.tenant_settings", "tenant_settings")
+        if "public.tax_rates" in statement:
+            statement = statement.replace("public.tax_rates", "tax_rates")
         if "public.channel_masters" in statement:
             statement = statement.replace("public.channel_masters", "channel_masters")
         if "public.users" in statement:
@@ -672,7 +674,8 @@ async def setup_test_db(test_engine):
                 discord_dm_channel_id VARCHAR(50),
                 discord_role_sync_status VARCHAR(20),
                 discord_role_sync_at TIMESTAMP,
-                discord_guild_channel_id VARCHAR(50)
+                discord_guild_channel_id VARCHAR(50),
+                acquired_by_user_id INTEGER
             )
         """))
         await conn.execute(text("""
@@ -723,6 +726,8 @@ async def setup_test_db(test_engine):
                 notes TEXT,
                 reservation_timing VARCHAR(20),
                 trouble_reason TEXT,
+                cancelled_at TIMESTAMP,
+                trouble_resolved_at TIMESTAMP,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
@@ -846,8 +851,10 @@ async def setup_test_db(test_engine):
                     REFERENCES orders(id) ON DELETE CASCADE,
                 tenant_id INTEGER NOT NULL DEFAULT 999,
                 role TEXT NOT NULL
-                    CHECK (role IN ('sales','order','ship','purchase','trouble')),
+                    CHECK (role IN ('sales','order','ship','purchase','trouble','sales_acquired','sales_current')),
                 staff_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                assigned_by INTEGER,
+                assigned_at TIMESTAMP,
                 calculated_amount NUMERIC(14,2) NOT NULL DEFAULT 0,
                 calculated_at TIMESTAMP,
                 notes TEXT,
@@ -1396,7 +1403,35 @@ async def setup_test_db(test_engine):
                 tenant_id INTEGER PRIMARY KEY,
                 invoice_show_supplier_names BOOLEAN NOT NULL DEFAULT TRUE,
                 orders_show_supplier_names BOOLEAN NOT NULL DEFAULT TRUE,
-                reservation_timing VARCHAR(20) NOT NULL DEFAULT 'on_issue'
+                reservation_timing VARCHAR(20) NOT NULL DEFAULT 'on_issue',
+                receives_tax_refund BOOLEAN NOT NULL DEFAULT TRUE
+            )
+        """))
+        # compensation-page: 粗利の集計（order_sales）が読む仕入先の消費税の印・報酬の設定の版・税率
+        await conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS tenant_supplier_tax_settings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tenant_id INTEGER NOT NULL DEFAULT 999,
+                supplier_id INTEGER NOT NULL UNIQUE,
+                price_excludes_tax BOOLEAN NOT NULL DEFAULT FALSE,
+                partial_refund BOOLEAN NOT NULL DEFAULT FALSE
+            )
+        """))
+        await conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS tenant_commission_setting_versions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tenant_id INTEGER NOT NULL DEFAULT 999,
+                effective_from TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                rates TEXT NOT NULL,
+                include_tax_refund BOOLEAN NOT NULL DEFAULT TRUE,
+                created_by INTEGER
+            )
+        """))
+        await conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS tax_rates (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                rate_percent NUMERIC(5, 2) NOT NULL,
+                effective_from DATE NOT NULL
             )
         """))
         # === Phase 3 テーブル ===
