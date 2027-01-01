@@ -418,3 +418,71 @@ $ grep -n '"prepare"' frontend/package.json
 
 **実際はローカル設定**で、`npm install` が走って初めて設定される（git 公式どおりフックは clone されない）。
 `npm install` 前のクローンでは関所は存在しない。→ design.md を訂正した。
+
+---
+
+## §12 PR 前の最終確認（2027-01-02・Planner が実測）
+
+### 12-1 `--for-recon` は作業枝では赤になる（仕様どおり・文言を訂正）
+
+```
+$ bash scripts/dev/executor-preflight.sh --for-recon
+[fresh] HEAD -> origin/main
+  [INFO] HEAD は origin/main より 0 コミット遅れ
+  [INFO] HEAD は origin/main より 28 コミット先行
+  [INFO] 未保存の変更 0 件
+  [FAIL] --for-recon: 作業ツリーが origin/main と一致していません(先行28件 )。…
+$ bash scripts/dev/executor-preflight.sh --for-recon >/dev/null 2>&1; echo $?
+1
+$ bash scripts/dev/executor-preflight.sh >/dev/null 2>&1; echo $?     # 既定は止めない
+0
+```
+
+**これは仕様どおり**（`--for-recon` は「参照用の作業ツリーを main のいまの姿として渡す」ときだけ使う）。
+ただし `AGENTS.md` の文言が「作業ツリーを」「遅れていれば赤」のままで**現物と食い違っていた**ので訂正した:
+
+- 「**参照用の**作業ツリーを『**main の**いまの姿』として読ませる前に」
+- 「遅れ・**先行・未保存**のどれかがあれば赤。**自分の作業枝の中身を読ませるときは不要**」
+- `docs` の行にも `pre-push` が後段で止めることを追記
+
+**訂正した理由**: 文言が不正確なままだと、作業枝で必ず赤になって
+「この確認は当てにならない」と**誰も見なくなる**（design.md §4 の弊害そのもの）。
+
+### 12-2 誤り#1 の現場が、いま実際に再現している
+
+```
+$ cd /root/sa-main-ro && git fetch origin main --quiet
+$ echo "遅れ=$(git rev-list --count HEAD..origin/main) 先行=$(git rev-list --count origin/main..HEAD) 未保存=$(git status --porcelain | wc -l)"
+遅れ=46 先行=0 未保存=0
+```
+
+事故のときの `/root/sa-main-ro` は170コミット遅れだった。**いまも46コミット遅れている**。
+本便の `--for-recon` は、まさにこの状態を赤にする。
+
+**ただし重要な制約（実測で判明）**: `/root/sa-main-ro` で `scripts/dev/executor-preflight.sh --for-recon`
+を叩いても**鮮度の行が1行も出ない**。そのツリーには**まだ新しい版が無い**ため（46コミット遅れ＝本便が未到達）。
+→ **この守り手は、そのツリーが新しい版を取り込んで初めて効く。** design.md の「塞げない経路」の表と同じ性質。
+
+### 12-3 本便が触った範囲（origin/main との差分・全数）
+
+```
+A  .github/workflows/executor-preflight-test.yml     M  AGENTS.md
+A  docs/ai-agents/lessons.d/20270102-agent-mistake-guards-recap.md
+A  docs/handoff/agent-mistake-guards/{design,measurement,recon}.md
+A  frontend/.husky/commit-msg                        M  frontend/.husky/pre-push
+A  frontend/scripts/check-docs-commit-scope.js       A  frontend/scripts/check-pushed-docs-commits.js
+A  frontend/scripts/test-docs-commit-scope.js        A  frontend/scripts/test-repo-guards.js
+M  scripts/dev/executor-preflight.sh                 A  scripts/dev/test_executor_preflight_freshness.sh
+A  scripts/dev/test_lessons_view_root.sh             M  scripts/lessons-view.sh
+```
+
+**画面・サーバー・DB・デザインには触れていないことの実測**:
+
+```
+frontend/src:  0 件      backend:    0 件      migrations: 0 件
+CSS/トークン:  0 件      deploy.yml: 0 件
+```
+
+→ **デザイントークン・デザインシステム・金型（ハードコード）の論点は発生しない**（画面の部品を1つも作っていない）。
+**DB の正本も増えていない**（サーバーもマイグレーションも触らない）。
+教訓の置き場も `docs/ai-agents/lessons.d/` の**1か所のみ**（§6 の SSOT 確認）。

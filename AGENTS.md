@@ -39,8 +39,8 @@ DROP TABLE / 大量DELETE / `rm -rf` / `git reset --hard` / `git push --force`�
 ## 作業の型
 
 - 実行役は作業開始前に必ず `./scripts/dev/executor-preflight.sh || exit 1` を実行する
-- 調査役に作業ツリーを「いまの姿」として読ませる前に `./scripts/dev/executor-preflight.sh --for-recon` を通す（遅れていれば赤）
-- `docs` を名乗るコミットにコードを混ぜない（記録＝`docs/` 配下か `*.md` 以外が混ざると `commit-msg` が止める）。機械で守れない誤りの記録: `docs/ai-agents/lessons.d/`
+- 調査役に**参照用の**作業ツリーを「main のいまの姿」として読ませる前に `./scripts/dev/executor-preflight.sh --for-recon` を通す（遅れ・先行・未保存のどれかがあれば赤。自分の作業枝の中身を読ませるときは不要）
+- `docs` を名乗るコミットにコードを混ぜない（`docs/` 配下でも `*.md` でもないファイルが混ざると `commit-msg` が、amend・rebase 経由なら `pre-push` が止める）。機械で守れない誤りの記録: `docs/ai-agents/lessons.d/`
 - 全タスクは `docs/STANDARD-WORKFLOW.md` の3フェーズ（KGI→現在地→設計）に従う
 - push・PR/issue の本文・コメントに仕入元の投稿の原文を「」『』で書き写さない（見張り ADR-1045 が止める。止められたときの直し方と push・本文の渡し方は `docs/ai-agents/executor-checklist.md`）
 - 作業前/commit前/PR前のチェックは `docs/ai-agents/executor-checklist.md`（正本・必読）
