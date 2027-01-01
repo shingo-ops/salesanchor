@@ -835,8 +835,8 @@ command -v markdown || true
 
 | # | 時刻(UTC) | 原文 | 原因（事実） |
 |---|---|---|---|
-| T1 | 18:25 ごろ（1回目の最後） | 「CI の `deprecated 列の新規参照チェック` が長時間 `pending` のため、合流できませんでした。」 | 起動指示 `tools/codex-cli/salesanchor-lead.md` に、CI を待つ決まりが無い（語「CI」「待」「pending」は全37行に0件。Python で数えた）。起動指示の3行目で読む `docs/ai-agents/executor-checklist.md:17`「ブロッカーは回避せず停止して報告。」を当てて、待ちを止まりと読んだ（Codex の18:24ごろの言葉「変化がなければ規定どおりここで止めます」）。そのチェックの run 53178360391 は 18:10:07Z に作られ 18:27:01Z に success で終わった。同じチェックの直前8回の所要は 533〜847秒（9〜14分。`gh run list --workflow "Deprecated Columns Check" --limit 12` の生出力 `~/CC報告ファイル/codex-k7-deprecated-history.json`） |
-| T2 | 18:29:07（2回目の最初の命令） | `Command blocked by PreToolUse hook: role_gate: 合流の道の名前（…）を含む命令は、決まった3つの形だけ通します。…③読むだけなら … 区切り・括弧・$( を付けずに流す。…（当たった名前: 全体 pr…merge）` | Codex が `./scripts/dev/executor-preflight.sh || exit 1` と `gh pr view 6132 … --json …,mergeStateStatus,…`・`gh pr checks`・`printf '%s\n' '--- merge waiting list ---'`・`gh pr list …` を改行で1つの命令につないだ。先頭の語が読む命令の一覧 `SAFE_START`（`tools/codex-cli/role_gate.py:201-203`）に無いので全体の検査（同:328 で先頭の語を見て、同:343-361 `whole_hits`）に掛かり、語 pr（`gh pr view`）の後ろの見出しの語 merge で当たった。見張りは正しく止めた。起動指示の5（`salesanchor-lead.md:13`）の「注釈（`#` の行）や `echo` の見出しに語 pr と語 merge を並べません」「gh・git・cat などの読む命令でない命令 … と、語 pr と語 merge を含む命令を1つの命令につながません」を守らなかった。止めた文が示す③の形（区切りを付けずに流す）は、起動指示の6（同:15）の5種に無いので、決まりどおり PO に聞いて止まった。 |
+| T1 | 18:25 ごろ（1回目の最後） | 「CI の `deprecated 列の新規参照チェック` が長時間 `pending` のため、合流できませんでした。」 | 起動指示 `tools/codex-cli/salesanchor-lead.md` に、CI を待つ決まりが無い（語「CI」「待」「pending」は全37行に0件。Python で数えた）。起動指示の3行目で読む `docs/ai-agents/executor-checklist.md:17`「ブロッカーは回避せず停止して報告。」を当てて、待ちを止まりと読んだ（Codex の18:24ごろの言葉「変化がなければ規定どおりここで止めます」）。そのチェックの run 53178360391 は 18:10:07Z に作られ 18:27:01Z に success で終わった。同じチェックの直前8回の所要は 533〜847秒（9〜14分。`gh run list --workflow "Deprecated Columns Check" --limit 12` の生出力 ~/CC報告ファイル/codex-k7-deprecated-history.json） |
+| T2 | 18:29:07（2回目の最初の命令） | `Command blocked by PreToolUse hook: role_gate: 合流の道の名前（…）を含む命令は、決まった3つの形だけ通します。…③読むだけなら … 区切り・括弧・$( を付けずに流す。…（当たった名前: 全体 pr…merge）` | Codex が `./scripts/dev/executor-preflight.sh || exit 1` と `gh pr view 6132 … --json …,mergeStateStatus,…`・`gh pr checks`・`printf '%s\n' '--- merge waiting list ---'`・`gh pr list …` を改行で1つの命令につないだ。先頭の語が読む命令の一覧 `SAFE_START`（`tools/codex-cli/role_gate.py:201-203`）に無いので全体の検査（同:328 で先頭の語を見て、同:343-361 `whole_hits`）に掛かり、語 pr（`gh pr view`）の後ろの見出しの語 merge で当たった。見張りは正しく止めた。起動指示の5（`tools/codex-cli/salesanchor-lead.md:13`）の「注釈（`#` の行）や `echo` の見出しに語 pr と語 merge を並べません」「gh・git・cat などの読む命令でない命令 … と、語 pr と語 merge を含む命令を1つの命令につながません」を守らなかった。止めた文が示す③の形（区切りを付けずに流す）は、起動指示の6（同:15）の5種に無いので、決まりどおり PO に聞いて止まった。 |
 
 ### 29-1-2. 28-5-1 の数え方の誤り
 
@@ -850,7 +850,7 @@ command -v markdown || true
 ### 29-2. 決めたこと（直す3つ）
 
 - E1（T1）指示: 14の次に15を足す。文は次のとおり。「15. 自分の PR の CI のチェックが pending・queued・in_progress のときは、止まりではありません（`docs/ai-agents/executor-checklist.md` の「ブロッカー」に当たりません）。数分おきに `gh pr checks <番号> --repo shingo-ops/salesanchor` で確かめ、最後の push から最長30分待ちます。30分を過ぎても終わらないチェックが残るときだけ、チェックの名前と始まった時刻を書いて止まります。fail のときは失敗の記録を読み、runner の取り合いなどの環境の失敗なら1回だけ流し直します。」30分は、直前8回の最長（847秒）の2倍より長く、T1 のチェックの実際の所要（18:10:07Z〜18:27:01Z の約17分）より長い。
-- E2（T2）指示: 6の「次の5種」を「次の6種」に、「この5種のほかは当たりません」を「この6種のほかは当たりません」に替え、5種目の「（gh で読めなかったとき。同じ命令をそのまま1回だけ流し直す）」の後ろに次の6種目を足す。「・role_gate の合流の道の文の③「区切り・括弧・`$(` を付けずに流す」（合流の命令を流していないときだけ。つないだ命令を、改行・`;`・`&&`・`||`・`|` の区切りと括弧と `$(` と見出しの `echo`・`printf` を除いた1つずつの命令に分け、それぞれ1回だけ流します。`|| exit 1` のように前の命令の失敗で止めるだけの続きは、分けた命令に入れず捨てます。分けた1つの命令にまだ語 pr の後ろに語 merge があるときは、それを流さずに PO に聞きます）」。分けた命令は1つずつ見張りを通るので、見張りを外す道にならない（合流の命令は形1のほかは1つの命令でも止まる。`role_gate.py` の形1〜3の検査は変えない）。
+- E2（T2）指示: 6の「次の5種」を「次の6種」に、「この5種のほかは当たりません」を「この6種のほかは当たりません」に替え、5種目の「（gh で読めなかったとき。同じ命令をそのまま1回だけ流し直す）」の後ろに次の6種目を足す。「・role_gate の合流の道の文の③「区切り・括弧・`$(` を付けずに流す」（合流の命令を流していないときだけ。つないだ命令を、改行・`;`・`&&`・`||`・`|` の区切りと括弧と `$(` と見出しの `echo`・`printf` を除いた1つずつの命令に分け、それぞれ1回だけ流します。`|| exit 1` のように前の命令の失敗で止めるだけの続きは、分けた命令に入れず捨てます。分けた1つの命令にまだ語 pr の後ろに語 merge があるときは、それを流さずに PO に聞きます）」。分けた命令は1つずつ見張りを通るので、見張りを外す道にならない（合流の命令は形1のほかは1つの命令でも止まる。`tools/codex-cli/role_gate.py` の形1〜3の検査は変えない）。
 - E3（数え方）この設計書の 28-5-1 を 29-5-1 に置き換える（設計書だけの変更。Opus が Mac で1回きりの Python で数える形は変えない）。
 
 ### 29-2-1. 自己審査（設計担当・同じ AI による）
@@ -858,7 +858,7 @@ command -v markdown || true
 - E2 の③の文は `tools/codex-cli/role_gate.py:53` の止める文の「区切り・括弧・`$(` を付けずに流す」と同じ字である（grep で確かめた）。
 - K5b の4語は今の起動指示に0件、消える2語は各1件（`git grep -c -F` で数えた）。直したあとの数で○×が付く。
 - 15 は14（close_agent）の後ろ、「## 追加の決まり」の前に入る。ほかの番号は動かない。
-- E2 で分けた命令も1つずつ role_gate と Codex の見張りを通るので、見張りを外す道にならない。合流の命令は1つでも形1のほかは止まる（`role_gate.py` は変えない）。
+- E2 で分けた命令も1つずつ role_gate と Codex の見張りを通るので、見張りを外す道にならない。合流の命令は1つでも形1のほかは止まる（`tools/codex-cli/role_gate.py` は変えない）。
 - `executor-preflight.sh || exit 1` を分けたとき `exit 1` だけが残る抜けを見つけ、捨てる文を足した。
 - 判定: APPROVE（自己審査）。マージ前に審査役（reviewer・opus）の審査を受ける。
 
