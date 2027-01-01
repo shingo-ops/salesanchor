@@ -21,6 +21,7 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -604,7 +605,29 @@ def check_form1(cfg: Config, n: int, sha: str, cwd: str) -> str | None:
     bad = ["%s(%s)" % (name, bucket) for name, bucket in checks if bucket not in ("pass", "skipping")]
     if bad:
         return "role_gate: PR #%d の確かめ（CI）が緑でないため止めます: %s" % (n, "、".join(bad))
+    comments = gh_comment_bodies(n, owner, repo, cwd)
+    if comments is None:
+        return "role_gate: PR #%d のコメントを gh で読めないため止めます（再実行してください）。" % n
+    if not any(body.startswith("確認済み：") and head in body for body in comments):
+        return "role_gate: PR #%d に今の HEAD の「確認済み：」のコメントがないため止めます。" % n
     return None
+
+
+def gh_comment_bodies(n: int, owner: str, repo: str, wd: str) -> list[str] | None:
+    """PR のコメント本文の一覧。読めないときは None（gate.gh_view と同じ呼び方・待ち時間60秒）。"""
+    if not os.path.isdir(wd):
+        return None
+    cmd = [gate.gh_path(), "pr", "view", str(n), "--json", "comments", "--repo", "%s/%s" % (owner, repo)]
+    try:
+        r = subprocess.run(cmd, cwd=wd, capture_output=True, text=True, timeout=60)
+        if r.returncode != 0:
+            return None
+        found = json.loads(r.stdout).get("comments")
+        if not isinstance(found, list):
+            return None
+        return [c["body"] for c in found if isinstance(c, dict) and isinstance(c.get("body"), str)]
+    except Exception:
+        return None
 
 
 def decide_bash(event: Mapping[str, Any], cfg: Config, environ: Mapping[str, str]) -> dict[str, Any] | None:
