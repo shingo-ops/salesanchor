@@ -7191,7 +7191,7 @@
     "termWordDuplicate": "同じ語がもう登録されています。登録済みの用語を確かめてください。",
     "termWordsIncomplete": "正式な語が日本語と英語でそろっていません。足りない語を足してください。",
     "termMasterNotFound": "選んだ商品か状態が使えません。選び直してください。",
-    "termProductNotShared": "自社だけの商品につないだ用語は、全社共通に提案できません。"
+    "termProductNotShared": "自社だけの商品につないだ用語は、全社共通に提案できません。全社共通の商品につないだ用語を作って、提案してください。"
   },
   "paymentMethods": {
     "sectionTitle": "振込先",
