@@ -175,7 +175,7 @@ export default function AnalysisRulesPage() {
               )}
               {activeSection === "rule-management" && <RuleManagementPanel />}
               {activeSection === "extraction-rules" && <SupplierExtractionRulesPage embedded />}
-              {activeSection === "knowledge-aliases" && <KnowledgeAliasesTab />}
+              {activeSection === "knowledge-aliases" && <KnowledgeAliasesTab onNavigate={handleSectionChange} />}
               {activeSection === "prompt-config" && <ExtractionPromptConfigTab />}
               {activeSection === "pipeline-map" && <PipelineMapPanel />}
               {activeSection === "line-workflow-guide" && (
