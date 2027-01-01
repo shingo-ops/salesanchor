@@ -116,11 +116,17 @@ test('H-3: docs(x): … with docs/img/a.png (non-executable under docs/) passes'
   assert.equal(result.blocked, false);
 });
 
-// H-3: frontend/src 等に紛れ込んだ *.md（docs/ 配下でもリポジトリ直下でもない）は記録とみなさない
-test('H-3: docs(x): … with frontend/src/evil.md (code-dir .md, not top-level) is blocked', () => {
+// 【訂正・2回目の実測】frontend/src/evil.md のような「docs/配下でもリポジトリ直下でもない
+// *.md」を止める実装を一度入れたが、実測で誤りだった: 直近200件のdocs型コミットの19.5%
+// （39件）が `.claude-pipeline/active-work.d/*.md`（台帳）を含み、`frontend/AGENTS.md`・
+// `frontend/CLAUDE.md` 等も同様に誤って止まる（design.md §4「誤判定の多い検査は、無いより
+// 危険」）。一方 *.md が実行される経路は存在しない（frontend/src に .md の import なし・
+// vite.config.ts に markdown ローダーなし）ため、evil.md は理論上の懸念であって
+// docs/配下の .sql のような実在の露出ではない。→ *.md はどこにあっても記録として通す
+// （measurement.md に実在履歴200件でのゼロ件確認を記録）。
+test('H-3 corrected: docs(x): … with frontend/src/evil.md passes (*.md is not an execution path)', () => {
   const result = checkDocsCommitScope('docs(x): msg', ['frontend/src/evil.md']);
-  assert.equal(result.blocked, true);
-  assert.deepEqual(result.offending, ['frontend/src/evil.md']);
+  assert.equal(result.blocked, false);
 });
 
 // H-3: リポジトリ直下の *.md（README.md 等）は今までどおり記録として通す
@@ -129,10 +135,39 @@ test('H-3: docs(x): … with top-level README.md still passes', () => {
   assert.equal(result.blocked, false);
 });
 
+// 誤判定の回帰試験（本題）: 台帳・AGENTS.md・CLAUDE.md のような、docs型コミットで
+// 日常的に触る *.md（docs/配下でもリポジトリ直下でもない）は通る
+test('regression: docs: … with .claude-pipeline/active-work.d/release-x.md (ledger) passes', () => {
+  const result = checkDocsCommitScope('docs: 台帳更新', ['.claude-pipeline/active-work.d/release-x.md']);
+  assert.equal(result.blocked, false);
+});
+
+test('regression: docs: … with frontend/AGENTS.md passes', () => {
+  const result = checkDocsCommitScope('docs: 記録', ['frontend/AGENTS.md']);
+  assert.equal(result.blocked, false);
+});
+
+test('regression: docs: … with frontend/CLAUDE.md passes', () => {
+  const result = checkDocsCommitScope('docs: 記録', ['frontend/CLAUDE.md']);
+  assert.equal(result.blocked, false);
+});
+
+// 実害のある方（docs/配下の実行拡張子）は維持されていることの回帰確認
+test('regression: docs(x): … with docs/handoff/x/insert.sql is still blocked', () => {
+  const result = checkDocsCommitScope('docs(x): msg', ['docs/handoff/x/insert.sql']);
+  assert.equal(result.blocked, true);
+});
+
+test('regression: docs(x): … with docs/scripts/evil.js is still blocked', () => {
+  const result = checkDocsCommitScope('docs(x): msg', ['docs/scripts/evil.js']);
+  assert.equal(result.blocked, true);
+});
+
 // L-11: 型判定の表記ゆらぎ（大文字小文字・!・空白）を全部 docs 型として認識し、コード混入を止める
+// （*.md はもう止められないため、実害のある実行拡張子のファイルで確認する）
 for (const variant of ['Docs(x): msg', 'DOCS: msg', 'docs(x)!: msg', 'docs (x): msg']) {
-  test(`L-11: "${variant}" + frontend/src/evil.md is recognized as a docs commit and blocked`, () => {
-    const result = checkDocsCommitScope(variant, ['frontend/src/evil.md']);
+  test(`L-11: "${variant}" + frontend/src/evil.ts is recognized as a docs commit and blocked`, () => {
+    const result = checkDocsCommitScope(variant, ['frontend/src/evil.ts']);
     assert.equal(result.isDocsCommit, true);
     assert.equal(result.blocked, true);
   });
@@ -370,6 +405,30 @@ test('E2E push: a plain docs-only push still succeeds (no false positive)', (t) 
 
     const push = git(work, ['push', 'origin', 'main']);
     assert.equal(push.status, 0, 'push は成立するはず');
+    assert.notEqual(remoteMainSha(bareDir), baseSha, 'originのmainは進んでいるはず');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// 誤判定の回帰試験（push経由）: frontend/AGENTS.md のような「docs/配下でもリポジトリ直下でも
+// ない*.md」を、台帳・AGENTS.md更新の通常運用として docs: コミットで push できること。
+// pre-push は check-docs-commit-scope.js の checkDocsCommitScope() をそのまま使っているため、
+// commit-msg と同じ判定になるはず（二重管理にしていないことの確認も兼ねる）。
+test('E2E push: docs: … touching frontend/AGENTS.md (routine ledger-style edit) still pushes', (t) => {
+  if (!requireE2EEnv(t)) return;
+
+  const { dir, work, bareDir } = setupPushFixture();
+  try {
+    const baseSha = remoteMainSha(bareDir);
+
+    writeFileSync(join(work, 'frontend', 'AGENTS.md'), 'rule\n');
+    git(work, ['add', 'frontend/AGENTS.md']);
+    const commit = git(work, ['commit', '-m', 'docs: AGENTS.mdの更新']);
+    assert.equal(commit.status, 0);
+
+    const push = git(work, ['push', 'origin', 'main']);
+    assert.equal(push.status, 0, 'push は成立するはず（誤判定で止まってはいけない）');
     assert.notEqual(remoteMainSha(bareDir), baseSha, 'originのmainは進んでいるはず');
   } finally {
     rmSync(dir, { recursive: true, force: true });
