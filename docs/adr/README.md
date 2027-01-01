@@ -279,7 +279,7 @@
 | [ADR-1101](./ADR-1101-translation-term-cards-and-message-display.md) | ADR-1101: 翻訳は「認めた用語カード」で育て、メッセージの表示は人ごとに3通りから選ぶ | Proposed | — | 2026-12-31 |
 | [ADR-1102](./ADR-1102-compensation-and-gross-profit.md) | ADR-1102: 粗利は全費用を引いた額に1本化し、報酬は発送した月に自動で数える | Proposed | — | 2027-01-01 |
 | [ADR-1103](./ADR-1103-retire-supplier-aliases.md) | ADR-1103: 使われていない「仕入元個別ルール」を画面・API・DB から外す | Accepted | — | 2027-01-01 |
-| [ADR-1104](./ADR-1104-roles-single-shared-table.md) | ADR-1104: ロールと権限は全社1か所の表に置き、会社の番号で共通と会社独自を分ける | Proposed | — | 2027-01-02 |
+| [ADR-1104](./ADR-1104-roles-single-shared-table.md) | ADR-1104: ロールと権限は全社1か所の表に置き、会社の番号で共通と会社独自を分ける | Accepted | — | 2027-01-02 |
 
 ## ステータス凡例
 
