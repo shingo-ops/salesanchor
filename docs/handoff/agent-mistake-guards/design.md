@@ -36,11 +36,11 @@ PC でも Android でも、どの AI を使っても再発しない。**
 書いたが、`.github/workflows/` に1本新設するので不正確だった。** 現物で確かめた結果:
 
 - `scripts/guard-files-gate.js` の保護ファイル一覧（**現物を確認**）に、本便が触るファイルは**1つも無い**
-  （保護されているのは `workflow-lint.yml`・`process-artifacts-gate.yml`・`migration-test.yml`・
-  `test.yml` など**名指しの11本＋関所自身**）。よって**保護ファイル由来の GO 要求は発生しない**
-- `migrations/`・`deploy.yml`・本番 `scripts/`（配備・DB 系）には**触らない**
+  （保護されているのは `.github/workflows/workflow-lint.yml`・`.github/workflows/process-artifacts-gate.yml`・`.github/workflows/migration-test.yml`・
+  `.github/workflows/test.yml` など**名指しの11本＋関所自身**）。よって**保護ファイル由来の GO 要求は発生しない**
+- `migrations/`・`.github/workflows/deploy.yml`・本番 `scripts/`（配備・DB 系）には**触らない**
 - 足す `.github/workflows/executor-preflight-test.yml` は**試験を走らせるだけ**で、
-  配備にも必須チェックにも関与しない（既存の `backup-script-test.yml`・`deploy-script-test.yml` と同じ型）
+  配備にも必須チェックにも関与しない（既存の `.github/workflows/backup-script-test.yml`・`.github/workflows/deploy-script-test.yml` と同じ型）
 
 ファイル名に auth/session/permission/payment を含まない。
 **画面のコード（`frontend/src`）・サーバー側・データベース・配備設定は一切触らない。**
@@ -57,7 +57,7 @@ PC でも Android でも、どの AI を使っても再発しない。**
 - 置き場所: `frontend/.husky/commit-msg`（`core.hooksPath` がここを指している＝**git が自動で拾う**）
 - 判定: コミットメッセージの型が `docs(...)` / `docs:` のとき（**大文字小文字・`!`・空白のゆらぎを許容**。
   `docs(x)!:` は Conventional Commits の正規の docs 型）、
-  ステージされたファイルに **`docs/` 配下でも `*.md` でもないもの**が含まれていたら**止める**
+  ステージされたファイルに **`docs/` 配下でも *.md でもないもの**が含まれていたら**止める**
 - ファイル一覧は `git -c core.quotePath=false diff --cached --name-only -z` で取る
   （**日本語ファイル名・空白入りファイル名で誤判定しないため**。審査 M-4）
 - **`docs/` の中は拡張子を問わず記録とみなす**。実行拡張子を外す案は、実在の履歴3000件に当てて
@@ -125,7 +125,7 @@ docs 型を名乗るのに記録以外を含むものがあれば止める。判
 
 - `commit-msg` フックの判定部分を**関数として切り出し**、`node --test` で試験する
 - 試験は既存の `frontend/package.json` の **`test:scripts`**（前便で `check:all` に配線済み）に**自動で含まれる**
-  （`scripts/test-*.js` を拾う形なので、ファイル名を合わせるだけでよい）
+  （scripts/test-*.js を拾う形なので、ファイル名を合わせるだけでよい）
 - 鮮度の確認も、**遅れている状態を作って赤になることを実測**して記録に残す
 ### 判断4: **教訓の束ね表示が古いツリーを読んでいるのを直す**（検証中に発覚・範囲に追加）
 
@@ -137,10 +137,10 @@ docs 型を名乗るのに記録以外を含むものがあれば止める。判
 
 - 読み先を `git rev-parse --show-toplevel`（**いま居る作業ツリー**）に変える
   （本店から実行したときは従来と同じ結果＝退行なし）
-- 本店読みは `docs/specs/lessons-guard/design.md` §1 の「`ledger-view.sh` の型を流用」に由来する
+- 本店読みは `docs/specs/lessons-guard/design.md` §1 の「`scripts/ledger-view.sh` の型を流用」に由来する
   **写し間違い**で、設計要件ではない（§1〜§5 全文を確認）。
   **台帳は本店にしか無い共有1枚なので本店読みが正しい。教訓はリポジトリの中身なので違う。**
-- **`scripts/ledger-*.sh` ほか他の本店読みスクリプトは触らない**（台帳は本店が正しい）
+- **scripts/ledger-*.sh ほか他の本店読みスクリプトは触らない**（台帳は本店が正しい）
 - 試験 `scripts/dev/test_lessons_view_root.sh` を新設し、
   **既存の `.github/workflows/executor-preflight-test.yml` に足す**（ワークフローを増やさない）
 
@@ -211,11 +211,11 @@ frontend/.husky/** は paths filter 'frontend/**' に入る
 | 1 | `docs` を名乗り、`frontend/src` のファイルを含むコミット → **止まる** | **赤**（`commit-msg` が無いので素通り） | 緑（止まる） |
 | 2 | `docs` を名乗り、記録だけのコミット → **通る** | 緑 | 緑（**劣化なし**） |
 | 3 | `fix` を名乗り、コードを含むコミット → **通る** | 緑 | 緑（同上） |
-| 4 | `docs` を名乗り、`*.md` だけのコミット（`docs/` 配下でなくても） → **通る** | 緑 | 緑（同上） |
+| 4 | `docs` を名乗り、*.md だけのコミット（`docs/` 配下でなくても） → **通る** | 緑 | 緑（同上） |
 | 5 | 作業開始前の点検が**遅れのコミット数を表示する** | **赤**（表示しない） | 緑 |
 | 6 | `--for-recon` で、1コミットでも遅れていたら**赤になる** | **赤**（その機能が無い） | 緑 |
 | 7 | `--for-recon` で、最新なら**緑になる** | — | 緑 |
-| 8 | 作業ツリーから `lessons-view.sh` を実行すると**そのツリーの教訓が出る** | **赤**（本店の古いものが出る） | 緑 |
+| 8 | 作業ツリーから `scripts/lessons-view.sh` を実行すると**そのツリーの教訓が出る** | **赤**（本店の古いものが出る） | 緑 |
 | 9 | 本店から実行しても**従来どおり出る** | 緑 | 緑（**退行なし**） |
 | 10 | **フックの実体を消すと赤になる**（通し試験） | **赤**（判定関数しか見ていないので緑のまま） | 緑 |
 | 11 | **フックから判定の呼び出しを消すと赤になる** | **赤**（同上） | 緑 |
@@ -268,7 +268,7 @@ PO の作業は**なし**（開発の進め方の仕組みであり、画面も�
   必須の増減は PO 確認が要るため、代わりに**既に必須である `check:all` の経路へ載せ替えた**
   （`frontend/scripts/test-repo-guards.js`。追加時間は実測 **+4.4秒**）。審査 M-6。
   **【訂正】**それだけでは足りなかった（`check:all` を呼ぶ `lint-run` は frontend 変更時のみ起動）。
-  `e2e.yml` の `frontend:` フィルタに守り手4ファイルを足して初めて効く。審査 M-1・recon §13-3
+  `.github/workflows/e2e.yml` の `frontend:` フィルタに守り手4ファイルを足して初めて効く。審査 M-1・recon §13-3
 - **KPI**: 今回の8件のうち、**機械で止まるのは2件（#1・#7）**、**記録に残すのは6件**。
   加えて、その記録を**全 AI が実際に読める**ようにする（判断4。これが無いと記録した6件は届かない）。
   この内訳を**曖昧にしない**のが本便の肝（前便は「すべて機械で守られている」と書いて誤っていた）
@@ -309,13 +309,13 @@ PO の作業は**なし**（開発の進め方の仕組みであり、画面も�
 ## 継続
 
 - **I1**: 誤り #2〜#6・#8 は**記録に留まる**。機械で止める方法が見つかったら別便で足す
-- **I1.5**: `lessons-view.sh` は**1つのファイルに `分類:` が複数あると、その回数だけ全文を印字する**
-  （実測: `20260724-guard-drill-verification.md` と `20260724-merge-gate-mechanics.md` は各3回）。
+- **I1.5**: `scripts/lessons-view.sh` は**1つのファイルに `分類:` が複数あると、その回数だけ全文を印字する**
+  （実測: `docs/ai-agents/lessons.d/20260724-guard-drill-verification.md` と `docs/ai-agents/lessons.d/20260724-merge-gate-mechanics.md` は各3回）。
   **ファイル22枚に対して「ポスト28枚」と数えられ、「20枚超」の警告が早く出る。**
   本便では直さない（読めること自体は壊れていないため）。直すなら別便
 - **I1.6**: `scripts/dev/test_doc_library_check.sh` が**どこからも実行されていない**
   （実装役が発見・現物で確認）。本便の範囲外。棚卸しは前便の継続 H7 と合わせて別便で
-- **I1.7**: `e2e.yml` の `frontend:` フィルタから守り手4ファイルを消されると、
+- **I1.7**: `.github/workflows/e2e.yml` の `frontend:` フィルタから守り手4ファイルを消されると、
   必須チェック経由で守られなくなるが**機械では検知できない**。
   根治は `Executor Preflight Test` を必須チェックに登録すること（**PO 判断**）
 - **I2**: 前便から引き継いだ宿題（③サーバー側の最大寿命・登録ページ3件・検査のすり抜け型 (c)・
@@ -325,7 +325,7 @@ PO の作業は**なし**（開発の進め方の仕組みであり、画面も�
 
 ## 維持の仕組み
 
-守り手（いずれも新設。`frontend/scripts/test-*.js` は `test:scripts`→`check:all` が自動で拾う）:
+守り手（いずれも新設。frontend/scripts/test-*.js は `test:scripts`→`check:all` が自動で拾う）:
 
 - `frontend/scripts/test-docs-commit-scope.js`（**30件**。判定・フックの実体・push 経由の通し試験）
 - `frontend/scripts/test-repo-guards.js`（**2件**。下の2本を `check:all` から呼び、件数の行まで照合）
@@ -339,7 +339,7 @@ PO の作業は**なし**（開発の進め方の仕組みであり、画面も�
 | `fix` など他の型まで止めるようにする | #3 |
 | 作業開始前の点検から鮮度の表示を外す | **#5** |
 | `--for-recon` で遅れていても緑を返すようにする | **#6** |
-| `lessons-view.sh` の読み先を本店に戻す | **#8** |
+| `scripts/lessons-view.sh` の読み先を本店に戻す | **#8** |
 | `frontend/.husky/commit-msg` を消す・`exit 0` だけにする | **#10** |
 | フックから判定の呼び出し行を消す | **#11** |
 | `docs/` 接頭辞の判定を壊す | **#12**（審査 H-3(b) で足した） |
@@ -348,7 +348,7 @@ PO の作業は**なし**（開発の進め方の仕組みであり、画面も�
 | 新しい枝の範囲を `origin/main..` に戻す | **#17**（審査 H-1。古い局所 ref で誤判定） |
 | 範囲が解決できないときに黙って通すようにする | **#18**（審査 H-2） |
 | `win32` 判定を1トークン改変して skip に戻す | **#19**（審査 M-2。`node:os` 側で照合） |
-| `e2e.yml` の frontend フィルタから4行を消す | 機械では検知できない（審査 M-1。継続 I1.7） |
+| `.github/workflows/e2e.yml` の frontend フィルタから4行を消す | 機械では検知できない（審査 M-1。継続 I1.7） |
 | 試験の最終判定行を消して rc を 0 にする | **#15**（`test-repo-guards.js` が件数を照合） |
 
 人手で守るもの: **誤り #2〜#6・#8 の6件**（`docs/ai-agents/lessons.d/` の記録のみ。

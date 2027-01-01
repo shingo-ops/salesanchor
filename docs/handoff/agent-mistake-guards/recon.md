@@ -227,7 +227,7 @@ $ diff <(ls /root/projects/salesanchor/docs/ai-agents/lessons.d/) <(ls docs/ai-a
 「束ね表示を経由しない読み方だとポストを見落とす。対策: L4で読み動線を正本に固定」と書いており、
 **この束ね表示こそが正本の読み動線**。それが黙って古いものを見せていた。
 
-本店読みは同 §1 の「`ledger-view.sh` の型を流用」に由来する**写し間違い**で、設計上の要件ではない
+本店読みは同 §1 の「`scripts/ledger-view.sh` の型を流用」に由来する**写し間違い**で、設計上の要件ではない
 （§1〜§5 の全文を確認したが、本店から読めという記述は無い）。台帳は本店にしか無い共有1枚なので
 本店読みが正しいが、**教訓はリポジトリの中身なので、いま作業しているツリーから読むのが正しい**。
 
@@ -269,7 +269,7 @@ before=20522 after=20522  HEAD一致=yes
 | **ファイル数** | `find docs/ai-agents/lessons.d -maxdepth 1 -name '*.md' \| wc -l` | 20（本店） | **22**（作業ツリー） |
 | **ポスト枚数** | `bash scripts/lessons-view.sh` の末尾が報告する数 | 26 | **28** |
 
-**差6枚の理由（実測で特定）**: `lessons-view.sh` は `分類:` のタグごとにファイルを印字するため、
+**差6枚の理由（実測で特定）**: `scripts/lessons-view.sh` は `分類:` のタグごとにファイルを印字するため、
 **1つのファイルに `分類:` が複数あると、その回数だけ全文が印字される**。
 
 ```
@@ -310,7 +310,7 @@ $ grep -rn "check:all" .github/workflows/
 .github/workflows/e2e.yml:91:        run: npm run check:all
 ```
 
-`frontend/.husky/**` は `frontend-check.yml` の paths filter `frontend/**` に入るので PR で必ず起動する。
+frontend/.husky/** は `.github/workflows/frontend-check.yml` の paths filter frontend/** に入るので PR で必ず起動する。
 
 ---
 
@@ -339,20 +339,20 @@ $ grep -rn "check:all" .github/workflows/
 
 ### 追わないと判断したもの（2件。§11 に理由）
 
-- **H-3(a)** `docs/**` の実行ファイルを記録から外す
+- **H-3(a)** docs/** の実行ファイルを記録から外す
 - **M-6 の必須チェック登録**（PO 判断が要る。代わりに必須の経路へ載せ替えた）
 
 ### 審査が「問題なし」として列挙したもの（そのまま受け入れ）
 
 `git commit -a`／部分コミット（pathspec）／モード変更のみ／merge コミット／1000ファイル／深い階層からの commit
-／`docs/img/a.png` のみ／`.gitkeep` のみ／空白入りファイル名／絵文字＋改行入りメッセージ。
+／docs/img/a.png（例） のみ／`.gitkeep` のみ／空白入りファイル名／絵文字＋改行入りメッセージ。
 フック単体の実行時間 **237〜244ms**（1000ファイルでも同じ＝node 起動が支配的）。
 
 ---
 
 ## §11 追わないと決めたこと（数字で判断した）
 
-### 11-1 `docs/**` の実行ファイル（審査 H-3(a)）
+### 11-1 docs/** の実行ファイル（審査 H-3(a)）
 
 審査は「CI が実DBに流す SQL が `docs/` 配下にあり、`docs(...)` 名義で無検査に通る」と指摘した。
 **実行拡張子（`.sql .sh .py .js …`）を記録から外す**案を一度実装し、**実在の履歴3000件に当てて数えた**:
@@ -365,14 +365,14 @@ docs型 1170 件中 35 件が止まる（3.0%）
 中身が**2種類にはっきり分かれた**:
 
 - **(A) 止めるのが正しい 7件** — 本番に出るコードを docs 名義にしていたもの
-- **(B) 止めてはいけない 約25件** — `docs/handoff/**` の測定台本・データ修正SQL
+- **(B) 止めてはいけない 約25件** — docs/handoff/** の測定台本・データ修正SQL
   （設計書と同じ場所に置くのが**この repo の確立した運用**）
 
 → **`docs/` の中は拡張子を問わず記録とみなす**と決めた。理由3つ（すべて現物で確認）:
 
 1. この関所が守るのは**コミットの名乗りの正直さ**であって、SQL の実行は止めていない
-   （どの型で commit しても `schema-check.yml` はその SQL を流す）
-2. `schema-check.yml` は**必須チェック**なので、SQL が壊れれば CI が赤になる
+   （どの型で commit しても `.github/workflows/schema-check.yml` はその SQL を流す）
+2. `.github/workflows/schema-check.yml` は**必須チェック**なので、SQL が壊れれば CI が赤になる
 3. 止めると**確立した運用の約2.1%を誤って止める**。design.md §4「誤判定の多い検査は、無いより危険」に反する
 
 **決めた後の再走査（Planner と実装役が独立に同じ結果）**:
@@ -519,7 +519,7 @@ main は20〜30分で進むので、**半日〜1日 fetch しないだけで新�
 
 **直した**: 範囲（`A..B`）ではなく「この sha から、リモート追跡 ref に無いものだけ」を渡す形にした
 （`--tip <sha> --not-remotes` ＝ 内部で `git rev-list <sha> --not --remotes`）。
-自分が merge したコミットは必ず fetch 済み＝いずれかの `origin/*` から辿れるので除外される。
+自分が merge したコミットは必ず fetch 済み＝いずれかの origin/* から辿れるので除外される。
 局所 `origin/main` が古くても、そこから生やした枝に他人のコミットは入らない。
 
 **直した後の実測（Planner）**:
@@ -554,7 +554,7 @@ rc=0                         ← 0＝通している
 ```
 
 審査は**本物の push で、悪いコミットがリモートに到達すること**まで実証した
-（`refs/remotes/origin/main` が無い＝まだ fetch していない枝・初回 push）。
+（refs/remotes/origin/main が無い＝まだ fetch していない枝・初回 push）。
 → design.md §4「逃げ道を作らない。作れば必ず使われる」に反する。
 
 **直した**（`catch { return [] }` をやめ、失敗を「違反0件」と区別する）。Planner の実測:
@@ -572,8 +572,8 @@ rc=1
 
 → **§10 の「必須の `check:all` 経由で…実害は解消している」は誤り。撤回する。**
 
-**直した**: `e2e.yml` の `frontend:` フィルタに**4行だけ**足した
-（`e2e.yml` が `scripts/guard-files-gate.js` の保護ファイル一覧に**入っていないこと**を先に確認済み＝実測0件）。
+**直した**: `.github/workflows/e2e.yml` の `frontend:` フィルタに**4行だけ**足した
+（`.github/workflows/e2e.yml` が `scripts/guard-files-gate.js` の保護ファイル一覧に**入っていないこと**を先に確認済み＝実測0件）。
 
 ### 13-4 【M-2】skip の穴が半分しか塞がっていなかった
 
@@ -603,12 +603,12 @@ B. HOOKS_OK=false ＋ win32判定も true（2回目）  → not ok 37 - M-2: no 
 
 - **H-3(a) を追わない判断**: 3000件の走査を審査が独立に再実行し、
   **止まる9件の SHA が §11 と1件違わず一致**。根拠も現物で確認
-  （`schema-check.yml` は必須チェックを出し `:174` で `docs/**` の SQL を実DBに流す／
-  `*.md` の実行経路は `frontend/src` の import・`vite.config.ts`・CI のいずれにも無し）
+  （`.github/workflows/schema-check.yml` は必須チェックを出し `:174` で docs/** の SQL を実DBに流す／
+  *.md の実行経路は `frontend/src` の import・`frontend/vite.config.ts`・CI のいずれにも無し）
 - **`git push --no-verify` を追わない判断**: 実測で素通りを確認。正直に明記されており妥当
 - **SSOT**: 判定の本体は `checkDocsCommitScope()` の1か所。`pre-push` も再利用
   （`findBlockedCommits`→`[]` の変異で試験が赤になることで配線も確認）。
-  `scripts/ledger-*.sh` は無変更で本店読みのまま。教訓の置き場は1つ
+  scripts/ledger-*.sh は無変更で本店読みのまま。教訓の置き場は1つ
 
 ### 13-7 審査の指摘が古い版を見ていたもの（1件）
 
