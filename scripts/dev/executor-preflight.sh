@@ -91,19 +91,34 @@ fi
 # 既定では表示のみで止めない(作業中の枝は遅れていて当たり前なので誤判定になる)。
 # --for-recon のときだけ、1コミットでも遅れていたら赤にする
 # (調査役に「いまの姿」として読ませる作業ツリーは完全に最新でなければならないため)。
+#
+# 独立審査M-5対応: 「遅れ」(HEAD..origin/main)だけでは、HEADがorigin/mainより
+# 先行している(未pushのローカルコミットがある)場合も未保存の変更がある場合も0のままで、
+# 「作業ツリーはorigin/mainと同じ」と事実と違う断定をしてしまう。
+# --for-reconでは「遅れ0 かつ 先行0 かつ 未保存0」のときだけOKにする。
 echo "[fresh] HEAD -> origin/main"
 git fetch origin main --quiet 2>/dev/null
 behind_head="$(git rev-list --count HEAD..origin/main 2>/dev/null || true)"
-if [ -z "$behind_head" ]; then
+ahead_head="$(git rev-list --count origin/main..HEAD 2>/dev/null || true)"
+dirty_count="$(git status --porcelain 2>/dev/null | grep -c . || true)"
+[ -z "$dirty_count" ] && dirty_count=0
+
+if [ -z "$behind_head" ] || [ -z "$ahead_head" ]; then
   echo "  [INFO] HEAD が origin/main から何コミット遅れているか判定できず(fetch/rev-list 失敗)"
   [ "$FOR_RECON" -eq 1 ] && bad "--for-recon: 鮮度を判定できないため赤にします。"
 else
   echo "  [INFO] HEAD は origin/main より ${behind_head} コミット遅れ"
+  echo "  [INFO] HEAD は origin/main より ${ahead_head} コミット先行"
+  echo "  [INFO] 未保存の変更 ${dirty_count} 件"
   if [ "$FOR_RECON" -eq 1 ]; then
-    if [ "$behind_head" -gt 0 ]; then
-      bad "--for-recon: 作業ツリーが origin/main より ${behind_head} コミット遅れています。調査役に『いまの姿』として読ませる前に、最新の作業ツリーを用意してください。"
+    reasons=""
+    [ "$behind_head" -gt 0 ] && reasons="${reasons}遅れ${behind_head}件 "
+    [ "$ahead_head" -gt 0 ] && reasons="${reasons}先行${ahead_head}件 "
+    [ "$dirty_count" -gt 0 ] && reasons="${reasons}未保存${dirty_count}件 "
+    if [ -n "$reasons" ]; then
+      bad "--for-recon: 作業ツリーが origin/main と一致していません(${reasons})。調査役に『いまの姿』として読ませる前に、遅れ・先行を解消し、変更を保存してください。"
     else
-      ok "--for-recon: 作業ツリーは origin/main と同じ(遅れ0)"
+      ok "--for-recon: 作業ツリーは origin/main と同じ(遅れ0・先行0・未保存0)"
     fi
   fi
 fi

@@ -16,6 +16,7 @@ check() {
 }
 has() { printf '%s\n' "$OUT" | grep -qF -- "$1"; }
 has_re() { printf '%s\n' "$OUT" | grep -qE -- "$1"; }
+lacks() { ! has "$1"; }
 
 UPSTREAM="${T:?}/upstream.git"
 WORK="${T:?}/work"
@@ -103,17 +104,36 @@ check "T3 --for-recon は exit 1(#6)" test "$RC" -eq 1
 check "T3 PREFLIGHT FAIL" has "PREFLIGHT FAIL"
 check "T3 FAIL行に理由が出る" has_re '\[FAIL\].*--for-recon.*遅れ'
 
-# T4 --for-recon: 最新(遅れ0)なら緑になる(#7)
+# T4 --for-recon: 最新(遅れ0・先行0・未保存0)なら緑になる(#7)
 setup; run --for-recon
 check "T4 --for-recon で遅れ0を表示する" has "HEAD は origin/main より 0 コミット遅れ"
 check "T4 --for-recon かつ最新は exit 0(#7)" test "$RC" -eq 0
 check "T4 PREFLIGHT OK" has "PREFLIGHT OK — 作業続行可"
-check "T4 OK行が出る" has "[OK]   --for-recon: 作業ツリーは origin/main と同じ(遅れ0)"
+check "T4 OK行が出る" has "[OK]   --for-recon: 作業ツリーは origin/main と同じ(遅れ0・先行0・未保存0)"
 
 # T5 --for-recon と --check の併用でも鮮度判定は効く(既存 --check モードとの非衝突確認)
 setup; make_behind 2; run --check --for-recon
 check "T5 --check --for-recon でも遅れを検出して exit 1" test "$RC" -eq 1
 check "T5 --check --for-recon の遅れ表示" has "HEAD は origin/main より 2 コミット遅れ"
+
+# T6 --for-recon: 作業ツリーが origin/main より先行しているときも赤になる(独立審査M-5)
+# (遅れは0でも、未pushのローカルコミットがあるのに「同じ」と言ってしまうのを防ぐ)
+setup
+git -C "$WORK" commit -q --allow-empty -m "local only, not pushed"
+run --for-recon
+check "T6 --for-recon で先行1件を表示する" has "HEAD は origin/main より 1 コミット先行"
+check "T6 --for-recon は先行があると exit 1" test "$RC" -eq 1
+check "T6 理由に先行が出る" has_re '\[FAIL\].*先行'
+check "T6 OK行は出ない" lacks "[OK]   --for-recon: 作業ツリーは origin/main と同じ"
+
+# T7 --for-recon: 未保存の変更があるときも赤になる(独立審査M-5)
+setup
+echo "dirty" > "$WORK/untracked.txt"
+run --for-recon
+check "T7 --for-recon で未保存1件を表示する" has "未保存の変更 1 件"
+check "T7 --for-recon は未保存があると exit 1" test "$RC" -eq 1
+check "T7 理由に未保存が出る" has_re '\[FAIL\].*未保存'
+check "T7 OK行は出ない" lacks "[OK]   --for-recon: 作業ツリーは origin/main と同じ"
 
 echo "PASS $PASS/$N"
 [ "$FAIL" -eq 0 ]
