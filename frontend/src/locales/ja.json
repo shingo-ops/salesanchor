@@ -1922,7 +1922,7 @@
       "displayConditionsNote": "選択した条件に一致する行だけを表示します（各項目で未選択なら全件）。"
     },
     "search": {
-      "placeholder": "商品名・カード番号・JAN・型番・仕入元 alias で検索",
+      "placeholder": "商品名・カード番号・JAN・型番で検索",
       "opGroupLabel": "複数キーワードの結合方法",
       "opAnd": "AND（全部一致）",
       "opOr": "OR（いずれか一致）",
@@ -1950,8 +1950,7 @@
         "products_expansion_code": "拡張型番",
         "pokemon_dex": "ポケモン図鑑",
         "trainer_dex": "トレーナー図鑑",
-        "tcg_series": "TCG シリーズ",
-        "supplier_alias": "仕入元 alias"
+        "tcg_series": "TCG シリーズ"
       }
     },
     "itemSourceSettings": {
@@ -2517,7 +2516,6 @@
     "subtitle": "スタッフ情報とUI設定を管理します。",
     "join": {
       "createButton": "招待リンクを作る",
-      "listButton": "招待リンクの一覧",
       "createTitle": "招待リンクを作る",
       "create": "作成",
       "inviteUrl": "招待リンク",
@@ -2526,18 +2524,10 @@
       "copy": "コピー",
       "copied": "コピーしました",
       "copyFailed": "コピーできませんでした。リンクを選んで手でコピーしてください。",
-      "listTitle": "招待リンクの一覧",
-      "colStatus": "状態",
-      "colRole": "役割",
-      "colExpires": "期限",
-      "colCreatedBy": "作った人",
-      "status_open": "受付中",
-      "status_submitted": "申込済み",
-      "reissue": "作り直す",
       "revoke": "取り消す",
       "revokeTitle": "招待リンクを取り消す",
       "revokeMessage": "この招待リンクを取り消します。取り消すと、このリンクは使えなくなります。",
-      "empty": "招待リンクはありません"
+      "revoked": "この招待リンクを取り消しました。もう使えません。"
     }
   },
   "staffJoin": {
@@ -3134,20 +3124,18 @@
       "llmBudget": "LLM 予算"
     },
     "knowledge": {
-      "title": "正規化ルール + 仕入元個別ルール",
+      "title": "正規化ルール",
       "rulesSection": "正規化ルール",
       "rulesHelp": "LINEの投稿を解析する時に使う言葉のルールです。解析しない投稿の言葉、複数を指す言葉、商品の区切り記号を登録します。",
-      "aliasesSection": "仕入元個別ルール",
-      "aliasesHelp": "受信通知に出てくる仕入元の呼び名（別名）を、どの仕入元として解析するか登録します。",
       "newRule": "ルール新規作成",
-      "newAlias": "個別ルール新規作成",
-      "selectSupplier": "仕入元を選択してください",
+      "whereToRegister": {
+        "title": "仕入元ごとの読み方と、商品の呼び名の登録先",
+        "body": "仕入元ごとの読み方は「仕入元別ルール」で決めます。商品の別の呼び名は「商品マスタ」の検索キーワードに登録します。"
+      },
       "bulkDeleteConfirm": "選択した {{count}} 件を削除します。よろしいですか？",
       "categoryHelp": "このルールの種類を選びます。「メッセージ除外」はGemini呼び出し前のフィルタ、「商品の区切り記号」は商品ブロックの区切り判定に使います。「複数を指す言葉」は、一致方法が部分一致の時だけ働きます。「変換先」に * が無い種類は、空のまま保存できます。「商品の区切り記号」は、抽出ルール設定で選んだ仕入元だけに働きます。",
       "loadError": {
         "rules": "ルールの一覧を読み込めませんでした。通信の状態を確かめて、もう一度「検索」を押してください。",
-        "aliases": "仕入元個別ルールの一覧を読み込めませんでした。通信の状態を確かめて、もう一度「検索」を押してください。",
-        "suppliers": "仕入元の一覧を読み込めませんでした。通信の状態を確かめて、この画面を開き直してください。",
         "categories": "ルールの種類を読み込めませんでした。通信の状態を確かめて、この画面を開き直してください。"
       },
       "patternTypeHelp": "検索キーワードの照合方法。正規表現は高度な指定です（例:『^本日.*休み』は「本日」で始まり、その後に「休み」がある文に一致）。",
@@ -3181,13 +3169,8 @@
         "normalizedTo": "変換先",
         "priority": "優先度",
         "language": "言語",
-        "isActive": "有効",
-        "supplierId": "仕入元 ID",
-        "supplierName": "仕入元",
-        "aliasText": "受信通知のワード",
-        "resolvedProduct": "変換後（商品）"
+        "isActive": "有効"
       },
-      "resolvedProductHelp": "このワードを解析したときに、どの商品として扱うかを選びます（任意）。",
       "csvImport": "CSV インポート",
       "csvExport": "CSV エクスポート",
       "csvDryRun": "プレビュー（dry-run）",
@@ -7205,8 +7188,7 @@
     "paypalAlreadyPaid": "PayPal で支払いが済んでいます。入金済みにしました。",
     "paypalStatusNotAllowed": "PayPal で特別な状態になっているため、この操作はできません。PayPal の画面で確かめてください。",
     "knowledgeNormalizedToRequired": "この種類のルールには「変換先」が必要です。入力して、もう一度保存してください。",
-    "knowledgePatternRequired": "「検索キーワード」が空白だけです。言葉を入力して、もう一度保存してください。",
-    "supplierAliasTextRequired": "「受信通知のワード」が空白だけです。言葉を入力して、もう一度保存してください。"
+    "knowledgePatternRequired": "「検索キーワード」が空白だけです。言葉を入力して、もう一度保存してください。"
   },
   "paymentMethods": {
     "sectionTitle": "振込先",

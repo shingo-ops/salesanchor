@@ -59,7 +59,7 @@ async def test_translate_inbound_records_usage_event_with_message_id():
     with patch.object(
         message_translator, "_get_cached_translation", new_callable=AsyncMock, return_value=None,
     ), patch(
-        "app.services.message_translator.load_glossary", new_callable=AsyncMock, return_value=[],
+        "app.services.message_translator.load_terms_block", new_callable=AsyncMock, return_value="",
     ), patch(
         "app.services.message_translator.reset_monthly_if_needed", new_callable=AsyncMock,
     ), patch(
@@ -103,7 +103,7 @@ async def test_translate_inbound_escalation_records_second_usage_event():
     with patch.object(
         message_translator, "_get_cached_translation", new_callable=AsyncMock, return_value=None,
     ), patch(
-        "app.services.message_translator.load_glossary", new_callable=AsyncMock, return_value=[],
+        "app.services.message_translator.load_terms_block", new_callable=AsyncMock, return_value="",
     ), patch(
         "app.services.message_translator.reset_monthly_if_needed", new_callable=AsyncMock,
     ), patch(
@@ -136,7 +136,7 @@ async def test_generate_outbound_draft_records_usage_event_with_lead_id():
     _install_fake_genai(fake_resp)
 
     with patch(
-        "app.services.message_translator.load_glossary", new_callable=AsyncMock, return_value=[],
+        "app.services.message_translator.load_terms_block", new_callable=AsyncMock, return_value="",
     ), patch(
         "app.services.message_translator.reset_monthly_if_needed", new_callable=AsyncMock,
     ), patch(

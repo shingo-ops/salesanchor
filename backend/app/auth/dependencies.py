@@ -498,7 +498,7 @@ async def require_super_admin(
     背景:
       spec.md v1.1 F2 (Sprint 2) の二層権限構造:
         - 中央 admin (is_super_admin = true): /super-admin/masters 配下で
-          public schema のマスタを編集（knowledge_rules / supplier_aliases /
+          public schema のマスタを編集（knowledge_rules /
           tcg_series_master / pokemon_dex / trainer_dex / suppliers /
           supplier_discord_routing）
         - テナント admin (role = 'admin'): 自テナント内の操作のみ

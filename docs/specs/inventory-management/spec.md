@@ -2,6 +2,8 @@
 
 > 注: このリポジトリの直前 `spec.md` は ADR-021 Sprint 5（Sales Anchor / shingo-ops）の起案で、本仕様とは別件。前版は `.claude-pipeline/spec-prev-adr021-sprint5.md` に退避済み。v1.0 の起案版は `.claude-pipeline/spec-v1.0.md` に保管。
 
+> 廃止の注記（2027-01-01）: この文書の `supplier_aliases`（仕入元別の呼び名）の登録欄・検索・発注書での置き換えは、ADR-1103 で外した。今は無い。下の該当の記述は、当時の計画の記録として残す。呼び名は商品マスタの「検索キーワード」、読み方は LINE解析の「仕入元別ルール」に登録する。
+
 ## Version
 
 - **v1.3** (2026-05-26): **Phase A 長期方針を撤回、Phase B 即時移行に方針転換**（ひとしさん発、主導判断）。「今のスプレッドシートのデータをテストデータとして使用、CRM 完全移行時に必要分削除、今は CRM の在庫管理機能を最優先で完成させたい」方針。F9 / UF3 / Sprint 9 を Phase B 即時移行整備に再構成、Phase B を Out-of-scope #8 から in-scope に昇格。Issue #560（products INNER JOIN）は Phase A 制約 WONTFIX → **Phase B 移行で解消** に変更。Phase C（スプレッドシート完全閉鎖 + 過去データ完全移行）は引き続き Out-of-scope（時期未定、別 ADR）。
