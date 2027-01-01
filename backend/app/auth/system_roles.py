@@ -13,6 +13,10 @@ SYSTEM_MANAGE_KEY = "system.manage"  # admin だけが持たない権限キー�
 # 見分けは roles.system_key で行い、名前では分岐しない（唯一の定義場所。ADR-147 追補 2026-10-10）
 TENANT_HIDDEN_SYSTEM_KEYS = frozenset({ROLE_KEY_ADMIN})
 
+# 付けられるのは super admin だけのロール。
+# 見えるかどうか（TENANT_HIDDEN_SYSTEM_KEYS）とは別（オーナーは一覧の役割名などには出る）
+SUPER_ADMIN_ONLY_KEYS = frozenset({ROLE_KEY_OWNER, ROLE_KEY_ADMIN})
+
 # ロール画面の編集の決まり（ADR-147 追補 2026-11-09）
 ROLE_KEY_MANAGER = "manager"
 ROLE_KEY_INSPECTOR = "inspector"  # 点検用（見るだけ）ADR-1051
