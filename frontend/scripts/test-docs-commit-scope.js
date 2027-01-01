@@ -96,6 +96,56 @@ test('a docs commit with zero staged files is not blocked', () => {
   assert.deepEqual(result.offending, []);
 });
 
+// ========== 独立審査での指摘（H-3・L-11）への追加試験 ==========
+
+// H-3: docs/ 配下でも実行される拡張子（.sql等）は記録とみなさない
+test('H-3: docs(x): … with docs/scripts/evil.js (executable ext under docs/) is blocked', () => {
+  const result = checkDocsCommitScope('docs(x): msg', ['docs/scripts/evil.js']);
+  assert.equal(result.blocked, true);
+  assert.deepEqual(result.offending, ['docs/scripts/evil.js']);
+});
+
+test('H-3: docs(x): … with docs/handoff/x/insert.sql (executable ext under docs/) is blocked', () => {
+  const result = checkDocsCommitScope('docs(x): msg', ['docs/handoff/x/insert.sql']);
+  assert.equal(result.blocked, true);
+});
+
+// H-3: docs/ 配下の非実行ファイル（画像・設定例等）は今までどおり通す
+test('H-3: docs(x): … with docs/img/a.png (non-executable under docs/) passes', () => {
+  const result = checkDocsCommitScope('docs(x): msg', ['docs/img/a.png']);
+  assert.equal(result.blocked, false);
+});
+
+// H-3: frontend/src 等に紛れ込んだ *.md（docs/ 配下でもリポジトリ直下でもない）は記録とみなさない
+test('H-3: docs(x): … with frontend/src/evil.md (code-dir .md, not top-level) is blocked', () => {
+  const result = checkDocsCommitScope('docs(x): msg', ['frontend/src/evil.md']);
+  assert.equal(result.blocked, true);
+  assert.deepEqual(result.offending, ['frontend/src/evil.md']);
+});
+
+// H-3: リポジトリ直下の *.md（README.md 等）は今までどおり記録として通す
+test('H-3: docs(x): … with top-level README.md still passes', () => {
+  const result = checkDocsCommitScope('docs(x): msg', ['README.md']);
+  assert.equal(result.blocked, false);
+});
+
+// L-11: 型判定の表記ゆらぎ（大文字小文字・!・空白）を全部 docs 型として認識し、コード混入を止める
+for (const variant of ['Docs(x): msg', 'DOCS: msg', 'docs(x)!: msg', 'docs (x): msg']) {
+  test(`L-11: "${variant}" + frontend/src/evil.md is recognized as a docs commit and blocked`, () => {
+    const result = checkDocsCommitScope(variant, ['frontend/src/evil.md']);
+    assert.equal(result.isDocsCommit, true);
+    assert.equal(result.blocked, true);
+  });
+}
+
+// M-4: 日本語ファイル名（docs/ 配下）だけのコミットは通る（非ASCIIパスの誤判定防止は
+// commit-msg 側の `-c core.quotePath=false -z` 呼び出しで担保。ここでは関数自体が
+// 渡された文字列をそのまま受け取れることを確認する）
+test('M-4: docs(x): … with a Japanese filename under docs/ passes', () => {
+  const result = checkDocsCommitScope('docs(x): msg', ['docs/日本語ファイル.md']);
+  assert.equal(result.blocked, false);
+});
+
 // ========== ここから通し試験（E2E）。フックの実体が本当に git を止めるかを確かめる ==========
 
 const REPO_ROOT = new URL('../..', import.meta.url).pathname; // frontend/scripts/../.. → リポジトリ root
@@ -165,13 +215,30 @@ function commitCount(dir) {
   return parseInt(res.stdout.trim(), 10) || 0;
 }
 
-// この環境で git / core.hooksPath が使えるかを一度だけ判定する（無ければ各 E2E 試験を skip する）。
+// この環境で git / core.hooksPath が使えるかを一度だけ判定する。
 const GIT_OK = gitAvailable();
 const HOOKS_OK = GIT_OK && hooksPathSupported();
 
+// 独立審査 H-2 対応: 「この環境では動かせない」で skip にしてしまうと、
+// hooksPathSupported() 自体が偽を返すように壊されても node --test は exit 0 のままになる
+// （守ろうとしている仕組み自身を前提判定に使ってはいけない）。
+// Windows（core.hooksPath が通常使えない環境）のときだけ skip にし、
+// それ以外の環境で git/hooksPath が使えないときは assert.fail() で赤にする。
+function requireE2EEnv(t) {
+  if (HOOKS_OK) return true;
+  if (process.platform === 'win32') {
+    t.skip('Windows環境のためスキップ（core.hooksPath が前提どおり使えない可能性がある）');
+    return false;
+  }
+  assert.fail(
+    'この環境では git または core.hooksPath が使えません（GIT_OK=' + GIT_OK + ', HOOKS_OK=' + HOOKS_OK + '）。' +
+    'Windows以外でこれが起きるのは環境異常なので、skipにせず赤にする。',
+  );
+  return false;
+}
+
 test('E2E: a real "git commit" with docs(x): … + frontend/src file is actually blocked by the hook', (t) => {
-  if (!GIT_OK) { t.skip('git が無い環境のためスキップ'); return; }
-  if (!HOOKS_OK) { t.skip('この環境では core.hooksPath が効かないためスキップ'); return; }
+  if (!requireE2EEnv(t)) return;
 
   const dir = setupFixtureRepo();
   try {
@@ -188,8 +255,7 @@ test('E2E: a real "git commit" with docs(x): … + frontend/src file is actually
 });
 
 test('E2E: a real "git commit" with fix(x): … + frontend/src file passes through the hook', (t) => {
-  if (!GIT_OK) { t.skip('git が無い環境のためスキップ'); return; }
-  if (!HOOKS_OK) { t.skip('この環境では core.hooksPath が効かないためスキップ'); return; }
+  if (!requireE2EEnv(t)) return;
 
   const dir = setupFixtureRepo();
   try {
@@ -207,11 +273,105 @@ test('E2E: a real "git commit" with fix(x): … + frontend/src file passes throu
 
 // フックの実体そのものが消えたり、呼び出し行が抜かれたりしたら赤になることの固定
 // （これは使い捨てリポジトリではなく、本物の frontend/.husky/commit-msg を直接見る）。
+// 独立審査 H-2 対応: 単に文字列が含まれるかだけを見ていると、呼び出し行を削って
+// コメントに名前だけ残す変異をすり抜ける。「コメントでない実行行」に絞って照合する。
 test('the real frontend/.husky/commit-msg exists, is executable, and calls check-docs-commit-scope.js', () => {
   const stat = statSync(REAL_HOOK);
   assert.equal(stat.isFile(), true, 'frontend/.husky/commit-msg が存在するはず');
   assert.notEqual(stat.mode & 0o111, 0, '実行権限が付いているはず');
 
   const content = readFileSync(REAL_HOOK, 'utf8');
-  assert.match(content, /check-docs-commit-scope\.js/, 'check-docs-commit-scope.js を呼んでいるはず');
+  assert.match(
+    content,
+    /^[^#\n]*\bnode\b[^\n]*check-docs-commit-scope\.js/m,
+    'コメントではない実行行で check-docs-commit-scope.js を node 呼び出ししているはず',
+  );
+});
+
+// ========== 審査 H-1 対応: --amend で commit-msg をすり抜けたコミットが push で止まるか ==========
+
+const REAL_PRE_PUSH = join(REPO_ROOT, 'frontend', '.husky', 'pre-push');
+const REAL_PUSHED_DOCS_GUARD = join(REPO_ROOT, 'frontend', 'scripts', 'check-pushed-docs-commits.js');
+
+// 使い捨ての bare リポジトリを origin にした作業ツリーを作る（外部通信なし）。
+// pre-push・check-docs-commit-scope.js・check-pushed-docs-commits.js は本物を読んでコピーする。
+function setupPushFixture() {
+  const dir = mkdtempSync(join(tmpdir(), 'docs-push-e2e-'));
+  const bareDir = join(dir, 'origin.git');
+  spawnSync('git', ['init', '--bare', '-q', '-b', 'main', bareDir]);
+
+  const work = join(dir, 'work');
+  spawnSync('git', ['init', '-q', '-b', 'main', work]);
+  const huskyDir = join(work, 'frontend', '.husky');
+  const scriptsDir = join(work, 'frontend', 'scripts');
+  mkdirSync(huskyDir, { recursive: true });
+  mkdirSync(scriptsDir, { recursive: true });
+  mkdirSync(join(work, 'docs'), { recursive: true });
+  mkdirSync(join(work, 'frontend', 'src'), { recursive: true });
+
+  copyFileSync(REAL_PRE_PUSH, join(huskyDir, 'pre-push'));
+  chmodSync(join(huskyDir, 'pre-push'), 0o755);
+  copyFileSync(REAL_CHECKER, join(scriptsDir, 'check-docs-commit-scope.js'));
+  copyFileSync(REAL_PUSHED_DOCS_GUARD, join(scriptsDir, 'check-pushed-docs-commits.js'));
+
+  git(work, ['config', 'core.hooksPath', 'frontend/.husky']);
+  git(work, ['remote', 'add', 'origin', bareDir]);
+
+  // 記録のみの最初のコミットを push しておく（origin/main を作る）
+  writeFileSync(join(work, 'docs', 'base.md'), 'base\n');
+  git(work, ['add', 'docs/base.md']);
+  git(work, ['commit', '-m', 'docs: base']);
+  git(work, ['push', '-q', 'origin', 'main']);
+
+  return { dir, work, bareDir };
+}
+
+function remoteMainSha(bareDir) {
+  const res = spawnSync('git', ['-C', bareDir, 'rev-parse', 'main'], { encoding: 'utf8' });
+  return res.stdout.trim();
+}
+
+test('E2E push: --amend to a docs(x): message with a code file is blocked at push time', (t) => {
+  if (!requireE2EEnv(t)) return;
+
+  const { dir, work, bareDir } = setupPushFixture();
+  try {
+    const baseSha = remoteMainSha(bareDir);
+
+    // 通常のコミット（commit-msgはfix型なので普通に成立する）を作り、
+    // あとから --amend で docs(x): に書き換える（commit-msgを経由しないすり抜け経路）。
+    writeFileSync(join(work, 'frontend', 'src', 'evil.ts'), 'console.log(1);\n');
+    git(work, ['add', 'frontend/src/evil.ts']);
+    let commit = git(work, ['commit', '-m', 'fix: 一時的な型']);
+    assert.equal(commit.status, 0, '下準備のfixコミットは成立するはず');
+
+    commit = git(work, ['commit', '--amend', '-m', 'docs(x): 装ったコミット']);
+    assert.equal(commit.status, 0, '--amendそのものはcommit-msgを経由しないので成立するはず');
+
+    const push = git(work, ['push', 'origin', 'main']);
+    assert.notEqual(push.status, 0, 'push は0以外で終わるはず');
+    assert.equal(remoteMainSha(bareDir), baseSha, 'originのmainは進んでいないはず');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('E2E push: a plain docs-only push still succeeds (no false positive)', (t) => {
+  if (!requireE2EEnv(t)) return;
+
+  const { dir, work, bareDir } = setupPushFixture();
+  try {
+    const baseSha = remoteMainSha(bareDir);
+
+    writeFileSync(join(work, 'docs', 'more.md'), 'more\n');
+    git(work, ['add', 'docs/more.md']);
+    const commit = git(work, ['commit', '-m', 'docs: 追加の記録']);
+    assert.equal(commit.status, 0);
+
+    const push = git(work, ['push', 'origin', 'main']);
+    assert.equal(push.status, 0, 'push は成立するはず');
+    assert.notEqual(remoteMainSha(bareDir), baseSha, 'originのmainは進んでいるはず');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
