@@ -35,7 +35,9 @@ import { useApiCache, useApiQuery } from "../../lib/query/apiQuery";
 import {
   DRAFT_KEY,
   FOLLOWUP_EXCLUDED,
+  INBOX_HISTORY_MARKER,
   INBOX_SETTINGS_KEY,
+  LEAD_ID_PARAM,
   POLL_BACKOFF_FACTOR,
   POLL_INTERVAL_MS,
   POLL_MAX_INTERVAL_MS,
@@ -231,7 +233,7 @@ export function useInboxState(): UseInboxStateReturn {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialLeadIdRaw = searchParams.get("lead_id");
+  const initialLeadIdRaw = searchParams.get(LEAD_ID_PARAM);
   const initialLeadId = initialLeadIdRaw && !isNaN(Number(initialLeadIdRaw))
     ? Number(initialLeadIdRaw)
     : null;
@@ -371,8 +373,8 @@ export function useInboxState(): UseInboxStateReturn {
     enabled: isMobile,
     searchParams,
     setSearchParams,
-    param: "lead_id",
-    marker: "inboxLayer",
+    param: LEAD_ID_PARAM,
+    marker: INBOX_HISTORY_MARKER,
     value: selectedLeadId,
     onPop: onHistoryPop,
   });
@@ -751,7 +753,7 @@ export function useInboxState(): UseInboxStateReturn {
     } else {
       params.delete("page_id");
     }
-    params.delete("lead_id");
+    params.delete(LEAD_ID_PARAM);
     setSearchParams(params, { replace: true });
   }, [searchParams, setSearchParams]);
 
