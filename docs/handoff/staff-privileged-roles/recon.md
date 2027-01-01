@@ -9,7 +9,7 @@
 |---|---|---|
 | スタッフの新規登録 | `backend/app/services/staff_create.py:185` → `backend/app/services/role_assignment.py:80` | 下の「今の検査」 |
 | スタッフの編集 | `backend/app/routers/staff.py:623` → 同上 | 同上。役割が今と同じなら何もしない |
-| 招待リンク（作成・作り直し・申込） | `backend/app/routers/staff_join.py:92`・`:181`・`:300` → `role_assignment.py:38` | 同上 |
+| 招待リンク（作成・作り直し・申込） | `backend/app/routers/staff_join.py:92`・`:181`・`:300` → `backend/app/services/role_assignment.py:38` | 同上 |
 | `PUT /users/{user_id}/roles` | `backend/app/routers/roles.py:584` | 同じ検査を書き写したもの。画面からは使わない |
 
 `backend/app/routers/auth.py:162` は新しい利用者に CS を付けるだけで、役割は選べない。
