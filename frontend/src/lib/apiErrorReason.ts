@@ -95,7 +95,6 @@ export const API_ERROR_REASON_KEYS: Readonly<Record<string, string>> = {
   paypal_status_not_allowed: "apiError.paypalStatusNotAllowed",
   knowledge_normalized_to_required: "apiError.knowledgeNormalizedToRequired",
   knowledge_pattern_required: "apiError.knowledgePatternRequired",
-  supplier_alias_text_required: "apiError.supplierAliasTextRequired",
 };
 
 /** detail が表のコードなら文言キー、そうでなければ null */
