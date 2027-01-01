@@ -159,7 +159,7 @@ mode: handoff
     期待する出力: 失敗0件。skipped は数と理由を報告に書いて続ける。2つ目は exit 0。
 
 手順5 commit して、差分を点検する
-    触ったファイルの名前を1つずつ指定して `git add` する。
+    触ったファイルの名前を1つずつ指定して `git add` する。scripts/db/seed_shared_roles.sql だけは `.gitignore` の `*.sql` に当たるので、`git add -f` でこの1本を指定する（許可済み。`docs/handoff/` の SQL と同じ扱い）。`.gitignore` は直さない。
     commit 文は Write でファイルに書く。1行目は `feat: ロールを全社1か所に置く表を6つ作る`、末尾は `Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>`。`git commit -F` で流す。
     cd 作業場所 && git show --numstat --format=%H HEAD
     期待する出力: §2 の表のファイルだけ。表に無いファイルがあれば、名前と理由を報告に書く。
