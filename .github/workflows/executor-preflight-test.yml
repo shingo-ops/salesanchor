@@ -35,8 +35,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # 独立審査L-7対応: exit code だけでなく、最終判定行 "PASS n/n" の件数一致まで
+      # grep -q で確かめる（| tee は使わず、出力を一旦ファイルに落としてから判定する）。
       - name: Run test_executor_preflight_freshness.sh
-        run: bash scripts/dev/test_executor_preflight_freshness.sh
+        run: |
+          bash scripts/dev/test_executor_preflight_freshness.sh > /tmp/freshness-out.txt 2>&1
+          cat /tmp/freshness-out.txt
+          grep -q "PASS 23/23" /tmp/freshness-out.txt
 
       - name: Run test_lessons_view_root.sh
-        run: bash scripts/dev/test_lessons_view_root.sh
+        run: |
+          bash scripts/dev/test_lessons_view_root.sh > /tmp/lessons-view-out.txt 2>&1
+          cat /tmp/lessons-view-out.txt
+          grep -q "PASS 4/4" /tmp/lessons-view-out.txt
