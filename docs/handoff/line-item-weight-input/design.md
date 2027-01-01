@@ -42,8 +42,8 @@ PO 2027-01-02: 「重さはあくまで自動で加算されるための値で�
 - 戻し方: 画面だけの変更なので、PR を戻せば元に戻る。保存済みの重さはそのまま読める。
 
 ## 6. 触るファイル
-`frontend/src/pages/quote-create/lineItems.ts`・`LineItemsTable.tsx`・`QuoteCreatePage.tsx`（同じ場所）、`frontend/src/locales/ja.json`・`en.json`、試験 `lineItems.test.ts`・`frontend/src/pages/invoice-create/InvoiceCreatePage.test.tsx`・`frontend/src/components/CommerceSubmitButtonMigration.test.tsx`・`frontend/src/components/CommerceNavigationButtonMigration.test.tsx`。
-触らない: サーバー、移行、`FedExRateModal.tsx`、商品の画面、見た目の変数。
+`frontend/src/pages/quote-create/lineItems.ts`・`frontend/src/pages/quote-create/LineItemsTable.tsx`・`frontend/src/pages/quote-create/QuoteCreatePage.tsx`、`frontend/src/locales/ja.json`・`frontend/src/locales/en.json`、試験 `frontend/src/pages/quote-create/lineItems.test.ts`・`frontend/src/pages/invoice-create/InvoiceCreatePage.test.tsx`・`frontend/src/components/CommerceSubmitButtonMigration.test.tsx`・`frontend/src/components/CommerceNavigationButtonMigration.test.tsx`。
+触らない: サーバー、移行、`frontend/src/components/FedExRateModal.tsx`、商品の画面、見た目の変数。
 
 ## 7. 受け入れ基準
 | 基準 | 検証方法 |
@@ -65,6 +65,7 @@ PO 2027-01-02: 「重さはあくまで自動で加算されるための値で�
 ## 9. 維持の仕組み
 - K1〜K7 の試験を `frontend/src/pages/quote-create/lineItems.test.ts` と `frontend/src/pages/invoice-create/InvoiceCreatePage.test.tsx` などに置き、PR ごとに CI の画面の試験が流す。重さが打てない形に戻ると赤になる。
 - 2か国語の鍵の差は既存の CI が止める。
+- 守り手: 画面の試験を流す CI（必須の確かめ）。落ちた時に直すのは、その PR を出した担当。
 
 ## 10. 審査（Planner と同じ Opus の自己審査・2027-01-02。独立した第二者の審査ではない）
 - 判定: APPROVE。
