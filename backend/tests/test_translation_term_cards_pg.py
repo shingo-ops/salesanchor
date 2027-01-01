@@ -486,6 +486,29 @@ async def test_master_options(pg):  # noqa: F811
 
 
 @needs_ci_pg
+async def test_operator_master_options(pg):  # noqa: F811
+    conn, _, _ = pg
+    cur = _setup_db(conn)
+    used = _condition(cur, "TEST_OP_OPT_ON", "架空運営の状態", "Imaginary Operator State")
+    _condition(cur, "TEST_OP_OPT_OFF", "架空運営の停止中の状態", "Imaginary Operator Stopped State", active=False)
+    shared = _product(cur, None, "架空運営の共通商品", "Imaginary Operator Shared Item")
+    _product(cur, A, "架空運営の会社の商品", "Imaginary Operator Own Item")
+    _product(cur, None, "架空運営の停止中の商品", "Imaginary Operator Stopped Item", active=False)
+    engine = _engine(conn)
+
+    async def options(master_type, q):
+        async with AsyncSession(engine) as db:
+            got = await operator_router.list_shared_term_master_options(master_type=master_type, q=q, db=db)
+        return [item["id"] for item in got["items"]]
+
+    try:
+        assert await options("condition", "架空運営") == [used]
+        assert await options("product", "架空運営") == [shared]
+    finally:
+        await engine.dispose()
+
+
+@needs_ci_pg
 async def test_search_finds_cards_by_master_name(pg):  # noqa: F811
     conn, _, _ = pg
     cur = _setup_db(conn)
