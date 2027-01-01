@@ -486,3 +486,132 @@ CSS/トークン:  0 件      deploy.yml: 0 件
 → **デザイントークン・デザインシステム・金型（ハードコード）の論点は発生しない**（画面の部品を1つも作っていない）。
 **DB の正本も増えていない**（サーバーもマイグレーションも触らない）。
 教訓の置き場も `docs/ai-agents/lessons.d/` の**1か所のみ**（§6 の SSOT 確認）。
+
+---
+
+## §13 独立審査（2回目）への回答（2027-01-02・CHANGES_REQUESTED → 対応）
+
+**1回目の9件の直しは本物だった**ことを2回目の審査が再現で確認した
+（1回目に生き残った壊し方が、今回はすべて赤になる）。
+**ただし1回目の対応で新しい欠陥が2件入った。** Planner も全件を自分で再現した。
+
+### 13-1 【H-1】push の範囲の決め方（本番の開発を止める誤判定）
+
+新しい枝の push（`remote_sha` が全0）で範囲を `origin/main..<sha>` と決めていたため、
+**局所の `origin/main` が古いと、すでに main に入っている他人のコミットまで走査対象に入り、
+直しようのない理由で push が止まる**。
+
+**Planner の実測（閾値まで特定）**:
+
+```
+$ git rev-list --count --first-parent 82f6f579a..origin/main
+23                           ← 事故コミットは origin/main から 23 PR 前
+
+origin/main~5  分古い … rc=0
+origin/main~20 分古い … rc=0
+origin/main~23 分古い … rc=1  走査数=191  → 82f6f579a を理由に拒否  ← ここから誤判定
+origin/main~40 分古い … rc=1  走査数=295
+```
+
+main は20〜30分で進むので、**半日〜1日 fetch しないだけで新しい枝の初回 push が必ず落ちる**。
+示されるのは**他人がマージ済みのコミット**で、`git rebase -i` では直せない。逃げ道は `--no-verify` だけ。
+→ design.md §4「誤判定の多い検査は、無いより危険」に真正面から反する。
+
+**直した**: 範囲（`A..B`）ではなく「この sha から、リモート追跡 ref に無いものだけ」を渡す形にした
+（`--tip <sha> --not-remotes` ＝ 内部で `git rev-list <sha> --not --remotes`）。
+自分が merge したコミットは必ず fetch 済み＝いずれかの `origin/*` から辿れるので除外される。
+局所 `origin/main` が古くても、そこから生やした枝に他人のコミットは入らない。
+
+**直した後の実測（Planner）**:
+
+```
+--- origin/main~23 ---  旧形式(範囲): rc=1   新形式(--tip --not-remotes): rc=0
+--- origin/main~40 ---  旧形式(範囲): rc=1   新形式(--tip --not-remotes): rc=0
+```
+
+**過剰に直していないこと（＝本物の違反は今も捕まること）の実証**。
+使い捨ての bare リポジトリで「新しい枝＋`--amend` で docs 名義にしたコードコミット」を作り、
+`remote_sha` が全0 の経路（`--tip --not-remotes`）を通した:
+
+```
+件名: docs(x): 記録だけのつもり
+frontend/src/evil.ts
+$ git push origin feature/x
+   14fcde261 docs(x): 記録だけのつもり
+     - frontend/src/evil.ts
+error: failed to push some refs to '…/up.git'
+push rc=1
+$ git ls-remote origin 'refs/heads/feature/x' | wc -l
+0                            ← リモートに枝はできていない
+```
+
+### 13-2 【H-2】範囲が解決できないとき無言で通る
+
+```
+（直す前）$ node frontend/scripts/check-pushed-docs-commits.js 'origin/nonexistent..HEAD'
+fatal: ambiguous argument … unknown revision or path not in the working tree.
+rc=0                         ← 0＝通している
+```
+
+審査は**本物の push で、悪いコミットがリモートに到達すること**まで実証した
+（`refs/remotes/origin/main` が無い＝まだ fetch していない枝・初回 push）。
+→ design.md §4「逃げ道を作らない。作れば必ず使われる」に反する。
+
+**直した**（`catch { return [] }` をやめ、失敗を「違反0件」と区別する）。Planner の実測:
+
+```
+（直した後）❌ pre-push: push する範囲を解決できませんでした（違反0件ではありません）
+rc=1
+```
+
+### 13-3 【M-1】必須チェックへの載せ替えが効いていなかった（**前回の記述を撤回**）
+
+`frontend/scripts/test-repo-guards.js` は `check:all` に載ったが、
+`.github/workflows/e2e.yml` の `lint-run` は `detect-changes.outputs.frontend == 'true'` のときだけ走る。
+**鮮度・教訓の守り手の4ファイルは、どのフィルタにも一致しない**（審査の実測: 一致0件）。
+
+→ **§10 の「必須の `check:all` 経由で…実害は解消している」は誤り。撤回する。**
+
+**直した**: `e2e.yml` の `frontend:` フィルタに**4行だけ**足した
+（`e2e.yml` が `scripts/guard-files-gate.js` の保護ファイル一覧に**入っていないこと**を先に確認済み＝実測0件）。
+
+### 13-4 【M-2】skip の穴が半分しか塞がっていなかった
+
+`process.platform === 'win32'` を1トークン改変すると、また skip で exit 0 になった。
+→ **別の出どころ（`node:os` の `platform()`）で skip 件数を照合する試験**を両方の試験ファイルに足した。
+判定の式を使い回すと1トークンで両方同時に壊れるため。
+
+**Planner の実測（2か所同時に壊す攻撃も捕まえる）**:
+
+```
+A. HOOKS_OK だけ false（1回目の攻撃）           → # pass 26 / # fail 11
+B. HOOKS_OK=false ＋ win32判定も true（2回目）  → not ok 37 - M-2: no E2E test was silently skipped…
+                                                  # pass 25 / # fail 1 / # skipped 11
+元に戻す                                        → # pass 37 / # fail 0 / # skipped 0
+```
+
+### 13-5 その他（L-4・L-3・L-1・M-4）
+
+| 指摘 | 対応 |
+|---|---|
+| **L-4** 新設節がタグ push を除外していない | 隣の既存節と同じ扱いにした（`refs/tags/*) continue`） |
+| **L-3** 4経路のうち試験は `--amend` だけ | `rebase reword`・`cherry-pick`・`commit --no-verify` の push 通し試験を追加（計37件） |
+| **L-1** シェルの型判定と JS の正規表現が等価でない（U+00A0） | **コメントの「同じ正規表現」という断定を訂正**。シェル側のロジックは変えない（node 不在かつ NBSP の二重条件のため、複雑化が割に合わない） |
+| **M-4** 新設節の実行時間を測っていない | H-1 を直して範囲が縮んだうえで再測: **10件=941ms / 50件=3,000ms / 150件=8,612ms**（約57〜94ms/コミット）。`commit-msg` の 237〜507ms とは別の行に記録 |
+
+### 13-6 審査が「妥当」と認めたもの
+
+- **H-3(a) を追わない判断**: 3000件の走査を審査が独立に再実行し、
+  **止まる9件の SHA が §11 と1件違わず一致**。根拠も現物で確認
+  （`schema-check.yml` は必須チェックを出し `:174` で `docs/**` の SQL を実DBに流す／
+  `*.md` の実行経路は `frontend/src` の import・`vite.config.ts`・CI のいずれにも無し）
+- **`git push --no-verify` を追わない判断**: 実測で素通りを確認。正直に明記されており妥当
+- **SSOT**: 判定の本体は `checkDocsCommitScope()` の1か所。`pre-push` も再利用
+  （`findBlockedCommits`→`[]` の変異で試験が赤になることで配線も確認）。
+  `scripts/ledger-*.sh` は無変更で本店読みのまま。教訓の置き場は1つ
+
+### 13-7 審査の指摘が古い版を見ていたもの（1件）
+
+**M-3「AGENTS.md の1行が用途を限定していない」** は、審査開始前に Planner が訂正済みだった（§12-1）。
+現物は「**参照用の**作業ツリーを『**main の**いまの姿』として読ませる前に…
+**自分の作業枝の中身を読ませるときは不要**」となっている。
