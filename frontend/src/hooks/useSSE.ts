@@ -131,7 +131,7 @@ export function useSSE({ endpoint, onUpdate }: UseSSEOptions): void {
       // （Pokémon GO ローンチ障害で直前ピークの20倍・実効容量50%減の実例:
       //  https://sre.google/workbook/managing-load/）。
       // 詳細・出典: docs/handoff/sse-jitter-and-guard/design.md 判断1
-      const jitteredDelay = delay / 2 + Math.round(Math.random()) * (delay / 2);
+      const jitteredDelay = delay / 2 + Math.random() * (delay / 2);
       timer = setTimeout(() => {
         if (!stopped) connect();
       }, jitteredDelay);
