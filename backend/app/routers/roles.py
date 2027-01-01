@@ -30,9 +30,9 @@ from app.auth.dependencies import (
 )
 from app.auth.system_roles import (
     ALL_ROLE_KEYS,
-    OWNER_ADMIN_ONLY_KEYS,
     ROLE_EDITOR_KEYS,
     ROLE_PAGE_HIDDEN_KEYS,
+    SUPER_ADMIN_ONLY_KEYS,
     TENANT_HIDDEN_SYSTEM_KEYS,
     is_tenant_admin,
     is_tenant_owner,
@@ -224,6 +224,8 @@ async def list_roles(
             {"limit": per_page, "offset": offset, "page_hidden_keys": sorted(ROLE_PAGE_HIDDEN_KEYS)},
         )
         return [RoleResponse(**row) for row in result.mappings().all()]
+    # この一覧は役割を選ぶためのものなので、super admin 以外には付けられないロールも出さない
+    list_hidden_keys = sorted(TENANT_HIDDEN_SYSTEM_KEYS | SUPER_ADMIN_ONLY_KEYS)
     result = await db.execute(
         _visible_text(f"""
             SELECT id, tenant_id, name, color, priority, is_system, description,
@@ -232,7 +234,7 @@ async def list_roles(
             ORDER BY priority DESC, name
             LIMIT :limit OFFSET :offset
         """),
-        {"limit": per_page, "offset": offset, **_hidden_role_params(current_user)},
+        {"limit": per_page, "offset": offset, **_hidden_role_params(current_user), "hidden_keys": list_hidden_keys},
     )
     rows = result.mappings().all()
     return [RoleResponse(**row) for row in rows]
@@ -601,7 +603,6 @@ async def set_user_roles(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="指定されたユーザーが存在しません")
 
     # 指定ロールの妥当性確認＋priority制限
-    my_max = await _max_priority_for_user(db, current_user.id)
     hidden_params = _hidden_role_params(current_user)
     # 隠すロールは super admin 以外には「存在しない」扱い（下の missing で 400）
     role_check = await db.execute(
@@ -618,21 +619,10 @@ async def set_user_roles(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"存在しないロールID: {sorted(missing)}",
         )
-    my_system_keys = await get_user_system_keys(db, current_user.id)
-    for row in role_rows:
-        if row.system_key in OWNER_ADMIN_ONLY_KEYS and not is_tenant_admin(my_system_keys):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="role_not_assignable",
-            )
-        if row.priority >= my_max:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"自分の最大priority以上のロール（id={row.id}）は付与できません",
-            )
     # 循環 import を避けるため関数内で import（role_assignment は本モジュールを import する）
-    from app.services.role_assignment import ensure_target_below_me
-    await ensure_target_below_me(db, user_id, my_max)
+    from app.services.role_assignment import ensure_roles_grantable, ensure_target_below_me
+    my_max = await ensure_roles_grantable(db, current_user, role_rows)
+    await ensure_target_below_me(db, current_user, user_id, my_max)
 
     # 既存割り当てを消してから挿入。super admin 以外の操作では、既に持つ隠すロールは外さない
     await db.execute(
