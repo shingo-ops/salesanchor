@@ -10,27 +10,28 @@
  * 気づけたのは審査役の警告という偶然に近い経路だった（recon.md §2）。
  * 本検査はその再発防止（docs/handoff/agent-mistake-guards/design.md 判断1）。
  *
- * 独立審査での指摘（H-3・L-11・M-4）への対応:
- * - H-3: `docs/` 配下にも CI が実行する拡張子（.sql/.sh/.py/.js 等）のファイルが実在し
- *   （例: .github/workflows/schema-check.yml が docs/ 配下の .sql を実DBに流す）、
- *   「docs/ 配下なら無条件で記録」では無検査の変更を許してしまう。→ 実行される拡張子は
- *   docs/ 配下であっても記録から外す。
+ * 独立審査での指摘（H-3・L-11・M-4）への対応・その後の2回の訂正（経緯は長いが、
+ * 最終的な判定は単純な3行に戻っている。詳細: docs/handoff/agent-mistake-guards/
+ * measurement.md）:
  * - L-11: 型の判定が大文字小文字・`!`（breaking change）・空白のゆらぎを見ておらず、
- *   `Docs(x):`・`DOCS:`・`docs(x)!:`・`docs (x):` 等がすり抜けていた。
+ *   `Docs(x):`・`DOCS:`・`docs(x)!:`・`docs (x):` 等がすり抜けていた。→ 直した（維持）。
  * - M-4: git が既定で非ASCIIパスを8進エスケープ付きで出すため、日本語ファイル名だけの
- *   記録コミットが誤って止まっていた。`core.quotePath=false` と `-z` 区切りで直す。
- *
- * 【訂正・2回目の実測】当初は H-3 の副次的な懸念として「`*.md` を名乗るコードファイル
- * （例: frontend/src/evil.md）が通る」も塞ぎ、`docs/` 外の `*.md` はリポジトリ直下のみ
- * 記録として認める実装にしたが、これは実測で誤りだった。直近200件の docs 型コミットの
- * 19.5%（39件）が `.claude-pipeline/active-work.d/*.md`（台帳。docs型で触るのが通常運用）
- * を含み、`frontend/AGENTS.md`・`frontend/CLAUDE.md` 等も同様に誤って止まってしまう
- * （design.md §4「誤判定の多い検査は、無いより危険」に反する）。一方 `*.md` が実行される
- * 経路は存在しない（`frontend/src` に `.md` の import なし・`vite.config.ts` に markdown
- * ローダーなし）ため、`evil.md` は理論上の懸念であって `docs/` 配下の `.sql` のような実在の
- * 露出ではない。よって `*.md` は「どこにあっても記録」に戻し、実害のある実行拡張子の
- * 除外と `docs/` 配下の扱いだけを維持する（測定: docs/handoff/agent-mistake-guards/
- * measurement.md）。
+ *   記録コミットが誤って止まっていた。`core.quotePath=false` と `-z` 区切りで直した（維持）。
+ * - H-3: `docs/` 配下にも CI が実行する拡張子（.sql/.sh/.py/.js 等）のファイルが実在し
+ *   （例: .github/workflows/schema-check.yml が docs/ 配下の .sql を実DBに流す）ことを受け、
+ *   一度は「実行される拡張子は docs/ 配下であっても記録から外す」実装にしたが、**これは
+ *   Planner の実測で撤回**された。直近3000件の docs 型コミット1170件のうち35件（3.0%）が
+ *   実行拡張子のファイルを含んでいたが、中身を見ると「止めるのが正しい」のは7件だけで
+ *   （本番に出るコードを docs 名義にしていたもの。例: 82f6f579a の frontend/src/hooks/
+ *   useSSE.ts）、残り約25件は `docs/handoff/**` にその便の測定台本・データ修正SQLを
+ *   置くという**この repo の確立した運用**であり、止めるのは誤判定だった
+ *   （design.md §4「誤判定の多い検査は、無いより危険」）。
+ *   **H-3 の「docs/配下のSQLを無検査で変えられる」懸念は、承知のうえで追わない**
+ *   （この関所が守るのはコミットの名乗りの正直さであって SQL の実行そのものではなく、
+ *   どんな型で commit しても schema-check.yml はその SQL を流す。schema-check.yml は
+ *   必須チェックなので SQL が壊れれば CI が赤になる）。
+ *   → `docs/` 配下は拡張子を問わず記録とし、実行拡張子の除外は docs/ の外だけに効かせる
+ *   （= 当初の単純な3行の規則に戻った）。
  *
  * 使用方法（frontend/.husky/commit-msg から呼ばれる。単独実行も可）:
  *   node frontend/scripts/check-docs-commit-scope.js <コミットメッセージファイル>
@@ -49,24 +50,13 @@ import { resolve } from 'node:path';
 // 変更時は両方を合わせる）。
 const DOCS_TYPE_PATTERN = /^\s*docs\s*(\([^)]*\))?\s*!?\s*:/i;
 
-// 記録とはみなさない（＝docs名義でも自由に変更できてはいけない）実行される拡張子（H-3対応）。
-// 二重管理にしないため、この配列1か所だけに置く。
-export const EXECUTABLE_EXTENSIONS = [
-  '.sql', '.sh', '.bash', '.zsh', '.py', '.js', '.cjs', '.mjs', '.ts', '.tsx', '.jsx',
-];
-
-function isExecutableExtension(path) {
-  const lower = path.toLowerCase();
-  return EXECUTABLE_EXTENSIONS.some((ext) => lower.endsWith(ext));
-}
-
+// 記録の判定（3行だけ。H-3の実行拡張子除外は撤回済み。経緯は上のコメント参照）:
+//   1. docs/ 配下なら記録（拡張子を問わない。docs/handoff/** に測定台本・データ修正SQLを
+//      置くのがこの repo の確立した運用のため）
+//   2. *.md ならどこにあっても記録（*.md が実行される経路は無い）
+//   3. それ以外は記録ではない（docs(...) 名義で混ぜたら止まる）
 function isRecordFile(path) {
-  if (isExecutableExtension(path)) return false;
   if (path.startsWith('docs/')) return true;
-  // *.md はどこにあっても記録として認める（リポジトリ直下限定はしない）。
-  // 理由: *.md が実行される経路は存在せず、限定すると .claude-pipeline/active-work.d/*.md
-  // （台帳）・frontend/AGENTS.md・frontend/CLAUDE.md 等の通常運用が誤って止まる
-  // （実測: 直近200件のdocs型コミットの19.5%が該当。measurement.md参照）。
   if (path.toLowerCase().endsWith('.md')) return true;
   return false;
 }
@@ -78,7 +68,7 @@ function isRecordFile(path) {
  * 戻り値: { isDocsCommit, blocked, offending }
  *   isDocsCommit: 先頭行の型が docs(...) / docs: か（大文字小文字・!・空白のゆらぎを許容）
  *   blocked: 止めるべきか（isDocsCommit かつ offending が1件以上）
- *   offending: 記録（docs/ 配下の非実行拡張子、または *.md）でないファイルの一覧
+ *   offending: 記録（docs/ 配下、または *.md）でないファイルの一覧
  */
 export function checkDocsCommitScope(message, files) {
   const firstLine = (message ?? '').split('\n', 1)[0].trim();
@@ -108,7 +98,7 @@ function main() {
 
   if (blocked) {
     console.error('❌ commit-msg: docs を名乗るコミットに記録以外のファイルが含まれています');
-    console.error('   （docs/ 配下の非実行ファイル、または *.md 以外）:');
+    console.error('   （docs/ 配下、または *.md 以外）:');
     for (const f of offending) console.error(`   - ${f}`);
     console.error('');
     console.error('   直し方のどちらか:');
