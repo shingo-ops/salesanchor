@@ -96,6 +96,10 @@ export const API_ERROR_REASON_KEYS: Readonly<Record<string, string>> = {
   knowledge_normalized_to_required: "apiError.knowledgeNormalizedToRequired",
   knowledge_pattern_required: "apiError.knowledgePatternRequired",
   supplier_alias_text_required: "apiError.supplierAliasTextRequired",
+  order_shipping_fee_required: "apiError.orderShippingFeeRequired",
+  order_shipping_fee_confirmed: "apiError.orderShippingFeeConfirmed",
+  order_payment_not_recorded: "apiError.orderPaymentNotRecorded",
+  order_costs_need_invoice: "apiError.orderCostsNeedInvoice",
 };
 
 /** detail が表のコードなら文言キー、そうでなければ null */
