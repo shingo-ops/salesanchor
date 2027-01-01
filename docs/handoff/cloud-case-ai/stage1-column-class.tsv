@@ -602,6 +602,7 @@ tenant_*	commission_payout_lines	amount	mask	社外へ出さない値（D47）	n
 tenant_*	commission_payout_lines	basis	allow	値の決まり commission_payout_lines_basis_check で値が限られる	text
 tenant_*	commission_payout_lines	basis_amount	mask	社外へ出さない値（D47）	numeric
 tenant_*	commission_payout_lines	fixed_amount	mask	社外へ出さない値（D47）	numeric
+tenant_*	commission_payout_lines	rate	mask	社外へ出さない値（D47）	numeric
 tenant_*	commission_payout_lines	role	allow	値の決まり commission_payout_lines_role_check で値が限られる	text
 tenant_*	commission_payouts	total_amount	mask	社外へ出さない値（D47）	numeric
 tenant_*	companies	billing_display_name	mask		character varying

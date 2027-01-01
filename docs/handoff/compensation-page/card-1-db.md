@@ -65,7 +65,7 @@ mode: handoff
 | 分類 | 列 |
 |---|---|
 | allow（理由は CHECK の名前） | `role`・`basis`・`reason_code`・`carrier`（新しい表の分だけ） |
-| mask | `rates`・`reason_note`・`tracking_number`・`label_file_id`・`customs_invoice_file_id`・`total_amount`・`basis_amount`・`fixed_amount`・`amount`・`amount_jpy`・`return_fee_jpy` |
+| mask | `rates`・`reason_note`・`tracking_number`・`label_file_id`・`customs_invoice_file_id`・`total_amount`・`basis_amount`・`rate`・`fixed_amount`・`amount`・`amount_jpy`・`return_fee_jpy` |
 
 行数の注記と期待を数え直す。`reference-allowlist.tsv` はそのファイルの sha256 を新しい値にし、理由の末尾に ` / compensation-page card-1（分類の行を追加）` を足す。
 
