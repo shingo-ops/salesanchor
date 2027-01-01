@@ -141,8 +141,8 @@ mode: handoff
 
 手順1 作業場所を作る
     cd "$(git rev-parse --show-toplevel)" && git fetch origin
-    cd "$(git rev-parse --show-toplevel)" && bash scripts/new-worktree.sh release/role-shared-tables
-    cd 作業場所 && git merge --no-edit origin/release/role-shared-tables
+    cd "$(git rev-parse --show-toplevel)" && bash scripts/new-worktree.sh release/role-shared-master-design
+    cd 作業場所 && git merge --no-edit origin/release/role-shared-master-design
     期待する出力: 作られた作業場所の絶対パス。以後「作業場所」はこのパスに読み替える。
 
 手順2 前の点検
@@ -170,7 +170,7 @@ mode: handoff
 
 手順6 push（PR は作らない）
     cd 作業場所 && git push -u origin HEAD
-    cd 作業場所 && git ls-remote origin release/role-shared-tables
+    cd 作業場所 && git ls-remote origin release/role-shared-master-design
     期待する出力: 手順5 の commit と同じ番号。
 
 ## 6. 受入条件
