@@ -7,7 +7,9 @@
 - あるべき姿（POの言葉のみ・正本）: [ideal-state.md](./ideal-state.md)
 - KGIと運用: [kgi.md](./kgi.md)
 - 理想の設計図（To-Be）: [to-be.md](./to-be.md)
-- ステータス: あるべき姿・KGI・理想設計図（To-Be）確定（PO自筆・2026-07-15）。recon以降は未着手。
+- ステータス: あるべき姿・KGI・理想設計図（To-Be）確定（PO自筆・2026-07-15）。下の範囲に分けて実装中。
+- 今回の範囲（2027-01-01 PO決定）: ロールごとの固定金額とインセンティブ、発送した月の自動計算、支払い状況、還付。設計: [design.md](../../../handoff/compensation-page/design.md)・[recon.md](../../../handoff/compensation-page/recon.md)・ADR-1102
+- 後の範囲: 時給、リードと商談の件数単価、人ごとの設定（ロールより人が優先）、返金と返送の入力画面。上の3つの正本は、後の範囲でも生きている。
 
 ## 維持の仕組み
 

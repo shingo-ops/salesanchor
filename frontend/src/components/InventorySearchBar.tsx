@@ -7,7 +7,7 @@
  *
  * 機能:
  *   - 7 種横断検索 (products name/name_en/expansion_code/card_number/jan_code +
- *     pokemon_dex/trainer_dex/tcg_series_master/supplier_aliases)
+ *     pokemon_dex/trainer_dex/tcg_series_master)
  *   - AND / OR トグル (segmented control、i18n)
  *   - debounce 250ms
  *   - 候補リスト: 在庫 > 0 通常、stock_quantity === 0 グレーアウト + 末尾配置 (バックエンドが score で末尾化)

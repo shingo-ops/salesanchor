@@ -31,7 +31,7 @@ import type { DataTableColumn } from "../../components/DataTable";
 import { StaffFormFields, type StaffFormState, type StaffRole } from "./StaffFormFields";
 import { TextFieldControl } from "../../components/TextField";
 import { StaffIdentityFields } from "./StaffIdentityFields";
-import { StaffJoinInviteCreateModal, StaffJoinInviteListModal } from "./StaffJoinInviteModals";
+import { StaffJoinInviteCreateModal } from "./StaffJoinInviteModals";
 import { Checkbox } from "../../components/Checkbox";
 
 interface StaffUIPreferences {
@@ -116,22 +116,26 @@ export default function StaffPage() {
   const { selfStaffId } = useUiPrefs();
   const staffQ = useApiQuery<Staff[]>("/staff");
   const rolesQ = useApiQuery<StaffRole[]>("/roles");
+  // 招待リンクで選べるのは、ロール画面に出る役割だけ
+  const inviteRolesQ = useApiQuery<StaffRole[]>("/roles?scope=role_page");
   const staff = staffQ.data ?? [];
   const roles = rolesQ.data ?? [];
+  const inviteRoles = inviteRolesQ.data ?? [];
   // 新規作成モーダル
   const [showCreate, setShowCreate] = useState(false);
   // 招待リンク（ADR-1068）
   const [showInviteCreate, setShowInviteCreate] = useState(false);
-  const [showInviteList, setShowInviteList] = useState(false);
   const [createForm, setCreateForm] = useState<CreateFormState>(emptyCreateForm);
   // 編集ドロワー
   const { drawerOpen, editId, editForm, setEditForm, handleRowClick, closeDrawer } =
     useRecordDrawer<Staff, StaffFormState>({ toForm, emptyForm: emptyEditForm });
 
+  const editing = staff.find((s) => String(s.id) === String(editId));
   const [error, setError] = useState("");
-  const readError = staffQ.error ?? rolesQ.error;
+  const readError = staffQ.error ?? rolesQ.error ?? inviteRolesQ.error;
   const shownError = error || (readError ? (readError instanceof Error ? readError.message : t("common.fetchError")) : "");
-  const refetching = (staffQ.isFetching && !staffQ.isPending) || (rolesQ.isFetching && !rolesQ.isPending);
+  const refetching = (staffQ.isFetching && !staffQ.isPending) || (rolesQ.isFetching && !rolesQ.isPending)
+    || (inviteRolesQ.isFetching && !inviteRolesQ.isPending);
   const invalidate = useInvalidateApi();
   const [submitting, setSubmitting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Staff | null>(null);
@@ -220,9 +224,6 @@ export default function StaffPage() {
       <ContentToolbar
         right={hasPermission("staff.create") ? (
           <>
-            <Button variant="secondary" size="sm" layoutClassName="field-h-md" onClick={() => setShowInviteList(true)}>
-              {t("staff.join.listButton")}
-            </Button>
             <Button variant="secondary" size="sm" layoutClassName="field-h-md" onClick={() => setShowInviteCreate(true)}>
               {t("staff.join.createButton")}
             </Button>
@@ -234,10 +235,7 @@ export default function StaffPage() {
       />
 
       {hasPermission("staff.create") && (
-        <>
-          <StaffJoinInviteCreateModal open={showInviteCreate} onClose={() => setShowInviteCreate(false)} roles={roles} />
-          <StaffJoinInviteListModal open={showInviteList} onClose={() => setShowInviteList(false)} />
-        </>
+        <StaffJoinInviteCreateModal open={showInviteCreate} onClose={() => setShowInviteCreate(false)} roles={inviteRoles} />
       )}
 
       {/* 新規作成 Modal（全項目・既存 UX 保持） */}
@@ -314,6 +312,8 @@ export default function StaffPage() {
             form={editForm}
             onChange={(field, value) => setEditForm((prev) => ({ ...prev, [field]: value }))}
             roles={roles}
+            currentRoleId={editing?.role_id}
+            currentRoleName={editing?.role_name}
           />
           <div className="form-actions">
             <Button type="button" variant="secondary" size="md" onClick={closeDrawer}>{t("common.cancel")}</Button>

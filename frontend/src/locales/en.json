@@ -1993,7 +1993,7 @@
       "displayConditionsNote": "Show only rows matching the selected conditions (no selection in a group = all)."
     },
     "search": {
-      "placeholder": "Search by product name, card number, JAN, expansion code, or supplier alias",
+      "placeholder": "Search by product name, card number, JAN, or expansion code",
       "opGroupLabel": "Multi-keyword join mode",
       "opAnd": "AND (all match)",
       "opOr": "OR (any match)",
@@ -2021,8 +2021,7 @@
         "products_expansion_code": "Expansion code",
         "pokemon_dex": "Pokemon dex",
         "trainer_dex": "Trainer dex",
-        "tcg_series": "TCG series",
-        "supplier_alias": "Supplier alias"
+        "tcg_series": "TCG series"
       }
     },
     "itemSourceSettings": {
@@ -2588,7 +2587,6 @@
     "subtitle": "Manage staff accounts and UI preferences.",
     "join": {
       "createButton": "Create invite link",
-      "listButton": "Invite links",
       "createTitle": "Create invite link",
       "create": "Create",
       "inviteUrl": "Invite link",
@@ -2597,18 +2595,10 @@
       "copy": "Copy",
       "copied": "Copied",
       "copyFailed": "Could not copy. Please select the link and copy it manually.",
-      "listTitle": "Invite links",
-      "colStatus": "Status",
-      "colRole": "Role",
-      "colExpires": "Expires",
-      "colCreatedBy": "Created by",
-      "status_open": "Open",
-      "status_submitted": "Submitted",
-      "reissue": "Reissue",
       "revoke": "Revoke",
       "revokeTitle": "Revoke invite link",
       "revokeMessage": "This invite link will be revoked and can no longer be used.",
-      "empty": "No invite links"
+      "revoked": "This invite link has been revoked and can no longer be used."
     }
   },
   "staffJoin": {
@@ -3205,20 +3195,18 @@
       "llmBudget": "LLM Budget"
     },
     "knowledge": {
-      "title": "Normalization Rules + Per-Supplier Rules",
+      "title": "Normalization Rules",
       "rulesSection": "Normalization Rules",
       "rulesHelp": "Word rules used when LINE posts are analyzed: words that exclude a post, words for multiple items, and product block delimiters.",
-      "aliasesSection": "Per-Supplier Rules",
-      "aliasesHelp": "Register which supplier an alias (a supplier nickname seen in inbound messages) should be parsed as.",
       "newRule": "New Rule",
-      "newAlias": "New Per-Supplier Rule",
-      "selectSupplier": "Please select a supplier",
+      "whereToRegister": {
+        "title": "Where to register supplier rules and product names",
+        "body": "Set how each supplier's posts are read in \"Supplier Rules\". Register other names for a product as search keywords in \"Product Master\"."
+      },
       "bulkDeleteConfirm": "Delete the {{count}} selected items. Are you sure?",
       "categoryHelp": "Choose the rule type. \"Message Exclude\" filters before Gemini is called; \"Product Block Delimiter\" determines how product blocks are split. \"Words for Multiple Items\" works only with the \"Substring\" match method. You can leave \"Convert To\" blank for types where it has no *. \"Product Block Delimiter\" works only for suppliers that select it in the extraction rule settings.",
       "loadError": {
         "rules": "Could not load the rules. Please check your connection and press \"Search\" again.",
-        "aliases": "Could not load the per-supplier rules. Please check your connection and press \"Search\" again.",
-        "suppliers": "Could not load the suppliers. Please check your connection and open this page again.",
         "categories": "Could not load the rule types. Please check your connection and open this page again."
       },
       "patternTypeHelp": "How the search keyword is matched. Regex is an advanced pattern (e.g. \"^Closed.*today\" matches text that starts with \"Closed\" and later has \"today\").",
@@ -3252,13 +3240,8 @@
         "normalizedTo": "Convert To",
         "priority": "Priority",
         "language": "Language",
-        "isActive": "Active",
-        "supplierId": "Supplier ID",
-        "supplierName": "Supplier",
-        "aliasText": "Inbound word",
-        "resolvedProduct": "Resolved product"
+        "isActive": "Active"
       },
-      "resolvedProductHelp": "Choose which product this word should resolve to when parsed (optional).",
       "csvImport": "CSV Import",
       "csvExport": "CSV Export",
       "csvDryRun": "Preview (dry-run)",
@@ -7104,6 +7087,8 @@
     "rolePermissionsNotEditableHere": "This role's permissions can't be changed on the Roles page. Ask the owner to change them.",
     "rolePageKeysNotSavable": "Who can open the Roles page is set by role, so this was not saved. Reload the page and save again.",
     "roleNotAssignable": "Only the owner or system admin can give this role. Ask the owner to give it.",
+    "roleSuperAdminOnly": "Only an app administrator can give the owner or system admin role.",
+    "roleNotInvitable": "This role can't be used in an invite link. Choose a role shown on the roles page.",
     "mergeTargetArchived": "The customer you chose to keep cannot be merged in its current status. Change its status first, then try again.",
     "billToCountry": "The invoice can't be created because the customer's billing country is missing. Add a default billing address with a country on the customer page.",
     "recurrenceMeetNotAllowed": "Google Meet can't be added to a recurring event. Remove Meet or set it to not repeat, then save again.",
@@ -7255,14 +7240,13 @@
     "paypalStatusNotAllowed": "This action is not available because of a special status in PayPal. Please check in PayPal.",
     "knowledgeNormalizedToRequired": "This rule type needs a \"Convert To\" value. Enter one and save again.",
     "knowledgePatternRequired": "\"Search Keyword\" is blank. Enter a word and save again.",
-    "supplierAliasTextRequired": "\"Inbound word\" is blank. Enter a word and save again.",
     "termNotFound": "This term was not found. Please reload the page.",
     "termWrongStatus": "The status of this term has changed. Please reload the page.",
     "termChanged": "This term changed after you opened it. Please reload the page and check it again.",
     "termWordDuplicate": "The same word is already registered. Please check the existing terms.",
     "termWordsIncomplete": "Official words are not complete in both Japanese and English. Please add the missing word.",
     "termMasterNotFound": "The selected product or condition cannot be used. Please choose again.",
-    "termProductNotShared": "A term linked to your company-only product cannot be proposed for all companies."
+    "termProductNotShared": "A term linked to your company-only product cannot be proposed for all companies. Please create a term linked to a shared product and propose it."
   },
   "paymentMethods": {
     "sectionTitle": "Payment accounts",

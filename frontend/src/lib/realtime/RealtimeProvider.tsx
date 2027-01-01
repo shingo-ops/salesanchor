@@ -52,10 +52,14 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     function scheduleReconnect(): void {
       if (cancelled) return;
       const delay = retry;
+      // 倍々の記録そのものは変えない（劣化の確認をしやすくするため）。
       retry = Math.min(delay * BACKOFF, MAX_RETRY_MS);
+      // ばらつき（ジッター）: 実際に待つのは delay/2 〜 delay の範囲の乱数（半分は固定・半分だけ乱数）。
+      // useSSE.ts と同じ形（同じ理由・同じ出典）。詳細: docs/handoff/sse-jitter-and-guard/design.md 判断1
+      const jitteredDelay = delay / 2 + Math.random() * (delay / 2);
       timer = setTimeout(() => {
         if (!cancelled) void connect();
-      }, delay);
+      }, jitteredDelay);
     }
 
     async function connect(): Promise<void> {

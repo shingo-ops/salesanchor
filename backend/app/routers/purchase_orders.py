@@ -362,7 +362,7 @@ async def download_po_pdf(
 ):
     """PO PDF を生成して Response として返す (AC8.1)。
 
-    alias 置換 + 敬称分岐 + テナント名義差出人を含む。
+    商品の標準名 + 敬称分岐 + テナント名義差出人を含む。
     """
     tenant_schema = await _get_tenant_schema(db, tenant_id)
     try:
