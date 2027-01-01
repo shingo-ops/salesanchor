@@ -1,0 +1,22 @@
+-- 目的: 使われていない仕入元別の呼び名の表（public.supplier_aliases）を消す。
+--   読む処理は便1（PR #6118）で外し、2027-01-02 に本番反映済み。
+--
+-- 設計: docs/handoff/remove-supplier-aliases/design.md（便2） / docs/adr/ADR-1103-retire-supplier-aliases.md
+-- PO 決定: 2027-01-01（しんごさん）
+--
+-- 不可逆。適用には PO 本人の GO #番号 が必要（ADR-136、ADR-1003 の例外）。
+--
+-- 事前確認（2027-01-01 の本番の読み取り）:
+--   - 行数 0。
+--   - この表を外から参照する外部キー 0 件。
+--   - trigger 1 つ。
+--   - 依存は ai_ro と ai_cloud のビューだけ。
+--
+-- ビューは scripts/run_all_migrations.sh の先頭で外れ、最後に作り直される。
+-- 作成の 057 は手動の道具だけが流す。scripts/run_all_migrations.sh の一覧には登録されていない。
+--
+-- 冪等: IF EXISTS を使用。CASCADE は使わない（想定外の連鎖削除を防ぐ）。
+-- 順序: 表（trigger も一緒に消える） -> 更新日時の関数。
+
+DROP TABLE IF EXISTS public.supplier_aliases;
+DROP FUNCTION IF EXISTS public.set_updated_at_supplier_aliases();

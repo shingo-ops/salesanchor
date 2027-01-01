@@ -1,6 +1,6 @@
 -- ADR-1052 段1: 相談係用の伏せたビュー ai_cloud を作る（冪等・1 トランザクション）。
 -- 一覧には載せない。run_all_migrations.sh の EXIT trap が、毎回の実行の最後に流す（ai_ro と同じ形）。
--- 1) 分類表 ai_cloud_meta.column_class を空にして下の 1215 行を入れ直す（このファイルが正本。行の足し引きはこの SQL の変更で行う）。
+-- 1) 分類表 ai_cloud_meta.column_class を空にして下の 1212 行を入れ直す（このファイルが正本。行の足し引きはこの SQL の変更で行う）。
 -- 2) ai_cloud を作り直す。3) ai_cloud_meta.build_views() で全ビューを作り、build_log に 1 行書く。
 -- 4) ai_reader_cloud に ai_cloud の USAGE と SELECT だけを付ける。
 -- 分類表の元: docs/handoff/cloud-case-ai/stage1-column-class.tsv（表ごと・class ごとにまとめて unnest で入れる）。
@@ -236,9 +236,6 @@ FROM (VALUES
   ('public','secretary_rules',ARRAY['source_kind'],'allow','値の決まり ck_secretary_rules_source_kind で値が限られる'),
   ('public','secretary_rules',ARRAY['status'],'allow','値の決まり ck_secretary_rules_status で値が限られる'),
   ('public','source_messages',ARRAY['raw_sha256','raw_text'],'mask',''),
-  ('public','supplier_aliases',ARRAY['alias_text'],'mask',''),
-  ('public','supplier_aliases',ARRAY['language'],'allow','値の決まり supplier_aliases_language_check で値が限られる'),
-  ('public','supplier_aliases',ARRAY['source'],'mask',''),
   ('public','supplier_channels',ARRAY['channel','external_id'],'mask',''),
   ('public','supplier_discord_routing',ARRAY['discord_channel_id','discord_guild_id','notes'],'mask',''),
   ('public','suppliers',ARRAY['address','address1','address2','city','contact_name'],'mask',''),

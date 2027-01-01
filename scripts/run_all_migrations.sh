@@ -1559,6 +1559,8 @@ run_sql migrations/20261231_200000_add_users_message_display.sql
 run_sql migrations/20270101_100000_add_message_translations_flagged_terms.sql
 # translation-growth PR3: 翻訳の用語カードの表 2 つ（作るだけ・行なし・FORCE RLS・冪等）
 run_sql migrations/20270101_200000_create_translation_term_tables.sql
+# ADR-1103: 使われていない仕入元別の呼び名の表と、その更新日時の関数を外す（冪等。適用には PO 本人の GO が必要）
+run_sql migrations/20270102_100000_drop_supplier_aliases.sql
 
 # 実行済みの記録の集計（段5 5-3）。新しい手順は、この集計の行より上（上の run_ の並びの末尾）に足す。
 mr_report_summary
