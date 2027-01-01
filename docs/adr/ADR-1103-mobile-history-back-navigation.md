@@ -95,6 +95,31 @@ PC・タブレット（≥768px・DesktopShell）は本ADRの変更を**一切�
 
 ---
 
+## 追記（2027-01-02）PO 決定2件
+
+### 1. 「いま開いている会話」が state と URL の2か所にあることは、当面そのままにする
+
+PO 決定（2027-01-02）: 「今のまま維持する」。
+
+これは本 ADR で新しく作った二重化ではなく、**既存の決定**である。根拠は次の2つで、いずれも現物で確認した。
+
+- `frontend/src/pages/inbox/useInboxState.ts` の `selectLead(id, { auto: true })`（PC の先頭会話の自動選択）は**意図的に URL を書かない**。コード内に理由が明記されている（「再読込時に『利用者が指定した URL』と区別できなくなり、開いていない会話のバッジが消えてしまうため」）。
+- この仕様は機械試験で固定されている。`frontend/src/pages/inbox/useInboxState.autoSelectBadge.test.tsx` の「does not write lead_id to the URL on auto-select, but does on explicit selectLead (D3 gate)」および「sends opened=false on desktop auto-select of the first conversation (keeps the badge)」。
+
+したがって **URL を唯一の正本にすると、未読（新規アサイン）バッジの挙動が変わる**。本便では変えない。将来変えるときは、先にバッジの仕様を決め直す別便として起票する。
+
+なお、URL のキーそのもの（`lead_id`）と履歴の目印のキーは、直書きが3か所に散っていたため `frontend/src/pages/inbox/inbox.types.ts` の `LEAD_ID_PARAM` / `INBOX_HISTORY_MARKER` に**正本を1つだけ**置いた。リポジトリ全体には URL クエリ名の正本が存在しない（他ページも直書き）ことを確認済みのため、横断の新しい決まりは本便では作らない。
+
+### 2. スクロール位置の復元は、便1 を本番で触ってから決める
+
+PO 決定（2027-01-02）: 「まず便1を本番で触ってから決める」。
+
+本便では復元しない。理由は、react-router の `ScrollRestoration` が設定する `history.scrollRestoration = "manual"` により iOS のスワイプ戻し中のプレビューが真っ白になる不具合が報告されており（nuxt/nuxt#27282 が約2年8か月未解決、withastro/astro#16058 は not planned でクローズ）、回避には iOS 実機での確認が要るため。
+
+本番で払って戻ったときに「先頭に戻るのが気になる」と PO が判断した場合にのみ、iPhone 実機での目視確認を工程に含めた別便として起票する。
+
+---
+
 ## 維持の仕組み
 
 - 守り手: `frontend/src/hooks/useHistoryLayer.ts`（履歴の積み方・戻し方の正本をここ1か所に固定する）
