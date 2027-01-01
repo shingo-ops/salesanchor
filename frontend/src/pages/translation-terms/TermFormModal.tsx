@@ -39,6 +39,8 @@ interface Props {
   onSaved: (saved: TermCard) => void;
   /** 保存に失敗した時（一覧の取り直しに使う） */
   onFailed: () => void;
+  /** 入力の上に出す参考の文。送らない・保存しない */
+  reference?: { original: string; edited: string };
 }
 
 const FIELDS = { display: "grid", gap: "var(--space-3)" } as const;
@@ -51,7 +53,7 @@ function initialLink(card: TermCard | null): MasterOption | null {
   return { id, name_ja: card.master_ja ?? "", name_en: card.master_en };
 }
 
-export default function TermFormModal({ target, card, onClose, onSaved, onFailed }: Props) {
+export default function TermFormModal({ target, card, onClose, onSaved, onFailed, reference }: Props) {
   const { t } = useTranslation();
   const nextKey = useRef(0);
   const productsRef = useRef(new Map<string, MasterOption>());
@@ -147,7 +149,13 @@ export default function TermFormModal({ target, card, onClose, onSaved, onFailed
     >
       <form onSubmit={(e) => void submit(e)} style={FIELDS} noValidate>
         <p>{t(target.editableScope === "shared" ? "translationTerms.sharedUsageNote" : "translationTerms.usageNote")}</p>
-        {error && <div className="error-message" role="alert">{error}</div>}
+        {reference && (
+          <div data-testid="term-form-reference">
+            <div>{`${t("translationTerms.referenceOriginal")}: ${reference.original}`}</div>
+            <div>{`${t("translationTerms.referenceEdited")}: ${reference.edited}`}</div>
+          </div>
+        )}
+        {error &&<div className="error-message" role="alert">{error}</div>}
 
         <div className="form-group">
           <label className="field-label" htmlFor="term-form-kind">{t("translationTerms.columns.kind")}</label>

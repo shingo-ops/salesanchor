@@ -90,6 +90,7 @@ beforeEach(async () => {
   total = 1;
   permit(...ALL);
   vi.mocked(api.get).mockImplementation((async (path: string) => {
+    if (path === "/translation/outbound-stats") return { min_count: 20, months: [] };
     if (path.startsWith("/translation/terms/master-options")) {
       return { items: [{ id: 7, name_ja: "架空の商品", name_en: "Imaginary Item" }] };
     }
@@ -121,6 +122,13 @@ describe("TranslationTermsPage", () => {
     const plain = screen.getByText("架空の正式語").closest("tr")!;
     expect(within(plain).getByText("imaginary official")).toBeTruthy();
     expect(screen.getAllByText("PSA10")).toHaveLength(2);
+  });
+
+  it("shows the monthly numbers under the list", async () => {
+    renderPage();
+    expect(await screen.findByText(i18n.t("translationTerms.stats.title"))).toBeTruthy();
+    expect(await screen.findByText(i18n.t("translationTerms.stats.empty"))).toBeTruthy();
+    expect(api.get).toHaveBeenCalledWith("/translation/outbound-stats");
   });
 
   it("hides proposing and word editing from a viewer", async () => {

@@ -27896,6 +27896,65 @@
         "title": "OrderUpdate",
         "type": "object"
       },
+      "OutboundMonthOut": {
+        "properties": {
+          "changed_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "直した量（0から1）。件数が下限未満、または手直しが0件なら null",
+            "title": "Changed Ratio"
+          },
+          "confirm_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "確認の時間の真ん中の値（秒）。件数が下限未満なら null",
+            "title": "Confirm Seconds"
+          },
+          "edited_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "手直し率（0から1）。件数が下限未満なら null",
+            "title": "Edited Rate"
+          },
+          "month": {
+            "description": "日本時間の月（例 2027-01）",
+            "title": "Month",
+            "type": "string"
+          },
+          "sent": {
+            "description": "送った訳の数",
+            "title": "Sent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "month",
+          "sent",
+          "edited_rate",
+          "changed_ratio",
+          "confirm_seconds"
+        ],
+        "title": "OutboundMonthOut",
+        "type": "object"
+      },
       "OutboundPreviewRequest": {
         "properties": {
           "draft_text": {
@@ -27973,6 +28032,29 @@
           "number_mismatch"
         ],
         "title": "OutboundPreviewResponse",
+        "type": "object"
+      },
+      "OutboundStatsOut": {
+        "properties": {
+          "min_count": {
+            "description": "割合と時間を出す件数の下限",
+            "title": "Min Count",
+            "type": "integer"
+          },
+          "months": {
+            "description": "新しい月が先。1件も無い月は入れない",
+            "items": {
+              "$ref": "#/components/schemas/OutboundMonthOut"
+            },
+            "title": "Months",
+            "type": "array"
+          }
+        },
+        "required": [
+          "min_count",
+          "months"
+        ],
+        "title": "OutboundStatsOut",
         "type": "object"
       },
       "OverdueInvoice": {
@@ -87582,6 +87664,34 @@
           }
         ],
         "summary": "Outbound Preview",
+        "tags": [
+          "translation",
+          "translation"
+        ]
+      }
+    },
+    "/api/v1/translation/outbound-stats": {
+      "get": {
+        "description": "送った訳の数と手直しを月ごとに返す。文・お客様の名前・下書きの番号は返さない。",
+        "operationId": "outbound_stats_api_v1_translation_outbound_stats_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundStatsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Outbound Stats",
         "tags": [
           "translation",
           "translation"
