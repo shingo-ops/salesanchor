@@ -19,6 +19,8 @@ SQLite モック禁止条項 (feedback_evaluator_gap_2026_05_15.md) に従い、
   - AC1.6: discord_webhook_idempotency と {tenant_xxx}.meta_webhook_idempotency の構造一致
   - AC1.7: suppliers.supplier_type CHECK 制約による 23514
   - AC1.8: role_permissions に inventory.visibility.* が seed されている
+
+supplier_aliases は ADR-1103 で消した。ここは 057 単独の試験で、今の表がある保証ではない
 """
 from __future__ import annotations
 
