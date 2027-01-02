@@ -396,6 +396,22 @@
       "proposeButton": "Submit",
       "removeSharedMessage": "A removed term is no longer used in any company's translations."
     },
+    "referenceOriginal": "Original",
+    "referenceEdited": "Edited translation",
+    "stats": {
+      "title": "Edits to sent translations (monthly)",
+      "month": "Month",
+      "sent": "Sent",
+      "editedRate": "Edit rate",
+      "changedRatio": "Amount changed",
+      "confirmTime": "Review time",
+      "seconds": "{{seconds}}s",
+      "minutesSeconds": "{{minutes}}m {{seconds}}s",
+      "minNote": "Months with fewer than {{min}} show the count only.",
+      "ratioNote": "Amount changed is the share of characters changed in edited translations.",
+      "empty": "No translations sent yet",
+      "loadError": "Could not load the numbers. Wait a while, then reopen this page."
+    },
     "sharedUsageNote": "This term is used in the translations of every company.",
     "proposals": {
       "subtitle": "Review terms submitted by companies. The submitting company is not shown.",
@@ -4914,7 +4930,14 @@
       "modelLabel": "Model",
       "confidenceLabel": "Confidence",
       "editAriaLabel": "Edit English draft",
-      "confirmError": "Failed to send message"
+      "confirmError": "Failed to send message",
+      "numberMismatchTitle": "Numbers may not match",
+      "numberMissing": "In the original but not in the translation: {{numbers}}",
+      "numberExtra": "In the translation but not in the original: {{numbers}}",
+      "numberNote": "Edited text is not re-checked. Compare the two before sending.",
+      "proposeTerm": "Add this wording to terms",
+      "proposedTitle": "Term proposed",
+      "proposedBody": "Once approved, it is used from the next translation."
     }
   },
   "designPreview": {
