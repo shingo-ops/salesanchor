@@ -1244,6 +1244,9 @@ CREATE TABLE IF NOT EXISTS {schema}.order_item_returns (
     inspected_by INTEGER CONSTRAINT order_item_returns_inspected_by_fkey REFERENCES public.users(id) ON DELETE SET NULL,
     note TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    is_loose BOOLEAN NOT NULL DEFAULT FALSE,
+    voided_at TIMESTAMPTZ,
+    voided_by INTEGER CONSTRAINT order_item_returns_voided_by_fkey REFERENCES public.users(id) ON DELETE SET NULL,
     CONSTRAINT chk_order_item_returns_quantity CHECK (quantity >= 1),
     CONSTRAINT chk_order_item_returns_disposition CHECK (disposition IN ('as_is','changed_condition','discard')),
     CONSTRAINT chk_order_item_returns_restock CHECK (
@@ -1251,7 +1254,8 @@ CREATE TABLE IF NOT EXISTS {schema}.order_item_returns (
         OR (disposition = 'as_is' AND restock_own_inventory_id IS NOT NULL)
         OR (disposition = 'changed_condition' AND restock_own_inventory_id IS NOT NULL
             AND restock_condition IS NOT NULL AND btrim(restock_condition) <> '')
-    )
+    ),
+    CONSTRAINT chk_order_item_returns_void CHECK (voided_by IS NULL OR voided_at IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS idx_order_item_returns_allocation_id ON {schema}.order_item_returns (allocation_id);
 CREATE INDEX IF NOT EXISTS idx_order_item_returns_restock_own_inventory_id ON {schema}.order_item_returns (restock_own_inventory_id);
@@ -1264,6 +1268,9 @@ COMMENT ON COLUMN {schema}.order_item_allocations.subtotal IS '払いの小計�
 COMMENT ON COLUMN {schema}.order_item_allocations.reserved_qty IS 'この行が自社在庫から取り置いている数。自社在庫の行だけに入る';
 COMMENT ON COLUMN {schema}.order_item_allocations.shipped_qty IS '発送で自社在庫から引いた数。自社在庫の行だけに入る';
 COMMENT ON COLUMN {schema}.order_item_returns.disposition IS 'as_is=そのまま戻す、changed_condition=状態を変えて戻す、discard=戻さない';
+COMMENT ON COLUMN {schema}.order_item_returns.is_loose IS '真なら数は1個の単位。偽ならまとめの単位';
+COMMENT ON COLUMN {schema}.order_item_returns.voided_at IS '検品を取り消した時刻。行は消さない';
+COMMENT ON COLUMN {schema}.order_item_returns.voided_by IS '取り消した人';
 COMMENT ON COLUMN {schema}.orders.reservation_timing IS '請求書を発行した時の、取り置きのタイミングの設定の控え';
 COMMENT ON COLUMN {schema}.orders.trouble_reason IS '注文をトラブルにした理由。解決しても消さない';
 COMMENT ON COLUMN {schema}.order_items.bundle_size IS 'まとめの数。空はまとめ無し。数量はまとめ1つを1と数える。ADR-1027';

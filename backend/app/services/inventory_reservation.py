@@ -120,6 +120,54 @@ async def release_reservation(
     )
 
 
+async def restock_qty(
+    db: AsyncSession,
+    own_inventory_id: int,
+    qty: int,
+    tenant_id: int,
+) -> None:
+    """返品の検品で手持ちだけを増やす。「売り切れ」は「販売中」に戻す（「停止中」は変えない）。commit しない。"""
+    if qty <= 0:
+        raise ValueError(f"qty は 1 以上を指定してください: {qty}")
+    await db.execute(
+        text(
+            "UPDATE own_inventory"
+            " SET physical_qty = physical_qty + :qty,"
+            "     status = CASE WHEN status = 'sold_out' THEN 'active' ELSE status END,"
+            "     updated_at = NOW()"
+            " WHERE id = :id AND tenant_id = :tid"
+        ),
+        {"qty": qty, "id": own_inventory_id, "tid": tenant_id},
+    )
+
+
+async def unrestock_qty(
+    db: AsyncSession,
+    own_inventory_id: int,
+    qty: int,
+    tenant_id: int,
+) -> None:
+    """検品の取り消しで手持ちだけを減らす。手持ち − 取り置き が足りなければ ValueError。commit しない。"""
+    if qty <= 0:
+        raise ValueError(f"qty は 1 以上を指定してください: {qty}")
+    row = (await db.execute(
+        text(
+            "SELECT physical_qty, reserved_qty FROM own_inventory"
+            " WHERE id = :id AND tenant_id = :tid FOR UPDATE"
+        ),
+        {"id": own_inventory_id, "tid": tenant_id},
+    )).fetchone()
+    if not row or row.physical_qty - row.reserved_qty < qty:
+        raise ValueError("restock_already_used")
+    await db.execute(
+        text(
+            "UPDATE own_inventory SET physical_qty = physical_qty - :qty, updated_at = NOW()"
+            " WHERE id = :id AND tenant_id = :tid"
+        ),
+        {"qty": qty, "id": own_inventory_id, "tid": tenant_id},
+    )
+
+
 async def ship_qty(
     db: AsyncSession,
     own_inventory_id: int,
