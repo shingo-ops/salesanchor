@@ -21,7 +21,7 @@ from app.auth.dependencies import set_tenant_context
 from app.routers.leads import _TranslateRequest, list_lead_messages, translate_message_endpoint
 from app.routers.staff import get_my_staff, update_my_message_display
 from app.services.message_translator import FlaggedTerm, _save_translation
-from tests.rls_bootstrap import _apply_migration, _ensure_public_users, bootstrap_tenant_schema
+from tests.rls_bootstrap import _apply_migration, _ensure_public_users, bootstrap_shared_roles, bootstrap_tenant_schema
 from tests.test_users_rls import _GRANT_DDL, _with_db
 from tests.test_users_rls import _MIGRATIONS as USERS_RLS_MIGRATIONS
 
@@ -69,6 +69,7 @@ async def _tenants():
     async with _database() as (admin, app):
         await bootstrap_tenant_schema(admin, 999)
         await bootstrap_tenant_schema(admin, 998)
+        await bootstrap_shared_roles(admin)
         for uid, tid in ((_SAME_TENANT_USER, 999), (_OTHER_TENANT_USER, 998)):
             await _exec(
                 admin,
