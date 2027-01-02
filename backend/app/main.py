@@ -41,6 +41,7 @@ from app.routers import (
     buyback_prices,  # ADR-157: 買取相場ログ API
     close_reasons,  # ADR-138 PR3: 成約・失注理由マスタ CRUD
     companies,  # Phase 1-B-2 Step 5b-1
+    compensation,  # compensation-page: 報酬の自動計算・支払い・設定
     conditions,  # 状態マスタ CRUD（テナント版）
     contact,  # LP問い合わせフォーム受付
     contact_channel_links,  # SA-05: 担当者チャンネルリンク生成 API
@@ -418,6 +419,10 @@ app.include_router(
 )
 app.include_router(
     order_costs.router, prefix="/api/v1", tags=["order_costs"],
+    dependencies=[Depends(get_current_tenant)],
+)
+app.include_router(
+    compensation.router, prefix="/api/v1", tags=["compensation"],
     dependencies=[Depends(get_current_tenant)],
 )
 # ADR-021 Phase 3 / Sprint 3: 発送情報 + eLogi CSV エクスポート

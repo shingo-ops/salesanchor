@@ -105,16 +105,22 @@ async def _seed(
 ) -> None:
     async with maker() as s:
         await s.execute(text(
-            "INSERT INTO roles (id, tenant_id, name, priority, is_system, discord_role_id)"
-            " VALUES (1, 999, '営業', 10, FALSE, :d)"
-        ), {"d": _SALES_ROLE})
+            "INSERT INTO roles (id, tenant_id, name, priority, is_system)"
+            " VALUES (1, :t, '営業', 10, FALSE)"
+        ), {"t": _TENANT})
+        await s.execute(text(
+            "INSERT INTO role_discord_links (tenant_id, role_id, discord_role_id) VALUES (:t, 1, :d)"
+        ), {"t": _TENANT, "d": _SALES_ROLE})
         for user_id, did, status in staff or []:
             await s.execute(text(
                 "INSERT INTO staff (tenant_id, user_id, staff_code, surname_jp, given_name_jp, discord_user_id, status)"
                 " VALUES (999, :u, :c, '山田', '太郎', :d, :st)"
             ), {"u": user_id, "c": f"S{user_id}", "d": did, "st": status})
         for user_id in sales_for or []:
-            await s.execute(text("INSERT INTO user_roles (user_id, role_id) VALUES (:u, 1)"), {"u": user_id})
+            await s.execute(
+                text("INSERT INTO user_roles (tenant_id, user_id, role_id) VALUES (:t, :u, 1)"),
+                {"t": _TENANT, "u": user_id},
+            )
         for role_id in retired_roles or []:
             await s.execute(text("INSERT INTO discord_retired_roles (discord_role_id) VALUES (:r)"), {"r": role_id})
         for did, kick in retired_members or []:
@@ -459,6 +465,33 @@ async def test_delete_staff_without_discord_id_inserts_nothing(client, db_sessio
     assert res.status_code == 204, res.text
     assert await _retired(db_session) == []
     assert [c for c in audit.call_args_list if c.kwargs.get("table_name") == "discord_guild_member"] == []
+
+
+@pytest.mark.asyncio
+async def test_delete_staff_with_commission_record_is_refused(client, db_session, scheduled):
+    await _seed_role(db_session)
+    created = await client.post("/api/v1/staff", json=_body("kick4@example.com", discord_user_id=_U1))
+    assert created.status_code == 201, created.text
+    order_id = (await db_session.execute(
+        text("INSERT INTO orders (order_number) VALUES ('ORD-REF-1') RETURNING id")
+    )).scalar_one()
+    await db_session.execute(
+        text("INSERT INTO order_commissions (order_id, role, staff_id) VALUES (:o, 'ship', :u)"),
+        {"o": order_id, "u": created.json()["user_id"]},
+    )
+    await db_session.commit()
+    before = len(scheduled)
+
+    res = await client.delete(f"/api/v1/staff/{created.json()['id']}")
+
+    assert res.status_code == 409, res.text
+    assert res.json()["detail"] == "この担当者は他のデータから参照されているため削除できません"
+    left = (await db_session.execute(
+        text("SELECT COUNT(*) FROM staff WHERE id = :id"), {"id": created.json()["id"]}
+    )).scalar_one()
+    assert left == 1
+    assert await _retired(db_session) == []
+    assert len(scheduled) == before
 
 
 @pytest.mark.asyncio

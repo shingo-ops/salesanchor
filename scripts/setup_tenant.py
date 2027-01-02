@@ -3,7 +3,7 @@
 
 機能:
   1. public.tenants にテナントレコードを作成
-  2. tenant_NNN スキーマを作成し、テーブル・RLS・システムロールを適用
+  2. tenant_NNN スキーマを作成し、テーブル・RLS を適用（ロールは全社共通の public.roles。無ければ標準の値を入れる）
   3. 過去の全 migration を catch-up 適用（新旧テナント間のスキーマ差分をゼロにする）
   4. tenant_004 との整合性チェック（ADR-036 Level 2）
 
@@ -54,6 +54,27 @@ logger = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 MIGRATIONS_DIR = BASE_DIR / "migrations"
+SHARED_ROLES_SEED = BASE_DIR / "scripts" / "db" / "seed_shared_roles.sql"
+
+
+# ---------------------------------------------------------------------------
+# 全社共通ロール（ADR-1104）
+# ---------------------------------------------------------------------------
+
+async def ensure_shared_roles(conn) -> None:
+    """共通ロールが1件も無い時だけ、標準の値の元（seed_shared_roles.sql）を流す（新しい環境のため）。
+
+    setup_review_tenant.py も使う。ファイルは1つの DO なので1回の実行で流せる。
+    """
+    exists = (await conn.execute(text("SELECT to_regclass('public.roles')"))).scalar()
+    if exists is None:
+        logger.info("  表が無いので標準のロールは入れない")
+        return
+    count = (await conn.execute(text("SELECT COUNT(*) FROM public.roles WHERE tenant_id IS NULL"))).scalar()
+    if count:
+        return
+    await conn.exec_driver_sql(SHARED_ROLES_SEED.read_text("utf-8"))
+    logger.info("  全社共通ロールの標準の値を入れた")
 
 
 # ---------------------------------------------------------------------------
@@ -156,16 +177,15 @@ async def _ensure_tenant(engine, tenant_code: str, tenant_name: str) -> tuple[in
 # ---------------------------------------------------------------------------
 
 async def _apply_base_schema(engine, tenant_id: int, schema_name: str) -> None:
-    """テナントスキーマの基底テーブル・RLS・システムロールを適用する（冪等）。"""
+    """テナントスキーマの基底テーブル・RLS を適用し、全社共通ロールがあることを確かめる（冪等）。"""
     from app.services.tenant import (
         get_tenant_tables_sql,
         get_rls_enable_sql,
         get_rls_policy_sql,
-        seed_system_roles,
         split_sql_preserving_do_blocks,
     )
 
-    logger.info("スキーマ %s にテーブル・RLS・ロールを適用中...", schema_name)
+    logger.info("スキーマ %s にテーブル・RLS を適用中...", schema_name)
 
     async with engine.begin() as conn:
         tables_sql = get_tenant_tables_sql(schema_name, tenant_id)
@@ -183,9 +203,9 @@ async def _apply_base_schema(engine, tenant_id: int, schema_name: str) -> None:
         policy_sql = get_rls_policy_sql(schema_name)
         await conn.execute(text(policy_sql))
 
-        await seed_system_roles(conn, tenant_id, schema_name)
+        await ensure_shared_roles(conn)
 
-    logger.info("  テーブル + RLS + ロールシード完了")
+    logger.info("  テーブル + RLS 完了")
 
 
 # ---------------------------------------------------------------------------

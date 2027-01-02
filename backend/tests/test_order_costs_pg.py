@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -182,7 +183,7 @@ def test_a8_other_costs(shop):
     made = api(shop, "POST", f"/orders/{order.order_id}/financial", body, status=201, perms=PERMS)
     assert money(sale(shop, order)) == (3400, 2600)  # その他 100+50+200+30+10+5+5=400、6000−3000−400
     assert (float(made["purchase_cost"]), float(made["cost_total"]), float(made["gross_profit"])) == (3000, 3400, 2600)
-    assert made["operating_profit_with_tax_refund"] is None
+    assert float(made["operating_profit_with_tax_refund"]) == 2872  # 2600 + floor(3000×10÷110)=272
 
 
 def test_a9_loss(shop):
@@ -351,6 +352,64 @@ def test_e_purchase_shipping_keeps_one_row(shop, has_row):
 
 
 # ---------------------------------------------------------------------------
+# (e2) 一度入れた送料は空に戻せない
+# ---------------------------------------------------------------------------
+
+
+def _blanking(order) -> list[tuple]:
+    base = f"/orders/{order.order_id}"
+    return [
+        ("PATCH", f"{base}/purchase", {"purchase_shipping": None}),
+        ("DELETE", f"{base}/purchase", None),
+        ("PATCH", f"{base}/shipping", {"est_shipping_fee": None}),
+    ]
+
+
+def _blanking_refused(env, order) -> None:
+    before = _state(env, order)
+    for method, path, body in _blanking(order):
+        response = api(env, method, path, body, status=409, perms=PERMS)
+        assert response["detail"] == "order_cost_cannot_be_blank", (method, path)
+        assert _state(env, order) == before, (method, path)
+
+
+def test_e2_an_entered_cost_cannot_be_cleared(shop):
+    _blanking_refused(shop, shipped(shop))
+
+
+def test_e2_zero_is_a_value_and_can_be_sent(shop):
+    order = shipped(shop, fee=0, purchase_shipping=0, shipping_fee=0)
+    _blanking_refused(shop, order)
+    base = f"/orders/{order.order_id}"
+    api(shop, "PATCH", f"{base}/purchase", {"purchase_shipping": 0}, perms=PERMS)
+    api(shop, "PATCH", f"{base}/shipping", {"est_shipping_fee": 0}, perms=PERMS)
+
+
+def test_e2_an_empty_value_can_be_sent_before_confirming(shop):
+    order = invoiced(shop)
+    api(shop, "POST", f"/orders/{order.order_id}/purchase", {"purchase_note": "架空"}, status=201, perms=PERMS)
+    patch_purchase, delete_purchase, patch_shipping = _blanking(order)
+    for (method, path, body), status in ((patch_purchase, 200), (patch_shipping, 200), (delete_purchase, 204)):
+        api(shop, method, path, body, status=status, perms=PERMS)
+
+
+def test_e2_an_order_without_an_invoice_can_still_be_cleared(shop):
+    order_id = _scalar(
+        shop, f"INSERT INTO {S}.orders (tenant_id, company_id, order_number, total_amount) "
+              "VALUES (%s,%s,'HAND-E',500) RETURNING id", (TID, shop.company),
+    )
+    order = SimpleNamespace(order_id=order_id)
+    base = f"/orders/{order_id}"
+    api(shop, "POST", f"{base}/purchase", {"purchase_shipping": 100}, status=201, perms=PERMS)
+    api(shop, "POST", f"{base}/shipping", {"est_shipping_fee": 200}, status=201, perms=PERMS)
+    patch_purchase, delete_purchase, patch_shipping = _blanking(order)
+    for (method, path, body), status in ((patch_purchase, 200), (patch_shipping, 200)):
+        api(shop, method, path, body, status=status, perms=PERMS)
+    api(shop, "PATCH", f"{base}/purchase", {"purchase_shipping": 100}, perms=PERMS)
+    api(shop, *delete_purchase, status=204, perms=PERMS)
+
+
+# ---------------------------------------------------------------------------
 # (f) PayPal の手数料の通貨と、FedEx の金額なし
 # ---------------------------------------------------------------------------
 
@@ -435,6 +494,49 @@ def test_g2_refusals_and_audit(shop):
     old, new = (json.loads(v) if isinstance(v, str) else v for v in (old, new))
     assert old == {"payment_fee": "30.00", "purchase_shipping": None}
     assert new == {"payment_fee": "45", "purchase_shipping": 0}
+
+
+def test_g2b_patch_waits_while_the_order_row_is_locked(shop):
+    order = invoiced(shop)
+    pay(shop, order, 30)
+    # 手数料だけの直しは注文を指す行を書かないので、待つのは受け口が取る注文の行の鍵だけ
+    waiting = ("SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() "
+               "AND wait_event_type = 'Lock' AND query LIKE '%%FOR UPDATE%%'")
+    # with は後ろから閉じるので、失敗しても鍵を放してから PATCH の終わりを待つ
+    with ThreadPoolExecutor(max_workers=1) as pool, shop.pg[1].connect() as holder:
+        holder.exec_driver_sql(f"SELECT id FROM {S}.orders WHERE id = {int(order.order_id)} FOR UPDATE")
+        patched = pool.submit(api, shop, "PATCH", f"/orders/{order.order_id}/costs", {"payment_fee": 45},
+                              perms=PERMS)
+        deadline = time.monotonic() + 30
+        while _scalar(shop, waiting, ()) == 0:
+            assert not patched.done(), "注文の行の鍵を待たずに終わった"
+            assert time.monotonic() < deadline, "鍵を待つ取引が現れない"
+            time.sleep(0.05)
+        holder.rollback()
+        assert float(patched.result(timeout=30)["payment_fee"]) == 45
+
+
+def test_g2c_patch_takes_the_invoice_lock_before_the_order_lock(shop):
+    order = invoiced(shop)
+    pay(shop, order, 30)
+    waiting = ("SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() "
+               "AND wait_event_type = 'Lock' AND query LIKE '%%FOR UPDATE%%'")
+    # with は後ろから閉じるので、失敗しても鍵を放してから PATCH の終わりを待つ
+    with ThreadPoolExecutor(max_workers=1) as pool, shop.pg[1].connect() as holder, shop.pg[1].connect() as probe:
+        holder.exec_driver_sql(f"SELECT id FROM {S}.invoices WHERE id = {int(order.invoice_id)} FOR UPDATE")
+        patched = pool.submit(api, shop, "PATCH", f"/orders/{order.order_id}/costs", {"payment_fee": 45},
+                              perms=PERMS)
+        deadline = time.monotonic() + 30
+        while _scalar(shop, waiting, ()) == 0:
+            assert not patched.done(), "請求書の行の鍵を待たずに終わった"
+            assert time.monotonic() < deadline, "鍵を待つ取引が現れない"
+            time.sleep(0.05)
+        # 請求書の鍵を待つ間は、注文の行の鍵を持っていない（持っていれば NOWAIT が失敗する）
+        probe.exec_driver_sql(f"SELECT id FROM {S}.orders WHERE id = {int(order.order_id)} FOR UPDATE NOWAIT")
+        probe.rollback()
+        holder.rollback()
+        assert float(patched.result(timeout=30)["payment_fee"]) == 45
+    assert _scalar(shop, f"SELECT payment_fee FROM {S}.invoices WHERE id = %s", (order.invoice_id,)) == Decimal("45")
 
 
 def test_g3_hand_made_order_and_other_tenant(shop):
