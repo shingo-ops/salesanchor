@@ -40,6 +40,9 @@ mode: handoff
 | `backend/tests/conftest.py` | SQLite の試験用の表 `order_item_returns` を足し、後片付けで割り当てより先に空にする分だけ |
 | `backend/tests/test_item_candidates_pg.py`・`backend/tests/test_tenant_loop_migration_guard.py`・`backend/tests/test_role_catalog_lock_guard.py` | 新しい移行と新しい試験の登録だけ |
 | `backend/tests/test_order_sales_pg.py` と、集計の受け口を偽の DB で確かめている今の試験 | 読む文が1つ増えたことで落ちる分だけ。確かめている中身は減らさない |
+| `backend/tests/test_order_allocations_migration_pg.py` | `_migrate` で、今の移行を2回流した後に新しい移行も2回流す。確かめている中身は変えない（§7 の判断1） |
+| `scripts/run_all_migrations.sh` | 新しい移行の説明1行と `run_sql` の1行だけ（§7 の判断2） |
+| 移行・受け口・試験の名前を並べている登録の一覧 | 新しい物の名前を1行足すだけなら直してよい。足したファイルと行を報告に書く。守りの例外の一覧は含まない |
 | `docs/handoff/order-returns/report-bin4a-api.md` | §5 の報告（新規） |
 
 表に無いファイルを直さないと通らない時は、直さずに停止して `NEEDS_DECISION:` で報告する。
@@ -238,6 +241,14 @@ commit は手順ごとに分ける。前の commit は書き換えない。
 - 変えたファイルの一覧（`git diff --stat origin/main`）。
 - カードと違う作りにした所。無ければ「無し」。
 - 最後の commit の全桁。
+
+## 7. 手順2の後の判断（2027-01-02・Opus。設計は変えない）
+
+1. `test_order_allocations_migration_pg.py` は直してよい。`test_tenant_loop_migration_guard.py` の、この試験の行にも新しい移行の名前を足す。
+2. `scripts/run_all_migrations.sh` に登録する。場所は最後の `run_sql` の行の下で、集計の説明の行より上。説明は「order-returns 便4a: 返品の検品の記録に、バラの印と取り消しの印（列と守りだけ・冪等）」。
+3. `test_order_sales_pg.py` の `_HIDING_CHECKED` に返品の受け口4つを足してよい。足すのは、k12 の試験で4つとも隠れることを確かめた後。`_NOT_HIDDEN` には足さない。
+
+手順1と手順2の移行は済んでいる（commit `e44845192`）。やり直さない。続きは、判断1と判断2の直しを commit してから、手順3へ進む。
 
 ## 6. 停止する時
 
