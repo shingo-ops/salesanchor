@@ -126,9 +126,9 @@ iPhone のホーム画面アプリで端から払うと、**OS 側が既に画�
 | B3: 落ち着いた後、画面外のパネルは隠れている | 便1 の既存検査（`toBeHidden()`）がそのまま通ること |
 | B4: 便1 の戻る機能が壊れていない | 便1 の画面検査3本と単体試験が緑のまま |
 | B5: PC・タブレットの見た目と挙動が変わらない | 画面検査（768px・1280px）で従来どおり。CSS の変更がスマホ幅の `@media` の中だけであること |
-| B6: 新しい直書きの**設計値**を足していない | `frontend/src` の差分の追加行を機械で走査し、**設計値の直書きが `frontend/src/tokens.css` の `--duration-slow: 280ms;` の1行だけ**であること。`cubic-bezier` の新規追加は 0 件、距離の直書きも 0 件。**例外として認める2つ**: ①`visibility 0s`（遅延の有無を表す零。時間の設計値ではない）②`linear`（`frontend/src/loading-animations.css` に前例あり）。独立審査の指摘 止3 で明文化 |
+| B6: 新しい直書きの**設計値**を足していない | `frontend/src` の差分の追加行を機械で走査し、**設計値の直書きが `frontend/src/tokens.css` の `--duration-slow: 280ms;` の1行だけ**であること。`cubic-bezier` の新規追加は 0 件、距離の直書きも 0 件。**例外として認める3つ**: ①`visibility 0s`（遅延の有無を表す零）②`transition-delay: 0s`（同じく遅延なしを表す零。止1 の直しで追加）③`linear`（`frontend/src/loading-animations.css` に前例あり）。いずれも時間の設計値ではない。独立審査の指摘 止3 で明文化 |
 | B7: `--transition-slow` の解決値が従来と同一 | 変更前後の値を機械で突き合わせる |
-| B8: 動きを減らす設定で動かない | 単体試験（`frontend/src/pages/inbox/InboxPage.reducedMotion.test.ts`）で、`@media (prefers-reduced-motion: reduce)` の中に両パネルの `transition: none` があることを CSS の本文から確かめる。**ブラウザでの実動作は画面検査が CI で走って初めて確認できる**（この端末では Playwright が動かない） |
+| B8: 動きを減らす設定で動かない | 単体試験（`frontend/src/pages/inbox/InboxPage.reducedMotion.test.ts`・3本）。①`@media (prefers-reduced-motion: reduce)` が在ること ②その中で両パネルの `transition: none` が効くこと ③**見える側の遅延を打ち消す規則が両方向とも在ること**（止1 の再発防止）を CSS の本文から確かめる。**ブラウザでの実動作は画面検査が CI で走って初めて確認できる**（この端末では Playwright が動かない） |
 | B9: OS が既に動かしたときは我々の動きを止める | 単体試験（`popstate` に `hasUAVisualTransition: true` を載せて発火し、印が付くこと／`false` や未対応で付かないこと） |
 | B10: 追加した部品は0個 | `frontend/package.json` の差分が空 |
 
@@ -189,6 +189,7 @@ iPhone のホーム画面アプリで端から払うと、**OS 側が既に画�
 
 - 守り手: `frontend/src/hooks/useHistoryLayer.ts`（印の付け外しを1か所に固定する）
 - 守り手: `frontend/src/hooks/useHistoryLayer.uaVisualTransition.test.tsx`（印が残らない・早く外れない・PC では張らないことを機械で固定する。**いずれも直しを外すと実際に落ちることを確認済み**）
-- 守り手: `frontend/tests-e2e/visual-language/inbox-slide-transition.spec.ts`（滑っていること・落ち着いた後に隠れていること・PC/タブレットが不変であることを実ブラウザで固定する）
+- 守り手: `frontend/tests-e2e/visual-language/inbox-slide-transition.spec.ts`（滑っていること・**滑っている最中に見えていること**・落ち着いた後に隠れていること・PC/タブレットが不変であることを実ブラウザで固定する）
+- 守り手: `frontend/src/pages/inbox/InboxPage.reducedMotion.test.ts`（動きを減らす設定で動かないこと・**見える側の遅延を打ち消す規則が両方向とも在ること**を CSS の本文から固定する。3本）
 - 守り手: `frontend/src/tokens.css`（時間と曲線の正本。`--transition-slow` が `--duration-slow` と `--ease-standard` を参照する形になったので、280ms も曲線も1か所でしか定義されない）
 - 守り手: 人手で守る（理由: 「他社の実数値を直書きしない」「動きのトークンをむやみに新設しない」という**足さない約束**は機械で検出しにくいため、ADR-1106 と本設計書に明記して審査で見る）

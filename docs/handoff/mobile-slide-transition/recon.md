@@ -17,6 +17,8 @@ PO の指示「戻せるようになったら b の、画面が横に滑るア�
 
 > 行番号は本PRの最終 HEAD 時点のもの。**書いたあとに機械で全件照合している**
 > （ADR-1105 の便で file:line のずれを4回指摘された反省から、手順として固定した）。
+> 照合は**実在・行の範囲・空行でないこと**に加え、**その行の中身が表の主張と合っているか**まで見る
+> （便2 の4回目の審査で、実在だけを見る照合では CSS に行が挿入されたときのずれを捕まえられないと判明したため強化した）。
 
 ---
 
@@ -32,9 +34,10 @@ PO の指示「戻せるようになったら b の、画面が横に滑るア�
 | `frontend/src/pages/inbox/InboxPage.tsx:174` | `selectedLeadId` の有無だけで `thread-open` クラスが付く。滑らせる向きの判定はこれ1つで足りる |
 | `frontend/src/pages/inbox/InboxPage.tsx:203` | 一覧と会話を包む `.inbox-columns`。両パネルはこの直下の兄弟 |
 | `frontend/src/pages/inbox/InboxPage.css:75` | `.inbox-columns` の基本定義（`flex:1; display:flex; overflow:hidden`）。本便ではスマホ幅でのみ `position: relative` を足す |
-| `frontend/src/pages/inbox/InboxPage.css:1055` | 本便の肝。`transition: transform var(--transition-slow), visibility 0s linear var(--duration-slow);` ＝滑り終わってから隠す |
-| `frontend/src/pages/inbox/InboxPage.css:1079` | 動きを減らす設定への対応（スマホ幅の中） |
-| `frontend/src/pages/inbox/InboxPage.css:1092` | OS が既に画面を動かしたときだけ transition を止める指定（`html[data-ua-visual-transition]`） |
+| `frontend/src/pages/inbox/InboxPage.css:1056` | 本便の肝（その1）。`transition: transform var(--transition-slow), visibility 0s linear var(--duration-slow);` ＝滑り終わってから隠す |
+| `frontend/src/pages/inbox/InboxPage.css:1080` | 本便の肝（その2）。見える側だけ遅延を 0 に戻す規則。**これが無いと遅延が両方向に効いて滑りが見えない**（独立審査の指摘 止1） |
+| `frontend/src/pages/inbox/InboxPage.css:1092` | 動きを減らす設定への対応（スマホ幅の中） |
+| `frontend/src/pages/inbox/InboxPage.css:1105` | OS が既に画面を動かしたときだけ transition を止める指定（`html[data-ua-visual-transition]`） |
 | `frontend/src/hooks/useHistoryLayer.ts:39` | 印の名前の正本 `UA_VISUAL_TRANSITION_ATTR`。CSS 側と JS 側で同じ値を2か所に書かないため export している |
 | `frontend/tests-e2e/visual-language/viewer-helpers.ts:151` | 既存の「動きが収まるのを待つ」型＝固定時間待ちではなく `boundingBox()` のポーリング。本便の画面検査もこれに倣う |
 
