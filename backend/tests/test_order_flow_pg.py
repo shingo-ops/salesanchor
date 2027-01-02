@@ -70,7 +70,7 @@ def issue(env, invoice_id: int, **kw):
 
 
 def pay(env, invoice_id: int, **kw):
-    return api(env, "POST", f"/invoices/{invoice_id}/pay", **kw)
+    return api(env, "POST", f"/invoices/{invoice_id}/pay", {"payment_fee": 0}, **kw)
 
 
 def void(env, invoice_id: int, **kw):
@@ -427,7 +427,7 @@ def test_g_pay_and_void_at_once_keep_invoice_and_order_together(env):
     for n in range(20):
         set_timing(env, ("on_issue", "on_payment")[n % 2])
         doc = issued(env, [own_item(env, env.ids.p1, own_id, 1)])
-        requests = [("POST", f"/invoices/{doc['id']}/pay", None),
+        requests = [("POST", f"/invoices/{doc['id']}/pay", {"payment_fee": 0}),
                     ("POST", f"/invoices/{doc['id']}/void", {"reason": "架空の理由"})]
         if n % 4 >= 2:
             requests.reverse()
@@ -455,7 +455,7 @@ def put(env, order_id: int, order_item_id: int, sources: list, **kw):
 
 
 def confirm(env, order_id: int, **kw):
-    return api(env, "POST", f"/orders/{order_id}/purchase/confirm", **kw)
+    return api(env, "POST", f"/orders/{order_id}/purchase/confirm", {"purchase_shipping": 0}, **kw)
 
 
 def unconfirm(env, order_id: int, **kw):
@@ -600,7 +600,7 @@ def test_d_no_reserving_setting_confirms_with_a_warning(env):
 
 
 def ship(env, order_id: int, tracking: str | None = "TRACK-1", **kw):
-    body = None if tracking is None else {"tracking_number": tracking}
+    body = {"shipping_fee": 0, **({} if tracking is None else {"tracking_number": tracking})}
     return api(env, "POST", f"/orders/{order_id}/ship", body, **kw)
 
 
@@ -962,14 +962,14 @@ def _operation(env, name: str, made: SimpleNamespace):
     oid = made.order_id
     item_id, (first,) = item_and_allocations(env, oid)
     method, path, body = {
-        "pay": ("POST", f"/invoices/{made.invoice_id}/pay", None),
+        "pay": ("POST", f"/invoices/{made.invoice_id}/pay", {"payment_fee": 0}),
         "void": ("POST", f"/invoices/{made.invoice_id}/void", {"reason": "架空の理由"}),
         "cancel": ("POST", f"/orders/{oid}/cancel", None),
         "allocations": ("PUT", f"/orders/{oid}/items/{item_id}/allocations",
                         {"allocations": [{"id": first["id"], "quantity": 2, "unit_cost": 1}]}),
-        "confirm": ("POST", f"/orders/{oid}/purchase/confirm", None),
+        "confirm": ("POST", f"/orders/{oid}/purchase/confirm", {"purchase_shipping": 0}),
         "unconfirm": ("POST", f"/orders/{oid}/purchase/unconfirm", None),
-        "ship": ("POST", f"/orders/{oid}/ship", {"tracking_number": "TRACK-2"}),
+        "ship": ("POST", f"/orders/{oid}/ship", {"tracking_number": "TRACK-2", "shipping_fee": 0}),
         "trouble": ("POST", f"/orders/{oid}/trouble", {"reason": "架空のトラブル2"}),
         "resolve": ("POST", f"/orders/{oid}/trouble/resolve", None),
     }[name]

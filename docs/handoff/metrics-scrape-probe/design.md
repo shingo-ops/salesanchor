@@ -442,3 +442,191 @@ M4 の「総行数」を、3つの文言と**同じ `container_name` の絞り�
 | **J1** | **2026-12-15 の約16時間の本番障害に、16時間のあいだ誰も気づかなかった。** 警報（critical・page）は鳴り、Discord へ4時間おきに送られていた。気づき方をどうするか（例: 電話・SMS への escalation。電話秘書の仕組みと繋げる余地がある）。**コードの不具合ではないので、勝手に仕掛けは作らない** |
 | **J2** | M4 が探す3つの文言は backend のソースの写し＝正本が2か所。CI で照合する見張りを足すか（`scripts/` は危険パスのため本便の範囲外） |
 | **J3** | `container_name` の絞り込みが効いていないと実測で確定した場合、どう直すか。候補は「compose の logging に `labels` を足して promtail 側で読む（全サービスに手を入れる）」「promtail を `docker_sd_configs` に変える（Docker のソケットを渡す＝**権限の観点で要判断**）」。**どちらも監視の土台を変えるので PO 判断が要る** |
+
+---
+
+## §12 Loki のラベルの実測（2027-01-02・便J）と、見つかった「鳴らない警報4本」
+
+### 実測 — §10 の食い違いは「公式ドキュメントの理屈が正しい」で決着した
+
+| 測った値 | 結果 |
+|---|---|
+| 実在するラベル名（6件） | `filename`, `job`, `level`, `log_type`, `service_name`, `stream` |
+| **`container_name`** | **存在しない** |
+| `job` の値（2件） | `containerlogs`, `sshd` |
+| `job="containerlogs"` の行数 | **5,097,354 行** |
+| 同じ期間を `container_name=~".*backend.*"` で絞った行数 | **0 行** |
+| 3つの文言（絞り込みあり／なしとも） | **0 件**＝その失敗は本当に起きていない（M1 の結果と整合） |
+
+**ログは大量に届いているが、どのコンテナの行かを示すラベルが1つも無い。**
+
+過去の本番記録 `docs/handoff/log-retention-archive/architect-review-2.md:40` の
+「1,502行で `job`・`container_name` が残った」は**事実と異なる**（または別のものを指していた）。
+**実測を採る。**
+
+### これが引き起こしている本当の被害（本便最大の発見）
+
+`monitoring/loki/rules/jarvis/alerts.yml` の警報は7本。
+そのうち**4本が存在しないラベルで絞り込んでいる＝鳴りようがない**。
+
+| 警報 | 札 | 式の絞り込み |
+|---|---|---|
+| `BackendErrorSpike` | page | `container_name=~".*backend.*"` |
+| `DatabaseError` | **critical・page** | `container_name=~".*postgres.*"` |
+| `DiscordGatewayReconnectFailure` | page | `container_name=~".*discord.*"` |
+| `DiscordDmWriterError` | ticket | `container_name=~".*discord.*"` |
+
+機能している3本（`BruteForceAttempt`・`SustainedAuthFailure`・`PasskeyServerError`）は
+`{job="containerlogs"}` だけで絞っている。
+
+**なぜ「鳴りようがない」と言い切れるか（推論ではなく実測の帰結）**:
+①本番の Loki に `container_name` というラベルが**存在しない**ことを測った。
+②存在しないラベルは空文字と同じ扱いなので `=~".*backend.*"` に**一致しない**。
+③実際に同じ絞り込みで**0行**（絞り込みなしは5,099,393行）であることを測った。
+④`sum(count_over_time(...))` が空なら閾値との比較は成立せず、警報は発火しない。
+
+### 本便で直したこと
+
+- `docs/runbooks/alerts.md` の**5か所**の壊れた問い合わせを、**いま動く形**に直した
+  （`container_name` の絞り込みを外し、本文の検索で絞る。混ざることも明記）
+- 同ファイルに「ログの絞り込みについて」の節を足し、**実測の数字・理由・直っていないこと**を記録した
+- 見張りの M4 を拡張し、**全ラベルの値**と**配備されている Loki の規則の現物**を出すようにした
+  （次に誰かが測り直したとき、規則が直ったかどうかが分かるように）
+
+### 本便で直していないこと（PO 判断・§11 の J3 を具体化）
+
+**警報4本の式そのものは直していない。** 理由:
+
+1. 絞り込みを外すと**他のコンテナの行も数える**ため、**閾値の意味が変わる**
+   （閾値の正本は `monitoring/tokens.yml`。数を変えるのは政策の判断）
+2. コンテナを見分けられるようにする案は、いずれも土台に触る:
+   - compose の `logging.options.labels` を足し、promtail 側で読む → **全サービスに手を入れる**
+   - promtail を `docker_sd_configs` に変える → **Docker のソケットを渡す＝権限の判断が要る**
+3. `monitoring/` の変更は監視サーバーへの配備を伴う
+
+→ **どれを選ぶかは PO に諮る。** 本便は「壊れている事実」と「いま動く回避策」までを確定させる。
+
+---
+
+## §13 便K — 配備されている Loki の規則が0件だった件をテナント別に測る
+
+### きっかけ（便J の本番実測）
+
+```
+::warning::/loki/api/v1/rules から配備されている規則を読めなかった(code=400)。互換パス /prometheus/api/v1/rules を試す
+配備されている規則の取得経路: /prometheus/api/v1/rules
+配備されている規則（0件）:
+```
+
+リポジトリの `monitoring/loki/rules/jarvis/alerts.yml` には**警報が7本**あるのに、
+**配備されている規則は0件**と出た。
+
+### 疑っている筋書き（**設定からの推論であって、まだ実測ではない**）
+
+- `monitoring/loki/loki-config.yaml:2` が `auth_enabled: false` ＝ Loki は内部でテナント名 `fake` を使う
+- 同 `:31-36` の ruler の置き場は コンテナ内の /loki/rules
+  （`docker-compose.monitoring.yml:237` が "./monitoring/loki/rules:/loki/rules:ro" で渡している）
+- Loki のローカルの ruler は**置き場の直下のディレクトリ名をテナント名として扱う**
+- 実際の規則は コンテナ内の /loki/rules/jarvis/alerts.yml ＝ テナント **`jarvis`**
+- ログは promtail がヘッダなしで送るので テナント **`fake`** に入る
+
+→ もしこのずれが事実なら、**便J で報告した「4本が鳴らない」では済まず、7本すべてが鳴かない**。
+
+**断定しない。** 本便は**測って確かめるだけ**。
+
+### 本便で足した測定（読み取りのみ）
+
+`X-Scope-OrgID` ヘッダを **ヘッダなし / `fake` / `jarvis`** の3通りに変え、
+/loki/api/v1/rules と /prometheus/api/v1/rules の**2経路**の、
+**全6通りを必ず試す**（途中で成功しても短絡しない）。
+
+- 結果は**テナント × 経路の表**で、状態コードと取れた本数を全部出す
+- 1本でも取れたテナントがあれば、その規則を全部印字する
+  （グループ名 / 警報名 / 式 / 継続時間 /（あれば）state・health）
+- **どのテナントでも0件なら** `::warning::`
+  「配備されている規則はどのテナントでも0件だった＝ruler に規則が読み込まれていない可能性がある」
+- 失敗（4xx・5xx・到達不能）は**表に残して次へ進む**。全部失敗しても**終了コードは0のまま**
+
+テナント名の3つは**業務上の閾値ではなく、上記の設定とディレクトリ名から来た値**であり、
+ワークフロー内のコメントに出どころを明記した。
+
+### 実測（偽サーバーで4筋書き）
+
+| 筋書き | 結果 |
+|---|---|
+| ヘッダなし400／`fake` 0件／`jarvis` で取れる | 表に6行すべて出て、`jarvis` の規則が全部印字され、`container_name` を含むものに `::warning::` |
+| どのテナントでも0件 | 表の後に「どのテナントでも0件」の `::warning::` |
+| 一部の経路だけ500 | その行は `code=500 (読めなかった)` として表に残り、**他の組み合わせは続く** |
+| 全部到達不能 | 6行すべて「到達不能」と出て、**終了コード0のまま完走** |
+
+### 本便で直していないこと
+
+**`monitoring/` の設定は1行も触っていない。** テナントのずれが事実だとしても、
+直し方（規則の置き場のディレクトリ名を変える／`auth_enabled` を変える／
+promtail 側のテナントを揃える）は**監視の土台に触る**ため PO 判断に回す（§11 の J3 に統合）。
+
+---
+
+## §14 便K の実測結果（2027-01-02）— 規則はどのテナントでも0件だった
+
+§13 で「測って確かめる」とした件の**答え**。
+
+```
+テナント × 経路ごとの状態コード / 取れた規則の本数:
+  テナント=(ヘッダなし) 経路=/loki/api/v1/rules: code=400 件数=(取得せず) (読めなかった)
+  テナント=(ヘッダなし) 経路=/prometheus/api/v1/rules: code=200 件数=0
+  テナント=fake 経路=/loki/api/v1/rules: code=400 件数=(取得せず) (読めなかった)
+  テナント=fake 経路=/prometheus/api/v1/rules: code=200 件数=0
+  テナント=jarvis 経路=/loki/api/v1/rules: code=400 件数=(取得せず) (読めなかった)
+  テナント=jarvis 経路=/prometheus/api/v1/rules: code=200 件数=0
+::warning::配備されている規則はどのテナントでも0件だった＝Loki の ruler に規則が読み込まれていない可能性がある
+```
+
+### 結論
+
+**ruler 自身が 200 を返したうえで「規則0件」と答えている。** これは推論ではなく実測である。
+テナントを3通り変えても結果は同じなので、「読み方が違っただけ」という説明は**成り立たない**。
+
+→ **`monitoring/loki/rules/jarvis/alerts.yml` の警報7本は、1本も動いていない。**
+
+| 動いていない警報 | 札 |
+|---|---|
+| `BruteForceAttempt`（不正ログインの試行） | page |
+| `SustainedAuthFailure`（認証失敗の継続） | page |
+| `PasskeyServerError`（パスキーの5xx） | page |
+| `BackendErrorSpike` | page |
+| **`DatabaseError`** | **critical・page** |
+| `DiscordGatewayReconnectFailure` | page |
+| `DiscordDmWriterError` | ticket |
+
+### §12 の報告の訂正
+
+§12 では「**4本**が存在しないラベルで絞り込んでいる＝鳴りようがない」と報告した。
+便K の実測により「**7本すべてが、そもそも読み込まれていない**」に**訂正する**。
+
+§12 の記述（4本がラベルで絞り込んでいること）自体は事実だが、
+**それ以前に規則が読み込まれていないので、ラベルの話に到達していない**。
+**リポジトリを読んだだけで本番を語ってはいけない**という教訓そのものである。
+
+### Prometheus 側は動いている（対比）
+
+`monitoring/prometheus/alert_rules.yml` の44本は動いている。
+根拠: `ServiceDown` が 2026-12-15 08:49〜12-16 00:40 に**実際に952分鳴っていた**（§10）。
+**止まっているのはログを根拠にした7本だけ。**
+
+### 直し方（PO 判断・§11 の J3 を更新）
+
+`monitoring/` の設定は**1行も触っていない**。候補:
+
+1. 規則の置き場のディレクトリ名とテナントを揃える（`auth_enabled: false` なら `fake`）
+2. `auth_enabled` 側を変える
+3. 配り方（compose のマウント）そのものを見直す
+
+いずれも**監視の土台に触る**。あわせて、`container_name` の絞り込みを直すと
+**閾値の意味が変わる**（正本は `monitoring/tokens.yml`）。
+
+### 測り直し方
+
+`gh workflow run metrics-scrape-probe.yml --repo shingo-ops/salesanchor --ref main -f days=0`
+
+直したあとにこれを走らせ、**規則の件数が0でなくなること**を確かめれば、直ったことが機械で分かる。

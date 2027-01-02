@@ -313,7 +313,7 @@ class TestInvoicesStatusTransitions:
         invoice_id = created["id"]
 
         await client.post(f"/api/v1/invoices/{invoice_id}/issue")
-        res = await client.post(f"/api/v1/invoices/{invoice_id}/pay")
+        res = await client.post(f"/api/v1/invoices/{invoice_id}/pay", json={"payment_fee": "0"})
         assert res.status_code == 200
         data = res.json()
         assert data["status"] == "paid"
@@ -326,20 +326,33 @@ class TestInvoicesStatusTransitions:
         invoice_id = created["id"]
 
         await client.post(f"/api/v1/invoices/{invoice_id}/issue")
-        res = await client.post(f"/api/v1/invoices/{invoice_id}/pay", json={"paid_date": "2026-03-15"})
+        res = await client.post(f"/api/v1/invoices/{invoice_id}/pay", json={"paid_date": "2026-03-15", "payment_fee": "0"})
         assert res.status_code == 200, res.text
         assert res.json()["paid_at"].startswith("2026-03-15")
 
-    async def test_pay_without_body_uses_now(self, client):
-        """body なしでも paid_at が入る"""
+    async def test_pay_without_paid_date_uses_now(self, client):
+        """paid_date なしでも paid_at が入る"""
         company_id, contact_id = await _create_company_contact(client, "入金日なし会社")
         created = await _create_invoice(client, company_id, contact_id)
         invoice_id = created["id"]
 
         await client.post(f"/api/v1/invoices/{invoice_id}/issue")
-        res = await client.post(f"/api/v1/invoices/{invoice_id}/pay")
+        res = await client.post(f"/api/v1/invoices/{invoice_id}/pay", json={"payment_fee": "0"})
         assert res.status_code == 200
         assert res.json()["paid_at"] is not None
+
+    async def test_pay_without_the_fee_returns_422(self, client):
+        """決済手数料は必須（本文なし・空は 422）。状態は変わらない"""
+        company_id, contact_id = await _create_company_contact(client, "手数料なし会社")
+        created = await _create_invoice(client, company_id, contact_id)
+        invoice_id = created["id"]
+
+        await client.post(f"/api/v1/invoices/{invoice_id}/issue")
+        for kwargs in ({}, {"json": {}}, {"json": {"payment_fee": None}}, {"json": {"payment_fee": ""}}):
+            res = await client.post(f"/api/v1/invoices/{invoice_id}/pay", **kwargs)
+            assert res.status_code == 422, kwargs
+        res = await client.get(f"/api/v1/invoices/{invoice_id}")
+        assert res.json()["status"] == "issued"
 
     async def test_pay_future_date_returns_422(self, client):
         """今日+3日は 422"""
@@ -350,7 +363,7 @@ class TestInvoicesStatusTransitions:
 
         await client.post(f"/api/v1/invoices/{invoice_id}/issue")
         future = (datetime.now(timezone.utc) + timedelta(days=3)).date().isoformat()
-        res = await client.post(f"/api/v1/invoices/{invoice_id}/pay", json={"paid_date": future})
+        res = await client.post(f"/api/v1/invoices/{invoice_id}/pay", json={"paid_date": future, "payment_fee": "0"})
         assert res.status_code == 422
 
     async def test_pay_moves_linked_order_to_sourcing_with_same_paid_at(self, client, db_session):
@@ -366,7 +379,7 @@ class TestInvoicesStatusTransitions:
         ), {"c": company_id, "ct": contact_id, "i": invoice_id})
         await db_session.commit()
 
-        res = await client.post(f"/api/v1/invoices/{invoice_id}/pay", json={"paid_date": "2026-03-15"})
+        res = await client.post(f"/api/v1/invoices/{invoice_id}/pay", json={"paid_date": "2026-03-15", "payment_fee": "0"})
         assert res.status_code == 200, res.text
 
         row = (await db_session.execute(text(
@@ -444,7 +457,7 @@ class TestInvoicesStatusTransitions:
         created = await _create_invoice(client, company_id, contact_id)
         invoice_id = created["id"]
 
-        res = await client.post(f"/api/v1/invoices/{invoice_id}/pay")
+        res = await client.post(f"/api/v1/invoices/{invoice_id}/pay", json={"payment_fee": "0"})
         assert res.status_code == 400
 
     async def test_void_draft_invoice(self, client):
@@ -483,7 +496,7 @@ class TestInvoicesStatusTransitions:
         invoice_id = created["id"]
 
         await client.post(f"/api/v1/invoices/{invoice_id}/issue")
-        await client.post(f"/api/v1/invoices/{invoice_id}/pay")
+        await client.post(f"/api/v1/invoices/{invoice_id}/pay", json={"payment_fee": "0"})
         res = await client.post(f"/api/v1/invoices/{invoice_id}/void",
                                 json={"reason": "試み"})
         assert res.status_code == 400
