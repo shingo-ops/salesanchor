@@ -109,6 +109,7 @@ services:
       - GHA_APP_ID=${GHA_APP_ID}
       - GHA_APP_KEY_FILE=/run/secrets/gha-key
       - GHA_OWNER=shingo-ops
+      - GOMEMLIMIT=120586240
     command:
       - "--repos=salesanchor"
       - "--sleep=60s"
@@ -125,7 +126,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 64M
+          memory: 128M
           cpus: "0.25"
     security_opt:
       - no-new-privileges:true
