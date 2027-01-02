@@ -12,7 +12,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 PROM = ROOT / "monitoring/prometheus/alert_rules.yml"
-LOKI = ROOT / "monitoring/loki/rules/jarvis/alerts.yml"
+LOKI = ROOT / "monitoring/loki/rules/fake/alerts.yml"
 ALERTMANAGER = ROOT / "monitoring/alertmanager/alertmanager.yml"
 RUNBOOK = ROOT / "docs/runbooks/alerts.md"
 URL_BASE = "https://github.com/shingo-ops/salesanchor/blob/main/docs/runbooks/alerts.md#"
