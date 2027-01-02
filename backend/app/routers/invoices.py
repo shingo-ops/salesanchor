@@ -22,7 +22,7 @@ from decimal import Decimal
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -73,8 +73,9 @@ logger = logging.getLogger(__name__)
 
 
 class PayInvoiceRequest(BaseModel):
-    """入金登録 POST ボディ（paid_date は省略可・日付のみ）。"""
+    """入金登録 POST ボディ。決済手数料（請求書の通貨）は必須（無ければ0）。paid_date は省略可・日付のみ。"""
     paid_date: date | None = None
+    payment_fee: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
 
 
 def _join_address_lines(row) -> str:
@@ -996,20 +997,20 @@ async def replace_invoice_item_sources(
 )
 async def pay_invoice(
     invoice_id: int,
-    body: PayInvoiceRequest | None = Body(default=None),
+    body: PayInvoiceRequest = Body(...),
     db: AsyncSession = Depends(get_db),
     tenant_id: int = Depends(get_current_tenant),
     current_user: User = Depends(get_current_user),
 ):
     """入金を登録する（issued/overdue → paid）。body.paid_date（日付のみ）を渡すとその日の入金として登録できる。"""
-    paid_date = body.paid_date if body else None
+    paid_date = body.paid_date
     # 未来日は不可（時差で「今日」が UTC の明日になる地域を許容するため UTC の明日までは通す）
     if paid_date is not None and paid_date > (datetime.now(timezone.utc) + timedelta(days=1)).date():
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="入金日に未来の日付は指定できません")
     try:
         paid = await order_flow.mark_invoice_paid(
             db, tenant_id, invoice_id, actor_user_id=current_user.id, via="invoice_pay", audit=record_audit_log,
-            paid_at=paid_at_from_date(paid_date),
+            paid_at=paid_at_from_date(paid_date), payment_fee=body.payment_fee,
         )
     except order_flow.OrderFlowError as exc:
         raise exc.as_http() from exc
@@ -1256,6 +1257,7 @@ async def confirm_paypal_payment(
             audit=record_audit_log,
             paid_at=paypal_paid_at(result.get("payment_date")),
             payment_fee=result.get("fee"), payment_method="paypal",
+            payment_fee_currency=result.get("fee_currency"),
         )
     except order_flow.OrderFlowError as exc:
         raise exc.as_http() from exc

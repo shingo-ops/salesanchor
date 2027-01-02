@@ -40,9 +40,16 @@ async def _record_sales(db_session, costs: dict[str, int] | None = None) -> None
     ))).mappings().all()
     for row in rows:
         invoice_id = (await db_session.execute(text(
-            "INSERT INTO invoices (tenant_id, company_id, currency, total_amount, amount_jpy, status, paid_at) "
-            "VALUES (999, :company, 'JPY', :amount, :amount, 'paid', :at) RETURNING id"
+            "INSERT INTO invoices (tenant_id, company_id, currency, total_amount, amount_jpy, status, paid_at, "
+            "payment_fee) VALUES (999, :company, 'JPY', :amount, :amount, 'paid', :at, 0) RETURNING id"
         ), {"company": row["company_id"], "amount": row["total_amount"], "at": row["created_at"]})).scalar_one()
+        # 仕入れ送料と発送送料は0円（空だと「費用の入力待ち」になって粗利が出ない）
+        await db_session.execute(text(
+            "INSERT INTO order_purchase_details (order_id, tenant_id, purchase_shipping) VALUES (:oid, 999, 0)"
+        ), {"oid": row["id"]})
+        await db_session.execute(text(
+            "INSERT INTO order_shipping_details (order_id, tenant_id, est_shipping_fee) VALUES (:oid, 999, 0)"
+        ), {"oid": row["id"]})
         await db_session.execute(
             text("UPDATE orders SET invoice_id = :iid, shipped_at = :at WHERE id = :id"),
             {"iid": invoice_id, "at": row["created_at"], "id": row["id"]},
@@ -562,7 +569,7 @@ class TestRevenueSummary:
         assert data["gross_margin"]["uncosted_orders"] == 0
 
     async def test_revenue_summary_all_cost_columns(self, client, db_session):
-        """gross_margin は 商品の請求の円 − 割り当ての小計。送料と手数料の列は引かない（便2-API C）"""
+        """gross_margin は全部の費用を引く。請求書のある注文では paypal_fee の列は読まない（compensation-page）"""
         from tests.helpers_txn import create_lead
         allcost_lead_id = await create_lead(client, "AllCostCo")
         co = await client.post("/api/v1/companies", json={"name": "AllCostCo", "lead_id": allcost_lead_id})
@@ -599,8 +606,8 @@ class TestRevenueSummary:
         res = await client.get(f"/api/v1/analytics/revenue-summary?month={this_month}")
         assert res.status_code == 200
         data = res.json()
-        # gross_margin.amount = 200000 - 50000 = 150000（手数料 5000+3000+10000 は引かない）
-        assert data["gross_margin"]["amount"] == 150000.0
+        # gross_margin.amount = 200000 - 50000 - wise 3000 - ad 10000 = 137000（paypal_fee 5000 は読まない）
+        assert data["gross_margin"]["amount"] == 137000.0
 
     async def test_revenue_summary_pace_logic(self, client, db_session):
         """pace が achievement_pct と elapsed_pct の差 ±10 で判定されること"""
@@ -698,7 +705,7 @@ class TestChannels:
             INSERT INTO orders (id, tenant_id, company_id, contact_id, order_number, total_amount, status, created_at)
             VALUES (9910, 999, :co_id, :ct_id, 'CHGROSS-001', 300000, 'pending', :dt)
         """), {"co_id": co_id, "ct_id": ct_id, "dt": str(today_jst)})
-        # 割り当ての小計 100000 → gross=300000-100000=200000（ad_cost は引かない）
+        # 割り当ての小計 100000・ad_cost 20000 → gross=300000-100000-20000=180000
         await db_session.execute(text("""
             INSERT INTO order_financials (order_id, tenant_id, revenue_amount, purchase_cost, ad_cost)
             VALUES (9910, 999, 300000, 100000, 20000)
@@ -712,7 +719,7 @@ class TestChannels:
         rows_by_channel = {r["channel"]: r for r in data["rows"]}
         assert "instagram" in rows_by_channel
         # gross_margin は 0.0 固定ではなく実計算値（200000）であること
-        assert rows_by_channel["instagram"]["gross_margin"] == 200000.0
+        assert rows_by_channel["instagram"]["gross_margin"] == 180000.0
 
     async def test_channels_invalid_scope(self, client):
         """scope が不正な場合は 422"""

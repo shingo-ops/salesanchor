@@ -125,6 +125,7 @@ async def _settle_paid(
         db, tenant_id, invoice_id, actor_user_id=actor_user_id, via="invoice_paypal_check", audit=audit,
         paid_at=paypal_paid_at(result.get("payment_date")),
         payment_fee=result.get("fee"), payment_method="paypal",
+        payment_fee_currency=result.get("fee_currency"),
     )
     if paid:
         await audit(db=db, tenant_id=tenant_id, user_id=actor_user_id, action="paypal_confirm",

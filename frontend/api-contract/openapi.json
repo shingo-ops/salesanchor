@@ -9705,12 +9705,26 @@
         "description": "FedEx ラベル発行レスポンス（ADR-128）。",
         "properties": {
           "confirmed_currency": {
-            "title": "Confirmed Currency",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Currency"
           },
           "confirmed_shipping_fee": {
-            "title": "Confirmed Shipping Fee",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Shipping Fee"
           },
           "label_drive_url": {
             "title": "Label Drive Url",
@@ -9736,9 +9750,7 @@
         "required": [
           "order_id",
           "tracking_number",
-          "label_drive_url",
-          "confirmed_shipping_fee",
-          "confirmed_currency"
+          "label_drive_url"
         ],
         "title": "CreateShipmentResponse",
         "type": "object"
@@ -23911,6 +23923,17 @@
             "title": "Order Id",
             "type": "integer"
           },
+          "purchase_shipping": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Shipping"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -24103,6 +24126,129 @@
           "commissions"
         ],
         "title": "OrderCommissionsBundleResponse",
+        "type": "object"
+      },
+      "OrderCostsResponse": {
+        "properties": {
+          "missing_costs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Costs",
+            "type": "array"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "integer"
+          },
+          "payment_fee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Fee"
+          },
+          "payment_fee_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Fee Currency"
+          },
+          "purchase_shipping": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Shipping"
+          },
+          "shipping_fee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shipping Fee"
+          },
+          "shipping_fee_confirmed": {
+            "title": "Shipping Fee Confirmed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "order_id",
+          "payment_fee",
+          "payment_fee_currency",
+          "purchase_shipping",
+          "shipping_fee",
+          "shipping_fee_confirmed",
+          "missing_costs"
+        ],
+        "title": "OrderCostsResponse",
+        "type": "object"
+      },
+      "OrderCostsUpdate": {
+        "additionalProperties": false,
+        "description": "`PATCH /orders/{id}/costs`。送った欄だけを直す。空（null）は受け付けない。",
+        "properties": {
+          "payment_fee": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Fee"
+          },
+          "purchase_shipping": {
+            "anyOf": [
+              {
+                "maximum": 9999999999.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Shipping"
+          },
+          "shipping_fee": {
+            "anyOf": [
+              {
+                "maximum": 9999999999.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shipping Fee"
+          }
+        },
+        "title": "OrderCostsUpdate",
         "type": "object"
       },
       "OrderCreate": {
@@ -24496,9 +24642,28 @@
             ],
             "title": "Gross Profit Rate"
           },
+          "has_invoice": {
+            "default": false,
+            "title": "Has Invoice",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "missing_costs": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Costs"
           },
           "notes": {
             "anyOf": [
@@ -25520,6 +25685,23 @@
         "title": "OrderPaidStatusUpdate",
         "type": "object"
       },
+      "OrderPurchaseConfirmRequest": {
+        "additionalProperties": false,
+        "description": "仕入れを確定する。仕入れ送料（円）は必須（無ければ0）。",
+        "properties": {
+          "purchase_shipping": {
+            "maximum": 9999999999.0,
+            "minimum": 0.0,
+            "title": "Purchase Shipping",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "purchase_shipping"
+        ],
+        "title": "OrderPurchaseConfirmRequest",
+        "type": "object"
+      },
       "OrderPurchaseDetailCreate": {
         "description": "新規作成リクエスト。order_id は URL パスから渡される。",
         "properties": {
@@ -26320,6 +26502,19 @@
         "additionalProperties": false,
         "description": "発送を記録する。追跡番号は、送った時だけ発送情報へ書いてから進む。",
         "properties": {
+          "shipping_fee": {
+            "anyOf": [
+              {
+                "maximum": 9999999999.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shipping Fee"
+          },
           "tracking_number": {
             "anyOf": [
               {
@@ -29720,7 +29915,7 @@
         "type": "object"
       },
       "PayInvoiceRequest": {
-        "description": "入金登録 POST ボディ（paid_date は省略可・日付のみ）。",
+        "description": "入金登録 POST ボディ。決済手数料（請求書の通貨）は必須（無ければ0）。paid_date は省略可・日付のみ。",
         "properties": {
           "paid_date": {
             "anyOf": [
@@ -29733,8 +29928,23 @@
               }
             ],
             "title": "Paid Date"
+          },
+          "payment_fee": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Payment Fee"
           }
         },
+        "required": [
+          "payment_fee"
+        ],
         "title": "PayInvoiceRequest",
         "type": "object"
       },
@@ -38109,6 +38319,20 @@
               }
             ],
             "title": "Invoice Amount Jpy"
+          },
+          "missing_costs": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Costs"
           },
           "order_id": {
             "title": "Order Id",
@@ -59982,18 +60206,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/PayInvoiceRequest"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Body"
+                "$ref": "#/components/schemas/PayInvoiceRequest"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -65044,6 +65261,108 @@
         ]
       }
     },
+    "/api/v1/orders/{order_id}/costs": {
+      "get": {
+        "operationId": "get_order_costs_api_v1_orders__order_id__costs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderCostsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Order Costs",
+        "tags": [
+          "order_costs"
+        ]
+      },
+      "patch": {
+        "operationId": "update_order_costs_api_v1_orders__order_id__costs_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderCostsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderCostsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Order Costs",
+        "tags": [
+          "order_costs"
+        ]
+      }
+    },
     "/api/v1/orders/{order_id}/financial": {
       "delete": {
         "description": "受注の売上情報を削除する（受注本体は残る）。",
@@ -65858,6 +66177,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderPurchaseConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

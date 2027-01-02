@@ -27,7 +27,8 @@ const item = (patch: Record<string, unknown> = {}) => ({
   allocations: [allocation()], cost_jpy: 2400 as number | null, profit_jpy: 600 as number | null, allocated_qty: 3,
   ...patch,
 });
-const response = (items = [item()], status = "sourcing") => ({ order_id: 9, status, items, warnings: [] });
+const response = (items = [item()], status = "sourcing", purchase_shipping: string | null = "0") =>
+  ({ order_id: 9, status, items, warnings: [], purchase_shipping });
 
 const candidate = (patch: Record<string, unknown>) => ({
   row_id: "r2", source_kind: "B_feed", supplier_id: 6, own_inventory_id: null, source_name: "Other Supplier",
@@ -105,7 +106,7 @@ describe("(d) the confirm button", () => {
     await waitFor(() => expect(confirmButton().disabled).toBe(false));
     fireEvent.click(confirmButton());
     await screen.findByText(tr("orders.sourcing.warning", { product: "Box A", count: 2 }));
-    expect(mock.post).toHaveBeenCalledExactlyOnceWith("/orders/9/purchase/confirm", {});
+    expect(mock.post).toHaveBeenCalledExactlyOnceWith("/orders/9/purchase/confirm", { purchase_shipping: 0 });
     expect(screen.queryByTestId("sourcing-confirm")).toBeNull();
     expect(screen.queryByTestId("sourcing-qty-saved-101")).toBeNull();
   });
@@ -119,6 +120,16 @@ describe("(d) the confirm button", () => {
     open();
     await screen.findByTestId("sourcing-problems");
     expect(confirmButton().disabled).toBe(true);
+  });
+
+  it("needs the purchase shipping fee, and accepts 0", async () => {
+    view = response(undefined, "sourcing", null);
+    open();
+    const input = (await screen.findByTestId("sourcing-purchase-shipping")) as HTMLInputElement;
+    expect(input.value).toBe("");
+    expect(confirmButton().disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "0" } });
+    await waitFor(() => expect(confirmButton().disabled).toBe(false));
   });
 
   it("is disabled while there is an unsaved change", async () => {

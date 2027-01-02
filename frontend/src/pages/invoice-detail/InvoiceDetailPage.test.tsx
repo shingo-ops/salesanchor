@@ -96,6 +96,22 @@ describe('InvoiceDetailPage PDF (design-pdf)', () => {
   });
 });
 
+// compensation-page: 決済手数料が空の間は入金を登録できない
+describe('InvoiceDetailPage payment fee', () => {
+  it('needs the fee and sends 0 as entered', async () => {
+    mock.post.mockResolvedValue({});
+    setup(invoice({ paypal_order_id: null }), ['invoices.view', 'invoices.update']);
+    const button = await screen.findByTestId('invoice-detail-pay') as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    const fee = screen.getByLabelText(String(instance.t('invoices.paymentFeeInput', { currency: 'USD' })));
+    expect(screen.getByText(tr('financial.costZeroHint'))).toBeTruthy();
+    fireEvent.change(fee, { target: { value: '0' } });
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    await waitFor(() => expect(mock.post).toHaveBeenCalledWith('/invoices/9/pay', { payment_fee: '0' }));
+  });
+});
+
 // invoice-order-link 便1-UI (i): 詳細の仕入元・知らせ・選び直し
 describe('InvoiceDetailPage supplier sources (invoice-order-link)', () => {
   const source = (over: Record<string, unknown>) => ({
