@@ -67,7 +67,8 @@
 
 - 札：page
 - 何が起きているか：バックエンドの 5xx エラーが毎秒 5 件を超える状態が 2 分続いた（閾値の正本は `monitoring/tokens.yml`）。
-- 最初に見るもの：Grafana のバックエンドのダッシュボード、Loki で `{job="containerlogs", container_name=~".*backend.*"} |~ "ERROR|Exception|Traceback"`。
+- 最初に見るもの：Grafana のバックエンドのダッシュボード、Loki で `{job="containerlogs"} |~ "ERROR|Exception|Traceback"`。
+  **`container_name` での絞り込みは使えない**（2027-01-02 実測。下の「ログの絞り込みについて」を参照）。
 - 直し方：エラーの種類と直近のデプロイとの関係を切り分けて Opus に報告する。
 - 止め方：`amtool silence add alertname=BackendHighErrorRate --duration=PERIOD --comment=REASON`
 
@@ -164,7 +165,8 @@
 
 - 札：page
 - 何が起きているか：バックエンドのログの `ERROR|Exception|Traceback` が 5 分間に 30 件を超えた状態が 2 分続いた。
-- 最初に見るもの：Loki で `{job="containerlogs", container_name=~".*backend.*"} |~ "ERROR|Exception|Traceback"`。
+- 最初に見るもの：Loki で `{job="containerlogs"} |~ "ERROR|Exception|Traceback"`。
+  **`container_name` での絞り込みは使えない**（下の「ログの絞り込みについて」を参照）。
 - 直し方：同じ種類のエラーが繰り返しているかを切り分けて Opus に報告する。
 - 止め方：`amtool silence add alertname=BackendErrorSpike --duration=PERIOD --comment=REASON`
 
@@ -172,7 +174,8 @@
 
 - 札：page
 - 何が起きているか：PostgreSQL のログに `ERROR|FATAL|PANIC` が 5 分間に 5 件を超えた状態が 1 分続いた。
-- 最初に見るもの：Loki で `{job="containerlogs", container_name=~".*postgres.*"} |~ "ERROR|FATAL|PANIC"`、DB コンテナの状態。
+- 最初に見るもの：Loki で `{job="containerlogs"} |~ "ERROR|FATAL|PANIC"`、DB コンテナの状態。
+  **`container_name` での絞り込みは使えない**ため、DB 以外のコンテナの行も混ざる。下の「ログの絞り込みについて」を参照。
 - 直し方：エラーの内容（接続・ディスク・クエリ）を切り分けてすぐ Opus に報告する。DB への書き込み操作は PO の確認なしに行わない。
 - 止め方：`amtool silence add alertname=DatabaseError --duration=PERIOD --comment=REASON`
 
@@ -180,7 +183,8 @@
 
 - 札：page
 - 何が起きているか：Discord Gateway のログの `reconnect|LoginFailure|RuntimeError|接続失敗` が 10 分間に 3 件を超えた状態が 2 分続いた。DM の受信が止まっている可能性。
-- 最初に見るもの：Loki で `{job="containerlogs", container_name=~".*discord.*"}`。運用の手順は [discord-gateway-operations.md](discord-gateway-operations.md)。
+- 最初に見るもの：Loki で `{job="containerlogs"} |~ "reconnect|LoginFailure|RuntimeError|接続失敗"`。運用の手順は [discord-gateway-operations.md](discord-gateway-operations.md)。
+  **`container_name` での絞り込みは使えない**（下の「ログの絞り込みについて」を参照）。
 - 直し方：Bot トークンの失効か、Discord 側の障害かを切り分けて Opus に報告する。
 - 止め方：`amtool silence add alertname=DiscordGatewayReconnectFailure --duration=PERIOD --comment=REASON`
 
@@ -188,7 +192,8 @@
 
 - 札：ticket
 - 何が起きているか：`[dm_writer]` のログのエラーが 5 分間に 5 件を超えた状態が 1 分続いた。DM の受信箱への書き込みが失敗している。
-- 最初に見るもの：Loki で `{job="containerlogs", container_name=~".*discord.*"} |= "[dm_writer]"`。運用の手順は [discord-gateway-operations.md](discord-gateway-operations.md)。
+- 最初に見るもの：Loki で `{job="containerlogs"} |= "[dm_writer]"`。運用の手順は [discord-gateway-operations.md](discord-gateway-operations.md)。
+  **`container_name` での絞り込みは使えない**（下の「ログの絞り込みについて」を参照）。
 - 直し方：DB 接続かスキーマかを切り分けて Opus に報告する。
 - 止め方：`amtool silence add alertname=DiscordDmWriterError --duration=PERIOD --comment=REASON`
 
@@ -463,3 +468,62 @@
 - 最初に見るもの：GitHub の Actions の「Deploy to VPS」の直近の回 → 「Run database migrations」の手順の記録の最後の数十行（どの移行で止まったか・時間切れか）→ 「Clean up DB orphans after failure」が動いたか。
 - 直し方：原因を切り分けて Opus に報告する。migration を直して次の deploy で成功すると、成功の時刻が書かれて自然に止む。migration の手順を飛ばした deploy（migration の判定が false の回）では何も書かれないので、止むのは migration が走って成功した回だけ。
 - 止め方：`amtool silence add alertname=DeployMigrationFailed --duration=PERIOD --comment=REASON`
+
+---
+
+### ログの絞り込みについて（2027-01-02 実測）
+
+**Loki には `container_name` というラベルは存在しない。** だから
+`{job="containerlogs", container_name=~".*backend.*"}` のような問い合わせは、
+**エラーも出さずに 0 行を返す**。障害のときにこれを打つと「何も起きていない」と誤読する。
+
+#### 本番で測った数字（保存期間いっぱい・30日）
+
+| 測った値 | 結果 |
+|---|---|
+| 実在するラベル名 | `filename`, `job`, `level`, `log_type`, `service_name`, `stream` |
+| `job` の値 | `containerlogs`, `sshd` |
+| `job="containerlogs"` の行数 | **5,097,354 行**（ログ自体は大量に届いている） |
+| 同じ期間を `container_name=~".*backend.*"` で絞った行数 | **0 行** |
+
+測り方: `.github/workflows/metrics-scrape-probe.yml`（手で起こす読み取り専用の見張り）。
+`gh workflow run metrics-scrape-probe.yml --ref main -f days=0` で誰でも測り直せる。
+
+#### なぜ存在しないのか
+
+`monitoring/promtail/promtail.yml` は、Docker のログの `attrs` の中の `tag` から
+`container_name` を作る作りになっている。
+しかし **Docker の json-file ドライバは `tag` というオプションを受け付けない**
+（公式ドキュメントの対応表は max-size / max-file / labels / labels-regex / env / env-regex / compress の7つのみ）。
+`docker-compose.yml` ほかの compose はすべて `driver: json-file` なので、
+**`attrs.tag` は最初から一度も書かれていない**＝`container_name` も一度も作られていない。
+
+#### いまできる絞り込み
+
+**本文の検索（`|=` や `|~`）で絞る。** コンテナの区別はつかないので、他のコンテナの行も混ざる。
+
+```
+{job="containerlogs"} |~ "ERROR|Exception|Traceback"
+```
+
+#### 直っていないこと（PO 判断待ち）
+
+`monitoring/loki/rules/jarvis/alerts.yml` の**警報7本のうち4本**が、
+この存在しないラベルで絞り込んでいる＝**鳴りようがない**。
+
+| 警報 | 札 |
+|---|---|
+| `BackendErrorSpike` | page |
+| `DatabaseError` | **critical・page** |
+| `DiscordGatewayReconnectFailure` | page |
+| `DiscordDmWriterError` | ticket |
+
+残り3本（`BruteForceAttempt`・`SustainedAuthFailure`・`PasskeyServerError`）は
+`{job="containerlogs"}` だけで絞っているので機能している。
+
+**直し方は PO 判断が要る。** 絞り込みを外すと他のコンテナの行も数えるため、
+**閾値の意味が変わる**（閾値の正本は `monitoring/tokens.yml`）。
+コンテナを見分けられるようにする案（compose の `logging` に `labels` を足す／
+promtail を `docker_sd_configs` に変えて Docker のソケットを渡す）は、
+**監視の土台と権限に関わる**ため勝手に決めない。
+経緯と選択肢は `docs/handoff/metrics-scrape-probe/design.md` §10〜§11 に記録した。
