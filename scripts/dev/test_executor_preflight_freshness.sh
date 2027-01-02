@@ -182,10 +182,47 @@ run --check --for-recon
 check "T11 --check --for-recon: fetchした結果(遅れ2件)を表示する" has "HEAD は origin/main より 2 コミット遅れ"
 check "T11 --check --for-recon: 取得せず、の文言は出ない" lacks "（--check のため取得せず、表示は手元の ref 基準）"
 
+# T12 --for-recon: 同名タグ origin/main があっても無力化されない(独立審査(5回目)M-2対応)。
+# 短縮名 origin/main は refs/tags/origin/main を refs/remotes/origin/main より先に解決するため、
+# `git tag origin/main HEAD` を作るだけで「遅れ0・先行0」の嘘の緑を返せた(Plannerが実測。
+# 遅れ3の作業ツリーで [OK] …origin/mainと同じ / PREFLIGHT OK / rc=0)。完全修飾
+# refs/remotes/origin/main に直した後は、同じタグがあっても実際の遅れ3件を検出する。
+setup; make_behind 3
+git -C "$WORK" tag origin/main HEAD
+run --for-recon
+check "T12 同名タグがあっても実際の遅れ3件を検出する" has "HEAD は origin/main より 3 コミット遅れ"
+check "T12 同名タグがあっても --for-recon は exit 1" test "$RC" -ne 0
+check "T12 同名タグがあってもPREFLIGHT FAILになる" has "PREFLIGHT FAIL"
+check "T12 同名タグがあっても嘘のOK行を出さない" lacks "[OK]   --for-recon: 作業ツリーは origin/main と同じ"
+
+# T13 --for-recon: refs/remotes/origin/main が存在しないクローン
+# (`git clone --single-branch --branch <枝名>`。ls-remoteは通るがこの参照は作られない)では
+# 「判定できず」の分岐に入り赤になる(独立審査(5回目)M-1対応。既存34件のどの試験もこの分岐を
+# 通っていなかった。実測: この構成では git fetch origin main はrc=0で成功するが
+# refs/remotes/origin/mainは作られず、rev-listがrc=128で失敗するためbehind_head/ahead_headが
+# 空になりこの分岐に入る。mutation bad->warnを当てるとPREFLIGHT OK / rc=0の偽の緑になることを実測済み)。
+setup
+git -C "$WORK" checkout -q -b feature
+git -C "$WORK" commit -q --allow-empty -m "feature commit"
+git -C "$WORK" push -q origin feature
+WORK2="${T:?}/work2"
+rm -rf "$WORK2"
+git clone -q --single-branch --branch feature "$UPSTREAM" "$WORK2"
+git -C "$WORK2" config user.name shingo-cc
+git -C "$WORK2" config user.email shingo-cc@example.com
+_WORK_SAVED="$WORK"
+WORK="$WORK2"
+run --for-recon
+WORK="$_WORK_SAVED"
+check "T13 refs/remotes/origin/mainが無いと[INFO]判定できずの行が出る(okに変わっていない)" has "[INFO] HEAD が origin/main から何コミット遅れているか判定できず"
+check "T13 refs/remotes/origin/mainが無いと --for-recon は exit 1(赤)" test "$RC" -ne 0
+check "T13 refs/remotes/origin/mainが無いとPREFLIGHT FAILになる" has "PREFLIGHT FAIL"
+check "T13 refs/remotes/origin/mainが無くても嘘のOK行を出さない" lacks "[OK]   --for-recon: 作業ツリーは origin/main と同じ"
+
 # 独立審査L-1対応: 期待件数(SSOT)はここ1か所だけに置く。ワークフロー側は
 # grep -q "PASS n/n" のハードコードをやめ、この終了コードだけに任せる(二重管理の解消)。
 # 件数を増減したときは、この行を直すだけでよい。
-EXPECTED_N=34
+EXPECTED_N=42
 echo "PASS $PASS/$N"
 if [ "$N" -ne "$EXPECTED_N" ]; then
   echo "FAIL 試験の総数が${N}件で、期待(${EXPECTED_N}件)と一致しません(checkを消す/増やす変異の検知用)"
