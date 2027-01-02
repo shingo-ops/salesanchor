@@ -81,7 +81,7 @@ export function RoleStandardsPanel() {
     setSaving(true);
     setError("");
     try {
-      await api.put(`${STANDARDS_PATH}/${selectedRole.id}/permissions`, {
+      await api.put(`/super-admin/role-standards/${selectedRole.id}/permissions`, {
         permission_ids: Array.from(editedIds),
       });
       await invalidate(["super-admin", "role-standards"]);
