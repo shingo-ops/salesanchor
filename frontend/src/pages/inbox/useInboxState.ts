@@ -13,6 +13,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useInboxSSE } from "../../hooks/useInboxSSE";
 import { api, ApiError } from "../../lib/api";
 import { useIsMobile } from "../../hooks/useIsMobile";
+import { useHistoryLayer } from "../../hooks/useHistoryLayer";
 import { useBodyScrollLock } from "../../hooks/useBodyScrollLock";
 import {
   Conversation,
@@ -34,7 +35,9 @@ import { useApiCache, useApiQuery } from "../../lib/query/apiQuery";
 import {
   DRAFT_KEY,
   FOLLOWUP_EXCLUDED,
+  INBOX_HISTORY_MARKER,
   INBOX_SETTINGS_KEY,
+  LEAD_ID_PARAM,
   POLL_BACKOFF_FACTOR,
   POLL_INTERVAL_MS,
   POLL_MAX_INTERVAL_MS,
@@ -230,10 +233,15 @@ export function useInboxState(): UseInboxStateReturn {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialLeadIdRaw = searchParams.get("lead_id");
+  const initialLeadIdRaw = searchParams.get(LEAD_ID_PARAM);
   const initialLeadId = initialLeadIdRaw && !isNaN(Number(initialLeadIdRaw))
     ? Number(initialLeadIdRaw)
     : null;
+
+  // スマホ判定（ADR-137 の useIsMobile）。selectLead/backToList が使う履歴レイヤー
+  // （下の historyLayer）の enabled に渡すため、ここ（selectLead より前）で呼ぶ必要がある。
+  // 先頭会話の自動選択の判定（元はここにあった）でも同じ値をそのまま使う（:857 付近の useEffect）。
+  const isMobile = useIsMobile();
 
   // 会話リスト
   // 取りに行っている間 true。画面に出す読み込み中の印は、写しが無い時だけ（下の convShowLoading）。
@@ -344,6 +352,33 @@ export function useInboxState(): UseInboxStateReturn {
   // 背面スクロール固定は共通フックへ寄せる（frontend/src/hooks/useBodyScrollLock.ts。
   // アンマウント時の解放・他の Sheet との参照カウントもそちらで面倒を見る）
   useBodyScrollLock(showKartePanel);
+
+  // ---------------------------------------------------------------------------
+  // 履歴レイヤー（便1・案A /root/swipe-back-evidence/00-design-A.md）
+  // スマホ幅のときだけ、会話を開く操作を履歴に1つ積み、OS の戻るジェスチャー／
+  // Android の戻る／ブラウザの戻るで一覧に戻れるようにする。PC・タブレットでは
+  // enabled=false になり現状（replace のまま・履歴を積まない）と完全に同じ。
+  // 正本は frontend/src/hooks/useHistoryLayer.ts（便1.5で在庫表の詳細ドロワー・
+  // タブレットのカルテパネルにも使い回す）。
+  // ---------------------------------------------------------------------------
+  // POP（戻る操作）でだけ呼ばれる。URL に lead_id が無ければ閉じる（カルテも畳む。
+  // selectLead 経由ではない＝closeKartePanel がまだ呼ばれていないため、ここで呼ぶ）。
+  // 別の lead_id ならそれに合わせる。PUSH/REPLACE では呼ばれない（PC の自動選択を
+  // 壊さないため。審査 D3 の再発防止）。
+  const onHistoryPop = useCallback((next: number | null) => {
+    setSelectedLeadId(next);
+    if (next === null) closeKartePanel();
+  }, [closeKartePanel]);
+  const historyLayer = useHistoryLayer({
+    enabled: isMobile,
+    searchParams,
+    setSearchParams,
+    param: LEAD_ID_PARAM,
+    marker: INBOX_HISTORY_MARKER,
+    value: selectedLeadId,
+    onPop: onHistoryPop,
+  });
+
   // ---------------------------------------------------------------------------
   // アバターエラー
   // ---------------------------------------------------------------------------
@@ -695,19 +730,26 @@ export function useInboxState(): UseInboxStateReturn {
 
     // 自動選択では URL に lead_id を書かない（審査 D3）。再読込時に「利用者が指定した
     // URL」と区別できなくなり、開いていない会話のバッジが消えてしまうため。
+    // スマホ幅では historyLayer.open が履歴を1つ積む（push）。PC・タブレットでは
+    // 現状どおり replace のまま（historyLayer の enabled=false。design.md §3-2-1）。
     if (!auto) {
-      const params = new URLSearchParams(searchParams);
-      params.set("lead_id", String(leadId));
-      setSearchParams(params, { replace: true });
+      historyLayer.open(leadId);
     }
-  }, [closeKartePanel, clearAttachment, searchParams, setSearchParams, conversations, selectedLeadId, markRead]);
+  }, [closeKartePanel, clearAttachment, historyLayer, conversations, selectedLeadId, markRead]);
 
   const backToList = useCallback(() => {
     setSelectedLeadId(null);
-    const params = new URLSearchParams(searchParams);
-    params.delete("lead_id");
-    setSearchParams(params, { replace: true });
-  }, [searchParams, setSearchParams]);
+    // カルテも畳む。ここで呼ばないと「←」と OS の戻るで結果が変わる:
+    // close() が navigate(-1) した後の POP 同期は next === value（どちらも null）で
+    // 早期 return するため onHistoryPop が走らず、カルテの覆い
+    // （InboxPage.tsx の showKartePanel && inboxSettings.showRightPanel。
+    // selectedLeadId を見ていない）が一覧の上に残ってしまう。
+    // 独立審査の指摘 F3（2027-01-02）。
+    closeKartePanel();
+    // 自分で積んだ履歴の上にいれば navigate(-1)、そうでない（直リンク・再読込）なら
+    // 現状どおり replace で URL の lead_id を消す（design.md §3-2-3）。
+    historyLayer.close();
+  }, [closeKartePanel, historyLayer]);
 
   const onPageFilterChange = useCallback((value: string) => {
     setPageIdFilter(value);
@@ -718,7 +760,7 @@ export function useInboxState(): UseInboxStateReturn {
     } else {
       params.delete("page_id");
     }
-    params.delete("lead_id");
+    params.delete(LEAD_ID_PARAM);
     setSearchParams(params, { replace: true });
   }, [searchParams, setSearchParams]);
 
@@ -811,7 +853,7 @@ export function useInboxState(): UseInboxStateReturn {
   //      これを検出した。
   // 判定は ADR-137 の useIsMobile（matchMedia + BREAKPOINTS.MOBILE_MAX）を使い、
   // CSS 側の @media (max-width: 767px) と同じ切替点に揃える。
-  const isMobile = useIsMobile();
+  // isMobile 自体は historyLayer（selectLead より前）で使うため上の方（:244 付近）で宣言済み。
   useEffect(() => {
     if (isMobile) return;
     if (selectedLeadId !== null || convShowLoading || filteredConversations.length === 0) return;
