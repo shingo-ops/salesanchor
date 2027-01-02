@@ -44,12 +44,18 @@ jobs:
       # 独立審査L-1対応: 期待件数を ("PASS 23/23" 等の)ハードコードでここに持たず、
       # シェル試験スクリプト側(EXPECTED_N)の1か所だけに置く(二重管理の解消)。
       # 件数チェックもスクリプト側の終了コードに含まれているため、ここは終了コードだけ見る。
+      #
+      # 独立審査(4回目)L-2対応: GitHub Actionsの既定シェルは `bash -e {0}` のため、
+      # 1行目(試験の実行)が失敗した時点でステップが終わり、2行目の cat が実行されず
+      # ログが1行も残らなかった(審査がbash -eで再現: step rc=1で出力なし)。
+      # `|| { cat …; exit 1; }` で失敗時にもログを出してから終了コードを伝え、
+      # 成功時も従来どおり cat する。
       - name: Run test_executor_preflight_freshness.sh
         run: |
-          bash scripts/dev/test_executor_preflight_freshness.sh > /tmp/freshness-out.txt 2>&1
+          bash scripts/dev/test_executor_preflight_freshness.sh > /tmp/freshness-out.txt 2>&1 || { cat /tmp/freshness-out.txt; exit 1; }
           cat /tmp/freshness-out.txt
 
       - name: Run test_lessons_view_root.sh
         run: |
-          bash scripts/dev/test_lessons_view_root.sh > /tmp/lessons-view-out.txt 2>&1
+          bash scripts/dev/test_lessons_view_root.sh > /tmp/lessons-view-out.txt 2>&1 || { cat /tmp/lessons-view-out.txt; exit 1; }
           cat /tmp/lessons-view-out.txt

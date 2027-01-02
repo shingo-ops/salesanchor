@@ -96,8 +96,34 @@ fi
 # 先行している(未pushのローカルコミットがある)場合も未保存の変更がある場合も0のままで、
 # 「作業ツリーはorigin/mainと同じ」と事実と違う断定をしてしまう。
 # --for-reconでは「遅れ0 かつ 先行0 かつ 未保存0」のときだけOKにする。
+#
+# 独立審査(4回目)H-1対応: 上の仕組み（誤り#1の再発防止そのもの）が、fetch失敗時に
+# fail-openしていた。この端末は25本のworktreeが1つの .git を共有しており、
+# 他セッションのfetch中は refs/remotes/origin/main.lock が握られて fetch が失敗する
+# (rc!=0)が、ls-remote等の読み取りは通るため気づきにくい。fetchが失敗しても
+# 古いローカルのorigin/main参照でrev-listは成功してしまうため、終了コードを
+# 見ずに進むと「取得できなかった」ことを見逃したまま「origin/mainと同じ」という
+# 嘘の[OK]を返してしまう(Plannerが.lockで実証)。
+# → git fetch の終了コードを記録し、失敗時は(1)既定でも必ず警告を表示する
+#   (2)--for-reconのときは理由(遅れ・先行・未保存)に関わらず赤にする
+#   (3)[OK] … origin/mainと同じ、を絶対に出さない。
+#
+# 独立審査(4回目)L-3対応: 「--check(確認のみ・修復しない)」と謳いながら、この節は
+# MODEを見ずに無条件でgit fetchしており、25本のworktreeが共有するrefs/remotes/origin/mainを
+# 書き換えてしまっていた(--checkの説明と矛盾・他セッションへの副作用)。
+# --checkかつ--for-reconでないときだけfetchを飛ばし、手元のref基準であることを明示する。
+# 既定（引数なし）と --for-recon のときは、従来どおりfetchする。
 echo "[fresh] HEAD -> origin/main"
-git fetch origin main --quiet 2>/dev/null
+if [ "$MODE" = "check" ] && [ "$FOR_RECON" -ne 1 ]; then
+  echo "  [INFO] （--check のため取得せず、表示は手元の ref 基準）"
+  fetch_rc=0
+else
+  git fetch origin main --quiet 2>/dev/null
+  fetch_rc=$?
+  if [ "$fetch_rc" -ne 0 ]; then
+    warn "git fetch origin main に失敗しました(終了コード ${fetch_rc})。以下に表示する遅れ・先行・未保存は取得できなかった時点の古い情報の可能性があります。"
+  fi
+fi
 behind_head="$(git rev-list --count HEAD..origin/main 2>/dev/null || true)"
 ahead_head="$(git rev-list --count origin/main..HEAD 2>/dev/null || true)"
 dirty_count="$(git status --porcelain 2>/dev/null | grep -c . || true)"
@@ -111,14 +137,20 @@ else
   echo "  [INFO] HEAD は origin/main より ${ahead_head} コミット先行"
   echo "  [INFO] 未保存の変更 ${dirty_count} 件"
   if [ "$FOR_RECON" -eq 1 ]; then
-    reasons=""
-    [ "$behind_head" -gt 0 ] && reasons="${reasons}遅れ${behind_head}件 "
-    [ "$ahead_head" -gt 0 ] && reasons="${reasons}先行${ahead_head}件 "
-    [ "$dirty_count" -gt 0 ] && reasons="${reasons}未保存${dirty_count}件 "
-    if [ -n "$reasons" ]; then
-      bad "--for-recon: 作業ツリーが origin/main と一致していません(${reasons})。調査役に『いまの姿』として読ませる前に、遅れ・先行を解消し、変更を保存してください。"
+    if [ "$fetch_rc" -ne 0 ]; then
+      # 取得できていないので「origin/mainと同じ」とは断定できない。嘘の緑を返さない
+      # (独立審査(4回目)H-1対応。理由の件数に関わらず、fetch失敗自体で赤にする)。
+      bad "--for-recon: git fetch に失敗しました(終了コード ${fetch_rc})。origin/main が最新かどうか保証できないため、表示した遅れ・先行・未保存の数値を信用せず、取得をやり直してから再実行してください。"
     else
-      ok "--for-recon: 作業ツリーは origin/main と同じ(遅れ0・先行0・未保存0)"
+      reasons=""
+      [ "$behind_head" -gt 0 ] && reasons="${reasons}遅れ${behind_head}件 "
+      [ "$ahead_head" -gt 0 ] && reasons="${reasons}先行${ahead_head}件 "
+      [ "$dirty_count" -gt 0 ] && reasons="${reasons}未保存${dirty_count}件 "
+      if [ -n "$reasons" ]; then
+        bad "--for-recon: 作業ツリーが origin/main と一致していません(${reasons})。調査役に『いまの姿』として読ませる前に、遅れ・先行を解消し、変更を保存してください。"
+      else
+        ok "--for-recon: 作業ツリーは origin/main と同じ(遅れ0・先行0・未保存0)"
+      fi
     fi
   fi
 fi
@@ -128,7 +160,15 @@ if [ "$fail" -eq 0 ]; then
 # --- G2.2: 本店鮮度検査（警告のみ・停止しない。設計: docs/specs/ledger-guard/design-g2.md §G2.2） ---
 GIT_COMMON_DIR="$(git rev-parse --git-common-dir 2>/dev/null)"
 if [[ "${GIT_COMMON_DIR}" = /* ]]; then HONTEN="$(dirname "${GIT_COMMON_DIR}")"; else HONTEN="$(git rev-parse --show-toplevel 2>/dev/null)"; fi
-git -C "${HONTEN}" fetch --prune --quiet 2>/dev/null || true
+# 独立審査(4回目)L-3対応: このfetchもMODEを見ずに無条件で実行しており、worktreeが
+# 共有するHONTEN側のrefs/remotes/origin/mainを--check実行時にも書き換えてしまっていた
+# (上の[fresh]節だけを直しても、こちらが無条件のままだと--checkの「確認のみ」が成立しない)。
+# [fresh]節と同じ条件でfetchを飛ばす。
+if [ "$MODE" = "check" ] && [ "$FOR_RECON" -ne 1 ]; then
+  :
+else
+  git -C "${HONTEN}" fetch --prune --quiet 2>/dev/null || true
+fi
 BEHIND="$(git -C "${HONTEN}" rev-list --count HEAD..origin/main 2>/dev/null || echo 0)"
 FRESH_THRESHOLD="${G22_THRESHOLD:-30}"
 if [ "${BEHIND}" -gt "${FRESH_THRESHOLD}" ]; then

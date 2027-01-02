@@ -46,6 +46,12 @@
  *   `--not --remotes` も含め、リモート追跡 ref が1本も無いとき（`git init` 直後等）は
  *   全履歴を走査してしまう。走査件数の上限（1000件）を設け、超えたら
  *   `ScanTooLargeError` として「範囲が広すぎる」と明示し、黙って通さない。
+ *   独立審査(4回目)L-1対応【訂正】: 上限(MAX_SCAN)は「統合枝もremotesも無く全履歴走査に
+ *   なったケース」だけに効くのではなく、`--tip --not-remotes`（spec.notRemotesが真）を
+ *   使う呼び出し全てに効く（統合枝で絞り込めた場合も含め、毎回 shas.length と比較する。
+ *   実装: findBlockedCommits() の `spec?.notRemotes && shas.length > MAX_SCAN` を参照）。
+ *   通常は統合枝で絞り込めて件数が小さいため上限に当たらないが、仕様としては
+ *   「全履歴走査のときだけ」ではない。
  *
  * 使用方法:
  *   node check-pushed-docs-commits.js <range>              旧形式。<range> は
@@ -83,7 +89,16 @@ export class ScanTooLargeError extends Error {
 }
 
 // 除外の対象とする統合枝（実在するものだけを使う。H-1(3回目)・H-2(2回目)対応）。
-const INTEGRATION_REFS = ['origin/main', 'origin/develop'];
+// 独立審査(4回目)M-3対応: 完全修飾(refs/remotes/...)にする理由。
+// `git rev-parse --verify origin/main` は同名のタグ(refs/tags/origin/main)を
+// リモート追跡ref(refs/remotes/origin/main)より先に解決する(gitのref解決順)ため、
+// `origin/main`という名のタグが存在すると、refExists()は「統合枝が実在する」と
+// 誤判定し、`--not origin/main`がそのタグの指すコミット(=違反そのもの)を除外してしまい、
+// 関所が無力化される(Planner実測: タグ作成前はrc=1・作成後はrc=0)。
+// `refs/remotes/...`と完全修飾すれば、同名のタグ・ローカル枝がどう存在しても
+// 解決先が一意になり曖昧さが無い(`git rev-list <tip> --not refs/remotes/origin/main`は
+// タグの有無に関係なく常にリモート追跡refを指す)。
+const INTEGRATION_REFS = ['refs/remotes/origin/main', 'refs/remotes/origin/develop'];
 // 統合枝も remotes も無いときの走査件数の上限（これを超えたら黙って通さずrc≠0にする）。
 const MAX_SCAN = 1000;
 
@@ -133,7 +148,9 @@ function revListArgsFor(spec) {
  * spec が解決できない（git rev-list が失敗する）ときは RangeResolutionError を投げる
  * （「違反0件」として黙って通さないため。H-2(1回目)対応）。
  * spec が { tip, notRemotes: true } で、走査対象がMAX_SCANを超えるときは
- * ScanTooLargeError を投げる（統合枝もremotesも無く全履歴走査になったケース。H-1(3回目)対応）。
+ * ScanTooLargeError を投げる（統合枝もremotesも無く全履歴走査になったケースを主眼に置いた
+ * 上限だが、独立審査(4回目)L-1対応【訂正】: 実装は spec.notRemotes が真である限り毎回
+ * 比較するため、統合枝で絞り込めた場合も含め notRemotes経路の全呼び出しに効く。H-1(3回目)対応）。
  */
 export function findBlockedCommits(spec) {
   let shas;
@@ -210,7 +227,10 @@ function main() {
     if (err instanceof ScanTooLargeError) {
       console.error('❌ pre-push: push する範囲が広すぎます（違反0件ではありません）');
       console.error(`   ${err.message}`);
-      console.error('   直し方: git fetch origin main（または develop）を実行してから push し直してください。');
+      // 独立審査(4回目)L-1対応: 「git fetch origin main してから」は、統合枝が既に
+      // 存在するのにこの件数になったケース(絞り込んでも多すぎる)では fetch しても
+      // 解決しない(恒久的にpush不能になる)ため、実態に合う案内に直した。
+      console.error('   直し方: 統合枝（main）に無いコミットが多すぎます。main を取り込んでから push し直してください。');
       process.exitCode = 1;
       return;
     }
