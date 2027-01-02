@@ -655,11 +655,11 @@ PO の返事「1」（2027-01-02・4台をふだんの確かめに入れ、そ�
 ## 51. 読み込む順で中身が変わる試験を直す（2027-01-02・Opus）
 ### （１）起きたこと（観測事実）
 - 先頭 251dc184d（main 144953acb を取り込んだ後）の CI で、台2だけが落ちた。run 53257809199 job 164929762957。
-- 落ちたのは `tests/test_staff_join_discord.py` の集め込み（collection）で、`AttributeError: module 'discord' has no attribute 'ui'`。結果は `2459 passed, 9 skipped, 1 xfailed, 4 errors`。
+- 落ちたのは `backend/tests/test_staff_join_discord.py` の集め込み（collection）で、`AttributeError: module 'discord' has no attribute 'ui'`。結果は `2459 passed, 9 skipped, 1 xfailed, 4 errors`。
 - 原因: `backend/tests/test_discord_ticket_channel.py:10-42` は、そのときまだ `discord` が読み込まれていなければ、中身の少ない作り物を `sys.modules["discord"]` に入れる。`backend/tests/test_staff_join_discord.py:18` は本物の `discord` が要る。
 - 試験はファイルの一覧の順に集め込まれる。台2の一覧（`scripts/ci/split_test_files.py` の出力）では、作り物を入れるファイルが22番目、壊れたファイルが93番目だった。その前の21個に、本物の `discord` を読むファイルが無かった。
-- 1つ前の先頭 f8be05141 の台2では、作り物を入れるファイルの前に `tests/test_discord_outside_ticket_notice.py`（`import discord` が7行目）があった。だから本物が先に入り、通っていた。main で `tests/test_order_costs_pg.py` が1つ増え、秒数の表に無いので中央値で数えたため、配り方がずれた（審査役の配る台本の出力 s8-2 と s9-2 の比べ）。
-- 1台の main では、名前の順で `tests/test_conversation_unify_bin15.py:31` と `tests/test_discord_bot_texts.py:22` の `import discord` が先に来る。だから作り物は一度も入らず、いつも本物で通っている。
+- 1つ前の先頭 f8be05141 の台2では、作り物を入れるファイルの前に `backend/tests/test_discord_outside_ticket_notice.py`（`import discord` が7行目）があった。だから本物が先に入り、通っていた。main で `backend/tests/test_order_costs_pg.py` が1つ増え、秒数の表に無いので中央値で数えたため、配り方がずれた（審査役の配る台本の出力 s8-2 と s9-2 の比べ）。
+- 1台の main では、名前の順で `backend/tests/test_conversation_unify_bin15.py:31` と `backend/tests/test_discord_bot_texts.py:22` の `import discord` が先に来る。だから作り物は一度も入らず、いつも本物で通っている。
 
 ### （２）同じ形の試験（全部）
 `git grep -n 'sys.modules\[' -- backend/tests` と `git grep -n 'ModuleType(' -- backend/tests` で探した。読み込む順で本物と作り物が入れ替わるのは次の3つだけ。
@@ -667,7 +667,7 @@ PO の返事「1」（2027-01-02・4台をふだんの確かめに入れ、そ�
 - `backend/tests/test_real_redis_lockout.py:56-57`（`reportlab` とその下の14個）
 - `backend/tests/test_security_hardening.py:45-46`（同じ）
 
-`discord.py==2.4.0`（`backend/requirements.txt:24`）と `reportlab`（`backend/requirements.txt:39`）は CI に入っている。今の4台では、reportlab の2つはどちらも本物を読むファイル（`tests/test_invoice_pdf_payment.py` は台1、`tests/test_invoice_pdf_address.py` は台4）の後ろにある。だから今は落ちない。ただ、表やファイルが増えると、同じ形で落ちうる。
+`discord.py==2.4.0`（`backend/requirements.txt:24`）と `reportlab`（`backend/requirements.txt:39`）は CI に入っている。今の4台では、reportlab の2つはどちらも本物を読むファイル（`backend/tests/test_invoice_pdf_payment.py` は台1、`backend/tests/test_invoice_pdf_address.py` は台4）の後ろにある。だから今は落ちない。ただ、表やファイルが増えると、同じ形で落ちうる。
 
 ### （３）直し方（試験のファイル3つ・どれも「本物があれば本物を使う」）
 - `backend/tests/test_discord_ticket_channel.py:10` の `if "discord" not in sys.modules:` を、次の3行にする。下の作り物の中身（11〜42行目）は字下げも含めてそのまま残す。
@@ -684,7 +684,7 @@ except ImportError:  # discord.py が入っていない所だけ作り物を使�
         sys.modules[_mod] = MagicMock()
 ```
   さらに、両方のファイルの `import hashlib` の次の行に `import importlib` を足す。
-- 1台の main では、3つとも今でも本物を読んで通っている（（１）の最後の行と、reportlab は `tests/test_invoice_pdf_*.py` が名前の順で先に来るため）。だから直した後の中身は、main で今走っているものと同じになる。
+- 1台の main では、3つとも今でも本物を読んで通っている（（１）の最後の行と、reportlab は `backend/tests/test_invoice_pdf_address.py`・`backend/tests/test_invoice_pdf_payment.py` が名前の順で先に来るため）。だから直した後の中身は、main で今走っているものと同じになる。
 
 ### （４）代替案と選ばない理由
 - `backend/tests/conftest.py` の先頭で本物を読む: 全部の試験に効く。ただ、作り物を入れる側の書き方が残り、別の場所で同じ形が増える。直すのは入れる側にする。
@@ -696,7 +696,7 @@ except ImportError:  # discord.py が入っていない所だけ作り物を使�
 | 3つのファイルだけが変わる | `git diff origin/main...HEAD --stat` で、§50 の6つに `backend/tests/test_discord_ticket_channel.py`・`backend/tests/test_real_redis_lockout.py`・`backend/tests/test_security_hardening.py` が足されるだけ |
 | 集め込みの失敗が 0 件 | 直した先頭の CI で、4台すべてが success。`errors` の行が無い |
 | 試験の件数が main と同じ | 4台の passed・skipped・xfailed の合計が、同じ main の1台の回と一致する |
-| 作り物の行は残る | `test_discord_ticket_channel.py` の `types.ModuleType("discord")` と、2つのファイルの `sys.modules[_mod] = MagicMock()` が残っている |
+| 作り物の行は残る | `backend/tests/test_discord_ticket_channel.py` の `types.ModuleType("discord")` と、2つのファイルの `sys.modules[_mod] = MagicMock()` が残っている |
 
 ### （６）実装カード（クラウドの Sonnet へ）
 - 場所: `bash scripts/new-worktree.sh release/ci-pytest-four-shard-main` で作る。そのあと `git -C <wt> fetch origin` と `git -C <wt> switch -C release/ci-pytest-four-shard-main origin/release/ci-pytest-four-shard-main`。先頭が `origin/release/ci-pytest-four-shard-main` と同じことを確かめる。
