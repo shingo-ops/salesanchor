@@ -52,6 +52,7 @@ class OrderReturnAllocation(BaseModel):
     total_pieces: int
     remaining_pieces: int
     unit_cost: int | None = None
+    source_kind: str
     supplier_id: int | None = None
     supplier_name: str | None = None
     needs_unit: bool

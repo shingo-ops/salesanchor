@@ -287,6 +287,7 @@ async def load_view(db: AsyncSession, tenant_id: int, order_id: int) -> dict:
                 "total_pieces": _total_pieces(a),
                 "remaining_pieces": _total_pieces(a) - returned.get(a["id"], 0),
                 "unit_cost": a["unit_cost"],
+                "source_kind": a["source_kind"],
                 "supplier_id": a["supplier_id"],
                 "supplier_name": a["source_name"],
                 "needs_unit": not _allocation_unit(a, units)[0],

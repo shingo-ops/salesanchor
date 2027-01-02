@@ -27297,6 +27297,10 @@
             "title": "Returns",
             "type": "array"
           },
+          "source_kind": {
+            "title": "Source Kind",
+            "type": "string"
+          },
           "supplier_id": {
             "anyOf": [
               {
@@ -27353,6 +27357,7 @@
           "quantity",
           "total_pieces",
           "remaining_pieces",
+          "source_kind",
           "needs_unit",
           "needs_product",
           "returns"

@@ -677,6 +677,11 @@ def test_k12_supplier_names_follow_the_company_setting(env):
         assert "架空の提供者" not in str(answer) and "甲の架空提供者" not in str(answer)
         for key in ("supplier_name", "supplier_id"):
             assert all(v is None for v in _all_values(answer, key))
+    # s5: 出どころの種類は隠さない（窓が「自社在庫」と「仕入元n」を見分ける）
+    own_views, feed_view = (answers[0], answers[3], answers[4]), answers[5]
+    for answer in own_views:
+        assert _all_values(answer, "source_kind") == ["A_own"]
+    assert _all_values(feed_view, "source_kind") == ["B_feed"]
 
 
 # ---------------------------------------------------------------------------
