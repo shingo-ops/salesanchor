@@ -244,7 +244,7 @@ describe("(e)(f) detail", () => {
     responses.detail = detail({ row: row({ blocked_reasons: codes }) });
     show(detailAt);
     const reasons = await screen.findByTestId("compensation-blocked");
-    expect(reasons.querySelectorAll("li")).toHaveLength(4);
+    expect(reasons.querySelectorAll("p")).toHaveLength(4);
     expect(buttonOf("compensation.markPaid").disabled).toBe(true);
   });
 

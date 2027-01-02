@@ -8,6 +8,7 @@ import { DataTable } from "../../components/DataTable";
 import { LoadingBlock } from "../../components/loading";
 import { SectionCard } from "../../components/SectionCard";
 import { SelectControl } from "../../components/Select";
+import { Stack } from "../../components/Stack";
 import { TextFieldControl } from "../../components/TextField";
 import { Toggle } from "../../components/Toggle";
 import { api } from "../../lib/api";
@@ -153,170 +154,174 @@ export function SettingsTab() {
 
   return (
     <>
-      {saveError && <div className="error-message">{saveError}</div>}
-      {settingsQ.error && <div className="error-message">{settingsQ.error.message}</div>}
-      {!data.saved && <p className="text-muted">{t("compensation.settings.firstSave")}</p>}
+      <Stack gap="4">
+        {saveError && <div className="error-message">{saveError}</div>}
+        {settingsQ.error && <div className="error-message">{settingsQ.error.message}</div>}
+        {!data.saved && <p className="text-muted">{t("compensation.settings.firstSave")}</p>}
 
-      <DataTable<{ role: Role }>
-        mobileCards
-        data={ROLES.map((role) => ({ role }))}
-        rowKey={(r) => r.role}
-        rowTestId={(r) => `compensation-rule-${r.role}`}
-        columns={[
-          { key: "role", header: t("compensation.duty"), renderCell: (r) => t(`compensation.role.${r.role}`) },
-          {
-            key: "fixed",
-            header: t("compensation.fixed"),
-            renderCell: ({ role }) => {
-              const error = fixedError(form.rules[role].fixed);
-              return (
-                <>
-                  <TextFieldControl
-                    aria-label={`${t(`compensation.role.${role}`)} ${t("compensation.fixed")}`}
-                    inputMode="numeric"
-                    value={form.rules[role].fixed}
-                    invalid={error !== null}
-                    aria-invalid={error !== null}
-                    onChange={(e) => updateRule(role, { fixed: e.target.value })}
-                  />
-                  {error && <div className="error-message">{t(error)}</div>}
-                </>
-              );
+        <DataTable<{ role: Role }>
+          mobileCards
+          data={ROLES.map((role) => ({ role }))}
+          rowKey={(r) => r.role}
+          rowTestId={(r) => `compensation-rule-${r.role}`}
+          columns={[
+            { key: "role", header: t("compensation.roleName"), renderCell: (r) => t(`compensation.role.${r.role}`) },
+            {
+              key: "fixed",
+              header: t("compensation.fixed"),
+              renderCell: ({ role }) => {
+                const error = fixedError(form.rules[role].fixed);
+                return (
+                  <>
+                    <TextFieldControl
+                      aria-label={`${t(`compensation.role.${role}`)} ${t("compensation.fixed")}`}
+                      inputMode="numeric"
+                      value={form.rules[role].fixed}
+                      invalid={error !== null}
+                      aria-invalid={error !== null}
+                      onChange={(e) => updateRule(role, { fixed: e.target.value })}
+                    />
+                    {error && <div className="error-message">{t(error)}</div>}
+                  </>
+                );
+              },
             },
-          },
-          {
-            key: "basis",
-            header: t("compensation.settings.basis"),
-            renderCell: ({ role }) => (
-              <SelectControl
-                aria-label={`${t(`compensation.role.${role}`)} ${t("compensation.settings.basis")}`}
-                value={form.rules[role].basis}
-                options={[
-                  { value: "sales", label: t("compensation.basis.sales") },
-                  { value: "gross", label: t("compensation.basis.gross") },
-                ]}
-                onChange={(e) => updateRule(role, { basis: e.target.value as Basis })}
+            {
+              key: "basis",
+              header: t("compensation.settings.basis"),
+              renderCell: ({ role }) => (
+                <SelectControl
+                  aria-label={`${t(`compensation.role.${role}`)} ${t("compensation.settings.basis")}`}
+                  value={form.rules[role].basis}
+                  options={[
+                    { value: "sales", label: t("compensation.basis.sales") },
+                    { value: "gross", label: t("compensation.basis.gross") },
+                  ]}
+                  onChange={(e) => updateRule(role, { basis: e.target.value as Basis })}
+                />
+              ),
+            },
+            {
+              key: "percent",
+              header: t("compensation.settings.percent"),
+              renderCell: ({ role }) => {
+                const error = percentError(form.rules[role].percent);
+                return (
+                  <>
+                    <TextFieldControl
+                      aria-label={`${t(`compensation.role.${role}`)} ${t("compensation.settings.percent")}`}
+                      inputMode="decimal"
+                      value={form.rules[role].percent}
+                      invalid={error !== null}
+                      aria-invalid={error !== null}
+                      onChange={(e) => updateRule(role, { percent: e.target.value })}
+                    />
+                    {error && <div className="error-message">{t(error)}</div>}
+                  </>
+                );
+              },
+            },
+          ]}
+        />
+
+        <SectionCard title={t("compensation.settings.refundTitle")}>
+          <Stack gap="3">
+            <p className="text-muted">{t("compensation.settings.refundEstimate")}</p>
+            <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)" }}>
+              <Toggle
+                id="compensation-receives-refund"
+                checked={data.receives_tax_refund}
+                disabled={!data.is_owner || refundBusy}
+                onCheckedChange={(next) => void saveTaxRefund(next)}
               />
-            ),
-          },
-          {
-            key: "percent",
-            header: t("compensation.settings.percent"),
-            renderCell: ({ role }) => {
-              const error = percentError(form.rules[role].percent);
-              return (
-                <>
-                  <TextFieldControl
-                    aria-label={`${t(`compensation.role.${role}`)} ${t("compensation.settings.percent")}`}
-                    inputMode="decimal"
-                    value={form.rules[role].percent}
-                    invalid={error !== null}
-                    aria-invalid={error !== null}
-                    onChange={(e) => updateRule(role, { percent: e.target.value })}
+              <label htmlFor="compensation-receives-refund">{t("compensation.settings.receivesRefund")}</label>
+            </div>
+            {!data.is_owner && <p className="text-muted">{t("compensation.settings.ownerOnly")}</p>}
+            <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)" }}>
+              <Toggle
+                id="compensation-include-refund"
+                checked={form.includeTaxRefund}
+                onCheckedChange={(next) => setForm((prev) => ({ ...prev, includeTaxRefund: next }))}
+              />
+              <label htmlFor="compensation-include-refund">{t("compensation.settings.includeRefund")}</label>
+            </div>
+          </Stack>
+        </SectionCard>
+
+        <div>
+          <Button type="button" loading={saving} disabled={!valid} onClick={() => setConfirming(true)}>
+            {t("common.save")}
+          </Button>
+        </div>
+
+        <SectionCard title={t("compensation.settings.suppliersTitle")}>
+          <DataTable<Supplier>
+            mobileCards
+            data={data.suppliers}
+            rowKey={(s) => String(s.supplier_id)}
+            emptyState={<span>{t("compensation.settings.noSuppliers")}</span>}
+            columns={[
+              { key: "name", header: t("compensation.settings.supplier") },
+              {
+                key: "price_excludes_tax",
+                header: t("compensation.settings.excludesTax"),
+                renderCell: (s) => (
+                  <Toggle
+                    aria-label={`${s.name} ${t("compensation.settings.excludesTax")}`}
+                    checked={flagsOf(s).price_excludes_tax}
+                    disabled={s.supplier_id in supplierDraft}
+                    onCheckedChange={(next) => void saveSupplier(s, { price_excludes_tax: next })}
                   />
-                  {error && <div className="error-message">{t(error)}</div>}
-                </>
-              );
-            },
-          },
-        ]}
-      />
-
-      <SectionCard title={t("compensation.settings.refundTitle")}>
-        <p className="text-muted">{t("compensation.settings.refundEstimate")}</p>
-        <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)" }}>
-          <Toggle
-            id="compensation-receives-refund"
-            checked={data.receives_tax_refund}
-            disabled={!data.is_owner || refundBusy}
-            onCheckedChange={(next) => void saveTaxRefund(next)}
+                ),
+              },
+              {
+                key: "partial_refund",
+                header: t("compensation.settings.partialRefund"),
+                renderCell: (s) => (
+                  <Toggle
+                    aria-label={`${s.name} ${t("compensation.settings.partialRefund")}`}
+                    checked={flagsOf(s).partial_refund}
+                    disabled={s.supplier_id in supplierDraft}
+                    onCheckedChange={(next) => void saveSupplier(s, { partial_refund: next })}
+                  />
+                ),
+              },
+            ]}
           />
-          <label htmlFor="compensation-receives-refund">{t("compensation.settings.receivesRefund")}</label>
-        </div>
-        {!data.is_owner && <p className="text-muted">{t("compensation.settings.ownerOnly")}</p>}
-        <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)" }}>
-          <Toggle
-            id="compensation-include-refund"
-            checked={form.includeTaxRefund}
-            onCheckedChange={(next) => setForm((prev) => ({ ...prev, includeTaxRefund: next }))}
+        </SectionCard>
+
+        <SectionCard title={t("compensation.settings.historyTitle")}>
+          <DataTable<SettingsVersion>
+            mobileCards
+            data={data.history}
+            rowKey={(v) => String(v.id)}
+            emptyState={<span>{t("compensation.settings.noHistory")}</span>}
+            columns={[
+              {
+                key: "effective_from",
+                header: t("compensation.settings.effectiveFrom"),
+                renderCell: (v) => formatDateTime(v.effective_from),
+              },
+              {
+                key: "created_by_name",
+                header: t("compensation.settings.savedBy"),
+                renderCell: (v) => v.created_by_name || "—",
+              },
+              {
+                key: "rates",
+                header: t("compensation.settings.contents"),
+                renderCell: (v) => (
+                  <>
+                    {ROLES.map((role) => (
+                      <div key={role}>{ruleText(v, role)}</div>
+                    ))}
+                  </>
+                ),
+              },
+            ]}
           />
-          <label htmlFor="compensation-include-refund">{t("compensation.settings.includeRefund")}</label>
-        </div>
-      </SectionCard>
-
-      <div style={{ margin: "var(--space-4) 0" }}>
-        <Button type="button" loading={saving} disabled={!valid} onClick={() => setConfirming(true)}>
-          {t("common.save")}
-        </Button>
-      </div>
-
-      <SectionCard title={t("compensation.settings.suppliersTitle")}>
-        <DataTable<Supplier>
-          mobileCards
-          data={data.suppliers}
-          rowKey={(s) => String(s.supplier_id)}
-          emptyState={<span>{t("compensation.settings.noSuppliers")}</span>}
-          columns={[
-            { key: "name", header: t("compensation.settings.supplier") },
-            {
-              key: "price_excludes_tax",
-              header: t("compensation.settings.excludesTax"),
-              renderCell: (s) => (
-                <Toggle
-                  aria-label={`${s.name} ${t("compensation.settings.excludesTax")}`}
-                  checked={flagsOf(s).price_excludes_tax}
-                  disabled={s.supplier_id in supplierDraft}
-                  onCheckedChange={(next) => void saveSupplier(s, { price_excludes_tax: next })}
-                />
-              ),
-            },
-            {
-              key: "partial_refund",
-              header: t("compensation.settings.partialRefund"),
-              renderCell: (s) => (
-                <Toggle
-                  aria-label={`${s.name} ${t("compensation.settings.partialRefund")}`}
-                  checked={flagsOf(s).partial_refund}
-                  disabled={s.supplier_id in supplierDraft}
-                  onCheckedChange={(next) => void saveSupplier(s, { partial_refund: next })}
-                />
-              ),
-            },
-          ]}
-        />
-      </SectionCard>
-
-      <SectionCard title={t("compensation.settings.historyTitle")}>
-        <DataTable<SettingsVersion>
-          mobileCards
-          data={data.history}
-          rowKey={(v) => String(v.id)}
-          emptyState={<span>{t("compensation.settings.noHistory")}</span>}
-          columns={[
-            {
-              key: "effective_from",
-              header: t("compensation.settings.effectiveFrom"),
-              renderCell: (v) => formatDateTime(v.effective_from),
-            },
-            {
-              key: "created_by_name",
-              header: t("compensation.settings.savedBy"),
-              renderCell: (v) => v.created_by_name || "—",
-            },
-            {
-              key: "rates",
-              header: t("compensation.settings.contents"),
-              renderCell: (v) => (
-                <>
-                  {ROLES.map((role) => (
-                    <div key={role}>{ruleText(v, role)}</div>
-                  ))}
-                </>
-              ),
-            },
-          ]}
-        />
-      </SectionCard>
+        </SectionCard>
+      </Stack>
 
       <ConfirmModal
         open={confirming}
