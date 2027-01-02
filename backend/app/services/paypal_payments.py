@@ -316,6 +316,15 @@ def _extract_fee(data: dict) -> Optional[str]:
         return None
 
 
+def _extract_fee_currency(data: dict) -> Optional[str]:
+    """capture レスポンスから PayPal 手数料の通貨（paypal_fee.currency_code）を取り出す。"""
+    try:
+        cap = data["purchase_units"][0]["payments"]["captures"][0]
+        return cap.get("seller_receivable_breakdown", {}).get("paypal_fee", {}).get("currency_code")
+    except (KeyError, IndexError, TypeError):
+        return None
+
+
 def capture_order(env: str, client_id: str, client_secret: str, order_id: str) -> dict:
     """承認済みの PayPal 注文を capture（確定）する。
 
@@ -350,7 +359,7 @@ def capture_order(env: str, client_id: str, client_secret: str, order_id: str) -
             data = {}
         if data.get("status") == "COMPLETED":
             return {
-                "ok": True, "captured": True, "fee": _extract_fee(data),
+                "ok": True, "captured": True, "fee": _extract_fee(data), "fee_currency": _extract_fee_currency(data),
                 "status_code": resp.status_code, "message": "入金を確認しました",
             }
         return {
@@ -781,20 +790,23 @@ def get_invoice_status(env: str, client_id: str, client_secret: str, paypal_invo
         data = {}
     st = data.get("status")
     fee = None
+    fee_currency = None
     payment_date = None
     try:
         txn = data.get("payments", {}).get("transactions", [{}])[0]
         fee = txn.get("paypal_fee", {}).get("value")
+        fee_currency = txn.get("paypal_fee", {}).get("currency_code")
         payment_date = parse_paypal_payment_date(txn.get("payment_date"))
     except (KeyError, IndexError, TypeError):
         fee = None
+        fee_currency = None
         payment_date = None
     try:
         recipient_email = data["primary_recipients"][0]["billing_info"]["email_address"]
     except (KeyError, IndexError, TypeError):
         recipient_email = None
     meta = (data.get("detail") or {}).get("metadata") or {}
-    return {"ok": True, "status": st, "paid": st == "PAID", "fee": fee,
+    return {"ok": True, "status": st, "paid": st == "PAID", "fee": fee, "fee_currency": fee_currency,
             "payment_date": payment_date,
             "recipient_email": recipient_email,
             "recipient_view_url": meta.get("recipient_view_url"),

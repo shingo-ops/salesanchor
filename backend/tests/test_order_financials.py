@@ -49,11 +49,21 @@ async def _ship_with_invoice(client, order_id: int, *, amount: int, cost: int, s
     db = await _resolve_db_session(client)
     invoice_id = (await db.execute(
         text(
-            "INSERT INTO invoices (tenant_id, company_id, currency, total_amount, amount_jpy, status, paid_at) "
-            "SELECT 999, company_id, 'JPY', :amount, :amount, 'paid', :at FROM orders WHERE id = :oid RETURNING id"
+            "INSERT INTO invoices (tenant_id, company_id, currency, total_amount, amount_jpy, status, paid_at, "
+            "payment_fee) SELECT 999, company_id, 'JPY', :amount, :amount, 'paid', :at, 0 FROM orders "
+            "WHERE id = :oid RETURNING id"
         ),
         {"amount": amount, "at": shipped_at, "oid": order_id},
     )).scalar_one()
+    # 仕入れ送料と発送送料は0円（空だと「費用の入力待ち」になって粗利が出ない）
+    await db.execute(
+        text("INSERT INTO order_purchase_details (order_id, tenant_id, purchase_shipping) VALUES (:oid, 999, 0)"),
+        {"oid": order_id},
+    )
+    await db.execute(
+        text("INSERT INTO order_shipping_details (order_id, tenant_id, est_shipping_fee) VALUES (:oid, 999, 0)"),
+        {"oid": order_id},
+    )
     await db.execute(
         text("UPDATE orders SET invoice_id = :iid, shipped_at = :at WHERE id = :oid"),
         {"iid": invoice_id, "at": shipped_at, "oid": order_id},
@@ -288,12 +298,12 @@ class TestMonthlySummary:
         assert body["count"] == 2
         # revenue_total = 100000 + 200000 = 300000
         assert float(body["revenue_total"]) == 300000.0
-        # cost_total = 割り当ての小計 30000 + 80000（送料と手数料は引かない）
-        assert float(body["cost_total"]) == 110000.0
-        # gross_profit_total = 商品の請求の円 300000 - 110000 = 190000
-        assert float(body["gross_profit_total"]) == 190000.0
-        # gross_profit_rate = 190000/300000 ≈ 0.6333...
-        assert abs(float(body["gross_profit_rate"]) - 190000 / 300000) < 1e-6
+        # cost_total = 割り当ての小計 30000 + 80000 + その他の費用 wise 3000（paypal_fee の列は読まない）
+        assert float(body["cost_total"]) == 113000.0
+        # gross_profit_total = 請求の円 300000 - 113000 = 187000
+        assert float(body["gross_profit_total"]) == 187000.0
+        # gross_profit_rate = 187000/300000 ≈ 0.6233...
+        assert abs(float(body["gross_profit_rate"]) - 187000 / 300000) < 1e-6
         assert body["uncosted_orders"] == 0
 
     async def test_monthly_summary_empty_period(self, client):

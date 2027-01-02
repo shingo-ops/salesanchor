@@ -14,7 +14,8 @@ import { api, ApiError } from "../lib/api";
 import { Modal } from "./Modal";
 import { Button } from "./Button";
 import { TextareaControl } from "./Textarea";
-import { TextFieldControl } from "./TextField";
+import { TextField, TextFieldControl } from "./TextField";
+import { SectionCard } from "./SectionCard";
 import { LoadingBlock } from "./loading";
 
 export interface OrderFinancialDto {
@@ -42,15 +43,37 @@ export interface OrderFinancialDto {
   operating_profit_with_tax_refund: number | null;
   // 請求書から作った注文。売上と仕入れの金額は手で書けない
   amounts_from_invoice?: boolean;
+  has_invoice?: boolean;
+  missing_costs?: string[] | null;
+}
+
+interface OrderCostsDto {
+  payment_fee: string | number | null;
+  payment_fee_currency: string | null;
+  purchase_shipping: string | number | null;
+  shipping_fee: string | number | null;
+  shipping_fee_confirmed: boolean;
 }
 
 const INVOICE_LOCKED_FIELDS: (keyof OrderFinancialDto)[] = ["revenue_amount", "purchase_cost"];
+// 請求書のある注文では出さない欄（正本がほかにある。費用は下の3つの欄で直す）
+const INVOICE_HIDDEN_FIELDS: (keyof OrderFinancialDto)[] = [
+  "purchase_shipping", "paypal_fee", "tax_refund", "commission_base_amount",
+];
+
+const COST_KEYS = ["payment_fee", "purchase_shipping", "shipping_fee"] as const;
+type CostKey = (typeof COST_KEYS)[number];
+const emptyCosts: Record<CostKey, string> = { payment_fee: "", purchase_shipping: "", shipping_fee: "" };
+
+const costText = (v: string | number | null): string => (v === null ? "" : String(Number(v)));
 
 interface Props {
   orderId: number;
   orderNumber: string;
   /** 売上情報がまだ無い注文のための値（あれば取得した値が先） */
   amountsFromInvoice?: boolean;
+  /** 売上情報がまだ無い注文の、入力待ちの費用（あれば取得した値が先） */
+  missingCosts?: string[];
   onClose: () => void;
   onSaved?: (financial: OrderFinancialDto) => void;
 }
@@ -97,6 +120,7 @@ export default function OrderFinancialPanel({
   orderId,
   orderNumber,
   amountsFromInvoice = false,
+  missingCosts,
   onClose,
   onSaved,
 }: Props) {
@@ -110,12 +134,31 @@ export default function OrderFinancialPanel({
   const [error, setError] = useState("");
   /** 人が直した欄。サーバーが null で返した金額は、直していなければ送らない */
   const [edited, setEdited] = useState<ReadonlySet<string>>(new Set());
+  const [costs, setCosts] = useState<OrderCostsDto | null>(null);
+  const [costForm, setCostForm] = useState<Record<CostKey, string>>(emptyCosts);
+  const [costEdited, setCostEdited] = useState<ReadonlySet<CostKey>>(new Set());
+  const hasInvoice = Boolean(existing?.has_invoice) || Boolean(costs?.payment_fee_currency);
+  const fields = hasInvoice ? INPUT_FIELDS.filter((f) => !INVOICE_HIDDEN_FIELDS.includes(f.key)) : INPUT_FIELDS;
+  const missing = existing?.missing_costs ?? missingCosts ?? [];
 
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
       setLoading(true);
       setError("");
+      try {
+        const data = await api.get<OrderCostsDto>(`/orders/${orderId}/costs`);
+        if (!cancelled && data?.payment_fee_currency) {
+          setCosts(data);
+          setCostForm({
+            payment_fee: costText(data.payment_fee),
+            purchase_shipping: costText(data.purchase_shipping),
+            shipping_fee: costText(data.shipping_fee),
+          });
+        }
+      } catch {
+        // 見る権限が無い時などは費用の欄を出さない
+      }
       try {
         const data = await api.get<OrderFinancialDto>(
           `/orders/${orderId}/financial`,
@@ -159,6 +202,7 @@ export default function OrderFinancialPanel({
     const payload: Record<string, number | string | null> = {};
     for (const f of INPUT_FIELDS) {
       if (fromInvoice && INVOICE_LOCKED_FIELDS.includes(f.key)) continue;
+      if (hasInvoice && INVOICE_HIDDEN_FIELDS.includes(f.key)) continue;
       if (existing && existing[f.key] === null && !edited.has(f.key)) continue;
       const raw = form[f.key].trim();
       payload[f.key] = raw === "" ? 0 : Number(raw);
@@ -172,6 +216,13 @@ export default function OrderFinancialPanel({
     setError("");
     setSaving(true);
     try {
+      // 費用は、直して値を入れた欄だけを送る（空は送らない）
+      const costPayload = Object.fromEntries(
+        COST_KEYS.filter((k) => costEdited.has(k) && costForm[k].trim() !== "").map((k) => [k, Number(costForm[k])]),
+      );
+      if (hasInvoice && Object.keys(costPayload).length > 0) {
+        await api.patch(`/orders/${orderId}/costs`, costPayload);
+      }
       const payload = buildPayload();
       let saved: OrderFinancialDto;
       if (existing) {
@@ -223,7 +274,7 @@ export default function OrderFinancialPanel({
   const profitEmpty = costEmpty || (existing !== null && existing.revenue_amount === null);
 
   // 請求書から作った注文は画面で計算せず、サーバーの値をそのまま出す（手数料の引き方が一覧と違うため）
-  const summary = fromInvoice
+  const summary = fromInvoice || hasInvoice
     ? {
         cost: existing?.cost_total ?? null,
         gross: existing?.gross_profit ?? null,
@@ -252,7 +303,7 @@ export default function OrderFinancialPanel({
                 gap: "var(--space-2) var(--space-4)",
               }}
             >
-              {INPUT_FIELDS.map((f) => (
+              {fields.map((f) => (
                 <div className="form-group" key={f.key}>
                   <label>{t(f.labelKey)}</label>
                   {fromInvoice && INVOICE_LOCKED_FIELDS.includes(f.key) ? (
@@ -277,6 +328,34 @@ export default function OrderFinancialPanel({
                 </div>
               ))}
             </div>
+            {hasInvoice && costs && (
+              <SectionCard title={t("financial.costsHeading")}>
+                {COST_KEYS.map((key) =>
+                  key === "shipping_fee" && costs.shipping_fee_confirmed ? (
+                    <p key={key} data-testid="fin-shipping-confirmed">
+                      {t("financial.shippingConfirmed", { amount: fmtJPY(Number(costs.shipping_fee)) })}
+                    </p>
+                  ) : (
+                    <TextField
+                      key={key}
+                      type="number"
+                      min="0"
+                      step={key === "payment_fee" ? "0.01" : "1"}
+                      inputMode={key === "payment_fee" ? "decimal" : "numeric"}
+                      label={t(`financial.cost_${key}`, { currency: costs.payment_fee_currency })}
+                      helperText={t("financial.costZeroHint")}
+                      fullWidth
+                      value={costForm[key]}
+                      onChange={(ev) => {
+                        setCostEdited((prev) => new Set(prev).add(key));
+                        setCostForm((prev) => ({ ...prev, [key]: ev.target.value }));
+                      }}
+                      data-testid={`fin-cost-${key}`}
+                    />
+                  ),
+                )}
+              </SectionCard>
+            )}
             <div className="form-group">
               <label>{t("common.notes")}</label>
               <TextareaControl
@@ -305,16 +384,26 @@ export default function OrderFinancialPanel({
                 <strong>{t("financial.grossProfit")}</strong>
               </span>
               <span data-testid="fin-gross-profit">
-                <strong>{fmtJPY(summary.gross)}</strong>
+                <strong>
+                  {missing.length > 0
+                    ? t("financial.waitingCosts", {
+                        names: missing.map((name) => t(`financial.missing.${name}`)).join(t("financial.missingSeparator")),
+                      })
+                    : fmtJPY(summary.gross)}
+                </strong>
               </span>
               <span>{t("financial.grossProfitRate")}</span>
               <span data-testid="fin-gross-profit-rate">
                 {fmtRate(summary.rate)}
               </span>
-              <span>{t("financial.operatingProfit")}</span>
-              <span data-testid="fin-operating-profit">
-                {fmtJPY(summary.op)}
-              </span>
+              {!hasInvoice && (
+                <>
+                  <span>{t("financial.operatingProfit")}</span>
+                  <span data-testid="fin-operating-profit">
+                    {fmtJPY(summary.op)}
+                  </span>
+                </>
+              )}
             </div>
             <div className="form-actions" style={{ marginTop: "var(--space-4)" }}>
               <Button

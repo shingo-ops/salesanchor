@@ -112,7 +112,15 @@ _FILTER = (
     f"WHERE {_VISIBLE} "
     "AND (CAST(:status AS text) IS NULL OR c.status = CAST(:status AS text)) "
     "AND (CAST(:q AS text) IS NULL OR EXISTS (SELECT 1 FROM public.translation_term_words w "
-    "     WHERE w.card_id = c.id AND strpos(w.word_norm, CAST(:q AS text)) > 0)) "
+    "     WHERE w.card_id = c.id AND strpos(w.word_norm, CAST(:q AS text)) > 0) "
+    # つないだマスタの名前（日本語・英語）でも見つける。:name_q は単数にそろえていない打った字
+    "  OR EXISTS (SELECT 1 FROM public.condition_definitions md WHERE md.id = c.condition_definition_id "
+    "     AND (strpos(lower(md.name), lower(CAST(:name_q AS text))) > 0 "
+    "          OR strpos(lower(md.name_en), lower(CAST(:name_q AS text))) > 0)) "
+    "  OR EXISTS (SELECT 1 FROM public.products mp WHERE mp.id = c.product_id "
+    "     AND (mp.tenant_id IS NULL OR mp.tenant_id = :owner_key) "
+    "     AND (strpos(lower(mp.name), lower(CAST(:name_q AS text))) > 0 "
+    "          OR strpos(lower(mp.name_en), lower(CAST(:name_q AS text))) > 0))) "
 )
 _SELECT_CARDS = text(f"{_CARD_COLUMNS}{_FILTER}ORDER BY c.created_at DESC, c.id DESC LIMIT :limit OFFSET :offset")
 _COUNT_CARDS = text(f"SELECT count(*) FROM public.translation_term_cards c {_FILTER}")
@@ -168,6 +176,22 @@ _SELECT_USABLE_PRODUCT = text(
     "SELECT 1 FROM public.products WHERE id = :id AND is_active AND (tenant_id IS NULL OR tenant_id = :owner_key)"
 )
 _SELECT_SHARED_PRODUCT = text("SELECT 1 FROM public.products WHERE id = :id AND tenant_id IS NULL")
+
+MASTER_OPTION_LIMIT = 50
+# つなぐ相手の候補。使える条件は _SELECT_USABLE_CONDITION・_SELECT_USABLE_PRODUCT と同じ
+_NAME_MATCHES = (
+    "(CAST(:q AS text) IS NULL OR strpos(lower(name), lower(CAST(:q AS text))) > 0 "
+    " OR strpos(lower(name_en), lower(CAST(:q AS text))) > 0)"
+)
+_SELECT_CONDITION_OPTIONS = text(
+    "SELECT id, name AS name_ja, name_en FROM public.condition_definitions "
+    f"WHERE is_active AND {_NAME_MATCHES} ORDER BY name, id LIMIT :limit"
+)
+_SELECT_PRODUCT_OPTIONS = text(
+    "SELECT id, name AS name_ja, name_en FROM public.products "
+    f"WHERE is_active AND (tenant_id IS NULL OR tenant_id = :owner_key) AND {_NAME_MATCHES} "
+    "ORDER BY name, id LIMIT :limit"
+)
 
 # 提案の確認（運営）。会社の番号・人・メモは読まない
 _PROPOSED = "c.owner_key <> 0 AND c.share_status = 'requested'"
@@ -234,9 +258,13 @@ async def _views(db: AsyncSession, owner_key: int, rows) -> list[dict]:
 async def list_cards(
     db: AsyncSession, owner_key: int, *, status: str | None, q: str | None, limit: int, offset: int
 ) -> tuple[list[dict], int]:
-    """持ち主のカードと全社共通の approved を新しい順に返す。q はそろえた形の部分一致。"""
-    needle = normalize_term(q.replace("\x00", "")) if q else ""
-    params = {"owner_key": owner_key, "status": status, "q": needle or None}
+    """持ち主のカードと全社共通の approved を新しい順に返す。
+
+    q は、語にはそろえた形の部分一致、つないだマスタの名前には大文字小文字を区別しない部分一致。
+    """
+    typed = q.replace("\x00", "").strip() if q else ""
+    needle = normalize_term(typed) if typed else ""
+    params = {"owner_key": owner_key, "status": status, "q": needle or None, "name_q": typed or None}
     total = (await db.execute(_COUNT_CARDS, params)).scalar_one()
     rows = (await db.execute(_SELECT_CARDS, {**params, "limit": limit, "offset": offset})).mappings().all()
     return await _views(db, owner_key, rows), total
@@ -248,6 +276,20 @@ async def get_card(db: AsyncSession, owner_key: int, card_id: int) -> dict:
     if row is None:
         raise TermNotFound()
     return (await _views(db, owner_key, [row]))[0]
+
+
+async def list_master_options(db: AsyncSession, owner_key: int, *, master_type: str, q: str | None) -> list[dict]:
+    """用語をつなぐ相手の候補。商品は数が多いので、q が空の時は返さない。"""
+    typed = q.replace("\x00", "").strip() if q else ""
+    params: dict = {"q": typed or None, "limit": MASTER_OPTION_LIMIT}
+    if master_type == "condition":
+        statement = _SELECT_CONDITION_OPTIONS
+    else:
+        if not typed:
+            return []
+        statement = _SELECT_PRODUCT_OPTIONS
+        params["owner_key"] = owner_key
+    return [dict(row) for row in (await db.execute(statement, params)).mappings().all()]
 
 
 # ---------------------------------------------------------------------------

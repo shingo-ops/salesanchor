@@ -433,3 +433,81 @@ async def test_official_words_merge_and_completeness(pg):  # noqa: F811
         assert none == 0
     finally:
         await engine.dispose()
+
+
+def _product(cur, tenant, ja, en, *, active=True) -> int:
+    cur.execute(
+        "INSERT INTO public.products (tenant_id, name, name_en, is_active) VALUES (%s, %s, %s, %s) RETURNING id",
+        (tenant, ja, en, active),
+    )
+    return cur.fetchone()[0]
+
+
+def _condition(cur, code, ja, en, *, active=True) -> int:
+    cur.execute(
+        "INSERT INTO public.condition_definitions (code, name, name_en, is_active) "
+        "VALUES (%s, %s, %s, %s) RETURNING id",
+        (code, ja, en, active),
+    )
+    return cur.fetchone()[0]
+
+
+async def _options(engine, tenant, master_type, q) -> list[int]:
+    items = await _company(
+        engine, tenant, lambda db: tc.list_master_options(db, tenant, master_type=master_type, q=q)
+    )
+    return [item["id"] for item in items]
+
+
+@needs_ci_pg
+async def test_master_options(pg):  # noqa: F811
+    conn, _, _ = pg
+    cur = _setup_db(conn)
+    used = _condition(cur, "TEST_OPT_ON", "架空候補の状態", "Imaginary Option State")
+    _condition(cur, "TEST_OPT_OFF", "架空候補の停止中の状態", "Imaginary Stopped State", active=False)
+    own = _product(cur, A, "架空候補の自社商品", "Imaginary Own Item")
+    shared = _product(cur, None, "架空候補の共通商品", "Imaginary Shared Item")
+    _product(cur, B, "架空候補の他社商品", "Imaginary Other Item")
+    _product(cur, A, "架空候補の停止中の商品", "Imaginary Stopped Item", active=False)
+    engine = _engine(conn)
+    try:
+        assert await _options(engine, A, "condition", "架空候補") == [used]
+        assert await _options(engine, A, "condition", "imaginary option") == [used]
+        assert sorted(await _options(engine, A, "product", "架空候補")) == sorted([own, shared])
+        assert sorted(await _options(engine, A, "product", "IMAGINARY")) == sorted([own, shared])
+        for master_type in ("condition", "product"):
+            assert await _options(engine, A, master_type, "%") == []
+            assert await _options(engine, A, master_type, "_") == []
+        assert await _options(engine, A, "product", None) == []
+        assert await _options(engine, A, "product", "  ") == []
+        assert used in await _options(engine, A, "condition", None)
+    finally:
+        await engine.dispose()
+
+
+@needs_ci_pg
+async def test_search_finds_cards_by_master_name(pg):  # noqa: F811
+    conn, _, _ = pg
+    cur = _setup_db(conn)
+    condition = _condition(cur, "TEST_SEARCH", "架空検索の状態", "Imaginary Searched State")
+    product = _product(cur, None, "架空検索の商品", "Imaginary Searched Boxes")
+    engine = _engine(conn)
+    try:
+        by_condition = await _new(
+            engine, A, _data(("ja", "alias", "別名の壱"), kind="state", condition_definition_id=condition)
+        )
+        by_product = await _new(engine, A, _data(("ja", "alias", "別名の弐"), product_id=product))
+        await _new(engine, B, _data(("ja", "alias", "別名の参"), product_id=product))
+
+        async def search(q):
+            items, total = await _company(
+                engine, A, lambda db: tc.list_cards(db, A, status=None, q=q, limit=10, offset=0)
+            )
+            return [item["id"] for item in items], total
+
+        assert await search("架空検索の状態") == ([by_condition["id"]], 1)
+        assert await search("searched state") == ([by_condition["id"]], 1)
+        assert await search("架空検索の商品") == ([by_product["id"]], 1)
+        assert await search("SEARCHED BOXES") == ([by_product["id"]], 1)
+    finally:
+        await engine.dispose()
