@@ -13,7 +13,14 @@ import pytest
 
 from app.services.message_translator import _build_inbound_prompt, _build_outbound_prompt
 from app.services.translation_prompts import compose
-from app.services.translation_terms import CardTerm, MasterName, build_terms_block, load_terms_block, normalize_term
+from app.services.translation_terms import (
+    CardTerm,
+    MasterName,
+    _normalize_name,
+    build_terms_block,
+    load_terms_block,
+    normalize_term,
+)
 
 _CASES = json.loads((Path(__file__).parent / "fixtures" / "translation_number_cases.json").read_text("utf-8"))
 _MUST = "## 必ず守る用語（左の語は、必ず右の語で訳す）"
@@ -182,6 +189,26 @@ def test_limit_keeps_card_lines_and_logs_only_numbers(caplog):
     assert sum("secretword" in line for line in lines) == 5
     assert "tenant_id=1 dropped=5" in caplog.text
     assert "secretword" not in caplog.text and "master0" not in caplog.text
+
+
+def test_same_names_are_normalized_once():
+    _normalize_name.cache_clear()
+    cards = [card(1, "架空の別名", "Imaginary Name", kind="name")]
+    masters = [MasterName("series", "架空のシリーズ", "Imaginary Series")]
+    first = block("架空の別名と架空のシリーズです", cards, masters)
+    misses = _normalize_name.cache_info().misses
+    assert block("架空の別名と架空のシリーズです", cards, masters) == first
+    assert _normalize_name.cache_info().misses == misses
+
+
+def test_source_text_is_not_cached():
+    _normalize_name.cache_clear()
+    cards = [card(1, "架空の別名", "Imaginary Name", kind="name")]
+    masters = [MasterName("series", "架空のシリーズ", "Imaginary Series")]
+    block("架空の別名です", cards, masters)
+    size = _normalize_name.cache_info().currsize
+    block("これは別の架空の文で、架空のシリーズの話です", cards, masters)
+    assert _normalize_name.cache_info().currsize == size
 
 
 async def test_other_language_reads_nothing():
