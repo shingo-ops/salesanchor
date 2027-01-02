@@ -174,6 +174,9 @@ class OrderFinancialResponse(OrderFinancialBase):
 
     sales_state: str | None = None
     amounts_from_invoice: bool = False
+    has_invoice: bool = False
+    # 入力待ちの費用の名前。orders.view_cost が無い人には空（null）
+    missing_costs: list[str] | None = None
 
     model_config = {"from_attributes": True}
 
@@ -225,6 +228,7 @@ class SalesOrderItem(BaseModel):
     sales_state: str | None = None
     invoice_amount_jpy: Decimal | None = None
     amounts_from_invoice: bool = False
+    missing_costs: list[str] | None = None
 
 
 class SalesListResponse(BaseModel):
