@@ -7,7 +7,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-if "discord" not in sys.modules:
+try:
+    import discord  # noqa: F401  本物があれば本物を使う（読み込む順で作り物に入れ替わらないように。設計 §51）
+except ImportError:  # discord.py が入っていない所だけ作り物を使う
     discord_stub = types.ModuleType("discord")
 
     class _DummyPermissionOverwrite:
