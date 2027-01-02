@@ -102,6 +102,12 @@ async def _roster(db: AsyncSession, current_user: User) -> dict[int, dict]:
     }
 
 
+def _known(user_id: int, roster: dict, data: compensation.MonthData) -> bool:
+    """名簿か、その月の計算の明細・入力待ちに居る人か。"""
+    return user_id in roster or any(line.user_id == user_id for line in data.lines) \
+        or any(user_id in p.user_ids for p in data.pending)
+
+
 def _row(
     user_id: int, month: compensation.Month, data: compensation.MonthData, payout: dict | None, roster: dict,
 ) -> CompensationRow:
@@ -189,9 +195,7 @@ async def get_monthly_detail(
     data = compensation.MonthData()
     if payout is None:
         data = await compensation.compute_month(db, tenant_id, target)
-        known = user_id in roster or any(line.user_id == user_id for line in data.lines) \
-            or any(user_id in p.user_ids for p in data.pending)
-        if not known:
+        if not _known(user_id, roster, data):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:user")
         raw = [line.__dict__ for line in data.lines if line.user_id == user_id]
     else:
@@ -203,12 +207,12 @@ async def get_monthly_detail(
             f"SELECT DISTINCT order_id FROM {tenant_table_ref(db, tenant_id, 'commission_payout_lines')}"
         ))
         locked = {r[0] for r in result.fetchall()}
-    show_gross = manage or order_sales.VIEW_COST_PERMISSION in permissions
+    show_basis = manage or order_sales.VIEW_COST_PERMISSION in permissions
     lines = [
         CompensationLine(
             order_id=line["order_id"], order_number=line["order_number"], company_name=line["company_name"],
             role=line["role"], shipped_date=order_sales.sale_date(line["shipped_at"]), basis=line["basis"],
-            basis_amount=line["basis_amount"] if show_gross or line["basis"] != rules.BASIS_GROSS else None,
+            basis_amount=line["basis_amount"] if show_basis else None,
             rate=line["rate"], fixed_amount=line["fixed_amount"], amount=line["amount"],
             editable=manage and payout is None and line["order_id"] not in locked,
         )
@@ -240,7 +244,9 @@ async def put_payout(
     target = _month(data.month)
     roster = await _roster(db, current_user)
     if user_id not in roster and user_id not in await compensation.load_payouts(db, tenant_id, target.period):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:user")
+        # 名簿から消した人でも、その月の明細か入力待ちに居れば先へ進める。月の計算はこの時だけ流す
+        if not _known(user_id, roster, await compensation.compute_month(db, tenant_id, target)):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:user")
     try:
         if data.paid:
             payout, lines = await compensation.mark_paid(db, tenant_id, user_id, target, current_user.id)

@@ -112,6 +112,8 @@ _RETIRE_MEMBER_SQL = text(
     " kick = discord_retired_members.kick OR EXCLUDED.kick"
 )
 
+_STAFF_REFERENCED_DETAIL = "この担当者は他のデータから参照されているため削除できません"
+
 
 async def _fetch_emails(db: AsyncSession, staff_id: int) -> list[str]:
     res = await db.execute(
@@ -681,6 +683,12 @@ async def delete_staff(staff_id: int, db: AsyncSession = Depends(get_db),
     old_row = old.mappings().first()
     if not old_row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:staff")
+    # 報酬の担当の記録がある人は消さない（名簿から消すと社員かどうかが分からなくなり、報酬の額が変わる）
+    referenced = await db.execute(
+        text("SELECT 1 FROM order_commissions WHERE staff_id = :uid LIMIT 1"), {"uid": old_row["user_id"]},
+    )
+    if referenced.first() is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_STAFF_REFERENCED_DETAIL)
     try:
         # 副テーブルは ON DELETE CASCADE で消える
         await db.execute(text("DELETE FROM staff WHERE id = :id"), {"id": staff_id})
@@ -703,7 +711,4 @@ async def delete_staff(staff_id: int, db: AsyncSession = Depends(get_db),
         own_staff_sync.schedule_own_staff_sync(tenant_id)  # 第2段 2b
     except IntegrityError:
         await db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="この担当者は他のデータから参照されているため削除できません",
-        )
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_STAFF_REFERENCED_DETAIL)

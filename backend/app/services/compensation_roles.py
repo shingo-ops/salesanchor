@@ -118,9 +118,13 @@ async def record_role(db: AsyncSession, tenant_id: int, order_id: int, role: str
 
 
 async def record_trouble(db: AsyncSession, tenant_id: int, order_id: int, user_id: int | None) -> None:
-    """トラブルは解決のたびに最後の人へ替える。人が直した行（assigned_by あり）は替えない。"""
+    """トラブルは解決のたびに最後の人へ替える。人が直した行（assigned_by あり）と支払い済みの明細にある行は替えない。"""
     if await is_roster_member(db, user_id):
-        await _write(db, tenant_id, order_id, rules.TROUBLE, user_id, "order_commissions.assigned_by IS NULL")
+        await _write(
+            db, tenant_id, order_id, rules.TROUBLE, user_id,
+            "order_commissions.assigned_by IS NULL AND NOT EXISTS (SELECT 1 FROM commission_payout_lines l "
+            "WHERE l.order_id = order_commissions.order_id AND l.role = order_commissions.role)",
+        )
 
 
 async def clear_purchase(db: AsyncSession, order_id: int) -> None:
