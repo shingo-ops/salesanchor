@@ -95,6 +95,13 @@ def test_h2_current_rep_falls_back_to_the_lead_and_unknown_sales_stay_empty(staf
     assert people(staffed, second)["sales_current"] == B
 
 
+def test_h2_a_rep_missing_from_users_does_not_block_the_conversion(staffed):
+    _sql(staffed, f"UPDATE {S}.leads SET assigned_to = %s", (987654,))
+    order = invoiced(staffed)
+    pay(staffed, order)
+    assert lead_of(staffed) == ("existing_customer", None)
+
+
 def test_h3_unconfirm_clears_the_purchase_person(staffed):
     order = invoiced(staffed)
     pay(staffed, order)
