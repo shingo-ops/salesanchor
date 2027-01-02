@@ -25,6 +25,7 @@ pytestmark = pytest.mark.skipif(os.getenv("GITHUB_ACTIONS") != "true", reason="D
 _ADMIN_URL = os.getenv("RLS_ADMIN_DATABASE_URL")
 _APP_URL = os.getenv("RLS_TEST_DATABASE_URL")
 _MIGRATION = "20261229_110000_add_order_item_allocations.sql"
+_RETURNS_MIGRATION = "20270102_210000_add_order_item_returns_inspection.sql"
 _NEW = 971
 _OLD = 972
 _NEW_TABLES = ("order_item_allocations", "order_item_returns")
@@ -76,6 +77,9 @@ async def _strip(conn, schema: str) -> None:
 async def _migrate(admin) -> None:
     await _apply_migration(admin, _MIGRATION)
     await _apply_migration(admin, _MIGRATION)
+    # 後の移行が返品の表に列を足すので、新しい会社の形と比べる前にそれも流す
+    await _apply_migration(admin, _RETURNS_MIGRATION)
+    await _apply_migration(admin, _RETURNS_MIGRATION)
     await admin.dispose()  # 列が変わるので、接続に残った準備済みの文を捨てる
 
 

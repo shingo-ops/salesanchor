@@ -53,7 +53,12 @@ from app.schemas.order import (
     OrderTroubleRequest,
     OrderUpdate,
 )
-from app.services import order_flow, paypal_invoice_flow
+from app.schemas.order_return import (
+    OrderReturnsCreate,
+    OrderReturnsPreviewResponse,
+    OrderReturnsResponse,
+)
+from app.services import item_sources, order_flow, order_returns, paypal_invoice_flow
 from app.services.audit import record_audit_log
 from app.services.order_sales import can_view_cost
 
@@ -729,3 +734,102 @@ async def cancel_order(
     await reset_tenant_context(db, tenant_id)  # ADR-072
     await invalidate_dashboard_cache(tenant_id)
     return response
+
+
+# ---------------------------------------------------------------------------
+# 返品の検品（order-returns 便4a）
+# ---------------------------------------------------------------------------
+
+
+def _hide_return_values(rows: list[dict], *, costs: bool, names: bool) -> None:
+    """orders.view_cost が無い人には払いと単価を、仕入元名を出さない設定の会社では名前と番号を空にする。"""
+    hidden = (() if costs else ("unit_cost", "current_unit_price", "new_unit_price")) + (
+        () if names else ("supplier_id", "supplier_name")
+    )
+    for row in rows:
+        row.update({key: None for key in hidden if key in row})
+
+
+async def _returns_response(db: AsyncSession, tenant_id: int, order_id: int, visible: bool) -> OrderReturnsResponse:
+    """visible は払いを見てよいか（can_view_cost を commit より前に呼んだ値）。"""
+    try:
+        view = await order_returns.load_view(db, tenant_id, order_id)
+    except order_flow.OrderFlowError as exc:
+        raise exc.as_http() from exc
+    names = (await item_sources.load_supplier_name_settings(db, tenant_id))[1]
+    _hide_return_values(view["allocations"], costs=visible, names=names)
+    return OrderReturnsResponse(**view)
+
+
+@router.get("/orders/{order_id}/returns", response_model=OrderReturnsResponse,
+            dependencies=[Depends(require_permission("orders.view"))])
+async def get_order_returns(
+    order_id: int,
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+    current_user: User = Depends(get_current_user),
+):
+    """返品の検品の窓の読み取り（割り当てごとの数と、今ある検品の記録）。"""
+    visible = await can_view_cost(db, tenant_id, current_user.id)
+    return await _returns_response(db, tenant_id, order_id, visible)
+
+
+@router.post("/orders/{order_id}/returns/preview", response_model=OrderReturnsPreviewResponse,
+             dependencies=[Depends(require_permission("orders.update"))])
+async def preview_order_returns(
+    order_id: int,
+    data: OrderReturnsCreate,
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+    current_user: User = Depends(get_current_user),
+):
+    """保存した時の戻し先と単価の試し見（何も書かない）。"""
+    visible = await can_view_cost(db, tenant_id, current_user.id)
+    try:
+        lines = await order_returns.preview(db, tenant_id, order_id, data)
+    except order_flow.OrderFlowError as exc:
+        raise exc.as_http() from exc
+    _hide_return_values(lines, costs=visible, names=True)  # 試し見の返事に仕入元名は無い
+    return OrderReturnsPreviewResponse(lines=lines)
+
+
+@router.post("/orders/{order_id}/returns", response_model=OrderReturnsResponse,
+             dependencies=[Depends(require_permission("orders.update"))])
+async def create_order_returns(
+    order_id: int,
+    data: OrderReturnsCreate,
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+    current_user: User = Depends(get_current_user),
+):
+    """検品の結果を保存し、戻す分だけ自社在庫を増やす。"""
+    visible = await can_view_cost(db, tenant_id, current_user.id)
+    try:
+        await order_returns.create_returns(
+            db, tenant_id, order_id, data, actor_user_id=current_user.id, audit=record_audit_log,
+        )
+    except order_flow.OrderFlowError as exc:
+        raise exc.as_http() from exc
+    await _commit_stock_change(db, tenant_id)
+    return await _returns_response(db, tenant_id, order_id, visible)
+
+
+@router.post("/orders/{order_id}/returns/{return_id}/void", response_model=OrderReturnsResponse,
+             dependencies=[Depends(require_permission("orders.update"))])
+async def void_order_return(
+    order_id: int,
+    return_id: int,
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+    current_user: User = Depends(get_current_user),
+):
+    """検品を取り消し、戻した分を自社在庫から引く。"""
+    visible = await can_view_cost(db, tenant_id, current_user.id)
+    try:
+        await order_returns.void_return(
+            db, tenant_id, order_id, return_id, actor_user_id=current_user.id, audit=record_audit_log,
+        )
+    except order_flow.OrderFlowError as exc:
+        raise exc.as_http() from exc
+    await _commit_stock_change(db, tenant_id)
+    return await _returns_response(db, tenant_id, order_id, visible)
