@@ -7297,6 +7297,7 @@
     "orderStatusNotAllowed": "This action is not available in the current status. Reopen the screen and check.",
     "orderAlreadyExists": "An order for this invoice already exists.",
     "orderReturnStale": "Someone else recorded an inspection first. Reopen the screen.",
+    "orderReturnAlreadyVoided": "Someone else already canceled this inspection. Reopen the screen.",
     "orderReturnEmpty": "No inspection result is selected. Select at least one line.",
     "orderReturnQuantityRequired": "The quantity to return is missing. Enter the quantity.",
     "orderReturnLooseRequired": "Bundled or loose is not selected. Choose one.",

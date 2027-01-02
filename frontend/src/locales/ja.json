@@ -7297,6 +7297,7 @@
     "orderStatusNotAllowed": "今の状態では、この操作はできません。画面を開き直して確認してください。",
     "orderAlreadyExists": "この請求書の注文は、もうできています。",
     "orderReturnStale": "ほかの人が先に検品を記録しました。画面を開き直してください。",
+    "orderReturnAlreadyVoided": "ほかの人が先に検品を取り消しました。画面を開き直してください。",
     "orderReturnEmpty": "検品の結果が選ばれていません。1行以上選んでください。",
     "orderReturnQuantityRequired": "戻す数が入っていません。数を入れてください。",
     "orderReturnLooseRequired": "まとめのままか、バラでかが選ばれていません。どちらかを選んでください。",

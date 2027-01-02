@@ -76,7 +76,7 @@ export const API_ERROR_REASON_KEYS: Readonly<Record<string, string>> = {
   order_status_changed: "apiError.orderStatusChanged",
   order_status_not_allowed: "apiError.orderStatusNotAllowed",
   order_return_stale: "apiError.orderReturnStale",
-  order_return_already_voided: "apiError.orderReturnStale",
+  order_return_already_voided: "apiError.orderReturnAlreadyVoided",
   order_return_empty: "apiError.orderReturnEmpty",
   order_return_quantity_required: "apiError.orderReturnQuantityRequired",
   order_return_loose_required: "apiError.orderReturnLooseRequired",
