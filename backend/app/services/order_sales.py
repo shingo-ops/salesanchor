@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any
@@ -220,6 +220,8 @@ class _Costs:
     deductions: tuple[rules.Rule, ...] = ()  # 粗利から引く役の設定（担当がいる役の分だけ）
     receives_refund: bool = True
     refund: Decimal | None = None  # 割り当てから出した還付。税率が無ければ None
+    parts: tuple[dict, ...] = ()  # 注文の割り当て（返品の調整が外す前と後を比べる元）
+    basis: TaxBasis | None = None
 
 
 def _complete_allocations(row: Any) -> bool:
@@ -332,6 +334,54 @@ def _tax_rate_on(rates: list[tuple[date, Decimal]], day: date | None) -> Decimal
     return next((rate for effective_from, rate in rates if effective_from <= day), None)
 
 
+@dataclass(frozen=True)
+class TaxBasis:
+    """消費税の計算の元: 仕入先の印・税抜きの仕入先の小計・税率・税率を見る日。"""
+
+    marks: dict[int, tuple[bool, bool]]  # 仕入先 → (値段が税抜き, 一部だけ戻る)
+    excluded: dict[int, Decimal]  # 注文 → 税抜きの仕入先の小計の合計
+    rates: list[tuple[date, Decimal]]
+    days: dict[int, date | None]  # 注文 → 税率と割合を見る日
+
+    def excludes_tax(self, supplier_id: int | None) -> bool:
+        return self.marks.get(supplier_id, (False, False))[0]
+
+    def rate_of(self, order_id: int) -> Decimal | None:
+        return _tax_rate_on(self.rates, self.days.get(order_id))
+
+
+def tax_day(confirmed_at: Any, shipped_at: Any) -> date | None:
+    """税率と割合を見る日は、仕入れを確定した日。無ければ発送の日（どちらも日本の日付）。"""
+    return sale_date(confirmed_at or shipped_at)
+
+
+async def load_tax_basis(
+    db: AsyncSession, table: Callable[[str], str], days: dict[int, date | None],
+    allocations: dict[int, list[dict]], *, receives: bool,
+) -> TaxBasis:
+    """仕入先の印と税率を読む。allocations は注文ごとの割り当て（supplier_id・subtotal）。"""
+    # 仕入先の印（税抜き・一部だけ戻る）は、1回でまとめて読む
+    marks: dict[int, tuple[bool, bool]] = {}
+    if allocations:
+        result = await db.execute(text(
+            f"SELECT supplier_id, price_excludes_tax, partial_refund FROM {table('tenant_supplier_tax_settings')}"
+        ))
+        marks = {r["supplier_id"]: (bool(r["price_excludes_tax"]), bool(r["partial_refund"]))
+                 for r in result.mappings().all()}
+    excluded: dict[int, Decimal] = {}
+    for oid, parts in allocations.items():
+        for part in parts:
+            if part["subtotal"] is not None and marks.get(part["supplier_id"], (False, False))[0]:
+                excluded[oid] = excluded.get(oid, Decimal(0)) + Decimal(str(part["subtotal"]))
+    rates: list[tuple[date, Decimal]] = []
+    if excluded or (receives and allocations):
+        result = await db.execute(
+            text("SELECT effective_from, rate_percent FROM public.tax_rates ORDER BY effective_from DESC")
+        )
+        rates = [(as_date(r["effective_from"]), Decimal(str(r["rate_percent"]))) for r in result.mappings().all()]
+    return TaxBasis(marks=marks, excluded=excluded, rates=rates, days=days)
+
+
 async def _load_costs(db: AsyncSession, table: Callable[[str], str], rows: list) -> dict[int, _Costs]:
     """請求書のある注文の費用を、表ごとにまとめて読む。"""
     ids = [row["order_id"] for row in rows if row["invoice_row_id"] is not None]
@@ -352,45 +402,30 @@ async def _load_costs(db: AsyncSession, table: Callable[[str], str], rows: list)
     allocations: dict[int, list[dict]] = {}
     for r in await _rows_for_orders(
         db,
-        f"SELECT it.order_id, a.supplier_id, a.subtotal FROM {table('order_item_allocations')} a "
+        "SELECT it.order_id, a.supplier_id, a.subtotal, a.id AS allocation_id, a.quantity, "
+        "it.id AS order_item_id, it.bundle_size "
+        f"FROM {table('order_item_allocations')} a "
         f"JOIN {table('order_items')} it ON it.id = a.order_item_id WHERE it.order_id IN :ids",
         ids,
     ):
         allocations.setdefault(r["order_id"], []).append(r)
-    # 仕入先の印（税抜き・一部だけ戻る）は、1回でまとめて読む
-    marks: dict[int, tuple[bool, bool]] = {}
-    if allocations:
-        result = await db.execute(text(
-            f"SELECT supplier_id, price_excludes_tax, partial_refund FROM {table('tenant_supplier_tax_settings')}"
-        ))
-        marks = {r["supplier_id"]: (bool(r["price_excludes_tax"]), bool(r["partial_refund"]))
-                 for r in result.mappings().all()}
-    excluded: dict[int, Decimal] = {}
-    for oid, parts in allocations.items():
-        for part in parts:
-            if part["subtotal"] is not None and marks.get(part["supplier_id"], (False, False))[0]:
-                excluded[oid] = excluded.get(oid, Decimal(0)) + Decimal(str(part["subtotal"]))
     receives = await load_receives_tax_refund(db, rows[0]["tenant_id"])
-    rates: list[tuple[date, Decimal]] = []
-    if excluded or (receives and allocations):
-        result = await db.execute(
-            text("SELECT effective_from, rate_percent FROM public.tax_rates ORDER BY effective_from DESC")
-        )
-        rates = [(as_date(r["effective_from"]), Decimal(str(r["rate_percent"]))) for r in result.mappings().all()]
-    # 税率と割合を見る日は、仕入れを確定した日。無ければ発送の日（どちらも日本の日付）
-    dates = {row["order_id"]: sale_date(row["confirmed_at"] or row["shipped_at"]) for row in rows}
+    basis = await load_tax_basis(
+        db, table, {row["order_id"]: tax_day(row["confirmed_at"], row["shipped_at"]) for row in rows},
+        allocations, receives=receives,
+    )
     refund_by_order: dict[int, Decimal] = {}
     if receives:
         for oid, parts in allocations.items():
-            rate = _tax_rate_on(rates, dates[oid])
+            rate = basis.rate_of(oid)
             if rate is None or any(p["subtotal"] is None for p in parts):
                 continue
             refund_by_order[oid] = refunds.order_tax_refund(
                 (
-                    refunds.RefundPart(Decimal(str(p["subtotal"])), *marks.get(p["supplier_id"], (False, False)))
+                    refunds.RefundPart(Decimal(str(p["subtotal"])), *basis.marks.get(p["supplier_id"], (False, False)))
                     for p in parts
                 ),
-                rate_percent=rate, day=dates[oid],
+                rate_percent=rate, day=basis.days[oid],
             )
     deductions = await _load_deductions(db, table, rows)
     return {
@@ -398,11 +433,13 @@ async def _load_costs(db: AsyncSession, table: Callable[[str], str], rows: list)
             purchase_shipping=purchase.get(order_id),
             shipping=shipping.get(order_id),
             others=others.get(order_id),
-            excluded_subtotal=excluded.get(order_id),
-            tax_rate_percent=_tax_rate_on(rates, dates[order_id]) if order_id in excluded else None,
+            excluded_subtotal=basis.excluded.get(order_id),
+            tax_rate_percent=basis.rate_of(order_id) if order_id in basis.excluded else None,
             deductions=deductions.get(order_id, ()),
             receives_refund=receives,
             refund=refund_by_order.get(order_id),
+            parts=tuple(allocations.get(order_id, ())),
+            basis=basis,
         )
         for order_id in ids
     }
@@ -499,9 +536,155 @@ class SalesTotals:
         return profit_rate(self.gross, self.billed)
 
 
-def total_sales(rows: Iterable[OrderSale]) -> SalesTotals:
+@dataclass(frozen=True)
+class SaleAdjustment:
+    """返品の検品（と取り消し）で、その日に動いた分。
+
+    restocked_cost は注文から外す仕入れ代金（取り消した日は負）。tax_refund_decrease は還付の見込みの減り。
+    作業の報酬は戻しても変わらないので含めない。
+    """
+
+    order_id: int
+    happened_on: date  # 日本時間の日付
+    restocked_cost: Decimal
+    tax_refund_decrease: Decimal
+    order_item_ids: tuple[int, ...]
+
+
+def _removed_amounts(row: Any, costs: _Costs, pieces: dict[int, int]) -> tuple[Decimal, Decimal]:
+    """割り当てごとの戻した個数（累計）から、(外れる仕入れ代金, 還付の減り) を出す。
+
+    外す小計は割り当てごとに 小計 × 戻した個数 ÷ 全体の個数 を1回切り捨てる。仕入れ代金と還付は、
+    外す前と外した後を同じ式で1回ずつ計算して差を取る。
+    """
+    left: list[tuple[int | None, Decimal]] = []
+    removed_total = removed_excluded = Decimal(0)
+    for part in costs.parts:
+        subtotal = Decimal(str(part["subtotal"]))
+        total_pieces = part["quantity"] * (part["bundle_size"] or 1)
+        removed = floor_minor(subtotal * pieces.get(part["allocation_id"], 0) / total_pieces, "JPY")
+        removed_total += removed
+        if costs.basis.excludes_tax(part["supplier_id"]):
+            removed_excluded += removed
+        left.append((part["supplier_id"], subtotal - removed))
+    excluded = _decimal(costs.excluded_subtotal)
+    after = replace(costs, excluded_subtotal=None if excluded is None else excluded - removed_excluded)
+    cost_decrease = _purchase_cost(row, costs) - _purchase_cost(
+        {**row, "cost": _decimal(row["cost"]) - removed_total}, after,
+    )
+
+    rate = costs.basis.rate_of(row["order_id"])
+    if not costs.receives_refund or rate is None:
+        return cost_decrease, Decimal(0)
+
+    def refund(parts: Iterable[tuple[int | None, Decimal]]) -> Decimal:
+        return refunds.order_tax_refund(
+            (refunds.RefundPart(amount, *costs.basis.marks.get(supplier, (False, False))) for supplier, amount in parts),
+            rate_percent=rate, day=costs.basis.days[row["order_id"]],
+        )
+
+    before = [(p["supplier_id"], Decimal(str(p["subtotal"]))) for p in costs.parts]
+    return cost_decrease, refund(before) - refund(left)
+
+
+def _order_adjustments(row: Any, costs: _Costs, records: list[dict]) -> list[SaleAdjustment]:
+    """注文1件の検品の記録から、起きた日ごとの調整を出す。1日分 = その日までの累計 − 前の日までの累計。"""
+    bundles = {p["allocation_id"]: p["bundle_size"] for p in costs.parts}
+    items = {p["allocation_id"]: p["order_item_id"] for p in costs.parts}
+    moves: dict[date, dict[int, int]] = {}
+    for r in records:
+        pieces = r["quantity"] if r["is_loose"] else r["quantity"] * (bundles[r["allocation_id"]] or 1)
+        events = [(sale_date(r["inspected_at"]), pieces)]
+        if r["voided_at"] is not None:
+            events.append((sale_date(r["voided_at"]), -pieces))
+        for day, change in events:
+            on_day = moves.setdefault(day, {})
+            on_day[r["allocation_id"]] = on_day.get(r["allocation_id"], 0) + change
+
+    found: list[SaleAdjustment] = []
+    total: dict[int, int] = {}
+    previous = (Decimal(0), Decimal(0))
+    for day in sorted(moves):
+        for allocation_id, change in moves[day].items():
+            total[allocation_id] = total.get(allocation_id, 0) + change
+        current = _removed_amounts(row, costs, total)
+        cost, refund = current[0] - previous[0], current[1] - previous[1]
+        previous = current
+        if cost or refund:
+            found.append(SaleAdjustment(
+                order_id=row["order_id"], happened_on=day, restocked_cost=cost, tax_refund_decrease=refund,
+                order_item_ids=tuple(sorted({items[a] for a, change in moves[day].items() if change})),
+            ))
+    return found
+
+
+async def load_sale_adjustments(
+    db: AsyncSession,
+    *,
+    tenant_id: int | None = None,
+    order_id: int | None = None,
+    join: str = "",
+    where: str = "",
+    params: dict | None = None,
+    happened_from: date | None = None,
+    happened_to: date | None = None,
+) -> list[SaleAdjustment]:
+    """返品の検品で動いた仕入れ代金を、注文ごと・起きた日ごとに返す（設計 order-returns D8・D9）。
+
+    絞り込みは load_order_sales と同じ。happened_from は含み、happened_to は含まない（日本時間の日付）。
+    発送した日では絞らない。「戻さない」は入れない。粗利が空の注文は返さない。
+    load_order_sales が返す発送した月の値は変えない。作業の報酬は戻しても変わらないので含めない。
+    """
+    def table(name: str) -> str:
+        return name if tenant_id is None else tenant_table_ref(db, tenant_id, name)
+
+    one = "" if order_id is None else " AND it.order_id = :sales_order_id"
+    result = await db.execute(
+        text(
+            "SELECT it.order_id, r.allocation_id, r.quantity, r.is_loose, r.inspected_at, r.voided_at "
+            f"FROM {table('order_item_returns')} r "
+            f"JOIN {table('order_item_allocations')} a ON a.id = r.allocation_id "
+            f"JOIN {table('order_items')} it ON it.id = a.order_item_id "
+            f"WHERE r.disposition <> 'discard'{one} ORDER BY r.id"
+        ),
+        {} if order_id is None else {"sales_order_id": order_id},
+    )
+    records: dict[int, list[dict]] = {}
+    for r in result.mappings().all():
+        records.setdefault(r["order_id"], []).append(r)
+    if not records:
+        return []
+
+    conditions = ([where] if where else []) + ["o.id IN :returned_ids"]
+    statement = text(order_sales_query(table, join=join, where=" AND ".join(conditions))).bindparams(
+        bindparam("returned_ids", expanding=True),
+    )
+    result = await db.execute(statement, {**(params or {}), "returned_ids": sorted(records)})
+    rows = result.mappings().all()
+    costs = await _load_costs(db, table, rows)
+    found: list[SaleAdjustment] = []
+    for row in rows:
+        order_cost = costs.get(row["order_id"])
+        if order_cost is None or build_order_sale(row, order_cost).gross is None:
+            continue
+        found.extend(
+            a for a in _order_adjustments(row, order_cost, records[row["order_id"]])
+            if (happened_from is None or a.happened_on >= happened_from)
+            and (happened_to is None or a.happened_on < happened_to)
+        )
+    return found
+
+
+def total_sales(rows: Iterable[OrderSale], adjustments: Iterable[SaleAdjustment] = ()) -> SalesTotals:
+    """発送済みの行の合計。adjustments（返品の調整）の仕入れ代金は費用から引き、粗利に足す。
+
+    売上と請求の円は変えないので、粗利率は調整後の粗利で出る。
+    """
     revenue = cost = gross = billed = Decimal(0)
     uncosted = 0
+    for adjustment in adjustments:
+        cost -= adjustment.restocked_cost
+        gross += adjustment.restocked_cost
     for row in rows:
         if not row.shipped:
             continue

@@ -1305,6 +1305,24 @@ async def setup_test_db(test_engine):
                 updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
         """))
+        # order-returns 便4a: 返品の検品の記録（own_inventory と users への外部キーは省く）
+        await conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS order_item_returns (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                allocation_id INTEGER NOT NULL REFERENCES order_item_allocations(id) ON DELETE RESTRICT,
+                quantity INTEGER NOT NULL CHECK (quantity >= 1),
+                disposition VARCHAR(20) NOT NULL CHECK (disposition IN ('as_is','changed_condition','discard')),
+                restock_condition VARCHAR(50),
+                restock_own_inventory_id INTEGER,
+                inspected_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                inspected_by INTEGER,
+                note TEXT,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                is_loose BOOLEAN NOT NULL DEFAULT 0,
+                voided_at TIMESTAMP,
+                voided_by INTEGER
+            )
+        """))
         await conn.execute(text("""
             CREATE TABLE IF NOT EXISTS invoices (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2103,6 +2121,7 @@ async def db_session(test_engine, setup_test_db):
         await conn.execute(text("DELETE FROM notification_channels"))
         await conn.execute(text("DELETE FROM purchase_order_items"))
         await conn.execute(text("DELETE FROM purchase_orders"))
+        await conn.execute(text("DELETE FROM order_item_returns"))  # 割り当てより先（外部キー）
         await conn.execute(text("DELETE FROM order_item_allocations"))  # order_items より先（外部キー）
         await conn.execute(text("DELETE FROM order_items"))
         await conn.execute(text("DELETE FROM suppliers"))

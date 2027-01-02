@@ -242,6 +242,7 @@ _REVIEWED: dict[str, tuple[str, str, frozenset[str]]] = {
             "20261229_100000_add_quote_invoice_item_sources.sql",
             "20261229_110000_add_order_item_allocations.sql",
             "20261229_120000_add_orders_trouble_reason.sql",
+            "20270102_210000_add_order_item_returns_inspection.sql",
         }),
     ),
     "test_item_sources_migration_pg.py": (
@@ -252,7 +253,10 @@ _REVIEWED: dict[str, tuple[str, str, frozenset[str]]] = {
     "test_order_allocations_migration_pg.py": (
         "own_database",
         "試験ごとに使い捨ての DB を作り、その中の tenant_971 / 972、973（001・003 の形・空の部屋）と 974（一部だけの部屋）にも流す",
-        frozenset({"20261229_110000_add_order_item_allocations.sql"}),
+        frozenset({
+            "20261229_110000_add_order_item_allocations.sql",
+            "20270102_210000_add_order_item_returns_inspection.sql",
+        }),
     ),
     "ops/test_ai_cloud_views.py": (
         "own_database",
@@ -263,6 +267,11 @@ _REVIEWED: dict[str, tuple[str, str, frozenset[str]]] = {
         "own_database",
         "試験ごとに使い捨ての DB を作り、その中の tenant_981 / 982、983（空の部屋）と 984（一部だけの部屋）にも流す",
         frozenset({"20270102_100000_add_compensation_tables.sql"}),
+    ),
+    "test_order_returns_migration_pg.py": (
+        "own_database",
+        "試験ごとに使い捨ての DB を作り、その中の tenant_978 / 979、980（order_item_returns の無い部屋）にも流す",
+        frozenset({"20270102_210000_add_order_item_returns_inspection.sql"}),
     ),
     "test_orders_trouble_reason_migration_pg.py": (
         "own_database",

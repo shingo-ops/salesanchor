@@ -27227,6 +27227,574 @@
         "title": "OrderResponse",
         "type": "object"
       },
+      "OrderReturnAllocation": {
+        "properties": {
+          "allocation_id": {
+            "title": "Allocation Id",
+            "type": "integer"
+          },
+          "bundle_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bundle Size"
+          },
+          "condition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condition"
+          },
+          "needs_product": {
+            "title": "Needs Product",
+            "type": "boolean"
+          },
+          "needs_unit": {
+            "title": "Needs Unit",
+            "type": "boolean"
+          },
+          "order_item_id": {
+            "title": "Order Item Id",
+            "type": "integer"
+          },
+          "product_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Id"
+          },
+          "product_name": {
+            "title": "Product Name",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "remaining_pieces": {
+            "title": "Remaining Pieces",
+            "type": "integer"
+          },
+          "returns": {
+            "items": {
+              "$ref": "#/components/schemas/OrderReturnRecord"
+            },
+            "title": "Returns",
+            "type": "array"
+          },
+          "source_kind": {
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "supplier_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Id"
+          },
+          "supplier_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Name"
+          },
+          "total_pieces": {
+            "title": "Total Pieces",
+            "type": "integer"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "unit_cost": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Cost"
+          }
+        },
+        "required": [
+          "allocation_id",
+          "order_item_id",
+          "product_name",
+          "quantity",
+          "total_pieces",
+          "remaining_pieces",
+          "source_kind",
+          "needs_unit",
+          "needs_product",
+          "returns"
+        ],
+        "title": "OrderReturnAllocation",
+        "type": "object"
+      },
+      "OrderReturnLine": {
+        "properties": {
+          "allocation_id": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Allocation Id",
+            "type": "integer"
+          },
+          "disposition": {
+            "anyOf": [
+              {
+                "enum": [
+                  "as_is",
+                  "changed_condition",
+                  "discard"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disposition"
+          },
+          "is_loose": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Loose"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "restock_condition": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restock Condition"
+          },
+          "restock_product_id": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restock Product Id"
+          },
+          "restock_unit": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restock Unit"
+          }
+        },
+        "required": [
+          "allocation_id"
+        ],
+        "title": "OrderReturnLine",
+        "type": "object"
+      },
+      "OrderReturnPreviewLine": {
+        "properties": {
+          "add_quantity": {
+            "title": "Add Quantity",
+            "type": "integer"
+          },
+          "allocation_id": {
+            "title": "Allocation Id",
+            "type": "integer"
+          },
+          "bundle_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bundle Size"
+          },
+          "condition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condition"
+          },
+          "current_unit_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Unit Price"
+          },
+          "disposition": {
+            "enum": [
+              "as_is",
+              "changed_condition",
+              "discard"
+            ],
+            "title": "Disposition",
+            "type": "string"
+          },
+          "is_loose": {
+            "title": "Is Loose",
+            "type": "boolean"
+          },
+          "new_unit_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Unit Price"
+          },
+          "own_inventory_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Own Inventory Id"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "target": {
+            "enum": [
+              "existing",
+              "new",
+              "none"
+            ],
+            "title": "Target",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "unit_cost": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Cost"
+          }
+        },
+        "required": [
+          "allocation_id",
+          "disposition",
+          "is_loose",
+          "target",
+          "add_quantity"
+        ],
+        "title": "OrderReturnPreviewLine",
+        "type": "object"
+      },
+      "OrderReturnRecord": {
+        "properties": {
+          "disposition": {
+            "enum": [
+              "as_is",
+              "changed_condition",
+              "discard"
+            ],
+            "title": "Disposition",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "inspected_at": {
+            "format": "date-time",
+            "title": "Inspected At",
+            "type": "string"
+          },
+          "is_loose": {
+            "title": "Is Loose",
+            "type": "boolean"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "restock_condition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restock Condition"
+          },
+          "restock_own_inventory_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restock Own Inventory Id"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At"
+          }
+        },
+        "required": [
+          "id",
+          "disposition",
+          "quantity",
+          "is_loose",
+          "inspected_at"
+        ],
+        "title": "OrderReturnRecord",
+        "type": "object"
+      },
+      "OrderReturnUnitOption": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "OrderReturnUnitOption",
+        "type": "object"
+      },
+      "OrderReturnsCreate": {
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/OrderReturnLine"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "seen_count": {
+            "minimum": 0.0,
+            "title": "Seen Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seen_count",
+          "lines"
+        ],
+        "title": "OrderReturnsCreate",
+        "type": "object"
+      },
+      "OrderReturnsPreviewResponse": {
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/OrderReturnPreviewLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "title": "OrderReturnsPreviewResponse",
+        "type": "object"
+      },
+      "OrderReturnsResponse": {
+        "properties": {
+          "allocations": {
+            "items": {
+              "$ref": "#/components/schemas/OrderReturnAllocation"
+            },
+            "title": "Allocations",
+            "type": "array"
+          },
+          "condition_options": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Condition Options",
+            "type": "array"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "integer"
+          },
+          "seen_count": {
+            "title": "Seen Count",
+            "type": "integer"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "unit_options": {
+            "items": {
+              "$ref": "#/components/schemas/OrderReturnUnitOption"
+            },
+            "title": "Unit Options",
+            "type": "array"
+          }
+        },
+        "required": [
+          "order_id",
+          "seen_count",
+          "condition_options",
+          "unit_options",
+          "allocations"
+        ],
+        "title": "OrderReturnsResponse",
+        "type": "object"
+      },
       "OrderShipRequest": {
         "additionalProperties": false,
         "description": "発送を記録する。追跡番号は、送った時だけ発送情報へ書いてから進む。",
@@ -67663,6 +68231,225 @@
           }
         ],
         "summary": "Unconfirm Order Purchase",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/api/v1/orders/{order_id}/returns": {
+      "get": {
+        "description": "返品の検品の窓の読み取り（割り当てごとの数と、今ある検品の記録）。",
+        "operationId": "get_order_returns_api_v1_orders__order_id__returns_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderReturnsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Order Returns",
+        "tags": [
+          "orders"
+        ]
+      },
+      "post": {
+        "description": "検品の結果を保存し、戻す分だけ自社在庫を増やす。",
+        "operationId": "create_order_returns_api_v1_orders__order_id__returns_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderReturnsCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderReturnsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Order Returns",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/api/v1/orders/{order_id}/returns/preview": {
+      "post": {
+        "description": "保存した時の戻し先と単価の試し見（何も書かない）。",
+        "operationId": "preview_order_returns_api_v1_orders__order_id__returns_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderReturnsCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderReturnsPreviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Order Returns",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/api/v1/orders/{order_id}/returns/{return_id}/void": {
+      "post": {
+        "description": "検品を取り消し、戻した分を自社在庫から引く。",
+        "operationId": "void_order_return_api_v1_orders__order_id__returns__return_id__void_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "return_id",
+            "required": true,
+            "schema": {
+              "title": "Return Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderReturnsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Void Order Return",
         "tags": [
           "orders"
         ]

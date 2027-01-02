@@ -749,6 +749,11 @@ _HIDING_CHECKED = frozenset({
     ("PUT", "/orders/{order_id}/items/{order_item_id}/allocations"),
     ("POST", "/orders/{order_id}/purchase/confirm"),
     ("POST", "/orders/{order_id}/purchase/unconfirm"),
+    # 返品の検品の4つは test_order_returns_pg の k12 で確かめた
+    ("GET", "/orders/{order_id}/returns"),
+    ("POST", "/orders/{order_id}/returns/preview"),
+    ("POST", "/orders/{order_id}/returns"),
+    ("POST", "/orders/{order_id}/returns/{return_id}/void"),
     ("POST", "/orders/{order_id}/financial"),
     ("GET", "/orders/{order_id}/financial"),
     ("PATCH", "/orders/{order_id}/financial"),
