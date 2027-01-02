@@ -468,6 +468,33 @@ async def test_delete_staff_without_discord_id_inserts_nothing(client, db_sessio
 
 
 @pytest.mark.asyncio
+async def test_delete_staff_with_commission_record_is_refused(client, db_session, scheduled):
+    await _seed_role(db_session)
+    created = await client.post("/api/v1/staff", json=_body("kick4@example.com", discord_user_id=_U1))
+    assert created.status_code == 201, created.text
+    order_id = (await db_session.execute(
+        text("INSERT INTO orders (order_number) VALUES ('ORD-REF-1') RETURNING id")
+    )).scalar_one()
+    await db_session.execute(
+        text("INSERT INTO order_commissions (order_id, role, staff_id) VALUES (:o, 'ship', :u)"),
+        {"o": order_id, "u": created.json()["user_id"]},
+    )
+    await db_session.commit()
+    before = len(scheduled)
+
+    res = await client.delete(f"/api/v1/staff/{created.json()['id']}")
+
+    assert res.status_code == 409, res.text
+    assert res.json()["detail"] == "この担当者は他のデータから参照されているため削除できません"
+    left = (await db_session.execute(
+        text("SELECT COUNT(*) FROM staff WHERE id = :id"), {"id": created.json()["id"]}
+    )).scalar_one()
+    assert left == 1
+    assert await _retired(db_session) == []
+    assert len(scheduled) == before
+
+
+@pytest.mark.asyncio
 async def test_delete_twice_same_id_does_not_fail(client, db_session, scheduled):
     await _seed_role(db_session)
     created = await client.post("/api/v1/staff", json=_body("kick3@example.com", discord_user_id=_U1))

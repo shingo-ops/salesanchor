@@ -57,7 +57,7 @@
   "app/routers/rule_test.py": 3,
   "app/routers/shifts.py": 1,
   "app/routers/shipping.py": 11,
-  "app/routers/staff.py": 7,
+  "app/routers/staff.py": 6,
   "app/routers/staff_join.py": 1,
   "app/routers/super_admin_condition_defs.py": 1,
   "app/routers/super_admin_conditions.py": 3,
