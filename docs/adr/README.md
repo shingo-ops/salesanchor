@@ -3,7 +3,7 @@
 > このファイルは `scripts/generate-adr-index.js` により自動生成されます。
 > **手動編集禁止。** ADR ファイルを追加・変更後に `node scripts/generate-adr-index.js` を実行してください。
 
-最終更新: 2027-01-01 / ADR 総数: 261 件
+最終更新: 2027-01-02 / ADR 総数: 262 件
 
 ## 維持ルール（整合性を保つ・必須）
 
@@ -280,6 +280,7 @@
 | [ADR-1102](./ADR-1102-compensation-and-gross-profit.md) | ADR-1102: 粗利は全費用を引いた額に1本化し、報酬は発送した月に自動で数える | Proposed | — | 2027-01-01 |
 | [ADR-1103](./ADR-1103-retire-supplier-aliases.md) | ADR-1103: 使われていない「仕入元個別ルール」を画面・API・DB から外す | Accepted | — | 2027-01-01 |
 | [ADR-1104](./ADR-1104-roles-single-shared-table.md) | ADR-1104: ロールと権限は全社1か所の表に置き、会社の番号で共通と会社独自を分ける | Accepted | — | 2027-01-02 |
+| [ADR-1105](./ADR-1105-mobile-history-back-navigation.md) | ADR-1105: スマホの画面遷移を履歴ベースにし、OS の戻るジェスチャーで前の画面に戻せるようにする | Accepted | — | — |
 
 ## ステータス凡例
 
