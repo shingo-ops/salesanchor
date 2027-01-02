@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import importlib
 import json
 import os
 import sys
@@ -53,7 +54,9 @@ for _mod in [
     "reportlab.pdfbase", "reportlab.pdfbase.pdfmetrics",
     "reportlab.pdfbase.ttfonts", "reportlab.pdfgen", "reportlab.pdfgen.canvas",
 ]:
-    if _mod not in sys.modules:
+    try:
+        importlib.import_module(_mod)  # 本物があれば本物を使う（設計 §51）
+    except ImportError:
         sys.modules[_mod] = MagicMock()
 
 

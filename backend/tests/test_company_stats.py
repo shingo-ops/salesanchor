@@ -92,7 +92,7 @@ async def _create_invoice(client, company_id: int, contact_id: int, amount: floa
 async def _pay_invoice(client, invoice_id: int) -> None:
     r = await client.post(f"/api/v1/invoices/{invoice_id}/issue")
     assert r.status_code == 200, r.text
-    r = await client.post(f"/api/v1/invoices/{invoice_id}/pay")
+    r = await client.post(f"/api/v1/invoices/{invoice_id}/pay", json={"payment_fee": "0"})
     assert r.status_code == 200, r.text
 
 
