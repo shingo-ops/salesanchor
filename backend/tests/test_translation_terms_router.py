@@ -127,6 +127,22 @@ async def test_viewer_can_only_list(client, services, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_master_options_need_send_permission(client, services, monkeypatch):
+    options = AsyncMock(return_value=[{"id": 1, "name_ja": "架空の状態", "name_en": None}])
+    monkeypatch.setattr(tc, "list_master_options", options)
+    url = f"{URL}/master-options?type=condition"
+    _only(monkeypatch, "messaging.view")
+    assert (await client.get(url)).status_code == 403
+    assert options.await_count == 0
+    _only(monkeypatch, "messaging.send")
+    resp = await client.get(url)
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"items": [{"id": 1, "name_ja": "架空の状態", "name_en": None}]}
+    assert (await client.get(f"{URL}/master-options?type=series")).status_code == 422
+    assert (await client.get(f"{URL}/master-options?type=product&q={'a' * 101}")).status_code == 422
+
+
+@pytest.mark.asyncio
 async def test_manager_can_decide_and_audit_has_no_words(client, services, monkeypatch):
     _only(monkeypatch, "translation.terms.manage")
     for method, url, body in MANAGE_ENDPOINTS:

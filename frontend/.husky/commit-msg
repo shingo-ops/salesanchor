@@ -1,0 +1,37 @@
+#!/usr/bin/env sh
+# docs を名乗るコミットに記録（docs/ 配下・*.md）以外のファイルが混ざっていたら止める。
+# 誤り#7（docs(...)と名乗りながら frontend/src を含んだコミット）の再発防止。
+# 判定の中身は frontend/scripts/check-docs-commit-scope.js に置く（試験可能にするため）。
+# 試験: frontend/scripts/test-docs-commit-scope.js
+# 設計: docs/handoff/agent-mistake-guards/design.md 判断1。
+#
+# L-10対応: node が無くても「docs 型でないコミットを黙って通す」は今までどおりでよいが、
+# docs 型のコミットだけは node 不在を赤にする（記録以外の混入を検出できないまま
+# 無検査で通すと design.md §4「逃げ道を作らない」に反するため）。
+# 型判定だけはシェルで行う（check-docs-commit-scope.js の DOCS_TYPE_PATTERN と
+# 意図は同じだが、厳密には同じ正規表現ではない＝二重管理の自覚つき重複。変更時は両方を合わせること。
+# 独立審査L-1対応: JS の `\s` は U+00A0（NBSP）等の Unicode 空白を含むが、
+# POSIX の `[[:space:]]` は（grep の実装・ロケールによっては）ASCII の空白しか含まない。
+# ASCII の空白の範囲では一致するが、ASCII 外の空白（NBSP 等）は node 側（main経路）だけが拾う。
+# node 不在かつ NBSP を含む、という二重の条件でしか起きないため、シェル側のロジックは直さない。
+
+REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+
+FIRST_LINE="$(head -n 1 "$1" 2>/dev/null || true)"
+IS_DOCS_TYPE=0
+if printf '%s' "$FIRST_LINE" | grep -qE '^[[:space:]]*[Dd][Oo][Cc][Ss][[:space:]]*(\([^)]*\))?[[:space:]]*!?[[:space:]]*:'; then
+  IS_DOCS_TYPE=1
+fi
+
+if ! command -v node >/dev/null 2>&1; then
+  if [ "$IS_DOCS_TYPE" -eq 1 ]; then
+    echo "❌ commit-msg: node が無いため docs コミットの記録範囲チェックができません。"
+    echo "   docs(...)/docs: を名乗るコミットは、この判定が通らないと記録以外の混入を検出できません。"
+    echo "   直し方: node を使えるようにするか、コミットの型を docs 以外（fix/feat 等）に変えてください。"
+    exit 1
+  fi
+  echo "⚠️  node が無いため docs コミット範囲チェックを飛ばしました（docs 型以外のコミットなので続行します）。"
+  exit 0
+fi
+
+node "$REPO_ROOT/frontend/scripts/check-docs-commit-scope.js" "$1"

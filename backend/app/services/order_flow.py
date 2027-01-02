@@ -20,6 +20,7 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.dependencies import tenant_table_ref
 from app.services import compensation_roles, item_sources, order_costs
 from app.services.audit import record_audit_log
 from app.services.customer_conversion import promote_lead_if_customer
@@ -187,6 +188,25 @@ async def load_invoice_order_flag(db: AsyncSession, order_id: int) -> bool | Non
         text("SELECT reservation_timing FROM orders WHERE id = :id"), {"id": order_id},
     )).mappings().first()
     return None if row is None else is_invoice_order(dict(row))
+
+
+async def refuse_blanking_order_cost(
+    db: AsyncSession, tenant_id: int, order_id: int, column: str,
+    fetch_row: Callable[[], Awaitable[dict | None]],
+) -> dict | None:
+    """費用の欄を空に戻す直しと、行の削除の前に呼ぶ。請求書から作った注文で、今の値が入っていれば409。
+
+    仕入れの確定とすれ違わないよう、注文の行の鍵を取ってから今の行を読む。返すのは鍵を取った後に読んだ行
+    （監査の直す前の値に使う）。請求書の無い注文は鍵を取らず None。
+    """
+    if not await load_invoice_order_flag(db, order_id):
+        return None
+    orders_t = tenant_table_ref(db, tenant_id, "orders")
+    await db.execute(text(f"SELECT id FROM {orders_t} WHERE id = :id FOR UPDATE"), {"id": order_id})
+    row = await fetch_row()
+    if row is not None and row[column] is not None:
+        raise HTTPException(status_code=409, detail="order_cost_cannot_be_blank")
+    return row
 
 
 async def load_reservation_timing(db: AsyncSession, tenant_id: int) -> str:

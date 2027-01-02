@@ -32,6 +32,7 @@ from app.schemas.central_masters import (
     RoleVisibilityMatrixResponse,
     RoleVisibilityPermission,
 )
+from app.services import role_store
 from app.services.audit import record_audit_log
 
 router = APIRouter()
@@ -57,23 +58,22 @@ async def get_matrix(
     AC2.8 前提: マスク表示の挙動は F7 (Sprint 7) で実装されるが、本 API は
     その権限切替 UI のためのデータソース。
     """
-    # search_path は get_current_tenant で自テナントに固定済み
-    # → roles / role_permissions は自テナント schema を見る
+    # 自社で付けられるロール（共通と自社）と、そのロールの今の権限を見る
     result = await db.execute(
-        text("""
+        text(f"""
             SELECT
                 r.id AS role_id,
                 r.name AS role_name,
                 p.key AS permission_key,
                 CASE WHEN rp.role_id IS NULL THEN FALSE ELSE TRUE END AS is_granted
-            FROM roles r
+            FROM public.roles r
             CROSS JOIN public.permissions p
-            LEFT JOIN role_permissions rp
-                   ON rp.role_id = r.id AND rp.permission_id = p.id
-            WHERE p.key = ANY(:keys)
+            LEFT JOIN public.role_permissions rp
+                   ON {role_store.effective_permission_join_sql('r', ':tid')} AND rp.permission_id = p.id
+            WHERE p.key = ANY(:keys) AND {role_store.grantable_role_sql('r')}
             ORDER BY r.priority DESC, r.name, p.key
         """),
-        {"keys": list(_VISIBILITY_KEYS)},
+        {"keys": list(_VISIBILITY_KEYS), "tid": tenant_id},
     )
     rows = [
         RoleVisibilityPermission(
@@ -105,9 +105,8 @@ async def set_role_visibility(
     指定ロールに割り当てる visibility_keys を上書きする（差分計算）。
 
     テナント分離:
-      search_path が自テナントに固定されているため、roles / role_permissions の
-      INSERT / DELETE は自テナント schema 内のみ。
-      role_id が他テナントの場合は roles テーブルから引けないため 404。
+      書くのは自社の行だけ（共通ロールは初めての時に自社化してから直す）。
+      role_id が他テナントのロール・この会社で使えないロールの場合は 404。
     """
     if data.role_id != role_id:
         raise HTTPException(
@@ -115,12 +114,8 @@ async def set_role_visibility(
             detail="URL の role_id と body の role_id が一致しません",
         )
     # role が自テナントに存在するかチェック（テナント分離保証、IDOR 防止）
-    role_check = await db.execute(
-        text("SELECT id, is_system FROM roles WHERE id = :rid"),
-        {"rid": role_id},
-    )
-    role_row = role_check.first()
-    if not role_row:
+    role = await role_store.get_role(db, tenant_id, role_id)
+    if not role:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="指定ロールが自テナント内に見つかりません",
@@ -132,7 +127,7 @@ async def set_role_visibility(
     #   オーナー自身が在庫マスクされた状態になる事故を防ぐ。
     #   既存の roles.update / roles.delete (backend/app/routers/roles.py) と同じ
     #   ガード方針で揃える。
-    if role_row[1]:  # is_system
+    if role["is_system"]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="システムロールの visibility は編集できません",
@@ -155,33 +150,13 @@ async def set_role_visibility(
     target_ids = [key_to_id[k] for k in data.visibility_keys if k in key_to_id]
 
     # 変更前の visibility キーを取得
-    old_perms = await db.execute(
-        text("""
-            SELECT key FROM public.permissions
-            WHERE id IN (
-                SELECT permission_id FROM role_permissions WHERE role_id = :rid
-            ) AND key = ANY(:keys)
-        """),
-        {"rid": role_id, "keys": list(_VISIBILITY_KEYS)},
-    )
-    old_keys = [r["key"] for r in old_perms.mappings().all()]
+    current = await role_store.role_permission_ids_and_keys(db, tenant_id, role_id)
+    old_keys = sorted(key for key in current.values() if key in _VISIBILITY_KEYS)
 
-    # 既存の visibility 系割当を一旦削除（差分計算のシンプル化）
-    await db.execute(
-        text("""
-            DELETE FROM role_permissions
-            WHERE role_id = :rid
-              AND permission_id IN (
-                SELECT id FROM public.permissions WHERE key = ANY(:keys)
-              )
-        """),
-        {"rid": role_id, "keys": list(_VISIBILITY_KEYS)},
+    # visibility の3つの鍵だけを自社の行で置き換える（ほかの権限は残る。差が無ければ何も書かない）
+    await role_store.replace_role_permissions_within(
+        db, tenant_id, role_id, list(key_to_id.values()), target_ids, current_user.id
     )
-    for pid in target_ids:
-        await db.execute(
-            text("INSERT INTO role_permissions (role_id, permission_id) VALUES (:rid, :pid)"),
-            {"rid": role_id, "pid": pid},
-        )
 
     await record_audit_log(
         db=db, tenant_id=tenant_id, user_id=current_user.id,

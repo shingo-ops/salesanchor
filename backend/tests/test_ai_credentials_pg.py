@@ -641,7 +641,7 @@ async def api(env, monkeypatch):
         await deps.set_tenant_context(db, 1)
         return 1
 
-    async def _system_keys(_db, _user_id):
+    async def _system_keys(_db, _tenant_id, _user_id):
         return set(holder["api"].system_keys)
 
     async def _perms(_db, _tenant_id, _user_id):

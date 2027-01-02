@@ -343,6 +343,13 @@ async def test_engine():
             statement = statement.replace(" ILIKE ", " LIKE ").replace("\nILIKE ", "\nLIKE ")
         # SQLite はスキーマプレフィックスを持たない。スキーマ修飾名をテーブル名に書き換える。
         # settings を先に置き換える（channel_masters の置き換えが途中を壊さないよう順番を守る）
+        # ADR-1104: ロールの6表（public.roles は public.role_* より後でも前でも重ならない）
+        for role_table in (
+            "role_allowed_tenants", "role_permission_customizations", "role_permissions",
+            "role_discord_links", "roles", "user_roles",
+        ):
+            if f"public.{role_table}" in statement:
+                statement = statement.replace(f"public.{role_table}", role_table)
         if "public.channel_master_tenant_settings" in statement:
             statement = statement.replace("public.channel_master_tenant_settings", "channel_master_tenant_settings")
         if "public.tenant_settings" in statement:
@@ -994,24 +1001,47 @@ async def setup_test_db(test_engine):
         await conn.execute(text("""
             CREATE TABLE IF NOT EXISTS roles (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                tenant_id INTEGER NOT NULL DEFAULT 999,
+                tenant_id INTEGER DEFAULT 999,
+                code VARCHAR(30),
                 name VARCHAR(100) NOT NULL,
                 color VARCHAR(7) DEFAULT '#6c757d',
                 priority INTEGER NOT NULL DEFAULT 0,
                 is_system BOOLEAN DEFAULT FALSE,
                 description VARCHAR(500),
                 system_key TEXT,
-                discord_role_id TEXT,
+                is_active BOOLEAN NOT NULL DEFAULT TRUE,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE(tenant_id, name)
             )
         """))
-        # discord-server-management 第2段 2a-1: つないだロールの番号はテナント内で一意・消した番号の表
-        await conn.execute(text(
-            "CREATE UNIQUE INDEX IF NOT EXISTS uq_roles_discord_role_id"
-            " ON roles (discord_role_id) WHERE discord_role_id IS NOT NULL"
-        ))
+        # ADR-1104: 使える会社を限る一覧・自社化の印・会社ごとの Discord のつなぎ
+        await conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS role_allowed_tenants (
+                role_id INTEGER NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+                tenant_id INTEGER NOT NULL,
+                PRIMARY KEY (role_id, tenant_id)
+            )
+        """))
+        await conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS role_permission_customizations (
+                tenant_id INTEGER NOT NULL,
+                role_id INTEGER NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+                updated_by INTEGER,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (tenant_id, role_id)
+            )
+        """))
+        await conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS role_discord_links (
+                tenant_id INTEGER NOT NULL,
+                role_id INTEGER NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+                discord_role_id TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, role_id),
+                UNIQUE (tenant_id, discord_role_id)
+            )
+        """))
+        # discord-server-management 第2段 2a-1: 消した番号の表
         await conn.execute(text("""
             CREATE TABLE IF NOT EXISTS discord_retired_roles (
                 discord_role_id TEXT PRIMARY KEY,
@@ -1029,18 +1059,20 @@ async def setup_test_db(test_engine):
             CREATE TABLE IF NOT EXISTS role_permissions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 role_id INTEGER NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+                tenant_id INTEGER,
                 permission_id INTEGER NOT NULL REFERENCES permissions(id) ON DELETE CASCADE,
-                UNIQUE(role_id, permission_id)
+                UNIQUE(role_id, tenant_id, permission_id)
             )
         """))
         await conn.execute(text("""
             CREATE TABLE IF NOT EXISTS user_roles (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tenant_id INTEGER NOT NULL DEFAULT 999,
                 user_id INTEGER NOT NULL,
                 role_id INTEGER NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
                 assigned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 assigned_by INTEGER,
-                UNIQUE(user_id, role_id)
+                UNIQUE(tenant_id, user_id, role_id)
             )
         """))
         # チーム
@@ -2136,6 +2168,9 @@ async def db_session(test_engine, setup_test_db):
         await conn.execute(text("DELETE FROM role_permissions"))
         await conn.execute(text("DELETE FROM discord_retired_roles"))
         await conn.execute(text("DELETE FROM discord_retired_members"))
+        await conn.execute(text("DELETE FROM role_discord_links"))
+        await conn.execute(text("DELETE FROM role_permission_customizations"))
+        await conn.execute(text("DELETE FROM role_allowed_tenants"))
         await conn.execute(text("DELETE FROM roles"))
         # テナント削除テスト用クリーンアップ（FK 順: audit → tenants）
         await conn.execute(text("DELETE FROM tenant_deletion_audit"))
@@ -2532,8 +2567,9 @@ USER_NOTICE_DDL = [
     "CREATE TABLE notice_fallback_recipients (user_id INTEGER PRIMARY KEY, updated_by INTEGER, updated_at TIMESTAMP)",
     "CREATE TABLE leads (id INTEGER PRIMARY KEY, tenant_id INTEGER, discord_user_id TEXT, assigned_to INTEGER, discord_guild_channel_id TEXT)",
     "CREATE TABLE lead_channels (id INTEGER PRIMARY KEY, lead_id INTEGER, platform TEXT, external_id TEXT)",
-    "CREATE TABLE roles (id INTEGER PRIMARY KEY, system_key TEXT)",
-    "CREATE TABLE user_roles (user_id INTEGER, role_id INTEGER)",
+    # ADR-1104: ロールの表は public の下に作る（create_user_notice_tables が public を ATTACH する）
+    "CREATE TABLE public.roles (id INTEGER PRIMARY KEY, tenant_id INTEGER, system_key TEXT)",
+    "CREATE TABLE public.user_roles (tenant_id INTEGER NOT NULL, user_id INTEGER, role_id INTEGER)",
     "CREATE TABLE staff (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, discord_user_id TEXT)",
     "CREATE TABLE user_notices (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL,"
     " actor_name TEXT, channel_name TEXT, link_url TEXT, created_at TIMESTAMP NOT NULL, read_at TIMESTAMP)",
@@ -2542,6 +2578,7 @@ USER_NOTICE_DDL = [
 
 async def create_user_notice_tables(conn):
     """user_notices と、宛先の解決に使う表を作る（conn は engine.begin() の接続）。"""
+    await conn.execute(text("ATTACH DATABASE ':memory:' AS public"))
     for ddl in USER_NOTICE_DDL:
         await conn.execute(text(ddl))
 

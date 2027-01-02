@@ -125,11 +125,9 @@ def use_supplier(env, order, supplier_id: int) -> None:
 
 
 def make_owner(env) -> None:
-    found = _sql(env, f"SELECT id FROM {S}.roles WHERE system_key = 'owner'")
-    role_id = found[0][0] if found else _scalar(
-        env, f"INSERT INTO {S}.roles (tenant_id, name, system_key) VALUES (%s,'架空オーナー','owner') RETURNING id", (TID,),
-    )
-    _sql(env, f"INSERT INTO {S}.user_roles (user_id, role_id) VALUES (%s,%s) ON CONFLICT DO NOTHING", (ME, role_id))
+    role_id = _scalar(env, "SELECT id FROM public.roles WHERE tenant_id IS NULL AND system_key = 'owner'")
+    _sql(env, "INSERT INTO public.user_roles (tenant_id, user_id, role_id) VALUES (%s,%s,%s) ON CONFLICT DO NOTHING",
+         (TID, ME, role_id))
 
 
 # ---------------------------------------------------------------------------
@@ -377,6 +375,20 @@ def test_g_resolving_trouble_again_does_not_count_the_role_twice(pay_world):
     current = now_utc().astimezone(JST).strftime("%Y-%m")
     assert [r for r in monthly(pay_world, current)["rows"] if float(r["amount"]) != 0] == []
     assert amount(pay_world, A) == 500
+    # 支払い済みの担当は、解決した人（999）へ替わらない
+    assert _sql(pay_world, f"SELECT staff_id, assigned_at FROM {S}.order_commissions "
+                           "WHERE order_id = %s AND role = 'trouble'", (order.order_id,)) == [(A, None)]
+
+
+def test_g2_a_person_removed_from_the_roster_can_still_be_paid(pay_world):
+    gone, unknown = 1005, 1006
+    _sql(pay_world, "INSERT INTO public.users (id, tenant_id, username, email) VALUES (%s,%s,%s,%s)",
+         (gone, TID, f"u{gone}", f"u{gone}@example.com"))  # 名簿（staff）の行は無い
+    version(pay_world, ship=(200, "gross", "0"))
+    done(pay_world, people={"ship": gone})
+    paid = set_paid(pay_world, gone)
+    assert (float(paid["amount"]), paid["status"], payouts(pay_world)) == (200, "paid", 1)
+    assert set_paid(pay_world, unknown, status=404)["detail"] == "not_found:user"
 
 
 # ---------------------------------------------------------------------------
@@ -413,6 +425,25 @@ def test_i_without_the_key_only_my_own_rows_are_returned(pay_world):
     refused = api(pay_world, "PUT", "/compensation/tax-refund", {"receives_tax_refund": False}, status=403,
                   perms=MANAGER)
     assert refused["detail"] == "owner_only"
+
+
+def test_i3_sales_basis_amount_needs_the_cost_permission(pay_world):
+    add_staff(pay_world, ME, "操作")
+    version(pay_world, order=(0, "sales", "0.05"))
+    done(pay_world, people={"order": ME})
+
+    def mine(perms: frozenset) -> dict:
+        return next(line for line in detail(pay_world, ME, perms=perms)["lines"] if line["role"] == "order")
+
+    hidden = mine(MEMBER)
+    assert (hidden["basis"], hidden["basis_amount"], float(hidden["amount"])) == ("sales", None, 300)  # 6000×5%
+    assert float(mine(MEMBER | {"orders.view_cost"})["basis_amount"]) == 6000
+
+
+def test_i4_role_name_comes_from_the_shared_role_table(pay_world):
+    add_staff(pay_world, ME, "操作")
+    make_owner(pay_world)
+    assert person(monthly(pay_world), ME)["role_name"] == "オーナー"
 
 
 def test_i2_other_tenant_is_not_visible(pay_world):

@@ -1,7 +1,7 @@
 """owner / admin の権限を check 時に計算する部品と、新テナント作成の状態の単体試験（DB 不要）。
 
 - compute_permission_keys: 保存済みの付与 ∪ システムロールの計算結果（和集合）。
-- DEFAULT_ROLES / seed_system_roles / create_tenant_schema: system_key・is_system・goals 付与・phase 'B'。
+- create_tenant_schema: phase 'B'。共通ロールの標準の値は test_shared_role_tables_pg.py が守る。
 実関数 load_user_permissions を PostgreSQL で流す試験は test_permission_resolution_pg.py。
 """
 from __future__ import annotations
@@ -90,57 +90,6 @@ class TestComputeRolePageKeys:
         assert stored == {"roles.view"}
 
 
-def _role(name: str) -> dict:
-    return next(role for role in tenant_service.DEFAULT_ROLES if role["name"] == name)
-
-
-class TestDefaultRoles:
-    def test_system_keys(self):
-        assert _role("オーナー")["system_key"] == ROLE_KEY_OWNER
-        assert _role("システム管理者")["system_key"] == ROLE_KEY_ADMIN
-        assert _role("マネージャー")["system_key"] == ROLE_KEY_MANAGER
-        assert "roles.view" not in _role("マネージャー")["permissions"]  # 計算で付く
-        others = [
-            r for r in tenant_service.DEFAULT_ROLES
-            if r["name"] not in ("オーナー", "システム管理者", "マネージャー")
-        ]
-        assert all(r.get("system_key") is None for r in others)
-
-    def test_admin_is_system_role(self):
-        """023 と同じ状態: オーナーもシステム管理者も is_system=True。"""
-        assert _role("オーナー")["is_system"] is True
-        assert _role("システム管理者")["is_system"] is True
-
-    def test_goals_grants_match_migration_075(self):
-        for name in ("マネージャー", "営業", "CS", "仕入れ", "発送"):
-            assert "goals.view" in _role(name)["permissions"], name
-        assert "goals.edit" in _role("マネージャー")["permissions"]
-        for name in ("営業", "CS", "仕入れ", "発送"):
-            assert "goals.edit" not in _role(name)["permissions"], name
-
-    def test_purchase_confirm_and_cost_view_grants(self):
-        """invoice-order-link Q1: 仕入れの確定と仕入れ値の閲覧は、マネージャーと仕入れに初めから付く。"""
-        for name in ("マネージャー", "仕入れ"):
-            for key in ("orders.view", "orders.confirm_purchase", "orders.view_cost"):
-                assert key in _role(name)["permissions"], (name, key)
-        for name in ("営業", "CS", "発送"):
-            for key in ("orders.confirm_purchase", "orders.view_cost"):
-                assert key not in _role(name)["permissions"], (name, key)
-
-    def test_discord_keys_in_default_roles(self):
-        keys = ["leads.discord_invite", "leads.discord_resync", "leads.discord_remove_channel",
-                "leads.discord_kick", "leads.discord_ban"]
-        for k in keys:
-            assert k in _role("マネージャー")["permissions"], k
-        sales = _role("営業")["permissions"]
-        assert "leads.discord_invite" in sales and "leads.discord_resync" in sales
-        for k in keys[2:]:
-            assert k not in sales, k
-        for name in ("CS", "仕入れ", "発送"):
-            for k in keys:
-                assert k not in _role(name)["permissions"], (name, k)
-
-
 def _captured_sql(mock: AsyncMock) -> list[tuple[str, dict]]:
     calls = []
     for call in mock.await_args_list:
@@ -148,26 +97,6 @@ def _captured_sql(mock: AsyncMock) -> list[tuple[str, dict]]:
         params = call.args[1] if len(call.args) > 1 else {}
         calls.append((statement, params))
     return calls
-
-
-@pytest.mark.asyncio
-async def test_seed_system_roles_writes_system_key_without_overwriting():
-    db = AsyncMock()
-    result = AsyncMock()
-    result.first = lambda: None
-    result.scalar_one = lambda: 1
-    db.execute = AsyncMock(return_value=result)
-
-    await tenant_service.seed_system_roles(db, 7, "tenant_007")
-
-    inserts = [(s, p) for s, p in _captured_sql(db.execute) if "INSERT INTO tenant_007.roles" in s]
-    assert len(inserts) == len(tenant_service.DEFAULT_ROLES)
-    for statement, _ in inserts:
-        assert "system_key" in statement
-        assert "COALESCE(tenant_007.roles.system_key, EXCLUDED.system_key)" in statement
-    keys = {params["name"]: params["system_key"] for _, params in inserts}
-    assert keys["オーナー"] == "owner" and keys["システム管理者"] == "admin"
-    assert keys["営業"] is None
 
 
 @pytest.mark.asyncio
@@ -179,7 +108,6 @@ async def test_create_tenant_schema_seeds_phase_b(monkeypatch):
         return None
 
     monkeypatch.setattr(tenant_service, "_execute_statements_preserving_do_blocks", noop)
-    monkeypatch.setattr(tenant_service, "seed_system_roles", AsyncMock())
     monkeypatch.setattr(tenant_service, "_META_PAGE_ROUTING_TRIGGER_SQL", "SELECT 1")
     db.execute = AsyncMock()
     ddl_db.execute = AsyncMock()

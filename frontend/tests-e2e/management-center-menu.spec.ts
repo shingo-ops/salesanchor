@@ -9,6 +9,7 @@ const MASTER_ITEMS = [
   ["カテゴリ", "/management-center/product-categories"],
   ["単位", "/management-center/units"],
   ["備考", "/management-center/note-master"],
+  ["翻訳の用語", "/management-center/translation-terms"],
 ] as const;
 
 const MASTER_PERMISSIONS = [
@@ -17,6 +18,7 @@ const MASTER_PERMISSIONS = [
   "conditions.view",
   "product_categories.view",
   "erp.view",
+  "messaging.view",
 ];
 
 async function openManagementCenter(page: import("@playwright/test").Page, permissions: readonly string[]) {
@@ -39,7 +41,7 @@ function group(page: import("@playwright/test").Page, title: string) {
 }
 
 test.describe("管理センターのマスタ管理メニュー", () => {
-  test("5項目をマスタ管理に分け、既存URLのまま表示する", async ({ page }) => {
+  test("6項目をマスタ管理に分け、既存URLのまま表示する", async ({ page }) => {
     await openManagementCenter(page, MASTER_PERMISSIONS);
 
     const dataManagement = group(page, "データ管理");

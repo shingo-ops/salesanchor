@@ -352,6 +352,64 @@ def test_e_purchase_shipping_keeps_one_row(shop, has_row):
 
 
 # ---------------------------------------------------------------------------
+# (e2) 一度入れた送料は空に戻せない
+# ---------------------------------------------------------------------------
+
+
+def _blanking(order) -> list[tuple]:
+    base = f"/orders/{order.order_id}"
+    return [
+        ("PATCH", f"{base}/purchase", {"purchase_shipping": None}),
+        ("DELETE", f"{base}/purchase", None),
+        ("PATCH", f"{base}/shipping", {"est_shipping_fee": None}),
+    ]
+
+
+def _blanking_refused(env, order) -> None:
+    before = _state(env, order)
+    for method, path, body in _blanking(order):
+        response = api(env, method, path, body, status=409, perms=PERMS)
+        assert response["detail"] == "order_cost_cannot_be_blank", (method, path)
+        assert _state(env, order) == before, (method, path)
+
+
+def test_e2_an_entered_cost_cannot_be_cleared(shop):
+    _blanking_refused(shop, shipped(shop))
+
+
+def test_e2_zero_is_a_value_and_can_be_sent(shop):
+    order = shipped(shop, fee=0, purchase_shipping=0, shipping_fee=0)
+    _blanking_refused(shop, order)
+    base = f"/orders/{order.order_id}"
+    api(shop, "PATCH", f"{base}/purchase", {"purchase_shipping": 0}, perms=PERMS)
+    api(shop, "PATCH", f"{base}/shipping", {"est_shipping_fee": 0}, perms=PERMS)
+
+
+def test_e2_an_empty_value_can_be_sent_before_confirming(shop):
+    order = invoiced(shop)
+    api(shop, "POST", f"/orders/{order.order_id}/purchase", {"purchase_note": "架空"}, status=201, perms=PERMS)
+    patch_purchase, delete_purchase, patch_shipping = _blanking(order)
+    for (method, path, body), status in ((patch_purchase, 200), (patch_shipping, 200), (delete_purchase, 204)):
+        api(shop, method, path, body, status=status, perms=PERMS)
+
+
+def test_e2_an_order_without_an_invoice_can_still_be_cleared(shop):
+    order_id = _scalar(
+        shop, f"INSERT INTO {S}.orders (tenant_id, company_id, order_number, total_amount) "
+              "VALUES (%s,%s,'HAND-E',500) RETURNING id", (TID, shop.company),
+    )
+    order = SimpleNamespace(order_id=order_id)
+    base = f"/orders/{order_id}"
+    api(shop, "POST", f"{base}/purchase", {"purchase_shipping": 100}, status=201, perms=PERMS)
+    api(shop, "POST", f"{base}/shipping", {"est_shipping_fee": 200}, status=201, perms=PERMS)
+    patch_purchase, delete_purchase, patch_shipping = _blanking(order)
+    for (method, path, body), status in ((patch_purchase, 200), (patch_shipping, 200)):
+        api(shop, method, path, body, status=status, perms=PERMS)
+    api(shop, "PATCH", f"{base}/purchase", {"purchase_shipping": 100}, perms=PERMS)
+    api(shop, *delete_purchase, status=204, perms=PERMS)
+
+
+# ---------------------------------------------------------------------------
 # (f) PayPal の手数料の通貨と、FedEx の金額なし
 # ---------------------------------------------------------------------------
 

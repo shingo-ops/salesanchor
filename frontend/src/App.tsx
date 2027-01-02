@@ -48,6 +48,7 @@ import InvoiceCreatePage from "./pages/invoice-create/InvoiceCreatePage";
 import InvoiceDetailPage from "./pages/invoice-detail/InvoiceDetailPage";
 import SuppliersPage from "./pages/suppliers/SuppliersPage";
 import StatusMasterPage from "./pages/status-master/StatusMasterPage";
+import TranslationTermsPage from "./pages/translation-terms/TranslationTermsPage";
 import ConditionsPage from "./pages/conditions/ConditionsPage";
 import ProductCategoriesPage from "./pages/product-categories/ProductCategoriesPage";
 import UnitsPage from "./pages/units/UnitsPage";
@@ -447,6 +448,7 @@ function App() {
                       <Route path="suppliers"           element={<SuppliersPage />} />
                       <Route path="own-inventory"       element={<OwnInventoryPage />} />
                       <Route path="status-master"       element={<StatusMasterPage />} />
+                      <Route path="translation-terms"   element={<TranslationTermsPage />} />
                       <Route path="conditions"          element={<ConditionsPage />} />
                       <Route path="product-categories" element={<ProductCategoriesPage />} />
                       <Route path="units"              element={<UnitsPage />} />

@@ -11,7 +11,7 @@ pytest-asyncio==0.25.3
 pytest-cov==6.1.1
 pytest-xdist==3.6.1  # 並列テスト実行（-n auto --dist=loadfile）
 aiosqlite==0.21.0
-# Sprint 8 (F8) テスト: PDF テキスト抽出 (alias_text が PDF に含まれることを assert)
+# Sprint 8 (F8) テスト: PDF テキスト抽出 (標準名が PDF に含まれることを assert)
 pdfminer.six>=20231228
 # Sprint 8 (F8) テスト: ローカル SMTP capture (メール送信内容 assert)
 aiosmtpd>=1.4.5

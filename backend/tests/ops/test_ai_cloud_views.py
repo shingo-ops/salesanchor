@@ -493,7 +493,7 @@ def test_role_migration_is_idempotent(pg):
     # meta の migration も冪等（分類表の中身は消えない）
     n0 = _rows(pg, "SELECT count(*) FROM ai_cloud_meta.column_class")[0][0]
     c.execute(_read(_META_SQL))
-    assert _rows(pg, "SELECT count(*) FROM ai_cloud_meta.column_class")[0][0] == n0 == 1231
+    assert _rows(pg, "SELECT count(*) FROM ai_cloud_meta.column_class")[0][0] == n0 == 1234
 
 
 # ---------------------------------------------------------------- T10（CI の見張り）
@@ -1042,6 +1042,67 @@ def test_t10_translation_term_columns_are_classified_on_bootstrapped_db(cluster)
         assert missing == set(), f"column_class に行が無い: {sorted(missing)}"
 
         gaps = [g for g in _classification_gaps(conn) if g[1] in _TERM_TABLES]
+        assert gaps == [], f"分類の漏れ（表名・列名）: {[(g[1], g[2]) for g in gaps]}"
+    finally:
+        conn.close()
+        cur = cluster.control.cursor()
+        cur.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+_SHARED_ROLE_TABLES_SQL = "20270102_200000_create_shared_role_tables.sql"
+_SHARED_ROLE_TABLES = {
+    "roles", "role_permissions", "role_permission_customizations",
+    "user_roles", "role_discord_links", "role_allowed_tenants",
+}  # fmt: skip
+_SHARED_ROLE_CLASSIFIED = {
+    ("role_discord_links", "discord_role_id"),
+    ("roles", "code"),
+    ("roles", "color"),
+    ("roles", "description"),
+    ("roles", "name"),
+    ("roles", "system_key"),
+}
+
+
+def test_t10_shared_role_columns_are_classified_on_bootstrapped_db(cluster):
+    """role-shared-master 便1: ロールの6表の文字の6列に column_class の行があり、分類の漏れが無い。
+
+    流す順: bootstrap → pipeline の public 表 → llm_usage_events → ロールの6表（2回・冪等）→ ai_cloud の分類。
+    専用の DB を作り、終わったら消す。"""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    assert len(_SHARED_ROLE_CLASSIFIED) == 6
+    name, conn = _new_db(cluster.control, "ai_cloud_t10_roles")
+    try:
+        c = conn.cursor()
+        with role_catalog_lock():
+            c.execute(_read(_AI_READER_SQL))
+            c.execute(_read(_ROLE_SQL))
+        c.execute(_read(_META_SQL))
+        url = _psycopg_url(ADMIN_PG_URL, name).replace("postgresql://", "postgresql+asyncpg://", 1)
+        from tests.rls_bootstrap import bootstrap_tenant_schema
+
+        async def build():
+            eng = create_async_engine(url)
+            try:
+                await bootstrap_tenant_schema(eng, 1)
+            finally:
+                await eng.dispose()
+
+        asyncio.run(build())
+        c.execute(_read(_PIPELINE_PUBLIC_SQL))
+        c.execute(_read(_LLM_USAGE_SQL))
+        c.execute(_read(_SHARED_ROLE_TABLES_SQL))
+        c.execute(_read(_SHARED_ROLE_TABLES_SQL))  # 冪等
+        c.execute(_read(_CREATE_SQL))
+        rows = _rows(
+            conn,
+            "SELECT table_name, column_name, class FROM ai_cloud_meta.column_class WHERE schema_pattern = 'public'",
+        )
+        have = {(r[0], r[1]): r[2] for r in rows}
+        assert {k: have.get(k) for k in _SHARED_ROLE_CLASSIFIED} == {k: "mask" for k in _SHARED_ROLE_CLASSIFIED}
+
+        gaps = [g for g in _classification_gaps(conn) if g[1] in _SHARED_ROLE_TABLES]
         assert gaps == [], f"分類の漏れ（表名・列名）: {[(g[1], g[2]) for g in gaps]}"
     finally:
         conn.close()

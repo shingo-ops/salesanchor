@@ -29,6 +29,7 @@ from tests.rls_bootstrap import (
     _apply_migration_on_conn,
     _ensure_public_users,
     bootstrap_inventory_aggregation_rules,
+    bootstrap_shared_roles,
     provision_packagings_sync,
 )
 from tests.seed_data import customer_statuses_seed_sql
@@ -131,6 +132,8 @@ def _prepare_world(pg, ids) -> tuple[int, int]:
             for name in _PUBLIC_MIGRATIONS[-3:]:
                 await _apply_migration(engine, name)
             await bootstrap_inventory_aggregation_rules(engine)
+            # 全社共通のロールの表と標準の行（ADR-1104）
+            await bootstrap_shared_roles(engine)
         finally:
             await engine.dispose()
 
