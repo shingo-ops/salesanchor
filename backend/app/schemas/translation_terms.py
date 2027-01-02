@@ -145,6 +145,21 @@ class TermProposalListOut(BaseModel):
     total: int
 
 
+class OutboundMonthOut(BaseModel):
+    month: str = Field(description="日本時間の月（例 2027-01）")
+    sent: int = Field(description="送った訳の数")
+    edited_rate: float | None = Field(description="手直し率（0から1）。件数が下限未満なら null")
+    changed_ratio: float | None = Field(
+        description="直した量（0から1）。件数が下限未満、または手直しが0件なら null"
+    )
+    confirm_seconds: int | None = Field(description="確認の時間の真ん中の値（秒）。件数が下限未満なら null")
+
+
+class OutboundStatsOut(BaseModel):
+    min_count: int = Field(description="割合と時間を出す件数の下限")
+    months: list[OutboundMonthOut] = Field(description="新しい月が先。1件も無い月は入れない")
+
+
 class TermProposalDecisionOut(BaseModel):
     card_id: int
     share_status: Literal["approved", "rejected"]

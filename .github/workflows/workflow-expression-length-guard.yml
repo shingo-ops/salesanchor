@@ -1,8 +1,13 @@
-name: ワークフローの式の長さ検査
+name: ワークフローの書き方の検査
 
 # ${{ }} を含む run: ブロックは GitHub Actions の仕様で21,000文字の上限がかかる。
 # 2027-01-02、metrics-scrape-probe.yml が上限超過で起動失敗した実測を受けて新設。
 # 詳細: .github/scripts/check-workflow-expression-length.js の先頭コメント
+#
+# 同じ「ワークフローの書き方」の性質の検査として、run: ブロックの中の python3 -c '…' に
+# 渡す台本の字下げ検査も同居させている。2027-01-02、loki-rules-apply.yml の本番反映で
+# run: ブロックの基準より深い位置に複数行の台本を書いたため IndentationError になった
+# 実測を受けて新設。詳細: .github/scripts/check-run-block-python.js の先頭コメント
 #
 # このワークフロー自身の run: ブロックには ${{ }} を書かない（自分で自分を壊さないため）
 
@@ -16,7 +21,7 @@ permissions:
 
 jobs:
   check:
-    name: 式の長さ検査
+    name: ワークフローの書き方の検査
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -31,3 +36,9 @@ jobs:
 
       - name: 式の長さ検査の実行
         run: node .github/scripts/check-workflow-expression-length.js
+
+      - name: python3 -c 字下げ検査自身の試験
+        run: node .github/scripts/test-check-run-block-python.js
+
+      - name: python3 -c 字下げ検査の実行
+        run: node .github/scripts/check-run-block-python.js

@@ -15,7 +15,10 @@ import type { OutboundPreviewResponse } from "../../lib/messages";
 import { confirmOutboundDraft, requestOutboundPreview } from "../../lib/messages";
 import { TextareaControl } from "../../components/Textarea";
 import { Button } from "../../components/Button";
+import { Callout } from "../../components/Callout";
 import { Modal } from "../../components/Modal";
+import TermFormModal from "../translation-terms/TermFormModal";
+import { COMPANY_TARGET } from "../translation-terms/terms";
 import { getTranslationErrorKey } from "./translationError";
 import { TranslationFlaggedTerms } from "./TranslationFlaggedTerms";
 
@@ -43,7 +46,14 @@ export function OutboundTranslationPreview({
   const [preview, setPreview] = useState<OutboundPreviewResponse | null>(null);
   const [editedText, setEditedText] = useState("");
   const [confirming, setConfirming] = useState(false);
+  const [termFormOpen, setTermFormOpen] = useState(false);
+  const [termProposed, setTermProposed] = useState(false);
   const hasRequestedRef = useRef(false);
+
+  const edited = editedText.trim();
+  const canProposeTerm = !!preview && edited !== "" && edited !== preview.draft_text.trim();
+  const missing = preview?.number_mismatch.missing ?? [];
+  const extra = preview?.number_mismatch.extra ?? [];
 
   const handlePreview = useCallback(async () => {
     if (!draftText.trim()) return;
@@ -82,8 +92,10 @@ export function OutboundTranslationPreview({
   }, [preview, editedText, onConfirmedSend, t]);
 
   return (
+    <>
+    {/* 用語の入力を開いている間は閉じておく。重ねると1回の Esc で両方閉じ、直した文が消える */}
     <Modal
-      open
+      open={!termFormOpen}
       onClose={onClose}
       title={t("translation.outbound.title")}
       size="md"
@@ -125,6 +137,27 @@ export function OutboundTranslationPreview({
             {/* 低確信度フラグ一覧 */}
             <TranslationFlaggedTerms terms={preview.flagged_terms} />
 
+            {/* 数の食い違いの印。送信は止めない */}
+            {(missing.length > 0 || extra.length > 0) && (
+              <Callout variant="warning" title={t("translation.outbound.numberMismatchTitle")}>
+                {missing.length > 0 && (
+                  <div>
+                    {t("translation.outbound.numberMissing", {
+                      numbers: missing.join(t("translationTerms.listSeparator")),
+                    })}
+                  </div>
+                )}
+                {extra.length > 0 && (
+                  <div>
+                    {t("translation.outbound.numberExtra", {
+                      numbers: extra.join(t("translationTerms.listSeparator")),
+                    })}
+                  </div>
+                )}
+                <div>{t("translation.outbound.numberNote")}</div>
+              </Callout>
+            )}
+
             {/* 編集可能テキストエリア */}
             <TextareaControl
               value={editedText}
@@ -133,6 +166,25 @@ export function OutboundTranslationPreview({
               disabled={confirming}
               aria-label={t("translation.outbound.editAriaLabel")}
             />
+            {canProposeTerm && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={confirming}
+                onClick={() => {
+                  setTermProposed(false);
+                  setTermFormOpen(true);
+                }}
+              >
+                {t("translation.outbound.proposeTerm")}
+              </Button>
+            )}
+            {termProposed && (
+              <Callout variant="info" title={t("translation.outbound.proposedTitle")}>
+                {t("translation.outbound.proposedBody")}
+              </Callout>
+            )}
             <div className="outbound-translation-meta">
               {t("translation.outbound.modelLabel")}: {preview.model}
               {" · "}
@@ -164,5 +216,20 @@ export function OutboundTranslationPreview({
         </>
       )}
     </Modal>
+    {termFormOpen && (
+      <TermFormModal
+        target={COMPANY_TARGET}
+        card={null}
+        reference={{ original: draftText, edited }}
+        onClose={() => setTermFormOpen(false)}
+        onSaved={() => {
+          setTermFormOpen(false);
+          setTermProposed(true);
+        }}
+        // 失敗の文は TermFormModal が自分で出す
+        onFailed={() => undefined}
+      />
+    )}
+    </>
   );
 }

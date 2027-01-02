@@ -38,6 +38,7 @@ describe("apiErrorReasonKey", () => {
     expect(apiErrorReasonKey("role_super_admin_only")).toBe("apiError.roleSuperAdminOnly");
     expect(apiErrorReasonKey("role_not_invitable")).toBe("apiError.roleNotInvitable");
     expect(apiErrorReasonKey("merge_target_archived")).toBe("apiError.mergeTargetArchived");
+    expect(apiErrorReasonKey("order_return_already_voided")).toBe("apiError.orderReturnAlreadyVoided");
     expect(apiErrorReasonKey("viewer_already_linked")).toBeNull();
     expect(apiErrorReasonKey("toString")).toBeNull();
     expect(apiErrorReasonKey({ reason: "no_fields_to_update" })).toBeNull();
@@ -75,7 +76,7 @@ describe("merge_target_archived", () => {
 
 describe("backend sync", () => {
   it("every table code is used in backend/app", () => {
-    expect(Object.keys(API_ERROR_REASON_KEYS).length).toBe(111);
+    expect(Object.keys(API_ERROR_REASON_KEYS).length).toBe(121);
     for (const code of Object.keys(API_ERROR_REASON_KEYS)) {
       expect(sources.includes(`"${code}"`), code).toBe(true);
     }
@@ -87,8 +88,8 @@ describe("not_found:<target> (ADR-1071 bin3)", () => {
     await i18n.changeLanguage("ja");
   });
 
-  it("has 68 targets, each key named after its target", () => {
-    expect(Object.keys(NOT_FOUND_TARGET_KEYS).length).toBe(68);
+  it("has 70 targets, each key named after its target", () => {
+    expect(Object.keys(NOT_FOUND_TARGET_KEYS).length).toBe(70);
     for (const [target, key] of Object.entries(NOT_FOUND_TARGET_KEYS)) {
       expect(key).toBe(`apiError.notFoundTarget.${target}`);
     }

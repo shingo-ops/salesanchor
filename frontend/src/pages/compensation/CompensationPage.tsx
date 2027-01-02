@@ -7,6 +7,7 @@ import { useSearchParams } from "react-router-dom";
 
 import { LoadingBlock } from "../../components/loading";
 import { PageLayout } from "../../components/PageLayout";
+import { Stack } from "../../components/Stack";
 import { Tabs } from "../../components/Tabs";
 import { usePermissions } from "../../hooks/usePermissions";
 import { MonthlyTab } from "./MonthlyTab";
@@ -34,7 +35,7 @@ export default function CompensationPage() {
       {loading ? (
         <LoadingBlock />
       ) : (
-        <>
+        <Stack gap="4">
           <Tabs<TabKey>
             items={[
               { key: "report", label: t("compensation.tabReport") },
@@ -48,7 +49,7 @@ export default function CompensationPage() {
           ) : (
             <MonthlyTab manage={manage} onOpenSettings={() => changeTab("settings")} />
           )}
-        </>
+        </Stack>
       )}
     </PageLayout>
   );

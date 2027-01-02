@@ -1,0 +1,172 @@
+name: Loki の規則を本番に反映（手動）
+
+# docs/handoff/metrics-scrape-probe/design.md §13〜§14（便K）で確定した事実への対処。
+# 本番の Loki ruler にテナント fake の規則が1本も読み込まれていない（置き場のディレクトリ名の
+# 不一致が原因）。リポジトリ側は PR #6167 で monitoring/loki/rules/fake/alerts.yml に改名済み。
+# 本ワークフローは、その規則ファイルを prod2 の /opt/salesanchor-monitoring に「反映するだけ」。
+# 監視設定そのもの（monitoring/ 配下のリポジトリ内容）は一切変えない。
+#
+# 公開リポジトリの self-hosted runner なので workflow_dispatch だけで動かす。secrets は使わない。
+# ログに出すのは名前・有無・件数・状態コードだけ（monitoring/scripts/check_config_drift.sh と同じ方針）。
+# 何も削除しない（既存の jarvis ディレクトリはそのまま残す）。書き込む前に控えを取る。
+# Loki の入れ物（コンテナ）の再起動・停止・作り直しは一切行わない。そのための命令も使わない。
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "true にすると実際に書き込む。false（既定）なら計画だけ出して何も書かない"
+        type: boolean
+        default: false
+      wait_seconds:
+        description: "反映後、規則が読み込まれるのを待つ秒数"
+        type: string
+        default: "180"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: loki-rules-apply
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    name: 反映
+    runs-on: [self-hosted, salesanchor-vps]
+    timeout-minutes: 15
+    env:
+      DEPLOY_ROOT: /opt/salesanchor-monitoring
+      LOKI_URL: http://127.0.0.1:3100
+      SRC_ALERTS: monitoring/loki/rules/fake/alerts.yml
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: 前提の確認（読むだけ）
+        run: |
+          set -euo pipefail
+
+          if [ ! -d "$DEPLOY_ROOT" ]; then
+            echo "deploy_root_exists=no"
+            echo "配備先が存在しません: $DEPLOY_ROOT"
+            exit 1
+          fi
+          echo "deploy_root_exists=yes"
+
+          if [ ! -w "$DEPLOY_ROOT" ]; then
+            echo "deploy_root_writable=no"
+            echo "配備先に書き込めません: $DEPLOY_ROOT"
+            exit 1
+          fi
+          echo "deploy_root_writable=yes"
+
+          if [ ! -f "$SRC_ALERTS" ]; then
+            echo "repo_alerts_exists=no"
+            echo "リポジトリ側に規則ファイルがありません: $SRC_ALERTS"
+            exit 1
+          fi
+          echo "repo_alerts_exists=yes"
+
+          loki_ready_code="$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$LOKI_URL/ready" || echo fail)"
+          echo "loki_ready=$loki_ready_code"
+          if [ "$loki_ready_code" != "200" ]; then
+            echo "Loki の口に到達できません"
+            exit 1
+          fi
+
+          # python へ渡す台本は1行にする。複数行にすると、この run: ブロックの字下げが
+          # そのまま python に渡り IndentationError になる。ここは基準の字下げに置いていたため
+          # たまたま通っていたが、if や while で囲むと落ちる（2027-01-02 に確認の段で実際に起きた）
+          before_count="$(curl -s -m 10 "$LOKI_URL/prometheus/api/v1/rules" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(sum(len(g.get("rules",[])) for g in d.get("data",{}).get("groups",[])))' 2>/dev/null || echo unknown)"
+          echo "rules_count_before=$before_count"
+
+      - name: 計画を出す（読むだけ）
+        env:
+          APPLY: ${{ inputs.apply }}
+        run: |
+          set -euo pipefail
+
+          echo "=== 配備先 $DEPLOY_ROOT/monitoring/loki/rules/ 直下のディレクトリ一覧 ==="
+          find "$DEPLOY_ROOT/monitoring/loki/rules" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null \
+            | sort || echo "(置き場が無い、または空)"
+
+          DEPLOY_ALERTS="$DEPLOY_ROOT/monitoring/loki/rules/fake/alerts.yml"
+          if [ -f "$DEPLOY_ALERTS" ]; then
+            echo "deploy_fake_alerts=exists"
+            if cmp -s "$SRC_ALERTS" "$DEPLOY_ALERTS"; then
+              echo "compare=same"
+            else
+              echo "compare=different"
+            fi
+          else
+            echo "deploy_fake_alerts=missing"
+            echo "compare=missing"
+          fi
+
+          if [ "$APPLY" != "true" ]; then
+            echo "計画のみ。何も書いていない"
+            exit 0
+          fi
+
+      - name: 控えを取って反映
+        if: ${{ inputs.apply }}
+        run: |
+          set -euo pipefail
+
+          TS="$(date -u +%Y%m%dT%H%M%SZ)"
+          BACKUP_DIR="$HOME/loki-rules-backup/$TS"
+          mkdir -p "$BACKUP_DIR"
+          cp -a "$DEPLOY_ROOT/monitoring/loki/rules" "$BACKUP_DIR/"
+          backed_up_files="$(find "$BACKUP_DIR" -type f | wc -l | tr -d ' ')"
+          echo "backup_dir_name=$TS"
+          echo "backed_up_files=$backed_up_files"
+
+          DEPLOY_ALERTS="$DEPLOY_ROOT/monitoring/loki/rules/fake/alerts.yml"
+          # 既存のディレクトリ（jarvis 等）は一切触らない。置くのは fake/alerts.yml だけ
+          install -D -m 0644 "$SRC_ALERTS" "$DEPLOY_ALERTS"
+
+          if cmp -s "$SRC_ALERTS" "$DEPLOY_ALERTS"; then
+            echo "apply_compare=same"
+          else
+            echo "apply_compare=different"
+            echo "反映後に内容が一致しません"
+            exit 1
+          fi
+
+      - name: 読み込まれたかを確かめる
+        if: ${{ inputs.apply }}
+        env:
+          WAIT_SECONDS: ${{ inputs.wait_seconds }}
+        run: |
+          set -euo pipefail
+
+          case "$WAIT_SECONDS" in
+            ''|*[!0-9]*)
+              echo "wait_seconds は数字で指定してください: $WAIT_SECONDS"
+              exit 1
+              ;;
+          esac
+
+          elapsed=0
+          success=0
+          while [ "$elapsed" -le "$WAIT_SECONDS" ]; do
+            # python へ渡す台本は1行にする。複数行にすると、この run: ブロックの字下げが
+            # そのまま python に渡り IndentationError になる（2027-01-02 に実際に起きた）
+            count="$(curl -s -m 10 "$LOKI_URL/prometheus/api/v1/rules" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(sum(len(g.get("rules",[])) for g in d.get("data",{}).get("groups",[])))' 2>/dev/null || echo 0)"
+            echo "elapsed_seconds=$elapsed rules_count=$count"
+            if [ "$count" -gt 0 ]; then
+              echo "読み込み成功: rules_count=$count elapsed_seconds=$elapsed"
+              success=1
+              break
+            fi
+            sleep 15
+            elapsed=$((elapsed + 15))
+          done
+
+          if [ "$success" -ne 1 ]; then
+            echo "::warning::規則はまだ読み込まれていない。Loki の再起動が必要な可能性がある。このワークフローは再起動しない"
+          fi
