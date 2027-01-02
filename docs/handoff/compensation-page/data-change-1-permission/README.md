@@ -1,7 +1,7 @@
 # data-change 1: 報酬の権限キーを1回だけ追加
 
 `public.permissions` に `compensation.manage` の1行だけを追加する本番の手順です。migration には書きません（ADR-1007）。
-設計は `docs/handoff/compensation-page/design.md` §4-4・§10。SQL は `docs/handoff/inventory-custom-conditions/data-change-1-permission/README.md` で本番に通した形と同じで、鍵の名前・説明・分類だけが違います。
+設計は `docs/handoff/compensation-page/design.md` §4-3・§10。SQL は `docs/handoff/inventory-custom-conditions/data-change-1-permission/README.md` で本番に通した形と同じで、鍵の名前・説明・分類だけが違います。
 
 行が入ると、全会社のオーナーとシステム管理者に届きます（`backend/app/auth/dependencies.py`）。ほかの役割には付きません。
 
