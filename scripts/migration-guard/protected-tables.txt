@@ -12,6 +12,7 @@
 #       ADR-1076 便3 で customer_statuses を足した（30 表）。
 #       ADR-1104 便1 で roles / role_permissions / role_permission_customizations / user_roles /
 #       role_allowed_tenants / role_discord_links を足した（36 表）。
+#       ADR-1103 で supplier_aliases を外した（35 表）。
 products
 tcg_products
 product_search_keywords
@@ -38,7 +39,6 @@ weight_classes
 product_lines
 product_formats
 product_kinds
-supplier_aliases
 product_blank_confirmations
 product_packagings
 customer_statuses
