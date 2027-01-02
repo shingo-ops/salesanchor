@@ -13,7 +13,7 @@ FILES=(
   monitoring/prometheus/prometheus.yml
   monitoring/prometheus/alert_rules.yml
   monitoring/loki/loki-config.yaml
-  monitoring/loki/rules/jarvis/alerts.yml
+  monitoring/loki/rules/fake/alerts.yml
   monitoring/alertmanager/alertmanager.yml
 )
 
@@ -82,10 +82,10 @@ fi
 
 # 3. 1 本無い
 fresh
-rm "${TMP}/deploy/monitoring/loki/rules/jarvis/alerts.yml"
+rm "${TMP}/deploy/monitoring/loki/rules/fake/alerts.yml"
 out3="$(DRY_RUN=1 bash "${SCRIPT}" "${TMP}/repo" "${TMP}/deploy")"
 ALL_OUT+="${out3}"$'\n'
-if has "${out3}" "DRIFT (missing or unreadable): monitoring/loki/rules/jarvis/alerts.yml" && has "${out3}" "drift=1"; then
+if has "${out3}" "DRIFT (missing or unreadable): monitoring/loki/rules/fake/alerts.yml" && has "${out3}" "drift=1"; then
   pass "3 1 本無い: ずれに数える"
 else
   fail "3 1 本無い: ずれに数える"
