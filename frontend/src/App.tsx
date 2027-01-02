@@ -26,9 +26,10 @@ import CompanyDetailPage from "./pages/company-detail/CompanyDetailPage";
 import ContactsPage from "./pages/contacts/ContactsPage";
 import ContactEditPage from "./pages/contacts/ContactEditPage";
 import OrdersPage from "./pages/orders/OrdersPage";
-// 区切り4 (ADR-021 改修): 売上管理 / 報酬管理 メニュー分離
+// 区切り4 (ADR-021 改修): 売上管理
 import SalesPage from "./pages/sales/SalesPage";
-import CommissionsPage from "./pages/commissions/CommissionsPage";
+import CompensationPage from "./pages/compensation/CompensationPage";
+import CompensationDetailPage from "./pages/compensation/CompensationDetailPage";
 import LeadsPage from "./pages/leads/LeadsPage";
 import LeadEditPage from "./pages/leads/LeadEditPage";
 import TeamsPage from "./pages/teams/TeamsPage";
@@ -78,8 +79,6 @@ import CarrierIntegrationPage from "./pages/integrations/CarrierIntegrationPage"
 import CarrierSetupGuidePage from "./pages/integrations/CarrierSetupGuidePage";
 import PaypalIntegrationPage from "./pages/integrations/PaypalIntegrationPage";
 import AiAccountsPage from "./pages/integrations/AiAccountsPage";
-// ADR-021 Phase 5 / Sprint 5: 担当者報酬計算 MVP
-import CommissionSettingsPage from "./pages/commission-settings/CommissionSettingsPage";
 import InventoryVisibilityPage from "./pages/admin/InventoryVisibilityPage";
 // spec.md v1.1 F8 (Sprint 8): テナント発行者情報 (PO PDF / メール差出人) admin UI
 import TenantProfilePage from "./pages/admin/TenantProfilePage";
@@ -280,13 +279,13 @@ function App() {
 
                     {/* 管理 */}
                     <Route path="/orders" element={<OrdersPage />} />
-                    {/* 区切り4 (ADR-021 改修): 売上管理 / 報酬管理（受注管理から分離） */}
+                    {/* 区切り4 (ADR-021 改修): 売上管理（受注管理から分離） */}
                     <Route path="/sales" element={<SalesPage />} />
-                    <Route path="/commissions" element={<CommissionsPage />} />
-                    {/* ADR-021 Phase 5 / Sprint 5: 報酬設定（テナント別 rate 編集） */}
+                    {/* 報酬は管理センターに一つにまとめた。古い道は移す */}
+                    <Route path="/commissions" element={<Navigate to="/management-center/compensation" replace />} />
                     <Route
                       path="/commission-settings"
-                      element={<CommissionSettingsPage />}
+                      element={<Navigate to="/management-center/compensation?tab=settings" replace />}
                     />
                     <Route path="/staff" element={<StaffPage />} />
                     <Route path="/staff/:id/edit" element={<StaffEditPage />} />
@@ -438,7 +437,9 @@ function App() {
                       <Route path="shifts"              element={<ShiftsPage />} />
                       <Route path="roles"               element={<RolesPage />} />
                       <Route path="inventory-visibility" element={<InventoryVisibilityPage />} />
-                      <Route path="commission"          element={<CommissionSettingsPage />} />
+                      <Route path="commission"          element={<Navigate to="/management-center/compensation" replace />} />
+                      <Route path="compensation"        element={<CompensationPage />} />
+                      <Route path="compensation/:userId" element={<CompensationDetailPage />} />
                       <Route path="tenant-profile"      element={<TenantProfilePage />} />
                       {/* 管理センター左メニューを保ったまま開くため /admin/* と同じページを再掲 */}
                       <Route path="tenant-policy"       element={<TenantPolicyPage />} />

@@ -40,7 +40,7 @@ export default function ManagementCenterPage() {
         { to: "roles",      labelKey: "nav.roles",             visible: can("roles") },
         { to: "teams",      labelKey: "nav.teams",             visible: can("teams") },
         { to: "shifts",     labelKey: "nav.shifts",            visible: can("shifts") },
-        { to: "commission", labelKey: "nav.commissionSettings", visible: can("commissionSettings") },
+        { to: "compensation", labelKey: "nav.compensation",    visible: true },
         { to: "reports",    labelKey: "nav.reports",           visible: true },
         { to: "tenant-policy", labelKey: "nav.tenantPolicy",
           visible: can("tenantPolicy") },
@@ -115,11 +115,12 @@ export default function ManagementCenterPage() {
     })),
   }));
 
-  // 今開いているページを activeKey に反映（末尾セグメントで判定）
+  // 今開いているページを activeKey に反映（道の区切りごとの一致。詳細を開いても親の項目が選ばれる）
   const location = useLocation();
   const allItems = sections.flatMap((s) => s.items);
+  const rest = `${location.pathname.replace(/^\/management-center/, "")}/`;
   const activeKey =
-    allItems.find((i) => location.pathname.endsWith(`/${i.to}`))?.to ??
+    allItems.find((i) => rest.startsWith(`/${i.to}/`))?.to ??
     allItems[0]?.to ??
     "";
 
