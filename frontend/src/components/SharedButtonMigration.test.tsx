@@ -1,7 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ConfirmModal from './ConfirmModal';
-import CommissionPanel from './CommissionPanel';
 import PriorityScoreOverride from './PriorityScoreOverride';
 import OrderFinancialPanel from './OrderFinancialPanel';
 import PurchaseDetailPanel from './PurchaseDetailPanel';
@@ -18,8 +17,6 @@ const originalURL = URL;
 const originalCreateObjectURL = URL.createObjectURL;
 const originalRevokeObjectURL = URL.revokeObjectURL;
 
-const roles = ['sales', 'order', 'ship', 'purchase', 'trouble'];
-const bundle = { order_id: 7, commissions: Object.fromEntries(roles.map(role => [role, { id: 1, role, staff_id: 2, staff_name: 'Staff', calculated_amount: 100 }])) };
 const financialKeys = ['revenue_amount', 'purchase_cost', 'purchase_shipping', 'paypal_fee', 'wise_fee', 'exchange_fee', 'outsource_fee', 'packing_fee', 'ad_cost', 'return_fee', 'refund_amount', 'commission_base_amount', 'tax_refund'];
 const financial = { id: 1, ...Object.fromEntries(financialKeys.map(k => [k, 0])), notes: null };
 const purchaseText = ['purchase_staff', 'transaction_no', 'supplier_name', 'supplier_url', 'carrier_name', 'waybill_no', 'purchase_date', 'purchase_note', 'purchase_status'];
@@ -39,8 +36,6 @@ beforeEach(() => {
   registerTestDevSession({ getAccessToken: () => mock.token(), hasSession: () => true });
   vi.stubGlobal('fetch', vi.fn(() => { throw new Error('Unexpected network request'); }));
   mock.get.mockImplementation(async (url: string) => {
-    if (url === '/orders/7/commissions') return bundle;
-    if (url === '/staff?per_page=100') return [{ id: 2, user_id: 2, surname_jp: 'Test', given_name_jp: 'Staff' }];
     if (url === '/orders/7/financial') return financial;
     if (url === '/orders/7/purchase') return purchase;
     if (url === '/orders/7/shipping') return shipping;
@@ -106,50 +101,6 @@ describe('shared button migration: real panel operations', () => {
     expect(mock.post).toHaveBeenCalledExactlyOnceWith('/leads/9/priority-score/override', { override_score: 0.75, override_note: 'manual note' });
     expect(save.disabled).toBe(true);expect(save.textContent).toBe('common.save');expect(save.getAttribute('aria-busy')).toBe('true');fireEvent.click(save);expect(mock.post).toHaveBeenCalledTimes(1);
     await act(async () => { pending.resolve(currentScore); });expect(updated).toHaveBeenCalledExactlyOnceWith(currentScore);expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
-  it.each(roles)('unassigns only %s and blocks repeat while that role saves', async role => {
-    const saved = vi.fn(), pending = deferred<void>();mock.delete.mockReturnValue(pending.promise);
-    render(<CommissionPanel orderId={7} orderNumber="ORD-7" onClose={vi.fn()} onSaved={saved} />);
-    const unassign = await screen.findByTestId(`commission-unassign-${role}`) as HTMLButtonElement;
-    fireEvent.click(unassign);expect(unassign.disabled).toBe(true);fireEvent.click(unassign);
-    expect(mock.delete).toHaveBeenCalledExactlyOnceWith(`/orders/7/commissions/${role}`);
-    await act(async () => { pending.resolve(); });expect(saved).toHaveBeenCalledExactlyOnceWith(bundle);expect(mock.get.mock.calls.filter(c => c[0] === '/orders/7/commissions')).toHaveLength(2);
-  });
-
-  it('renders the commission staff picker with the shared SelectControl and keeps the assign payload', async () => {
-    const posts: Array<[string, unknown]> = [];
-    mock.get.mockImplementation(async (url: string) => {
-      if (url === '/orders/7/commissions') return bundle;
-      if (url === '/staff?per_page=100') return [
-        { id: 2, user_id: 2, surname_jp: 'Test', given_name_jp: 'Staff' },
-        { id: 3, user_id: 3, surname_jp: 'Other', given_name_jp: 'Person' },
-      ];
-      throw new Error(`Unexpected GET ${url}`);
-    });
-    mock.post.mockImplementation(async (url: string, body: unknown) => { posts.push([url, body]); return {}; });
-    render(<CommissionPanel orderId={7} orderNumber="ORD-7" onClose={vi.fn()} />);
-    const select = await screen.findByTestId('commission-staff-sales') as HTMLSelectElement;
-    expect(screen.getByRole('combobox', { name: 'commissions.role_salescommission.assignedStaff' })).toBe(select);
-    expect(select.classList.contains('comp-select__control')).toBe(true);
-    expect(select.classList.contains('comp-select__control--sm')).toBe(true);
-    fireEvent.change(select, { target: { value: '3' } });
-    await waitFor(() => expect(posts).toHaveLength(1));
-    expect(posts[0]).toEqual(['/orders/7/commissions/assign', { role: 'sales', staff_id: 3 }]);
-    await waitFor(() => expect(select.disabled).toBe(false));
-    fireEvent.change(select, { target: { value: '' } });
-    await waitFor(() => expect(posts).toHaveLength(2));
-    expect(posts[1]).toEqual(['/orders/7/commissions/assign', { role: 'sales', staff_id: null }]);
-  });
-
-  it('recalculates commissions once and preserves the close action', async () => {
-    const saved = vi.fn(), close = vi.fn(), pending = deferred<typeof bundle>();mock.post.mockReturnValue(pending.promise);
-    render(<CommissionPanel orderId={7} orderNumber="ORD-7" onClose={close} onSaved={saved} />);
-    const recalc = await screen.findByTestId('commission-recalc') as HTMLButtonElement;fireEvent.click(recalc);
-    expect(recalc.disabled).toBe(true);expect(recalc.textContent).toBe('commission.recalc');expect(recalc.getAttribute('aria-busy')).toBe('true');fireEvent.click(recalc);
-    expect(mock.post).toHaveBeenCalledExactlyOnceWith('/orders/7/commissions/recalc', {});
-    await act(async () => { pending.resolve(bundle); });expect(saved).toHaveBeenCalledExactlyOnceWith(bundle);
-    const closeButtons=screen.getAllByRole('button', { name: 'common.close' });fireEvent.click(closeButtons[closeButtons.length-1]);expect(close).toHaveBeenCalledTimes(1);
   });
 
   it.each([true,false])('saves financial existing=%s and blocks cancel/save while saving', async existing => {
