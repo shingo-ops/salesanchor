@@ -120,12 +120,13 @@ async def promote_lead_if_customer(
             if not result.rowcount:
                 return False
             # 獲得者: 切り替えの時の今の担当（会社の担当、空ならリードの担当）。空の時だけ書く
+            # 利用者の表に無い番号は書かない
             companies = tenant_table_ref(db, tenant_id, "companies")
             await db.execute(
                 text(
-                    f"UPDATE {leads} SET acquired_by_user_id = COALESCE("
+                    f"UPDATE {leads} SET acquired_by_user_id = (SELECT u.id FROM public.users u WHERE u.id = COALESCE("
                     f"(SELECT c.sales_rep_id FROM {companies} c WHERE c.lead_id = :lead_id "
-                    f"AND c.sales_rep_id IS NOT NULL ORDER BY c.id LIMIT 1), assigned_to) "
+                    f"AND c.sales_rep_id IS NOT NULL ORDER BY c.id LIMIT 1), assigned_to)) "
                     f"WHERE id = :lead_id AND acquired_by_user_id IS NULL"
                 ),
                 {"lead_id": lead_id},
