@@ -44288,6 +44288,57 @@
         "title": "TermExpectedIn",
         "type": "object"
       },
+      "TermMasterOptionListOut": {
+        "properties": {
+          "items": {
+            "description": "名前・番号の順で最大50件",
+            "items": {
+              "$ref": "#/components/schemas/TermMasterOptionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "TermMasterOptionListOut",
+        "type": "object"
+      },
+      "TermMasterOptionOut": {
+        "description": "用語をつなぐ相手の候補（状態の定義か商品）。",
+        "properties": {
+          "id": {
+            "description": "状態の定義か商品の番号",
+            "title": "Id",
+            "type": "integer"
+          },
+          "name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "マスタの英語の名前（無ければ null）",
+            "title": "Name En"
+          },
+          "name_ja": {
+            "description": "マスタの日本語の名前",
+            "title": "Name Ja",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name_ja",
+          "name_en"
+        ],
+        "title": "TermMasterOptionOut",
+        "type": "object"
+      },
       "TermProposalDecisionOut": {
         "properties": {
           "card_id": {
@@ -79801,6 +79852,75 @@
         ]
       }
     },
+    "/api/v1/super-admin/translation-terms/master-options": {
+      "get": {
+        "operationId": "list_shared_term_master_options_api_v1_super_admin_translation_terms_master_options_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "enum": [
+                "condition",
+                "product"
+              ],
+              "title": "Type",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TermMasterOptionListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Shared Term Master Options",
+        "tags": [
+          "super-admin",
+          "super-admin"
+        ]
+      }
+    },
     "/api/v1/super-admin/translation-terms/proposals": {
       "get": {
         "operationId": "list_proposals_api_v1_super_admin_translation_terms_proposals_get",
@@ -86980,6 +87100,75 @@
           }
         ],
         "summary": "Create Term",
+        "tags": [
+          "translation-terms",
+          "translation-terms"
+        ]
+      }
+    },
+    "/api/v1/translation/terms/master-options": {
+      "get": {
+        "operationId": "list_term_master_options_api_v1_translation_terms_master_options_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "enum": [
+                "condition",
+                "product"
+              ],
+              "title": "Type",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TermMasterOptionListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Term Master Options",
         "tags": [
           "translation-terms",
           "translation-terms"

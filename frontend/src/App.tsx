@@ -47,6 +47,7 @@ import InvoiceCreatePage from "./pages/invoice-create/InvoiceCreatePage";
 import InvoiceDetailPage from "./pages/invoice-detail/InvoiceDetailPage";
 import SuppliersPage from "./pages/suppliers/SuppliersPage";
 import StatusMasterPage from "./pages/status-master/StatusMasterPage";
+import TranslationTermsPage from "./pages/translation-terms/TranslationTermsPage";
 import ConditionsPage from "./pages/conditions/ConditionsPage";
 import ProductCategoriesPage from "./pages/product-categories/ProductCategoriesPage";
 import UnitsPage from "./pages/units/UnitsPage";
@@ -97,6 +98,8 @@ import DutyRulesPage from "./pages/admin/DutyRulesPage";
 import ManagementCenterPage from "./pages/management-center/ManagementCenterPage";
 import SettingsHubPage from "./pages/super-admin/settings/SettingsHubPage";
 import SettingsMasterPage from "./pages/super-admin/settings/SettingsMasterPage";
+import SharedTermsPage from "./pages/super-admin/settings/SharedTermsPage";
+import TermProposalsPage from "./pages/super-admin/settings/TermProposalsPage";
 import FxRatePage from "./pages/super-admin/FxRatePage";
 import TaxRatesPage from "./pages/super-admin/TaxRatesPage";
 import SaProductsPage from "./pages/super-admin/SaProductsPage";
@@ -342,6 +345,9 @@ function App() {
                       <Route path="tax-rates" element={<TaxRatesPage />} />
                       {/* 商材とプラン（ADR-1061 便2b） */}
                       <Route path="sa-products" element={<SaProductsPage />} />
+                      {/* 翻訳の用語（ADR-1101）: 全社共通の用語と、会社からの提案 */}
+                      <Route path="translation-terms" element={<SharedTermsPage />} />
+                      <Route path="translation-term-proposals" element={<TermProposalsPage />} />
                       <Route path="masters/:key" element={<SettingsMasterPage />} />
                     </Route>
                     {/* ADR-1055: ログインの許可待ち (is_super_admin 限定、Page 内で 403 の表示) */}
@@ -446,6 +452,7 @@ function App() {
                       <Route path="suppliers"           element={<SuppliersPage />} />
                       <Route path="own-inventory"       element={<OwnInventoryPage />} />
                       <Route path="status-master"       element={<StatusMasterPage />} />
+                      <Route path="translation-terms"   element={<TranslationTermsPage />} />
                       <Route path="conditions"          element={<ConditionsPage />} />
                       <Route path="product-categories" element={<ProductCategoriesPage />} />
                       <Route path="units"              element={<UnitsPage />} />

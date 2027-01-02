@@ -127,6 +127,22 @@ async def test_viewer_can_only_list(client, services, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_master_options_need_send_permission(client, services, monkeypatch):
+    options = AsyncMock(return_value=[{"id": 1, "name_ja": "架空の状態", "name_en": None}])
+    monkeypatch.setattr(tc, "list_master_options", options)
+    url = f"{URL}/master-options?type=condition"
+    _only(monkeypatch, "messaging.view")
+    assert (await client.get(url)).status_code == 403
+    assert options.await_count == 0
+    _only(monkeypatch, "messaging.send")
+    resp = await client.get(url)
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"items": [{"id": 1, "name_ja": "架空の状態", "name_en": None}]}
+    assert (await client.get(f"{URL}/master-options?type=series")).status_code == 422
+    assert (await client.get(f"{URL}/master-options?type=product&q={'a' * 101}")).status_code == 422
+
+
+@pytest.mark.asyncio
 async def test_manager_can_decide_and_audit_has_no_words(client, services, monkeypatch):
     _only(monkeypatch, "translation.terms.manage")
     for method, url, body in MANAGE_ENDPOINTS:
@@ -160,11 +176,15 @@ async def test_reason_codes(client, services, exc, status_code, code):
 
 
 @pytest.mark.asyncio
-async def test_g12_company_user_cannot_use_operator_endpoints(client, services):
+async def test_g12_company_user_cannot_use_operator_endpoints(client, services, monkeypatch):
     # require_super_admin は上書きしない: モックユーザーは is_super_admin が偽
-    for method, url, body in OPERATOR_ENDPOINTS:
+    options = AsyncMock(return_value=[])
+    monkeypatch.setattr(tc, "list_master_options", options)
+    master_options = ("get", f"{OPERATOR_URL}/master-options?type=condition", None)
+    for method, url, body in OPERATOR_ENDPOINTS + [master_options]:
         resp = await _call(client, method, url, body)
         assert resp.status_code == 403, url
+    assert options.await_count == 0
     assert _writes(services) == 0
     assert services["list_cards"].await_count == 0 and services["list_proposals"].await_count == 0
 
