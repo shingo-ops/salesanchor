@@ -851,6 +851,164 @@ test('E2E push: commit --no-verify with a docs(x): message and a code file is bl
   }
 });
 
+// ========== 独立審査(4回目) M-3 対応: 同名のタグ／ローカル枝で関所が無力化されないことの回帰試験 ==========
+// `git rev-parse --verify origin/main` は refs/tags/origin/main を refs/remotes/origin/main
+// より先に解決する(gitのref優先順位)。origin/mainという名のタグを違反コミット自身に
+// 向けて作ると、旧来の(完全修飾していない)INTEGRATION_REFSでは `--not origin/main` が
+// タグの指すコミット(=違反そのもの)を除外してしまい、関所が無力化されていた(Planner実測)。
+// INTEGRATION_REFSを完全修飾(refs/remotes/...)にしたので、同名のタグがあっても
+// 常にリモート追跡refを指し、無力化されないことを両方の経路(旧形式・新形式)で確認する。
+
+test('M-3(4回目): a local tag literally named "origin/main" pointing at the violation does not neutralize the legacy A..B range', (t) => {
+  if (!requireE2EEnv(t)) return;
+  const { dir, work, bareDir } = setupPushFixture();
+  try {
+    const baseSha = remoteMainSha(bareDir);
+    writeFileSync(join(work, 'frontend', 'src', 'evil-tag-legacy.ts'), 'console.log(6);\n');
+    git(work, ['add', 'frontend/src/evil-tag-legacy.ts']);
+    const commit = git(work, ['commit', '--no-verify', '-m', 'docs(x): タグ無力化検証(BAD・legacy形式)']);
+    assert.equal(commit.status, 0, '下準備のコミット(--no-verify)は成立するはず');
+    const tipSha = git(work, ['rev-parse', 'HEAD']).stdout.trim();
+
+    // origin/mainという名のタグを、違反コミット自身に向けて作る(無力化の再現条件)。
+    const tag = git(work, ['tag', 'origin/main', tipSha]);
+    assert.equal(tag.status, 0, 'タグ作成は成立するはず');
+
+    const res = spawnSync('node', [REAL_PUSHED_DOCS_GUARD, `${baseSha}..${tipSha}`], { cwd: work, encoding: 'utf8' });
+    assert.notEqual(res.status, 0, 'origin/mainという名のタグがあっても、旧形式(A..B)はBADを検出し続けるはず');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('M-3(4回目): a local tag literally named "origin/main" pointing at the violation does not neutralize --tip --not-remotes', (t) => {
+  if (!requireE2EEnv(t)) return;
+  const { dir, work } = setupPushFixture();
+  try {
+    writeFileSync(join(work, 'frontend', 'src', 'evil-tag-tip.ts'), 'console.log(7);\n');
+    git(work, ['add', 'frontend/src/evil-tag-tip.ts']);
+    const commit = git(work, ['commit', '--no-verify', '-m', 'docs(x): タグ無力化検証(BAD・tip形式)']);
+    assert.equal(commit.status, 0, '下準備のコミット(--no-verify)は成立するはず');
+    const tipSha = git(work, ['rev-parse', 'HEAD']).stdout.trim();
+
+    const tag = git(work, ['tag', 'origin/main', tipSha]);
+    assert.equal(tag.status, 0, 'タグ作成は成立するはず');
+
+    const res = spawnSync('node', [REAL_PUSHED_DOCS_GUARD, '--tip', tipSha, '--not-remotes'], { cwd: work, encoding: 'utf8' });
+    assert.notEqual(res.status, 0, 'origin/mainという名のタグがあっても、--tip --not-remotes形式はBADを検出し続けるはず');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ========== 独立審査(4回目) M-1 対応: legacy-bare分岐(文字列spec・統合枝も無い)に試験が無かった ==========
+// revListArgsFor()の文字列spec分岐のうち、統合枝が1本も無いときの `return ['rev-list', spec];`
+// (legacy-bare分岐)は、rev-list自体が失敗する(スロー)試験でしか通っておらず、
+// 「実際に違反を検出する／記録だけなら通す」という本来の動作を確かめる試験が無かった
+// (審査が分岐カバレッジを計装して実測: 到達1回。`'--max-count=0'`を足す1トークン変異でも
+// 43/43緑のまま)。統合枝もリモートも一切無い使い捨てrepoで、この分岐を直接通す。
+
+function setupNoIntegrationRefsFixture() {
+  const dir = mkdtempSync(join(tmpdir(), 'docs-no-integration-refs-'));
+  spawnSync('git', ['init', '-q', '-b', 'main', dir]);
+  mkdirSync(join(dir, 'docs'), { recursive: true });
+  mkdirSync(join(dir, 'frontend', 'src'), { recursive: true });
+  writeFileSync(join(dir, 'docs', 'base.md'), 'base\n');
+  git(dir, ['add', 'docs/base.md']);
+  git(dir, ['commit', '-m', 'docs: base']);
+  const baseSha = git(dir, ['rev-parse', 'HEAD']).stdout.trim();
+  return { dir, baseSha };
+}
+
+test('M-1(4回目): legacy A..B range blocks a real violation with no integration refs at all (legacy-bare branch)', (t) => {
+  if (!requireE2EEnv(t)) return;
+  const { dir, baseSha } = setupNoIntegrationRefsFixture();
+  try {
+    writeFileSync(join(dir, 'frontend', 'src', 'evil-bare.ts'), 'console.log(10);\n');
+    git(dir, ['add', 'frontend/src/evil-bare.ts']);
+    const commit = git(dir, ['commit', '--no-verify', '-m', 'docs(x): legacy-bare検証(BAD)']);
+    assert.equal(commit.status, 0, '下準備のコミット(--no-verify)は成立するはず');
+    const tipSha = git(dir, ['rev-parse', 'HEAD']).stdout.trim();
+
+    // origin自体を作っていないので refs/remotes/origin/main・develop はどちらも存在しない。
+    // 文字列spec分岐の「統合枝が1本も無い」legacy-bare経路(`return ['rev-list', spec];`)を通す。
+    const res = spawnSync('node', [REAL_PUSHED_DOCS_GUARD, `${baseSha}..${tipSha}`], { cwd: dir, encoding: 'utf8' });
+    assert.notEqual(res.status, 0, '統合枝が無くても、枝自身の違反はlegacy-bare経路で検出されるはず');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('M-1(4回目): legacy A..B range still passes a docs-only commit with no integration refs at all (legacy-bare branch)', (t) => {
+  if (!requireE2EEnv(t)) return;
+  const { dir, baseSha } = setupNoIntegrationRefsFixture();
+  try {
+    writeFileSync(join(dir, 'docs', 'more.md'), 'more\n');
+    git(dir, ['add', 'docs/more.md']);
+    const commit = git(dir, ['commit', '-m', 'docs: legacy-bare検証(記録のみ)']);
+    assert.equal(commit.status, 0);
+    const tipSha = git(dir, ['rev-parse', 'HEAD']).stdout.trim();
+
+    const res = spawnSync('node', [REAL_PUSHED_DOCS_GUARD, `${baseSha}..${tipSha}`], { cwd: dir, encoding: 'utf8' });
+    assert.equal(res.status, 0, '記録だけのコミットはlegacy-bare経路でも通るはず(誤判定しない)');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ========== 独立審査(4回目) L-1 対応: MAX_SCAN の境界(1000件は通る・1001件は止まる) ==========
+// `shas.length > MAX_SCAN` の `>` を `>=` に変える1トークン変異は43/43緑のままだった
+// (既存のH-1(3回目)試験は1200件=明らかに超過なので、`>`/`>=`どちらでも赤にならない)。
+// ちょうど境界(1000件・1001件)を使い捨てrepoで再現し、`>` であって `>=` ではないことを確認する。
+
+function setupFastImportCommits(n, messagePrefix) {
+  const dir = mkdtempSync(join(tmpdir(), 'docs-max-scan-boundary-'));
+  spawnSync('git', ['init', '-q', '-b', 'main', dir]);
+  const lines = [];
+  for (let i = 1; i <= n; i++) {
+    lines.push('commit refs/heads/main');
+    lines.push(`mark :${i}`);
+    lines.push('committer tester <tester@example.com> 1700000000 +0900');
+    lines.push('data <<EOF', `${messagePrefix} ${i}`, 'EOF');
+    if (i > 1) lines.push(`from :${i - 1}`);
+    lines.push('deleteall');
+  }
+  const fastImport = spawnSync('git', ['fast-import', '--quiet'], {
+    cwd: dir,
+    input: lines.join('\n') + '\n',
+    encoding: 'utf8',
+  });
+  assert.equal(fastImport.status, 0, 'fast-importでの下準備が成功しているはず');
+  git(dir, ['checkout', '-q', 'main']);
+  const tipSha = git(dir, ['rev-parse', 'HEAD']).stdout.trim();
+  assert.equal(git(dir, ['rev-list', '--count', 'HEAD']).stdout.trim(), String(n));
+  return { dir, tipSha };
+}
+
+test('L-1(4回目): MAX_SCAN boundary: exactly 1000 commits (no integration refs, no remotes) passes', (t) => {
+  if (!requireE2EEnv(t)) return;
+  // fix: 型(docsではない)なので、検出されるとしたらMAX_SCANの超過判定だけが理由になる。
+  const { dir, tipSha } = setupFastImportCommits(1000, 'fix: bulk');
+  try {
+    const res = spawnSync('node', [REAL_PUSHED_DOCS_GUARD, '--tip', tipSha, '--not-remotes'], { cwd: dir, encoding: 'utf8' });
+    assert.equal(res.status, 0, '1000件(上限ちょうど)は超過ではないので通るはず(`>`であって`>=`ではない)');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('L-1(4回目): MAX_SCAN boundary: 1001 commits (no integration refs, no remotes) fails loudly', (t) => {
+  if (!requireE2EEnv(t)) return;
+  const { dir, tipSha } = setupFastImportCommits(1001, 'fix: bulk');
+  try {
+    const res = spawnSync('node', [REAL_PUSHED_DOCS_GUARD, '--tip', tipSha, '--not-remotes'], { cwd: dir, encoding: 'utf8' });
+    assert.notEqual(res.status, 0, '1001件(上限超過)はScanTooLargeErrorで止まるはず');
+    assert.match(res.stderr + res.stdout, /広すぎ/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // ========== 独立審査 M-2 対応: skip の無効化検知（ファイル末尾。他の全試験の後に実行される） ==========
 // process.platform とは別の出どころ（node:os の platform()）で実際の環境を確認し、
 // 実際は win32 でないのに e2eEnvSkipCount が1件でも増えていたら、

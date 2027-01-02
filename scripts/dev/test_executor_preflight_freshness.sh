@@ -48,6 +48,23 @@ EOF
   chmod +x "$BIN_DIR/curl" "$BIN_DIR/gh"
 }
 
+# フェッチを失敗させる(独立審査(4回目)H-1対応)。
+# 共有 .git で refs/remotes/origin/main.lock が握られている状態(他セッションのfetch中に
+# 実際に起きる。この端末は25本のworktreeが1つの.gitを共有)を、.lockファイルを先に
+# 作ることで再現する(install_fakes()と同じ「実環境に近い型」。偽gitを置く型より現物に近い)。
+# 実測: refs/remotes/origin/mainが既に最新(更新不要)のときは.lockがあってもgitが
+# ref更新自体を試みないためfetchはrc=0のまま通ってしまう。make_behind()でupstreamを
+# 先に進め、fetchがref更新を必要とする状態にしてから.lockを置く必要がある(実測確認済み)。
+# ロックしても既存のrefs/remotes/origin/main自体は残る(push時に自動更新された古い参照の
+# ままになる)ため、fetchはrc!=0で失敗するが、rev-listは古い参照のままなら成功する
+# (実環境の「fetch rc=1 / ls-remote rc=0」の組み合わせと同じ形)。
+make_fetch_fail() {
+  local gitdir
+  gitdir="$(git -C "$WORK" rev-parse --absolute-git-dir)"
+  mkdir -p "${gitdir}/refs/remotes/origin"
+  : > "${gitdir}/refs/remotes/origin/main.lock"
+}
+
 # 偽の origin（main ブランチに数コミット積んだ bare リポジトリ）と、
 # それを origin に持つ作業ツリーを作り直す。
 setup() {
@@ -135,10 +152,40 @@ check "T7 --for-recon は未保存があると exit 1" test "$RC" -eq 1
 check "T7 理由に未保存が出る" has_re '\[FAIL\].*未保存'
 check "T7 OK行は出ない" lacks "[OK]   --for-recon: 作業ツリーは origin/main と同じ"
 
+# T8 既定: git fetch が失敗しても止めない(exit 0)が、取得失敗の警告は必ず出る(独立審査(4回目)H-1対応)
+setup; make_behind 1; make_fetch_fail; run
+check "T8 既定: fetch失敗でも exit 0" test "$RC" -eq 0
+check "T8 既定: fetch失敗の警告が出る" has_re '\[warn\].*fetch.*失敗'
+
+# T9 --for-recon: git fetch が失敗したら理由の件数に関わらず赤になり、
+# 嘘の[OK] … origin/mainと同じ、を絶対に出さない(独立審査(4回目)H-1・最重要対応)
+setup; make_behind 1; make_fetch_fail; run --for-recon
+check "T9 --for-recon: fetch失敗でも exit 1" test "$RC" -ne 0
+check "T9 --for-recon: fetch失敗の警告が出る" has_re '\[warn\].*fetch.*失敗'
+check "T9 --for-recon: 嘘のOK行を出さない" lacks "[OK]   --for-recon: 作業ツリーは origin/main と同じ"
+check "T9 --for-recon: PREFLIGHT FAILになる" has "PREFLIGHT FAIL"
+
+# T10 --check(確認のみ): 共有 .git の refs/remotes/origin/main を書き換えない(独立審査(4回目)L-3対応)
+# upstream側だけを先に進め(WORKはまだfetchしていない=ref は古いまま)、--check実行の前後で
+# refs/remotes/origin/main が書き換わらない(=fetchしていない)ことを確認する。
+setup; make_behind 2
+before_ref="$(git -C "$WORK" rev-parse origin/main 2>/dev/null)"
+run --check
+after_ref="$(git -C "$WORK" rev-parse origin/main 2>/dev/null)"
+check "T10 --check: refs/remotes/origin/mainを書き換えない(fetchしない)" test "$before_ref" = "$after_ref"
+check "T10 --check: 取得せず手元のref基準と明示する" has "（--check のため取得せず、表示は手元の ref 基準）"
+check "T10 --check: 古い手元refのまま遅れ0を表示する(実際は2遅れているが未fetch)" has "HEAD は origin/main より 0 コミット遅れ"
+
+# T11 --check --for-recon: 従来どおりfetchする(既定とfor-reconではfetchを続ける。T5の非衝突確認の裏取り)
+setup; make_behind 2
+run --check --for-recon
+check "T11 --check --for-recon: fetchした結果(遅れ2件)を表示する" has "HEAD は origin/main より 2 コミット遅れ"
+check "T11 --check --for-recon: 取得せず、の文言は出ない" lacks "（--check のため取得せず、表示は手元の ref 基準）"
+
 # 独立審査L-1対応: 期待件数(SSOT)はここ1か所だけに置く。ワークフロー側は
 # grep -q "PASS n/n" のハードコードをやめ、この終了コードだけに任せる(二重管理の解消)。
 # 件数を増減したときは、この行を直すだけでよい。
-EXPECTED_N=23
+EXPECTED_N=34
 echo "PASS $PASS/$N"
 if [ "$N" -ne "$EXPECTED_N" ]; then
   echo "FAIL 試験の総数が${N}件で、期待(${EXPECTED_N}件)と一致しません(checkを消す/増やす変異の検知用)"
