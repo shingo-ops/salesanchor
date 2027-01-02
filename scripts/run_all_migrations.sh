@@ -1563,6 +1563,8 @@ run_sql migrations/20270101_200000_create_translation_term_tables.sql
 run_sql migrations/20270101_210000_revoke_translation_term_cards_app_delete.sql
 # compensation-page card-1: 報酬の置き場所（列・表・守りだけ・値なし・冪等）
 run_sql migrations/20270102_100000_add_compensation_tables.sql
+# role-shared-master 便1: ロールを全社1か所に置く表 6 つ（作るだけ・行なし・FORCE RLS・冪等）
+run_sql migrations/20270102_200000_create_shared_role_tables.sql
 
 # 実行済みの記録の集計（段5 5-3）。新しい手順は、この集計の行より上（上の run_ の並びの末尾）に足す。
 mr_report_summary

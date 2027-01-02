@@ -226,6 +226,18 @@ _REVIEWED: dict[str, tuple[str, str]] = {
         "own_database",
         "pg fixture（:18 の import → test_tcg_work_matching_integration.py:474）。削除は pg[0] の接続",
     ),
+    "test_shared_role_tables_pg.py::_delete": (
+        "own_database",
+        "pg fixture の使い捨て DB。呼ぶのは同じファイルの試験だけで、アプリの役割の接続も conn.info.dbname の同じ DB",
+    ),
+    "test_shared_role_tables_pg.py::test_deleting_tenant_keeps_shared_rows": (
+        "own_database",
+        "pg fixture の使い捨て DB。削除は pg[0] の接続（会社 998 を消して共通の行が残ることを見る）",
+    ),
+    "test_shared_role_tables_pg.py::test_seed_does_not_overwrite_edited_standard": (
+        "own_database",
+        "pg fixture の使い捨て DB。削除は pg[0] の接続（標準の権限を1件消して、入れ直されないことを見る）",
+    ),
     "test_tcg_condition_review.py::set_max_age_hours": (
         "own_database",
         "pg fixture が CREATE DATABASE（:60）",

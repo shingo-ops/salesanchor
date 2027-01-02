@@ -313,6 +313,12 @@ public	registration_tokens	type	allow	値の決まり registration_tokens_type_c
 public	review_reason_codes	code	allow	共用マスタ（運営だけが入れる一覧）。要確認の理由の記号（英小文字・数字・_ だけ）	text
 public	review_reason_codes	fix_stage	allow	値の決まり review_reason_codes_fix_stage_check で値が限られる	text
 public	review_reason_codes	source	mask		text
+public	role_discord_links	discord_role_id	mask		text
+public	roles	code	mask		character varying
+public	roles	color	mask		character varying
+public	roles	description	mask		character varying
+public	roles	name	mask		character varying
+public	roles	system_key	mask		text
 public	rule_test_cases	expected_canonical	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	text
 public	rule_test_cases	expected_effect	mask	値の決まりが無く自由に入る列のため伏せる（初期は最小）	text
 public	rule_test_cases	input_text	mask		text
