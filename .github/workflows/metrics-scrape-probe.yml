@@ -622,6 +622,14 @@ jobs:
               )
 
 
+          def loki_get(path, raw_name):
+              # ラベル・値の一覧は問い合わせ可能な長さの制限に当たらないため、チャンク分割せず
+              # 測定対象の全期間（START_TS〜END_TS）を一度に渡す
+              return api_get(
+                  LOKI_BASE, path, {"start": str(START_TS), "end": str(END_TS)}, raw_name
+              )
+
+
           def loki_sum_total(data):
               total = 0.0
               for item in data.get("result") or []:
@@ -630,29 +638,78 @@ jobs:
               return total
 
 
+          def loki_sum_over_ranges(query, raw_prefix):
+              # job ごとの量（追加2）のように、チャンク分割した合計だけが要る場合の共通処理
+              total = 0.0
+              for chunk_idx, (chunk_start, chunk_end) in enumerate(ranges_loki):
+                  data = loki_query_range(
+                      query, chunk_start, chunk_end, STEP_1H, f"{raw_prefix}_chunk{chunk_idx + 1}.json"
+                  )
+                  total += loki_sum_total(data)
+              return total
+
+
+          def escape_logql_label_value(v):
+              return v.replace("\\", "\\\\").replace('"', '\\"')
+
+
           loki_ok = True
           loki_error_msg = None
+          loki_labels_list = []
+          job_values = []
+          container_name_values = None  # None = ラベル自体が存在しない（0件と区別する）
+          job_line_counts = {}
           phrase_totals = [0.0] * len(LOKI_PHRASES)
+          phrase_totals_unfiltered = [0.0] * len(LOKI_PHRASES)
           container_names = set()
-          total_log_lines = 0.0
+          total_log_lines_unfiltered = 0.0
+          total_log_lines_filtered = 0.0
 
           try:
+              # --- 追加1: Loki に実際に在るラベル・値を列挙する ---
+              loki_labels_list = loki_get("/loki/api/v1/labels", "m4_labels.json") or []
+              job_values = loki_get("/loki/api/v1/label/job/values", "m4_label_job_values.json") or []
+              if "container_name" in loki_labels_list:
+                  container_name_values = (
+                      loki_get(
+                          "/loki/api/v1/label/container_name/values",
+                          "m4_label_container_name_values.json",
+                      )
+                      or []
+                  )
+
+              # --- 追加2: job ごとのログの量（7日ずつ分割して合算） ---
+              for job_idx, job_value in enumerate(sorted(set(job_values))):
+                  query = f'sum(count_over_time({{job="{escape_logql_label_value(job_value)}"}}[1h]))'
+                  job_line_counts[job_value] = loki_sum_over_ranges(
+                      query, f"m4_job_volume_{job_idx + 1}"
+                  )
+
               for chunk_idx, (chunk_start, chunk_end) in enumerate(ranges_loki):
+                  # --- 追加3: 3つの文言を「絞り込みあり／なし」で並べて数える ---
                   for idx, (phrase, _label) in enumerate(LOKI_PHRASES):
-                      query = (
+                      data_filtered = loki_query_range(
                           'sum(count_over_time({job="containerlogs", '
                           'container_name=~".*backend.*"} '
-                          f'|= "{phrase}" [1h]))'
-                      )
-                      data = loki_query_range(
-                          query,
+                          f'|= "{phrase}" [1h]))',
                           chunk_start,
                           chunk_end,
                           STEP_1H,
-                          f"m4_phrase{idx + 1}_chunk{chunk_idx + 1}.json",
+                          f"m4_phrase{idx + 1}_filtered_chunk{chunk_idx + 1}.json",
                       )
-                      phrase_totals[idx] += loki_sum_total(data)
+                      phrase_totals[idx] += loki_sum_total(data_filtered)
 
+                      data_unfiltered = loki_query_range(
+                          'sum(count_over_time({job="containerlogs"} '
+                          f'|= "{phrase}" [1h]))',
+                          chunk_start,
+                          chunk_end,
+                          STEP_1H,
+                          f"m4_phrase{idx + 1}_unfiltered_chunk{chunk_idx + 1}.json",
+                      )
+                      phrase_totals_unfiltered[idx] += loki_sum_total(data_unfiltered)
+
+                  # 実際に見えた container_name（絞り込み済みのログ本体から。ラベル値の一覧＝追加1とは別の実測）
                   cn_data = loki_query_range(
                       'count by (container_name) (count_over_time({job="containerlogs", '
                       'container_name=~".*backend.*"}[1h]))',
@@ -666,39 +723,97 @@ jobs:
                       if cn:
                           container_names.add(cn)
 
-                  # 同じ期間の backend のログの総行数（絞り込みが効いているかを機械で気づけるようにする。設計 E-2）
-                  total_data = loki_query_range(
+                  # --- 追加4: 総行数は絞り込みなしに直し、絞り込みありも並べて出す ---
+                  total_data_unfiltered = loki_query_range(
+                      'sum(count_over_time({job="containerlogs"}[1h]))',
+                      chunk_start,
+                      chunk_end,
+                      STEP_1H,
+                      f"m4_total_lines_unfiltered_chunk{chunk_idx + 1}.json",
+                  )
+                  total_log_lines_unfiltered += loki_sum_total(total_data_unfiltered)
+
+                  total_data_filtered = loki_query_range(
                       'sum(count_over_time({job="containerlogs", '
                       'container_name=~".*backend.*"}[1h]))',
                       chunk_start,
                       chunk_end,
                       STEP_1H,
-                      f"m4_total_lines_chunk{chunk_idx + 1}.json",
+                      f"m4_total_lines_filtered_chunk{chunk_idx + 1}.json",
                   )
-                  total_log_lines += loki_sum_total(total_data)
+                  total_log_lines_filtered += loki_sum_total(total_data_filtered)
           except Exception as e:  # Loki 不達・問い合わせ失敗（判断2: 0件と区別する）
               loki_ok = False
               loki_error_msg = f"{type(e).__name__}: {e}"
 
           if not loki_ok:
               warn(f"Loki への問い合わせに失敗したため測れなかった: {loki_error_msg}")
+              print("ラベル名の一覧: 測れなかった")
+              print("job の値の一覧: 測れなかった")
+              print("container_name の値の一覧: 測れなかった")
+              print("job ごとのログの量: 測れなかった")
               for _phrase, label in LOKI_PHRASES:
-                  print(f"{label}: 測れなかった")
+                  print(f"{label}（絞り込みあり／なし）: 測れなかった")
+              print('job="containerlogs" の総行数（絞り込みあり／なし）: 測れなかった')
               print("見えた container_name の一覧: 測れなかった")
-              print("backend のログの総行数: 測れなかった")
           else:
-              n_total_log_lines = int(round(total_log_lines))
-              for (phrase, label), total in zip(LOKI_PHRASES, phrase_totals):
-                  print(f'{label}（"{phrase}"） 合計 {int(round(total))} 件')
-              print(f"backend のログの総行数（同じ期間） {n_total_log_lines} 行")
-              if all(t == 0 for t in phrase_totals):
-                  if n_total_log_lines > 0:
+              # --- 追加1 の印字 ---
+              sorted_labels = sorted(loki_labels_list)
+              print(f"ラベル名の一覧（{len(sorted_labels)}件）: {', '.join(sorted_labels)}")
+              sorted_job_values = sorted(job_values)
+              print(f"job の値の一覧（{len(sorted_job_values)}件）: {', '.join(sorted_job_values)}")
+              if container_name_values is None:
+                  print("ラベル `container_name` は存在しない")
+              else:
+                  sorted_cn_values = sorted(container_name_values)
+                  shown_cn_values = sorted_cn_values[:30]
+                  print(
+                      f"container_name の値の一覧（先頭{len(shown_cn_values)}件／総数{len(sorted_cn_values)}件）: "
+                      f"{', '.join(shown_cn_values)}"
+                  )
+
+              # --- 追加2 の印字（多い順） ---
+              print("job ごとのログの量（多い順）:")
+              for job_value, total in sorted(
+                  job_line_counts.items(), key=lambda kv: kv[1], reverse=True
+              ):
+                  print(f"  job={job_value}: {int(round(total))} 行")
+
+              # --- 追加3 の印字（文言ごと。絞り込みあり／なしを並べる） ---
+              for (phrase, label), total_f, total_u in zip(
+                  LOKI_PHRASES, phrase_totals, phrase_totals_unfiltered
+              ):
+                  n_f = int(round(total_f))
+                  n_u = int(round(total_u))
+                  print(
+                      f'{label}（"{phrase}"） 絞り込みあり {n_f} 件 / 絞り込みなし {n_u} 件'
+                  )
+                  if n_f == 0 and n_u == 0:
+                      print(f"{label}: その文言のログは無い")
+                  elif n_f == 0 and n_u > 0:
                       warn(
-                          "3つの文言とも合計0件なのに backend のログの総行数は"
-                          f"{n_total_log_lines} 行ある＝文言が変わった可能性がある（絞り込みが効いていない）"
+                          f'{label}（"{phrase}"）: 絞り込み（container_name）が効いていない'
+                          f"（絞り込みなしは{n_u}件あるのに絞り込みありは0件）"
                       )
-                  else:
-                      print("backend のログ自体が届いていない（総行数も0件）")
+
+              # --- 追加4 の印字（総行数。絞り込みあり／なしを並べる） ---
+              n_total_unfiltered = int(round(total_log_lines_unfiltered))
+              n_total_filtered = int(round(total_log_lines_filtered))
+              print(
+                  f'job="containerlogs" の総行数: 絞り込みなし {n_total_unfiltered} 行 / '
+                  f"絞り込みあり（container_name=~\".*backend.*\"） {n_total_filtered} 行"
+              )
+              if n_total_unfiltered == 0:
+                  # job="containerlogs" は backend 以外のコンテナも含む。
+                  # ここが0なら「backend だけ」ではなくコンテナのログ全体が届いていない
+                  print('job="containerlogs" のログ自体が1行も届いていない（コンテナのログ全体が無い）')
+              elif n_total_filtered == 0:
+                  warn(
+                      "job=\"containerlogs\" の総行数（絞り込みなし）は"
+                      f"{n_total_unfiltered}行あるのに、絞り込みあり（container_name）の総行数は0行"
+                      "＝絞り込み（container_name）が効いていない"
+                  )
+
               if container_names:
                   print(f"見えた container_name の一覧: {', '.join(sorted(container_names))}")
               else:
