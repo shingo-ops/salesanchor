@@ -16,6 +16,7 @@ from typing import Any
 from sqlalchemy import text
 
 from app.auth.dependencies import reset_tenant_context, set_tenant_context
+from app.services import role_store
 from app.services.discord_blueprint import blueprint_path, load_blueprint
 from app.services.discord_rest import DiscordAPIError, discord_api_request
 
@@ -119,13 +120,8 @@ async def _sync_with_db(db: Any, tenant_id: int, token: str, result: dict[str, A
         "SELECT user_id, discord_user_id, status FROM staff"
         " WHERE discord_user_id IS NOT NULL AND discord_user_id <> ''"
     ))).all()
-    links = (await db.execute(text(
-        "SELECT ur.user_id, r.discord_role_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id"
-        " WHERE r.discord_role_id IS NOT NULL"
-    ))).all()
-    app_role_ids = {str(r[0]) for r in (await db.execute(
-        text("SELECT discord_role_id FROM roles WHERE discord_role_id IS NOT NULL")
-    )).all()}
+    links = await role_store.user_discord_links(db, tenant_id)
+    app_role_ids = await role_store.linked_discord_role_ids(db, tenant_id)
     retired_role_ids = {str(r[0]) for r in (await db.execute(
         text("SELECT discord_role_id FROM discord_retired_roles")
     )).all()}

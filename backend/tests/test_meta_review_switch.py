@@ -387,7 +387,7 @@ async def test_meta_review_session_cannot_approve_tenant_request(enforce, machin
     async def fake_tenant():
         return MARKED_TENANT
 
-    async def fake_keys(db, user_id):
+    async def fake_keys(db, tenant_id, user_id):
         return {"owner"}
 
     app.dependency_overrides[get_current_tenant] = fake_tenant

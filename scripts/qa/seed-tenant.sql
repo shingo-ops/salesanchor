@@ -85,8 +85,9 @@ DELETE FROM public.meta_page_routing WHERE tenant_id = 6;
 -- public.users と tenant_006.staff の QA ユーザー (qa- 接頭辞) は再投入のため一旦削除
 DELETE FROM tenant_006.staff_ui_preferences
     WHERE staff_id IN (SELECT id FROM tenant_006.staff WHERE primary_email LIKE 'qa-%');
-DELETE FROM tenant_006.user_roles
-    WHERE user_id IN (SELECT id FROM public.users WHERE email LIKE 'qa-%@salesanchor.jp');
+DELETE FROM public.user_roles
+    WHERE tenant_id = 6
+      AND user_id IN (SELECT id FROM public.users WHERE email LIKE 'qa-%@salesanchor.jp');
 DELETE FROM tenant_006.staff WHERE primary_email LIKE 'qa-%';
 DELETE FROM public.users WHERE email LIKE 'qa-%@salesanchor.jp';
 
@@ -101,32 +102,47 @@ VALUES
     (6, 'qa-staff',  'qa-staff@salesanchor.jp',  :'qa_staff_password_hash',  'QA Staff',  'user',   TRUE, 'ja'),
     (6, 'qa-viewer', 'qa-viewer@salesanchor.jp', :'qa_viewer_password_hash', 'QA Viewer', 'user',   TRUE, 'ja');
 
--- tenant_006.staff (per-tenant) と role 紐付け
--- role_id は seed_system_roles で既に作成済 (オーナー / システム管理者 / 営業)
-INSERT INTO tenant_006.staff (tenant_id, user_id, staff_code, surname_jp, given_name_jp, primary_email, role_id, status)
-SELECT 6, u.id, 'QA-ADMIN-001', 'QA', 'Admin', u.email, r.id, 'active'
-FROM public.users u, tenant_006.roles r
-WHERE u.email = 'qa-admin@salesanchor.jp' AND r.tenant_id = 6 AND r.name = 'オーナー';
+-- 役割は全社共通の public.roles を記号(code)で引く (ADR-1104)。3つそろわなければ止める
+DO $assert_roles$
+DECLARE
+    n INTEGER;
+BEGIN
+    SELECT COUNT(*) INTO n FROM public.roles WHERE tenant_id IS NULL AND code IN ('owner', 'sales', 'cs');
+    IF n <> 3 THEN
+        RAISE EXCEPTION 'seed abort: 共通ロール owner・sales・cs がそろっていません (got=%)。scripts/db/seed_shared_roles.sql を先に適用してください', n;
+    END IF;
+END
+$assert_roles$;
 
-INSERT INTO tenant_006.staff (tenant_id, user_id, staff_code, surname_jp, given_name_jp, primary_email, role_id, status)
-SELECT 6, u.id, 'QA-STAFF-001', 'QA', 'Staff', u.email, r.id, 'active'
-FROM public.users u, tenant_006.roles r
-WHERE u.email = 'qa-staff@salesanchor.jp' AND r.tenant_id = 6 AND r.name = '営業';
+-- tenant_006.staff (per-tenant)。staff.role_id は入れない
+INSERT INTO tenant_006.staff (tenant_id, user_id, staff_code, surname_jp, given_name_jp, primary_email, status)
+SELECT 6, u.id, 'QA-ADMIN-001', 'QA', 'Admin', u.email, 'active'
+FROM public.users u
+WHERE u.email = 'qa-admin@salesanchor.jp';
 
-INSERT INTO tenant_006.staff (tenant_id, user_id, staff_code, surname_jp, given_name_jp, primary_email, role_id, status)
-SELECT 6, u.id, 'QA-VIEWER-001', 'QA', 'Viewer', u.email, r.id, 'active'
-FROM public.users u, tenant_006.roles r
-WHERE u.email = 'qa-viewer@salesanchor.jp' AND r.tenant_id = 6 AND r.name = 'CS';
+INSERT INTO tenant_006.staff (tenant_id, user_id, staff_code, surname_jp, given_name_jp, primary_email, status)
+SELECT 6, u.id, 'QA-STAFF-001', 'QA', 'Staff', u.email, 'active'
+FROM public.users u
+WHERE u.email = 'qa-staff@salesanchor.jp';
+
+INSERT INTO tenant_006.staff (tenant_id, user_id, staff_code, surname_jp, given_name_jp, primary_email, status)
+SELECT 6, u.id, 'QA-VIEWER-001', 'QA', 'Viewer', u.email, 'active'
+FROM public.users u
+WHERE u.email = 'qa-viewer@salesanchor.jp';
 
 INSERT INTO tenant_006.staff_ui_preferences (staff_id)
 SELECT id FROM tenant_006.staff WHERE primary_email LIKE 'qa-%';
 
-INSERT INTO tenant_006.user_roles (user_id, role_id)
-SELECT u.id, s.role_id
-FROM public.users u
-JOIN tenant_006.staff s ON s.primary_email = u.email
-WHERE u.email LIKE 'qa-%@salesanchor.jp'
-ON CONFLICT DO NOTHING;
+INSERT INTO public.user_roles (tenant_id, user_id, role_id)
+SELECT 6, u.id, r.id
+FROM (VALUES
+        ('qa-admin@salesanchor.jp',  'owner'),
+        ('qa-staff@salesanchor.jp',  'sales'),
+        ('qa-viewer@salesanchor.jp', 'cs')
+     ) AS m(email, code)
+JOIN public.users u ON u.email = m.email
+JOIN public.roles r ON r.tenant_id IS NULL AND r.code = m.code
+ON CONFLICT (tenant_id, user_id, role_id) DO NOTHING;
 
 -- ---------------------------------------------------------------------------
 -- 4. leads 5 件 (status: 新規 / 対応中 / 評価済 / 失注 / 受注)

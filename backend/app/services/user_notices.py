@@ -17,6 +17,7 @@ from app.auth.dependencies import is_postgresql, tenant_table_ref
 from app.auth.system_roles import ROLE_KEY_OWNER
 from app.realtime.publisher import publish_user_change
 from app.realtime.topics import TOPIC_NOTICES
+from app.services import role_store
 
 logger = logging.getLogger(__name__)
 
@@ -76,19 +77,8 @@ async def _assignee_candidates(db: Any, tenant_id: int, discord_user_id: str) ->
 
 async def _owner_user_ids(db: Any, tenant_id: int) -> list[int]:
     """オーナー（system_key='owner'）の有効な人全員。admin は入れない。"""
-    roles_t = tenant_table_ref(db, tenant_id, "roles")
-    user_roles_t = tenant_table_ref(db, tenant_id, "user_roles")
-    rows = (
-        await db.execute(
-            text(
-                f"SELECT DISTINCT ur.user_id FROM {user_roles_t} ur "
-                f"JOIN {roles_t} r ON r.id = ur.role_id "
-                "WHERE r.system_key = :owner"
-            ),
-            {"owner": ROLE_KEY_OWNER},
-        )
-    ).all()
-    return await _valid_user_ids(db, tenant_id, {int(r[0]) for r in rows})
+    ids = await role_store.user_ids_with_system_key(db, tenant_id, ROLE_KEY_OWNER)
+    return await _valid_user_ids(db, tenant_id, ids)
 
 
 async def _fallback_selected_ids(db: Any, tenant_id: int) -> list[int]:
