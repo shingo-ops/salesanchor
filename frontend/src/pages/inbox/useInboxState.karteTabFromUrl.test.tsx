@@ -14,6 +14,10 @@ let searchParamsStub = new URLSearchParams();
 vi.mock("react-router-dom", () => ({
   useNavigate: () => vi.fn(),
   useSearchParams: () => [searchParamsStub, vi.fn()],
+  // useHistoryLayer（便1・案A）が内部で使う。このファイルの検査は POP（戻る操作）を
+  // 扱わないため、POP 以外の中立値・state 無しで固定する。
+  useNavigationType: () => "PUSH" as const,
+  useLocation: () => ({ state: null }),
 }));
 const stableT = (key: string) => key;
 vi.mock("react-i18next", () => ({
