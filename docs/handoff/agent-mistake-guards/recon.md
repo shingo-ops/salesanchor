@@ -784,6 +784,8 @@ M-1 の直しを実地で確かめるには、**`scripts/dev/executor-preflight.
 $ git rev-list HEAD~150..HEAD | wc -l                                  → 875（範囲の生の件数）
 $ git rev-list HEAD~150..HEAD --not origin/main origin/develop | wc -l → 46（実際に走査される件数）
 $ 出荷コードでの実測                                                    → 3,509ms rc=0
+（測定時点の origin/main = 26baabc5147a54d9e06ecf07c7fd5e5b74bc88ce。**件数も時間も時点値**で、
+ main が進むと変わる。独立審査5回目の再測は 51件・3,308ms＝同じ趣旨。審査5回目 L-3 の指摘で追記）
 ```
 
 **つまり「480コミットで35秒」は出荷コードの性質ではない。同じ範囲は 3.5 秒。**
@@ -915,3 +917,92 @@ $ before=$(git rev-parse origin/main); bash scripts/dev/executor-preflight.sh --
 
 **CI は、4回目の審査対象のコードを一度も流していない**（PR の head は7コミット前）。
 → **最新 main を取り込んで push し直し、CI を通してから判断する**（§18）。
+
+---
+
+## §18 独立審査（5回目・最終）の結果と、残った指摘の扱い（2027-01-02）
+
+**APPROVE。H 以上の指摘 0件**（M 3件・L 3件）。
+
+### 18-1 審査が壊して試した件数（APPROVE の根拠）
+
+| 対象 | 変異の数 | 赤になった数 |
+|---|---|---|
+| `scripts/dev/executor-preflight.sh`（鮮度節＋G2.2） | 21通り | 18通り |
+| `frontend/scripts/check-pushed-docs-commits.js` | 14通り | 12通り |
+| 環境の形（origin 無し・到達不可・浅いクローン・`--single-branch`・同名タグ・同名ローカル枝・非origin のリモート名・worktree 配下 など） | 16通り | **誤判定0件** |
+| 日常の `git commit` 7型（feat+コード／docs+README.md／docs+docs配下／docs+コード＝止まる／fix+コード／Merge／chore） | 7型 | **すべて期待どおり** |
+
+CI: **必須17本すべて緑**。check-run 58件のうち success 50・skipped 8・**failure 0**。
+`guard-authoring/evaluation` も `"Guard evaluation matches reviewed files and evidence"` で成功
+（main 取り込みで解消するという主張が本番で裏付けられた）。
+
+### 18-2 【M-2】本便で直した（4回目 M-3 と同じ攻撃が、別の守り手に残っていた）
+
+`scripts/dev/executor-preflight.sh` は `origin/main` を**短縮名のまま**使っていたため、
+`git tag origin/main HEAD` を作るだけで無力化できた。**Planner の実測**:
+
+```
+直す前（遅れ3コミットの作業ツリー）:
+  [INFO] HEAD は origin/main より 0 コミット遅れ
+  [OK]   --for-recon: 作業ツリーは origin/main と同じ(遅れ0・先行0・未保存0)
+  PREFLIGHT OK — 作業続行可     rc=0     ← 嘘の緑
+
+直した後（3か所を refs/remotes/origin/main に）:
+  [INFO] HEAD は origin/main より 3 コミット遅れ
+  [FAIL] --for-recon: 作業ツリーが origin/main と一致していません(遅れ3件 )
+  PREFLIGHT FAIL                rc=1
+```
+
+**守り手（T12）を足し、Planner が変異試験で確認**:
+
+```
+完全修飾 → 短縮名に戻す（＝直す前）: 赤になった件数 4 / PASS 38/42
+元に戻す                           : PASS 42/42（git status も空）
+```
+
+### 18-3 【M-1】本便で直した（「鮮度を判定できず」の分岐に試験が無かった）
+
+審査の実測では `bad` → `warn` の1トークン変異で**偽の `PREFLIGHT OK`（rc=0）**になるのに 34/34 緑だった。
+到達条件は `git clone --single-branch --branch <枝名>`（`refs/remotes/origin/main` が存在しないクローン）。
+→ **守り手（T13）を足した**。実装役の実測: `bad`→`warn` の変異で**2件赤（40/42）**、
+`[INFO] … 判定できず` を `ok` に変える変異で**1件赤（41/42）**。
+
+### 18-4 【M-3】次便に送る（理由を数字で示す）
+
+`--check` で G2.2 の fetch を飛ばすようにしたため、**共有 `refs/remotes/origin/main` が古い状態では
+本店の遅れの警告が0件になる**（審査が偽の本店で実証）。
+`docs/specs/ledger-guard/design-g2.md` §G2.2 の受け入れ基準に関わる。
+
+**次便に送る根拠（審査が本番で実測）**:
+
+```
+本物の repo での --check 実行:
+  [G2.2 WARN] 本店(/root/projects/salesanchor)が origin/main より 14037 コミット遅れています
+```
+
+→ **本番では25本の worktree が共有する ref が他セッションの fetch で新鮮に保たれるため、
+`--check` でも警告は出る**。G2.2 は**警告のみで終了コードを変えない**ので、関所の強度は落ちていない。
+**継続 I1.8** として記録し、`design-g2.md` の受け入れ基準の追記と合わせて別便で扱う。
+
+### 18-5 L の3件（記録に残して進む）
+
+| 指摘 | 内容 | 扱い |
+|---|---|---|
+| **L-1** | `remote.origin.fetch` が未設定・絞られていると、fetch が rc=0 でも ref を更新せず偽緑になる（非既定の設定が要る） | **継続 I1.9**。直すなら fetch 後に `ls-remote` の値と照合する |
+| **L-2** | design.md #22 行の「変異 → 赤になる試験」の対応が交差している | **継続 I1.10**（表の表現のみ） |
+| **L-3** | §16 の「46件・3,509ms」に測った時点の `origin/main` の SHA が無い（main が進むと変わる時点値） | 下で訂正 |
+
+**L-3 の訂正**: §16 の Planner 行の測定時点は `origin/main` = `26baabc5147a54d9e06ecf07c7fd5e5b74bc88ce`
+（PR #6137 マージ時点）。審査の再測は 51件・3,308ms（64ms/件）で、**件数の違いは main が進んだため**。
+**時点値であることを明記する。**
+
+### 18-6 本番に出して問題が起きうる点（審査の最終確認・そのまま受け入れ）
+
+- **日常操作の退行なし**: `pre-commit` は無変更。`commit-msg` は新設（main に存在しなかった）。
+  `pre-commit` は既に `node … check-claude-size.js || exit 1` を無条件実行しているので、
+  `commit-msg` の node 依存は**新しい依存ではない**
+- **`git push` の待ち時間**: 本物の repo で走査51件 = 3.3秒。上限1000件に遠く届かない
+- **共有 `.git` への副作用**: `--check` は ref を書き換えない（本番実測で確認）
+- **切り戻し**: 18ファイル中 新規12・変更6・削除0。マイグレーション・データ移行・本番コードの変更が
+  一切ないため **revert 1回で足りる**。revert 後に `commit-msg` が消えても git は欠けたフックを黙って飛ばすだけ
