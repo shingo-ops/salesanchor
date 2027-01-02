@@ -117,6 +117,35 @@ def _reject_shared_role(role: dict) -> None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="shared_role_not_editable")
 
 
+def _reject_ungrantable(requested: set[str], current: set[str], mine: set[str]) -> None:
+    """新しく足す権限に自分が持たないものがあれば 403。"""
+    not_granted = _keys_not_grantable(requested, current, mine)
+    if not_granted:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"自分が持たない権限は付与できません: {sorted(not_granted)}",
+        )
+
+
+async def _role_for_permission_edit(
+    db: AsyncSession, tenant_id: int, role_id: int, current_user: User
+) -> dict:
+    """権限を直せるロールを返す。直せなければ断る（権限の保存と標準に戻すで同じ決まり）。"""
+    role = await _get_role(db, tenant_id, role_id, current_user)
+    if not role:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:role")
+    # ロール画面の編集の決まり（ADR-147 追補 2026-11-09）。priority の比べ方ではなく system_key で決める
+    my_system_keys = await get_user_system_keys(db, tenant_id, current_user.id)
+    if not (my_system_keys & ROLE_EDITOR_KEYS):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="role_permissions_edit_forbidden")
+    if await _role_system_key(db, tenant_id, role_id) in ROLE_PAGE_HIDDEN_KEYS:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="role_permissions_not_editable_here",
+        )
+    return role
+
+
 def _same_name_conflict() -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_409_CONFLICT,
@@ -209,7 +238,7 @@ async def list_roles(
     if scope == "role_page":
         result = await db.execute(
             text(f"""
-                SELECT {role_store.ROLE_COLUMNS}
+                SELECT {role_store.ROLE_COLUMNS}, {role_store.ROLE_FLAG_COLUMNS}
                 FROM public.roles r
                 WHERE {role_store.grantable_role_sql('r')}
                   AND (r.system_key IS NULL OR r.system_key NOT IN :page_hidden_keys)
@@ -226,7 +255,7 @@ async def list_roles(
     list_hidden_keys = sorted(TENANT_HIDDEN_SYSTEM_KEYS | SUPER_ADMIN_ONLY_KEYS)
     result = await db.execute(
         _visible_text(f"""
-            SELECT {role_store.ROLE_COLUMNS}
+            SELECT {role_store.ROLE_COLUMNS}, {role_store.ROLE_FLAG_COLUMNS}
             FROM public.roles r
             WHERE {role_store.grantable_role_sql('r')} AND {_visible_role_sql('r.system_key')}
             ORDER BY r.priority DESC, r.name
@@ -454,18 +483,7 @@ async def set_role_permissions(
     current_user: User = Depends(get_current_user),
 ):
     """ロールに割り当てる権限を一括更新する（既存の割り当てを置き換える）"""
-    role = await _get_role(db, tenant_id, role_id, current_user)
-    if not role:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:role")
-    # ロール画面の編集の決まり（ADR-147 追補 2026-11-09）。priority の比べ方ではなく system_key で決める
-    my_system_keys = await get_user_system_keys(db, tenant_id, current_user.id)
-    if not (my_system_keys & ROLE_EDITOR_KEYS):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="role_permissions_edit_forbidden")
-    if await _role_system_key(db, tenant_id, role_id) in ROLE_PAGE_HIDDEN_KEYS:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="role_permissions_not_editable_here",
-        )
+    await _role_for_permission_edit(db, tenant_id, role_id, current_user)
 
     # 権限IDの妥当性確認 + 権限キー取得（エスカレーションチェック用）
     if data.permission_ids:
@@ -493,12 +511,7 @@ async def set_role_permissions(
             )
         my_perms = await load_user_permissions(db, tenant_id, current_user.id)
         current_keys = set((await role_store.role_permission_ids_and_keys(db, tenant_id, role_id)).values())
-        not_granted = _keys_not_grantable(requested_keys, current_keys, my_perms)
-        if not_granted:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"自分が持たない権限は付与できません: {sorted(not_granted)}",
-            )
+        _reject_ungrantable(requested_keys, current_keys, my_perms)
 
     # 自社の分だけを置き換える。共通ロールは初めての時に自社化する。今と差が無ければ何も書かない
     await role_store.replace_role_permissions(db, tenant_id, role_id, data.permission_ids, current_user.id)
@@ -515,6 +528,45 @@ async def set_role_permissions(
     await invalidate_tenant_permissions(tenant_id)
 
     return {"role_id": role_id, "permission_count": len(data.permission_ids)}
+
+
+@router.post(
+    "/roles/{role_id}/permissions/reset",
+    dependencies=[Depends(require_permission("roles.update"))],
+)
+async def reset_role_permissions(
+    role_id: int,
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+    current_user: User = Depends(get_current_user),
+):
+    """自社用に変えた共通ロールの権限を、全社共通の標準に戻す"""
+    role = await _role_for_permission_edit(db, tenant_id, role_id, current_user)
+    if role["tenant_id"] is not None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="role_has_no_standard")
+
+    current = await role_store.role_permission_ids_and_keys(db, tenant_id, role_id)
+    if not await role_store.is_customized(db, tenant_id, role_id):
+        return {"role_id": role_id, "permission_count": len(current)}
+
+    standard = await role_store.standard_permission_ids_and_keys(db, role_id)
+    my_perms = await load_user_permissions(db, tenant_id, current_user.id)
+    # ALL_ROLE_KEYS は画面で付ける物ではないため、増える分の比べ方から外す
+    _reject_ungrantable(set(standard.values()) - ALL_ROLE_KEYS, set(current.values()), my_perms)
+
+    await role_store.reset_to_standard(db, tenant_id, role_id)
+    await record_audit_log(
+        db=db, tenant_id=tenant_id, user_id=current_user.id,
+        action="reset_permissions", table_name="role_permissions", record_id=role_id,
+        old_data={"permission_ids": sorted(current)},
+        new_data={"permission_ids": sorted(standard)},
+    )
+    await db.commit()
+    await reset_tenant_context(db, tenant_id)  # ADR-072 Phase 2
+
+    await invalidate_tenant_permissions(tenant_id)
+
+    return {"role_id": role_id, "permission_count": len(standard)}
 
 
 # =========================================================================
