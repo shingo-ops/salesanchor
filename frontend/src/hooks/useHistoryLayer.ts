@@ -21,11 +21,25 @@
  * - URL→state の同期（`onPop`）は `useNavigationType() === "POP"`（戻る操作そのもの）
  *   のときだけ呼ぶ。PUSH/REPLACE では呼ばない（PC の自動選択を壊さないため。
  *   審査 D3 の再発防止）。
+ * - 便2（00-design-B.md §3-4）: OS の戻るジェスチャーで **ブラウザ側が既に画面を
+ *   動かしている**とき（`popstate` の `event.hasUAVisualTransition === true`）は、
+ *   `<html>` に一時的な印（`data-ua-visual-transition` 属性）を付け、次の描画
+ *   フレームで外す。呼び出し側の CSS は「印が付いている間は transition: none」
+ *   にすることで、OS の動きと自前のスライドの二重動作を避ける。印の付け外しは
+ *   ここ1か所に集約し、各ページには散らさない。`hasUAVisualTransition` 未対応の
+ *   環境では値が `undefined` になり（`=== true` が false）、従来どおり何もしない。
  */
 
 import { useCallback, useEffect, useMemo } from "react";
 import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import type { NavigateOptions, URLSearchParamsInit } from "react-router-dom";
+
+/** OS 側が既に画面を動かした1回だけ、CSS 側の transition を止めるための印。
+ *  CSS からは `html[data-ua-visual-transition]` で参照する（00-design-B.md §3-4）。 */
+export const UA_VISUAL_TRANSITION_ATTR = "data-ua-visual-transition";
+
+/** 古い環境では hasUAVisualTransition が存在しないため optional に扱う */
+type PopStateEventWithUATransition = PopStateEvent & { hasUAVisualTransition?: boolean };
 
 type SetURLSearchParams = (
   nextInit: URLSearchParamsInit,
@@ -109,6 +123,24 @@ export function useHistoryLayer(options: UseHistoryLayerOptions): UseHistoryLaye
     // POP 限定の意図が壊れる。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, navigationType, searchParams, param]);
+
+  // OS の戻るジェスチャーで既に画面が動いているとき、その1回だけ自前の
+  // スライドを止める（便2・00-design-B.md §3-4）。popstate はルーター越しではなく
+  // window に直接乗るブラウザイベントなので、router の navigationType とは別に
+  // 監視する。enabled=false（PC・タブレット）は自前のスライド自体が無いので
+  // listener を張らない。
+  useEffect(() => {
+    if (!enabled) return;
+    const handlePopState = (event: PopStateEvent) => {
+      if ((event as PopStateEventWithUATransition).hasUAVisualTransition !== true) return;
+      document.documentElement.setAttribute(UA_VISUAL_TRANSITION_ATTR, "");
+      requestAnimationFrame(() => {
+        document.documentElement.removeAttribute(UA_VISUAL_TRANSITION_ATTR);
+      });
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [enabled]);
 
   // open/close を毎描画で新しいオブジェクトに包んで返すと、呼び出し側
   // （useInboxState の selectLead 等）の依存配列に historyLayer を入れたときに

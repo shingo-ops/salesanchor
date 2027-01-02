@@ -148,12 +148,13 @@
   --duration-toast-in:    350ms;                              /* Toast enter */
   --duration-toast-out:   300ms;                              /* Toast exit */
   --duration-fade-up:     400ms;                              /* Empty state fade-up */
+  --duration-slow:        280ms;                              /* duration 単体（便2: visibility 切替の遅延に使用。00-design-B.md §2） */
   --transition-micro:   100ms ease;                          /* ボタン押下・スウォッチ */
   --transition-fast:    150ms ease;                          /* hover・カラー変化 */
   --transition-base:    200ms ease;                          /* フェードイン・スケール */
   --transition-highlight: 600ms ease;                        /* 行ハイライト */
   --transition-sidebar: 250ms ease;                          /* サイドバー幅アニメーション */
-  --transition-slow:    280ms cubic-bezier(0.4, 0, 0.2, 1); /* ドロワー・モーダル展開 */
+  --transition-slow:    var(--duration-slow) var(--ease-standard); /* ドロワー・モーダル展開。値は従来と同一（00-design-B.md §2） */
 
   /* easing 単体（multi-property transition で利用） */
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1); /* Material/Meta 標準 */
