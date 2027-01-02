@@ -44,7 +44,8 @@ export type MenuId =
   | "channelMasters"
   | "dutyRules"
   | "bots"
-  | "notifications";
+  | "notifications"
+  | "translationTerms";
 
 export interface MenuDef {
   /** 画面に出る名前の鍵（左の列・管理センターと同じ） */
@@ -89,6 +90,7 @@ export const MENUS: Record<MenuId, MenuDef> = {
   dutyRules: { labelKey: "nav.dutyRules", anyOf: ["tenant.profile.edit", "tenant.profile.view"] },
   bots: { labelKey: "nav.bots", anyOf: ["bots.view"] },
   notifications: { labelKey: "nav.notifications", anyOf: ["notifications.manage"] },
+  translationTerms: { labelKey: "nav.translationTerms", anyOf: ["messaging.view"] },
 };
 
 /** メニューを出してよいか（許可の条件だけ。各自の設定などは呼び出し側で足す） */
@@ -137,7 +139,7 @@ export const ROLE_ROWS: readonly RoleRowDef[] = [
   { id: "dashboard", section: "sidebar", menus: ["dashboard"], keys: ["dashboard.view"] },
   { id: "schedule", section: "sidebar", menus: ["schedule"], keys: [], fixed: "always" },
   {
-    id: "chat", section: "sidebar", menus: ["leadChat"],
+    id: "chat", section: "sidebar", menus: ["leadChat", "translationTerms"],
     keys: ["messaging.view", "messaging.send", "translation.terms.manage"], noteKey: "roles.noteChatPrefs",
   },
   {
