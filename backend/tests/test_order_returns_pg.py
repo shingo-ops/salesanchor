@@ -12,6 +12,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.services import own_inventory_svc
 from tests.test_item_candidates_pg import OTHER, TID, _scalar, _sql, feed
 from tests.test_item_candidates_pg import world as world  # noqa: F401  fixture
 from tests.test_item_candidates_pg import world_template as world_template  # noqa: F401  fixture
@@ -774,3 +775,63 @@ def test_prev_writes_nothing_and_shows_the_price_that_is_saved(env):
     assert [float(x["new_unit_price"]) for x in shown] == [366.66, 366.66]
     save(env, order_id, *lines)
     assert new_rows(env, before[0]) == [("Sealed box", "Pack", None, 2, 0, Decimal("366.66"), "active")]
+
+
+# ---------------------------------------------------------------------------
+# s: 作る途中で行が見えない・同時の取り消し・ほかの会社
+# ---------------------------------------------------------------------------
+
+
+def test_s1_a_row_that_cannot_be_found_after_the_conflict_is_refused_as_stale(env, monkeypatch):
+    order_id, aid = plain_order(env)
+    before = state(env)
+
+    async def missing(*args, **kwargs):
+        raise LookupError("own_inventory_variant_missing")
+
+    monkeypatch.setattr(own_inventory_svc, "ensure_variant_row", missing)
+    assert save(env, order_id, line(aid, restock_unit=""), status=409)["detail"] == "order_return_stale"
+    assert state(env) == before
+
+
+def test_s2_the_same_void_sent_twice_passes_once(env):
+    order_id, aid = plain_order(env)
+    saved = records(save(env, order_id, line(aid, quantity=2, restock_unit="")))[0]
+    own_id = saved["restock_own_inventory_id"]
+    assert own_rows(env)[own_id][3] == 2
+    save(env, order_id, line(aid, quantity=1, restock_unit=""))
+    path = f"/orders/{order_id}/returns/{saved['id']}/void"
+    results = run(env, [("POST", path, None)] * 2, perms=PERMS)
+    assert sorted(r.status_code for r in results) == [200, 409], [r.text for r in results]
+    assert next(r for r in results if r.status_code == 409).json()["detail"] == "order_return_already_voided"
+    assert own_rows(env)[own_id][3] == 1
+
+
+def test_s3_a_save_and_a_void_sent_together_keep_the_stock_right(env):
+    order_id, aid = plain_order(env)
+    first = records(save(env, order_id, line(aid, quantity=1, restock_unit="")))[0]
+    own_id = first["restock_own_inventory_id"]
+    payload = body(env, order_id, (line(aid, quantity=1, restock_unit=""),))
+    saved, voided = run(env, [
+        ("POST", f"/orders/{order_id}/returns", payload),
+        ("POST", f"/orders/{order_id}/returns/{first['id']}/void", None),
+    ], perms=PERMS)
+    assert voided.status_code == 200, voided.text
+    assert saved.status_code in (200, 409), saved.text
+    if saved.status_code == 409:
+        assert saved.json()["detail"] == "order_return_stale"
+    live = sum(r["quantity"] for r in records(read(env, order_id)) if r["voided_at"] is None)
+    assert own_rows(env)[own_id][3] == live
+
+
+def test_s4_another_company_cannot_preview_or_void(env):
+    order_id, aid = plain_order(env)
+    return_id = records(save(env, order_id, line(aid, restock_unit="")))[0]["id"]
+    before = state(env)
+    for path, payload in (
+        (f"/orders/{order_id}/returns/preview", body(env, order_id, (line(aid, restock_unit=""),))),
+        (f"/orders/{order_id}/returns/{return_id}/void", None),
+    ):
+        answer = api(env, "POST", path, payload, status=404, perms=PERMS, tenant_id=OTHER)
+        assert answer["detail"] == "not_found:order"
+    assert state(env) == before

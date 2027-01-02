@@ -339,9 +339,12 @@ async def create_returns(
     created: dict[tuple, int] = {}
     new_rows = _new_rows(planned)
     for key in sorted(new_rows, key=_key_order):
-        created[key] = await own_inventory_svc.ensure_variant_row(
-            db, tenant_id, *key, new_rows[key], actor_user_id=actor_user_id, audit=audit,
-        )
+        try:
+            created[key] = await own_inventory_svc.ensure_variant_row(
+                db, tenant_id, *key, new_rows[key], actor_user_id=actor_user_id, audit=audit,
+            )
+        except LookupError as exc:  # 作ろうとした行が、ぶつかった後に見つからない
+            raise OrderFlowError("order_return_stale") from exc
     targets = {id(p): p.row["id"] if p.row is not None else created[p.key] for p in planned if p.restocks}
     own_ids = sorted(set(targets.values()))
     if len(await order_flow._lock_own_rows(db, tenant_id, own_ids)) != len(own_ids):
