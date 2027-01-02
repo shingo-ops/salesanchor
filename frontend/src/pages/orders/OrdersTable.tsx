@@ -23,6 +23,7 @@ export interface OrderTableActions {
   openShipping: (o: OrderListItem) => void;
   openPurchase: (o: OrderListItem) => void;
   openSourcing: (o: OrderListItem) => void;
+  openReturns: (o: OrderListItem) => void;
   openAction: (kind: OrderActionKind, o: OrderListItem) => void;
 }
 
@@ -113,6 +114,11 @@ export function OrdersTable({ orders, actions, STATUS_LABELS, handleEdit }: Prop
             {sourcingButton(o, false)}
             {canUpdate && actionButton("resolve", o)}
             {canUpdate && !o.shipped_at && actionButton("cancel", o)}
+            {canUpdate && o.shipped_at && (
+              <Button variant="secondary" size="sm" onClick={() => actions.openReturns(o)} data-testid={`open-returns-${o.id}`}>
+                {t("orders.actions.returns")}
+              </Button>
+            )}
           </>
         );
       default:

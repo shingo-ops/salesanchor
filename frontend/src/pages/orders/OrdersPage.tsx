@@ -18,6 +18,7 @@ import { OrdersFormModal } from "./OrdersFormModal";
 import { OrdersTable } from "./OrdersTable";
 import { OrderActionModal, type OrderAction } from "./OrderActionModals";
 import { OrderSourcingModal } from "./OrderSourcingModal";
+import { OrderReturnsModal } from "./OrderReturnsModal";
 import { STATUSES, type OrderListItem } from "./orders.types";
 import { LoadingBlock, Spinner } from "../../components/loading";
 
@@ -40,6 +41,7 @@ export default function OrdersPage() {
     handleSubmit, handleEdit,
   } = state;
   const [sourcingTarget, setSourcingTarget] = useState<OrderListItem | null>(null);
+  const [returnsTarget, setReturnsTarget] = useState<OrderListItem | null>(null);
   const [action, setAction] = useState<OrderAction | null>(null);
 
   return (
@@ -98,6 +100,7 @@ export default function OrdersPage() {
                 openShipping: setShippingTarget,
                 openPurchase: setPurchaseTarget,
                 openSourcing: setSourcingTarget,
+                openReturns: setReturnsTarget,
                 openAction: (kind, o) =>
                   setAction({
                     kind,
@@ -127,6 +130,14 @@ export default function OrdersPage() {
           orderId={sourcingTarget.id}
           orderNumber={sourcingTarget.order_number}
           onClose={() => setSourcingTarget(null)}
+        />
+      )}
+
+      {returnsTarget && (
+        <OrderReturnsModal
+          orderId={returnsTarget.id}
+          orderNumber={returnsTarget.order_number}
+          onClose={() => setReturnsTarget(null)}
         />
       )}
 
