@@ -442,3 +442,66 @@ M4 の「総行数」を、3つの文言と**同じ `container_name` の絞り�
 | **J1** | **2026-12-15 の約16時間の本番障害に、16時間のあいだ誰も気づかなかった。** 警報（critical・page）は鳴り、Discord へ4時間おきに送られていた。気づき方をどうするか（例: 電話・SMS への escalation。電話秘書の仕組みと繋げる余地がある）。**コードの不具合ではないので、勝手に仕掛けは作らない** |
 | **J2** | M4 が探す3つの文言は backend のソースの写し＝正本が2か所。CI で照合する見張りを足すか（`scripts/` は危険パスのため本便の範囲外） |
 | **J3** | `container_name` の絞り込みが効いていないと実測で確定した場合、どう直すか。候補は「compose の logging に `labels` を足して promtail 側で読む（全サービスに手を入れる）」「promtail を `docker_sd_configs` に変える（Docker のソケットを渡す＝**権限の観点で要判断**）」。**どちらも監視の土台を変えるので PO 判断が要る** |
+
+---
+
+## §12 Loki のラベルの実測（2027-01-02・便J）と、見つかった「鳴らない警報4本」
+
+### 実測 — §10 の食い違いは「公式ドキュメントの理屈が正しい」で決着した
+
+| 測った値 | 結果 |
+|---|---|
+| 実在するラベル名（6件） | `filename`, `job`, `level`, `log_type`, `service_name`, `stream` |
+| **`container_name`** | **存在しない** |
+| `job` の値（2件） | `containerlogs`, `sshd` |
+| `job="containerlogs"` の行数 | **5,097,354 行** |
+| 同じ期間を `container_name=~".*backend.*"` で絞った行数 | **0 行** |
+| 3つの文言（絞り込みあり／なしとも） | **0 件**＝その失敗は本当に起きていない（M1 の結果と整合） |
+
+**ログは大量に届いているが、どのコンテナの行かを示すラベルが1つも無い。**
+
+過去の本番記録 `docs/handoff/log-retention-archive/architect-review-2.md:40` の
+「1,502行で `job`・`container_name` が残った」は**事実と異なる**（または別のものを指していた）。
+**実測を採る。**
+
+### これが引き起こしている本当の被害（本便最大の発見）
+
+`monitoring/loki/rules/jarvis/alerts.yml` の警報は7本。
+そのうち**4本が存在しないラベルで絞り込んでいる＝鳴りようがない**。
+
+| 警報 | 札 | 式の絞り込み |
+|---|---|---|
+| `BackendErrorSpike` | page | `container_name=~".*backend.*"` |
+| `DatabaseError` | **critical・page** | `container_name=~".*postgres.*"` |
+| `DiscordGatewayReconnectFailure` | page | `container_name=~".*discord.*"` |
+| `DiscordDmWriterError` | ticket | `container_name=~".*discord.*"` |
+
+機能している3本（`BruteForceAttempt`・`SustainedAuthFailure`・`PasskeyServerError`）は
+`{job="containerlogs"}` だけで絞っている。
+
+**なぜ「鳴りようがない」と言い切れるか（推論ではなく実測の帰結）**:
+①本番の Loki に `container_name` というラベルが**存在しない**ことを測った。
+②存在しないラベルは空文字と同じ扱いなので `=~".*backend.*"` に**一致しない**。
+③実際に同じ絞り込みで**0行**（絞り込みなしは5,099,393行）であることを測った。
+④`sum(count_over_time(...))` が空なら閾値との比較は成立せず、警報は発火しない。
+
+### 本便で直したこと
+
+- `docs/runbooks/alerts.md` の**5か所**の壊れた問い合わせを、**いま動く形**に直した
+  （`container_name` の絞り込みを外し、本文の検索で絞る。混ざることも明記）
+- 同ファイルに「ログの絞り込みについて」の節を足し、**実測の数字・理由・直っていないこと**を記録した
+- 見張りの M4 を拡張し、**全ラベルの値**と**配備されている Loki の規則の現物**を出すようにした
+  （次に誰かが測り直したとき、規則が直ったかどうかが分かるように）
+
+### 本便で直していないこと（PO 判断・§11 の J3 を具体化）
+
+**警報4本の式そのものは直していない。** 理由:
+
+1. 絞り込みを外すと**他のコンテナの行も数える**ため、**閾値の意味が変わる**
+   （閾値の正本は `monitoring/tokens.yml`。数を変えるのは政策の判断）
+2. コンテナを見分けられるようにする案は、いずれも土台に触る:
+   - compose の `logging.options.labels` を足し、promtail 側で読む → **全サービスに手を入れる**
+   - promtail を `docker_sd_configs` に変える → **Docker のソケットを渡す＝権限の判断が要る**
+3. `monitoring/` の変更は監視サーバーへの配備を伴う
+
+→ **どれを選ぶかは PO に諮る。** 本便は「壊れている事実」と「いま動く回避策」までを確定させる。
