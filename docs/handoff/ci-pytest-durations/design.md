@@ -651,3 +651,70 @@ PO の返事「1」（2027-01-02・4台をふだんの確かめに入れ、そ�
 - 未確認: 持ち主の契約の種類（同時の上限が 20 より多いかどうか）。上限が 20 でも成り立つ前提で設計した。
 - 判定: APPROVE（実装に進めてよい）。
 - 直し（2027-01-02）: クラウドの1回目と2回目は BLOCKED。カードが検査を commit の前に流す順だったため、1つ目と3つ目の検査が 0 にならなかった（担当の報告を PO が画面から写した・上の2つの行で Opus が裏付けた）。（８）の順を「commit → 検査 → push」に直した。直す前の順を書いたのは Opus の設計漏れ。
+
+## 51. 読み込む順で中身が変わる試験を直す（2027-01-02・Opus）
+### （１）起きたこと（観測事実）
+- 先頭 251dc184d（main 144953acb を取り込んだ後）の CI で、台2だけが落ちた。run 53257809199 job 164929762957。
+- 落ちたのは `tests/test_staff_join_discord.py` の集め込み（collection）で、`AttributeError: module 'discord' has no attribute 'ui'`。結果は `2459 passed, 9 skipped, 1 xfailed, 4 errors`。
+- 原因: `backend/tests/test_discord_ticket_channel.py:10-42` は、そのときまだ `discord` が読み込まれていなければ、中身の少ない作り物を `sys.modules["discord"]` に入れる。`backend/tests/test_staff_join_discord.py:18` は本物の `discord` が要る。
+- 試験はファイルの一覧の順に集め込まれる。台2の一覧（`scripts/ci/split_test_files.py` の出力）では、作り物を入れるファイルが22番目、壊れたファイルが93番目だった。その前の21個に、本物の `discord` を読むファイルが無かった。
+- 1つ前の先頭 f8be05141 の台2では、作り物を入れるファイルの前に `tests/test_discord_outside_ticket_notice.py`（`import discord` が7行目）があった。だから本物が先に入り、通っていた。main で `tests/test_order_costs_pg.py` が1つ増え、秒数の表に無いので中央値で数えたため、配り方がずれた（審査役の配る台本の出力 s8-2 と s9-2 の比べ）。
+- 1台の main では、名前の順で `tests/test_conversation_unify_bin15.py:31` と `tests/test_discord_bot_texts.py:22` の `import discord` が先に来る。だから作り物は一度も入らず、いつも本物で通っている。
+
+### （２）同じ形の試験（全部）
+`git grep -n 'sys.modules\[' -- backend/tests` と `git grep -n 'ModuleType(' -- backend/tests` で探した。読み込む順で本物と作り物が入れ替わるのは次の3つだけ。
+- `backend/tests/test_discord_ticket_channel.py:10`（`discord`）
+- `backend/tests/test_real_redis_lockout.py:56-57`（`reportlab` とその下の14個）
+- `backend/tests/test_security_hardening.py:45-46`（同じ）
+
+`discord.py==2.4.0`（`backend/requirements.txt:24`）と `reportlab`（`backend/requirements.txt:39`）は CI に入っている。今の4台では、reportlab の2つはどちらも本物を読むファイル（`tests/test_invoice_pdf_payment.py` は台1、`tests/test_invoice_pdf_address.py` は台4）の後ろにある。だから今は落ちない。ただ、表やファイルが増えると、同じ形で落ちうる。
+
+### （３）直し方（試験のファイル3つ・どれも「本物があれば本物を使う」）
+- `backend/tests/test_discord_ticket_channel.py:10` の `if "discord" not in sys.modules:` を、次の3行にする。下の作り物の中身（11〜42行目）は字下げも含めてそのまま残す。
+```
+try:
+    import discord  # noqa: F401  本物があれば本物を使う（読み込む順で作り物に入れ替わらないように。設計 §51）
+except ImportError:  # discord.py が入っていない所だけ作り物を使う
+```
+- `backend/tests/test_real_redis_lockout.py:56-57` と `backend/tests/test_security_hardening.py:45-46` の2行を、次の4行にする（ループの中・字下げは空白4つ）。
+```
+    try:
+        importlib.import_module(_mod)  # 本物があれば本物を使う（設計 §51）
+    except ImportError:
+        sys.modules[_mod] = MagicMock()
+```
+  さらに、両方のファイルの `import hashlib` の次の行に `import importlib` を足す。
+- 1台の main では、3つとも今でも本物を読んで通っている（（１）の最後の行と、reportlab は `tests/test_invoice_pdf_*.py` が名前の順で先に来るため）。だから直した後の中身は、main で今走っているものと同じになる。
+
+### （４）代替案と選ばない理由
+- `backend/tests/conftest.py` の先頭で本物を読む: 全部の試験に効く。ただ、作り物を入れる側の書き方が残り、別の場所で同じ形が増える。直すのは入れる側にする。
+- 台への配り方を固定する: 表やファイルが増えるたびにずれる。根本にならない。
+
+### （５）基準と検証方法
+| 基準 | 検証方法 |
+|---|---|
+| 3つのファイルだけが変わる | `git diff origin/main...HEAD --stat` で、§50 の6つに `backend/tests/test_discord_ticket_channel.py`・`backend/tests/test_real_redis_lockout.py`・`backend/tests/test_security_hardening.py` が足されるだけ |
+| 集め込みの失敗が 0 件 | 直した先頭の CI で、4台すべてが success。`errors` の行が無い |
+| 試験の件数が main と同じ | 4台の passed・skipped・xfailed の合計が、同じ main の1台の回と一致する |
+| 作り物の行は残る | `test_discord_ticket_channel.py` の `types.ModuleType("discord")` と、2つのファイルの `sys.modules[_mod] = MagicMock()` が残っている |
+
+### （６）実装カード（クラウドの Sonnet へ）
+- 場所: `bash scripts/new-worktree.sh release/ci-pytest-four-shard-main` で作る。そのあと `git -C <wt> fetch origin` と `git -C <wt> switch -C release/ci-pytest-four-shard-main origin/release/ci-pytest-four-shard-main`。先頭が `origin/release/ci-pytest-four-shard-main` と同じことを確かめる。
+- 触ってよいファイル: （３）の3つだけ。設計・台帳・workflow・scripts は触らない。
+- 手順:
+  （１）（３）のとおり3つのファイルを直す。
+  （２）`git -C <wt> diff --stat` が3ファイルで、足した行と消した行が（３）のとおりか見る。
+  （３）`python3 -I -c "import ast,sys; [ast.parse(open(p).read()) for p in sys.argv[1:]]" backend/tests/test_discord_ticket_channel.py backend/tests/test_real_redis_lockout.py backend/tests/test_security_hardening.py` が 0 で終わることを確かめる（書き方の誤りが無いことだけを見る。試験は手元で流さない）。
+  （４）commit は1つ。文は `test: use the real discord/reportlab when installed so shard order cannot swap in stubs (design §51)`。最後の行に `Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>`。
+  （５）commit の後で `bash scripts/dev/check-before-submit.sh` を流し、0 で終わることを確かめる。0 でなければ push せずに止まる。
+  （６）`git -C <wt> push -u origin release/ci-pytest-four-shard-main`（力ずくの push はしない）。
+- 終わりの報告: 先頭の SHA・`git diff HEAD~1 --stat` の全文・3つのファイルの直した所の前後5行・（３）と（５）の終了番号。CI の結果は待たない。
+- 止まる条件: 先頭が合わない・3ファイル以外が変わった・見張りに止められた・検査が 0 で終わらない・push を断られた。止まって理由と出力を報告する。
+- 注意: `backend/tests/test_real_redis_lockout.py` の中の接続先の既定値と合言葉の行は、報告に書き写さない。直す所（56-57行目と import の所）の前後だけを示す。
+
+### （７）審査（Opus 自己審査）
+- 根拠: 落ちた job の記録・審査役の配る台本の出力・`git grep` の結果・1台の main の名前の順。
+- 危ない場所: 変えるのは試験のファイルだけ。製品のコード・本番・データは変わらない。workflow と scripts は変えないので、GO 記録の「test.yml が GO の後で変わっていない」は保たれる。
+- 未確認: 4台で3つのファイルが本物を読んで通るかは、直した先頭の CI で確かめる。1台の main では毎回本物で通っている（（３）の最後）。
+- 判定: APPROVE（実装に進めてよい）。§50 の PO の返事「1」の範囲（4台を入れるのに要る直し）。
+- 設計漏れ: §50 の審査では、読み込む順で中身が変わる試験を探していなかった。§39（test_lead_country_control）で同じ種類の失敗を一度見ていたのに、全部を探す手順を入れ忘れたのが原因です。
