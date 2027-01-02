@@ -76,7 +76,7 @@ describe("archive and follow-up exclusion stages", () => {
 });
 
 // ---------------------------------------------------------------------------
-// SSOT の守り手（ADR-1104・PO 指示 2027-01-02「配線とDBのSSOTは遵守してデータを
+// SSOT の守り手（ADR-1105・PO 指示 2027-01-02「配線とDBのSSOTは遵守してデータを
 // 分散させることは禁止」）。useFocusTrap.test.tsx の C11 と同じ型。
 //
 // 受信箱の URL のキー（lead_id）と履歴の目印は、読む側・書く側・消す側で別々に
@@ -84,7 +84,7 @@ describe("archive and follow-up exclusion stages", () => {
 // 直書きが増えたらここで落とす。
 // ---------------------------------------------------------------------------
 
-describe("受信箱の URL のキーと履歴の目印は1か所でだけ定義する（ADR-1104）", () => {
+describe("受信箱の URL のキーと履歴の目印は1か所でだけ定義する（ADR-1105）", () => {
   const SRC_ROOT = join(__dirname, "..", "..");
 
   function walk(dir: string, out: string[] = []): string[] {

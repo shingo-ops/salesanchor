@@ -211,7 +211,7 @@ describe("useInboxState - history layer back navigation (design-A)", () => {
   });
 
   // 8. 独立審査 F1: PC 幅では POP 同期そのものが走らない
-  //    （ADR-1104 の「PC・タブレットは一切変えない」を機械で固定する）
+  //    （ADR-1105 の「PC・タブレットは一切変えない」を機械で固定する）
   it("desktop: POP does not sync state from the URL at all (F1 guard)", async () => {
     isMobileStub = false; // PC
     searchParamsStub = new URLSearchParams("lead_id=2");

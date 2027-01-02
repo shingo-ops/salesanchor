@@ -94,7 +94,7 @@ export function useHistoryLayer(options: UseHistoryLayerOptions): UseHistoryLaye
   // 同期すると消してしまう。審査 D3 の再発防止）。
   useEffect(() => {
     // enabled が false のとき（PC・タブレット）は同期もしない。
-    // ここを囲わないと「PC の挙動を一切変えない」という ADR-1104 の宣言と食い違う:
+    // ここを囲わないと「PC の挙動を一切変えない」という ADR-1105 の宣言と食い違う:
     // PC でも URL に lead_id が載る経路（明示的に会話を選ぶと replace で載る）があり、
     // 左のナビで /lead-chat を押すと lead_id 無しのエントリが push される。その後に
     // 戻ると POP 同期が走り、変更前は会話の表示が変わらなかったのに変わってしまう。

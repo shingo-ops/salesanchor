@@ -102,7 +102,7 @@ PO 決定（2027-01-02）「独立審査の結果で進める（記録は正直�
 
 | # | 指摘 | 再確認の結果 | 対応 |
 |---|---|---|---|
-| B1 | ADR 番号 1103 が衝突（main に `docs/adr/ADR-1103-retire-supplier-aliases.md` が既にある） | **事実**。`docs/adr/README.md` に ADR-1103 の行が2つ並んでいたことまで確認 | **ADR-1104 に振り直した**（ファイル名・本文・索引の再生成・design.md・recon.md・`docs/specs/inbox/README.md`・`frontend/src/pages/inbox/inbox.types.ts` のコメント）。仕入元側の ADR-1103 には触れていないことを grep で確認 |
+| B1 | ADR 番号 1103 が衝突（main に `docs/adr/ADR-1103-retire-supplier-aliases.md` が既にある） | **事実**。`docs/adr/README.md` に ADR-1103 の行が2つ並んでいたことまで確認 | **ADR-1105 に振り直した**（ファイル名・本文・索引の再生成・design.md・recon.md・`docs/specs/inbox/README.md`・`frontend/src/pages/inbox/inbox.types.ts` のコメント）。仕入元側の ADR-1103 には触れていないことを grep で確認 |
 | B2 | `process-artifacts gate` が赤（PR 本文の「触るファイル」に `frontend/src/pages/inbox/inbox.types.ts` が無い） | **事実**。手元の本文には足していたが、GitHub 側の本文へ反映し忘れていた | PR 本文を更新 |
 | B3 | 設計書の「守り手」に実在しないパス4か所（`.test.ts` と書いたが実体は `.test.tsx` 等） | **事実**。バッククォート内のパスを機械で実在確認して判明 | 4か所を実ファイル名に直し、A3 の検証方法の記述も実装に合わせた。併せて design.md 内の全パスの実在を機械で確認 |
 | F1 | POP 同期が `enabled` で囲われておらず、PC でも挙動が変わる | **事実**。`frontend/src/hooks/useHistoryLayer.ts` の効果が `navigationType` しか見ていないことをコードで確認 | 効果の先頭に `if (!enabled) return;` を追加。**試験8**（PC 幅で POP しても `selectedLeadId` が変わらない）で固定 |

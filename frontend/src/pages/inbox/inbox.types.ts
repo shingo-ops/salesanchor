@@ -188,7 +188,7 @@ export const LEAD_ID_PARAM = "lead_id";
 
 /**
  * スマホで「自分が積んだ履歴の上にいるか」を見分けるために history state へ置く目印のキー。
- * 画面内の「←」を navigate(-1) にするか replace にするかの分岐に使う（ADR-1104）。
+ * 画面内の「←」を navigate(-1) にするか replace にするかの分岐に使う（ADR-1105）。
  */
 export const INBOX_HISTORY_MARKER = "inboxLayer";
 
