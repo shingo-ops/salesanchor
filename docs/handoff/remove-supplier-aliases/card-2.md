@@ -39,7 +39,7 @@ DROP FUNCTION IF EXISTS public.set_updated_at_supplier_aliases();
 
 ## 5. 表の一覧
 
-- `scripts/migration-guard/protected-tables.txt`: supplier_aliases の行を消す。経緯の末尾に「ADR-1103 で supplier_aliases を外した（29 表）。」を足す。数は実際に数えて合わせる。
+- `scripts/migration-guard/protected-tables.txt`: supplier_aliases の行を消す。経緯の末尾に「ADR-1103 で supplier_aliases を外した（35 表）。」を足す。数は実際に数えて合わせる。
 - `scripts/tests/test_migration_value_writes.py`: `test_protected_tables_include_the_four_added_masters` の組から supplier_aliases を外す。名前を `test_protected_tables_include_the_three_added_masters` に変える。
 - `.github/workflows/migration-guard.yml`: `PUBLIC_TABLES` から supplier_aliases の1語だけを外す。
 - `backend/tests/test_inventory_sprint1_migrations.py`: 冒頭の説明に次の1文を足す。試験の中身は変えない。「supplier_aliases は ADR-1103 で消した。ここは 057 単独の試験で、今の表がある保証ではない」

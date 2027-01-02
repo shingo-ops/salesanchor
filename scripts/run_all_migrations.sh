@@ -1563,6 +1563,8 @@ run_sql migrations/20270101_200000_create_translation_term_tables.sql
 run_sql migrations/20270101_210000_revoke_translation_term_cards_app_delete.sql
 # compensation-page card-1: 報酬の置き場所（列・表・守りだけ・値なし・冪等）
 run_sql migrations/20270102_100000_add_compensation_tables.sql
+# role-shared-master 便1: ロールを全社1か所に置く表 6 つ（作るだけ・行なし・FORCE RLS・冪等）
+run_sql migrations/20270102_200000_create_shared_role_tables.sql
 # ADR-1103: 使われていない仕入元別の呼び名の表と、その更新日時の関数を外す（冪等。適用には PO 本人の GO が必要）
 run_sql migrations/20270102_190000_drop_supplier_aliases.sql
 
