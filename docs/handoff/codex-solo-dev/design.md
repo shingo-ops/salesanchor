@@ -1010,3 +1010,49 @@ command -v markdown || true
 ### 30-7. 戻し方
 
 - この PR を戻す PR を作り、Mac で install.sh を流す。
+
+## 31. 第21版: 設計担当が作る係を呼ぶ形の誤りを、設計担当の指示で直す（2027-01-02）
+
+§30 の K7d（PR 6132 を合流まで）を 2027-01-01 23:48Z〜23:51Z に1回試した（4回目）。設計担当は `git fetch origin` まで進み、作る係を呼ぶ命令が2回とも Codex に断られ、その直後に Codex の無料枠が尽きて終わった。PO は「1月27日まで待って試し直す。その間に呼び方の誤りを直す」を選んだ（2027-01-02 PO「1」）。
+
+### 31-1. 起きたこと（観測事実）
+
+- 設計担当の記録 `~/.codex/sessions/2027/01/02/rollout-2027-01-02T08-48-37-01a2d3a7-c09c-7213-b4d5-f09129115d39.jsonl`。生の出力は `~/CC報告ファイル/codex-k7d-run-20270102.txt`。
+- 55行目: `multi_agent_v1__spawn_agent({agent_type:"generator",fork_context:true,message:"…",items:[…]})` を流し、`Provide either message or items, but not both` で断られた。
+- 61行目: `items` を外して `agent_type:"generator",fork_context:true,message:"…"` で流し直し、63行目 `Full-history forked agents inherit the parent agent type; omit agent_type, or spawn without a full-history fork.` で断られた。
+- 同じ記録の道具の説明（Codex が渡した宣言）: `agent_type` は「Omit to inherit the parent agent type with a full-history fork」、`fork_context` は「True forks the current thread history into the new agent; false or omitted starts with only the initial prompt」、`message` は「Use either message or items」。
+- その後 `You’ve hit your usage limit. … try again at Jan 27th, 2027 1:31 PM.` で終わった。見張りに止められた命令は0件（命令8件）。
+- 原因: 設計担当の指示 `tools/codex-cli/salesanchor-lead.md` の2・3・8項は `spawn_agent` に `agent_type` を渡すことだけを書き、`fork_context` と `items` を渡さない決まりが無い。
+
+### 31-2. 決めたこと
+
+- F2 指示: `tools/codex-cli/salesanchor-lead.md` の8項の後ろに、「`spawn_agent` に渡すのは `agent_type` と `message` の2つだけ。`fork_context` と `items` は渡さない」「係は会話を引き継がないので、`message` に作業場所・PR 番号・HEAD の sha・やることを全部書く」を足す。断られる2つの文も書く。
+
+### 31-3. 代替案
+
+- `fork_context:true` で `agent_type` を外す: 係の役（generator・reviewer の toml）が付かず、作る係の決まりと審査役の読むだけの箱が外れる。採らない。
+- `items` で渡す: 宣言では「explicit mentions を渡すため」の物で、文だけの依頼には要らない。採らない。
+
+### 31-4. リスクと対処
+
+- 係が会話を引き継がないため、渡す事実が足りない → `message` に全部書く決まりを足した。足りなければ係が止まって設計担当に返す（安全側）。
+- 指示の変更は試験で確かめきれない → K7e の実機で見る（1月27日 13:31 JST 以降）。
+
+### 31-5. 受入条件（第21版の分）
+
+| 基準 | 検証方法 |
+|---|---|
+| K8c: 指示の8項に2つの決まりがあり、ほかの行が変わらない | `git diff origin/main -- tools/codex-cli/salesanchor-lead.md` が8項の1行の置き換えだけ。`fork_context` と `items` が8項に1件ずつ |
+| K8d: 見張りと試験は変わらない | `git diff origin/main --name-only` が `tools/codex-cli/salesanchor-lead.md`・この設計書・台帳の3件だけ |
+| K6d: 試験が通る | クラウドで `python3 -m pytest -q tools/codex-cli/tests`、失敗0件 |
+| K6e: 合流後、Mac の install.sh → `--check` が差分0件 | Mac の生出力 |
+| K7e: cxsa の設計担当が PR 6132 を合流まで進める（1月27日以降） | 30-5 の K7d と同じ数え方。加えて、作る係・審査役の呼び出しが断られた回数0 |
+
+### 31-6. 触るファイルと触らない範囲
+
+- 触る: `tools/codex-cli/salesanchor-lead.md`（8項の足しだけ）・この設計書・台帳。
+- 触らない: role_gate.py・adapter.py・試験・install.sh・cxsa.zsh・reviewer.toml・generator.toml・Claude 側の見張り・本番。
+
+### 31-7. 戻し方
+
+- この PR を戻す PR を作り、Mac で install.sh を流す。
