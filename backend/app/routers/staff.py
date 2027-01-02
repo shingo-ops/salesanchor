@@ -91,9 +91,10 @@ _STAFF_COLS = """
 # メールの正本は users.email（ADR-1008 P4b）。staff.user_id は NOT NULL なので内部結合で足りる。
 _ROLE_JOIN = f"""
     JOIN public.users u ON u.id = s.user_id
-    LEFT JOIN roles rr ON rr.id = (
-        SELECT r.id FROM user_roles ur JOIN roles r ON r.id = ur.role_id
-        WHERE ur.user_id = s.user_id AND {_visible_role_sql("r.system_key")}
+    LEFT JOIN public.roles rr ON rr.id = (
+        SELECT r.id FROM public.user_roles ur
+        JOIN public.roles r ON r.id = ur.role_id AND (r.tenant_id IS NULL OR r.tenant_id = ur.tenant_id)
+        WHERE ur.tenant_id = s.tenant_id AND ur.user_id = s.user_id AND {_visible_role_sql("r.system_key")}
         ORDER BY r.priority DESC, r.id LIMIT 1
     )
 """

@@ -1,6 +1,7 @@
 """ADR-1101: 翻訳の用語カードの会社の受け口（docs/specs/inbox/translation-glossary/design.md §2-2）。
 
   GET    /translation/terms                              一覧（messaging.view）
+  GET    /translation/terms/master-options               つなぐ相手の候補（messaging.send）
   POST   /translation/terms                              案を出す（messaging.send）
   POST   /translation/terms/{card_id}/words              語を足す（messaging.send）
   DELETE /translation/terms/{card_id}/words/{word_id}    語を消す（messaging.send）
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.exc import IntegrityError
@@ -32,6 +34,7 @@ from app.schemas.translation_terms import (
     TermCardListOut,
     TermCardOut,
     TermExpectedIn,
+    TermMasterOptionListOut,
     TermWordIn,
 )
 from app.services import translation_term_cards as cards
@@ -105,6 +108,16 @@ async def list_terms(
 ):
     items, total = await cards.list_cards(db, tenant_id, status=status, q=q, limit=limit, offset=offset)
     return {"items": items, "total": total}
+
+
+@router.get("/master-options", response_model=TermMasterOptionListOut, dependencies=_SEND)
+async def list_term_master_options(
+    master_type: Literal["condition", "product"] = Query(alias="type"),
+    q: str | None = Query(default=None, max_length=100),
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+):
+    return {"items": await cards.list_master_options(db, tenant_id, master_type=master_type, q=q)}
 
 
 @router.post("", response_model=TermCardOut, status_code=201, dependencies=_SEND)

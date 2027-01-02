@@ -15,7 +15,6 @@ import psycopg2
 import pytest
 from sqlalchemy.engine import make_url
 
-from app.services.tenant import DEFAULT_ROLES
 from tests.test_tcg_work_matching_integration import MIGRATIONS
 from tests.test_tcg_work_matching_integration import pg as pg  # noqa: F401  fixture
 
@@ -55,6 +54,89 @@ ROLE_CODES = {
     "仕入れ": "purchasing",
     "発送": "shipping",
 }
+
+
+def _expected(name, color, priority, is_system, system_key, permissions, description):
+    return {
+        "name": name, "color": color, "priority": priority, "is_system": is_system,
+        "system_key": system_key, "permissions": permissions, "description": description,
+    }  # fmt: skip
+
+
+# 標準の値の元（scripts/db/seed_shared_roles.sql）が入れるはずの値。ファイルと別に試験の中に書く
+EXPECTED_ROLES = (
+    _expected("オーナー", "#6366f1", 1000, True, "owner", "ALL", "テナントの全権限を持つシステムロール"),
+    _expected("システム管理者", "#a855f7", 900, True, "admin", "ALL_EXCEPT_SYSTEM_MANAGE",
+              "システム設定以外の全機能を管理する管理者"),
+    _expected("マネージャー", "#3b82f6", 500, False, "manager", [
+        "dashboard.view", "reports.view", "reports.export",
+        "customers.view", "customers.update",
+        "leads.view", "leads.create", "leads.update", "leads.delete", "leads.convert",
+        "leads.discord_invite", "leads.discord_resync", "leads.discord_remove_channel",
+        "leads.discord_kick", "leads.discord_ban",
+        "deals.view", "deals.update",
+        "orders.view", "orders.confirm_purchase", "orders.view_cost",
+        "teams.view", "teams.manage_members",
+        "products.view",
+        "quotes.view", "quotes.update", "quotes.approve",
+        "invoices.view", "invoices.update",
+        "shipping.view", "shipping.calculate",
+        "suppliers.view",
+        "purchase_orders.view", "purchase_orders.create", "purchase_orders.update", "purchase_orders.receive",
+        "notifications.view",
+        "staff_reports.view_own", "staff_reports.view_team", "staff_reports.create", "staff_reports.review",
+        "archive.view",
+        "goals.view", "goals.edit",
+    ], "チーム単位でリードや案件を統括するマネージャー"),
+    _expected("営業", "#22c55e", 300, False, None, [
+        "dashboard.view", "reports.view",
+        "customers.view", "customers.create", "customers.update",
+        "leads.view", "leads.create", "leads.update", "leads.convert",
+        "leads.discord_invite", "leads.discord_resync",
+        "deals.view", "deals.create", "deals.update",
+        "orders.view", "orders.create", "orders.update",
+        "products.view",
+        "quotes.view", "quotes.create", "quotes.update",
+        "invoices.view", "invoices.create",
+        "shipping.view", "shipping.calculate",
+        "suppliers.view",
+        "purchase_orders.view", "purchase_orders.create",
+        "staff_reports.view_own", "staff_reports.create",
+        "goals.view",
+    ], "顧客獲得から受注までを担当する営業担当者"),
+    _expected("CS", "#f97316", 300, False, None, [
+        "dashboard.view", "reports.view",
+        "customers.view", "customers.update",
+        "leads.view",
+        "deals.view",
+        "orders.view",
+        "teams.view",
+        "products.view",
+        "quotes.view",
+        "invoices.view",
+        "shipping.view",
+        "staff_reports.view_own", "staff_reports.create",
+        "goals.view",
+    ], "顧客からの問い合わせ対応を担当するカスタマーサポート"),
+    _expected("仕入れ", "#06b6d4", 450, False, None, [
+        "dashboard.view", "reports.view",
+        "orders.view", "orders.confirm_purchase", "orders.view_cost",
+        "products.view",
+        "suppliers.view", "suppliers.create", "suppliers.update",
+        "purchase_orders.view", "purchase_orders.create",
+        "purchase_orders.update", "purchase_orders.receive",
+        "staff_reports.view_own", "staff_reports.create",
+        "goals.view",
+    ], "仕入先管理と発注業務を担当する仕入れ担当者"),
+    _expected("発送", "#84cc16", 350, False, None, [
+        "dashboard.view", "reports.view",
+        "products.view",
+        "orders.view", "orders.update",
+        "shipping.view", "shipping.calculate", "shipping.manage",
+        "staff_reports.view_own", "staff_reports.create",
+        "goals.view",
+    ], "受注後の梱包・出荷・配送を担当する発送担当者"),
+)
 
 
 def _app_conn(conn):
@@ -386,9 +468,9 @@ def test_deleting_tenant_keeps_shared_rows(pg):  # noqa: F811
 
 
 def _add_missing_permission_keys(cur):
-    """DEFAULT_ROLES の鍵で public.permissions に無いものを足す（この試験の使い捨て DB の中だけ）。"""
+    """標準の値の鍵で public.permissions に無いものを足す（この試験の使い捨て DB の中だけ）。"""
     keys = {"system.manage"}
-    for role in DEFAULT_ROLES:
+    for role in EXPECTED_ROLES:
         if isinstance(role["permissions"], list):
             keys.update(role["permissions"])
     for key in sorted(keys):
@@ -433,9 +515,9 @@ def test_seed_matches_default_roles(pg):  # noqa: F811
     every_key = {r[0] for r in cur.fetchall()}
     cur.execute("SELECT count(*), count(*) FILTER (WHERE tenant_id IS NULL) FROM public.roles")
     assert cur.fetchone() == (7, 7)
-    assert {role["name"] for role in DEFAULT_ROLES} == set(ROLE_CODES)
+    assert {role["name"] for role in EXPECTED_ROLES} == set(ROLE_CODES)
 
-    for role in DEFAULT_ROLES:
+    for role in EXPECTED_ROLES:
         code = ROLE_CODES[role["name"]]
         cur.execute(
             "SELECT name, color, priority, description, is_system, system_key FROM public.roles WHERE code = %s",
@@ -443,7 +525,7 @@ def test_seed_matches_default_roles(pg):  # noqa: F811
         )
         assert cur.fetchone() == (
             role["name"], role["color"], role["priority"], role["description"], role["is_system"],
-            role.get("system_key"),
+            role["system_key"],
         ), code  # fmt: skip
         if role["permissions"] == "ALL":
             expected = every_key

@@ -64,6 +64,7 @@ export default function ManagementCenterPage() {
         { to: "product-categories", labelKey: "nav.productCategories",  visible: can("productCategories") },
         { to: "units",              labelKey: "nav.units",               visible: can("units") },
         { to: "note-master",    labelKey: "nav.noteMaster",     visible: can("noteMaster") },
+        { to: "translation-terms", labelKey: "nav.translationTerms", visible: can("translationTerms") },
       ],
     },
     {

@@ -1158,7 +1158,7 @@ def owner_keys():
     async def fake_tenant():
         return state.tenant
 
-    async def fake_keys(db, user_id):
+    async def fake_keys(db, tenant_id, user_id):
         return state.keys
 
     app.dependency_overrides[get_current_tenant] = fake_tenant

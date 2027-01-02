@@ -50,6 +50,7 @@ def test_table_rows_are_read():
         "role_not_assignable",
         "role_super_admin_only",
         "role_not_invitable",
+        "shared_role_not_editable",
         "merge_target_archived",
         "bill_to_country",
         "recurrence_meet_not_allowed",

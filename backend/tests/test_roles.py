@@ -471,3 +471,50 @@ class TestUserRoles:
         """同テナントに存在しないユーザーIDは 404"""
         res = await client.get("/api/v1/users/99999/roles")
         assert res.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# 全社共通のロール（tenant_id が空。ADR-1104）
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+async def shared_role(db_session) -> int:
+    res = await db_session.execute(text(
+        "INSERT INTO roles (tenant_id, code, name, priority, is_system) "
+        "VALUES (NULL, 'sales', '共通の営業', 300, FALSE) RETURNING id"
+    ))
+    role_id = res.scalar_one()
+    await db_session.commit()
+    return role_id
+
+
+@pytest.mark.usefixtures("top_user")
+class TestSharedRole:
+    """共通ロールの名前・色・順位・説明は会社から変えられない（K6）。同じ名前は作れない。"""
+
+    async def test_shared_role_is_listed(self, client, shared_role):
+        res = await client.get("/api/v1/roles")
+        assert shared_role in [r["id"] for r in res.json()]
+
+    async def test_update_shared_role_name_is_403(self, client, db_session, shared_role):
+        res = await client.patch(f"/api/v1/roles/{shared_role}", json={"name": "別の名前"})
+        assert res.status_code == 403
+        assert res.json()["detail"] == "shared_role_not_editable"
+        name = await db_session.execute(text("SELECT name FROM roles WHERE id = :i"), {"i": shared_role})
+        assert name.scalar_one() == "共通の営業"
+
+    async def test_delete_shared_role_is_403(self, client, db_session, shared_role):
+        res = await client.delete(f"/api/v1/roles/{shared_role}")
+        assert res.status_code == 403
+        assert res.json()["detail"] == "shared_role_not_editable"
+        left = await db_session.execute(text("SELECT count(*) FROM roles WHERE id = :i"), {"i": shared_role})
+        assert left.scalar_one() == 1
+
+    async def test_create_with_shared_name_is_409(self, client, shared_role):
+        res = await client.post("/api/v1/roles", json={"name": "共通の営業", "priority": 10})
+        assert res.status_code == 409
+
+    async def test_rename_own_role_to_shared_name_is_409(self, client, shared_role):
+        created = await _create_role(client, "自社だけのロール", priority=10)
+        res = await client.patch(f"/api/v1/roles/{created['id']}", json={"name": "共通の営業"})
+        assert res.status_code == 409
