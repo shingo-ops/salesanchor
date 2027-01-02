@@ -884,12 +884,18 @@ jobs:
           print("=== M4(追加): 配備されている規則の現物（Loki ruler） ===")
 
 
-          def fetch_raw(url, raw_name):
+          def fetch_raw(url, raw_name, tenant=None):
               """生のHTTP GETをして (status_code, body_bytes) を返す。
+              tenant が None でなければ `X-Scope-OrgID` ヘッダを付けて問い合わせる
+              （テナントを変えて同じ問い合わせを複数回行うための引数）。
               404/501・到達不能はここでは例外にせず、呼び出し側で「読めなかった」として扱う。
               (status_code, body_bytes) が取れないときは (None, None) を返す"""
+              headers = {}
+              if tenant is not None:
+                  headers["X-Scope-OrgID"] = tenant
+              req = urllib.request.Request(url, headers=headers)
               try:
-                  with urllib.request.urlopen(url, timeout=180) as resp:
+                  with urllib.request.urlopen(req, timeout=180) as resp:
                       body = resp.read()
                       code = resp.getcode()
               except urllib.error.HTTPError as e:
@@ -944,68 +950,102 @@ jobs:
 
           RULES_PATH_PRIMARY = "/loki/api/v1/rules"
           RULES_PATH_FALLBACK = "/prometheus/api/v1/rules"
-          deployed_rules = None
-          rules_source_path = None
+          RULES_PATHS = [
+              (RULES_PATH_PRIMARY, normalize_ruler_yaml),
+              (RULES_PATH_FALLBACK, normalize_prom_compat_json),
+          ]
 
-          code, body = fetch_raw(f"{LOKI_BASE}{RULES_PATH_PRIMARY}", "m4_deployed_rules_primary.raw")
-          if code == 200:
-              try:
-                  deployed_rules = normalize_ruler_yaml(body)
-                  rules_source_path = RULES_PATH_PRIMARY
-              except Exception as e:
-                  warn(f"{RULES_PATH_PRIMARY} の応答の解析に失敗した: {type(e).__name__}: {e}")
-          else:
-              warn(
-                  f"{RULES_PATH_PRIMARY} から配備されている規則を読めなかった"
-                  f"(code={code})。互換パス {RULES_PATH_FALLBACK} を試す"
-              )
+          # 試すテナント名（`X-Scope-OrgID` ヘッダの値）。None はヘッダを送らない場合。
+          # 業務上の閾値ではなく、Loki の設定（auth_enabled: false）と
+          # 規則の置き場のディレクトリ名から来た値（推測を裏取りするための値であり、しきい値ではない）:
+          #   - "fake":   auth_enabled: false のとき Loki が内部で使うテナント名
+          #               (monitoring/loki/loki-config.yaml:2)
+          #   - "jarvis": ruler の規則の置き場のディレクトリ名
+          #               (monitoring/loki/rules/jarvis/ ←
+          #                docker-compose.monitoring.yml の
+          #                "./monitoring/loki/rules:/loki/rules:ro" マウント。
+          #                Loki のローカルの ruler は置き場の直下のディレクトリ名を
+          #                テナント名として扱う)
+          TENANT_IDS = [None, "fake", "jarvis"]
 
-          if deployed_rules is None:
-              code2, body2 = fetch_raw(
-                  f"{LOKI_BASE}{RULES_PATH_FALLBACK}", "m4_deployed_rules_fallback.raw"
-              )
-              if code2 == 200:
-                  try:
-                      deployed_rules = normalize_prom_compat_json(body2)
-                      rules_source_path = RULES_PATH_FALLBACK
-                  except Exception as e:
-                      warn(f"{RULES_PATH_FALLBACK} の応答の解析に失敗した: {type(e).__name__}: {e}")
-              else:
-                  warn(f"{RULES_PATH_FALLBACK} からも配備されている規則を読めなかった(code={code2})")
+          # テナント × 経路ごとの結果を全部記録する（1本でも失敗してもそこで止めず次へ進む）
+          table_rows = []  # [(tenant_display, path, code, count_or_None, note), ...]
+          # テナントごとに「最初に規則が1本以上取れた経路」の中身（詳細の印字に使う）
+          tenant_rules_found = {}  # tenant_display -> (path, parsed_rules)
+          any_rules_found = False
 
-          if deployed_rules is None:
-              warn("配備されている規則を両方の経路で読めなかった")
-              print("配備されている規則: 両方の経路で読めなかった")
-          else:
-              print(f"配備されている規則の取得経路: {rules_source_path}")
-              print(f"配備されている規則（{len(deployed_rules)}件）:")
-              for group_name, name, expr, duration, state, health in deployed_rules:
-                  line = (
-                      f"  グループ {group_name} / 警報 {name} / 式: {expr} / "
-                      f"継続時間(for): {duration if duration is not None else '(無し)'}"
+          for tenant in TENANT_IDS:
+              tenant_display = tenant if tenant is not None else "(ヘッダなし)"
+              tenant_file = tenant if tenant is not None else "noheader"
+              for path, normalize_fn in RULES_PATHS:
+                  raw_name = (
+                      f"m4_deployed_rules_{tenant_file}_"
+                      f"{path.strip('/').replace('/', '_')}.raw"
                   )
-                  if state is not None or health is not None:
-                      line += f" / state={state} / health={health}"
-                  print(line)
-
-              if not any(state is not None or health is not None for *_r, state, health in deployed_rules):
-                  print("状態（state）・health の情報は応答に含まれない")
-
-              n_container_name = 0
-              n_other = 0
-              for group_name, name, expr, _duration, _state, _health in deployed_rules:
-                  if "container_name" in (expr or ""):
-                      n_container_name += 1
-                      warn(
-                          f"規則 {group_name}/{name} は存在しないラベル `container_name` で"
-                          "絞り込んでいるため鳴らない"
-                      )
+                  code, body = fetch_raw(f"{LOKI_BASE}{path}", raw_name, tenant=tenant)
+                  count = None
+                  note = ""
+                  if code is None:
+                      note = "到達不能"
+                  elif code != 200:
+                      note = "読めなかった"
                   else:
-                      n_other += 1
-              print(
-                  f"`container_name` を含む規則 {n_container_name} 件 / "
-                  f"含まない規則 {n_other} 件"
+                      try:
+                          parsed = normalize_fn(body)
+                          count = len(parsed)
+                          if count > 0:
+                              any_rules_found = True
+                              if tenant_display not in tenant_rules_found:
+                                  tenant_rules_found[tenant_display] = (path, parsed)
+                      except Exception as e:
+                          note = f"解析に失敗: {type(e).__name__}: {e}"
+                  table_rows.append((tenant_display, path, code, count, note))
+
+          print("テナント × 経路ごとの状態コード / 取れた規則の本数:")
+          for tenant_display, path, code, count, note in table_rows:
+              code_display = code if code is not None else "(到達不能)"
+              count_display = count if count is not None else "(取得せず)"
+              line = f"  テナント={tenant_display} 経路={path}: code={code_display} 件数={count_display}"
+              if note:
+                  line += f" ({note})"
+              print(line)
+
+          if not any_rules_found:
+              warn(
+                  "配備されている規則はどのテナントでも0件だった"
+                  "＝Loki の ruler に規則が読み込まれていない可能性がある"
               )
+              print("配備されている規則: どのテナントでも0件だった")
+          else:
+              for tenant_display, (path, parsed) in tenant_rules_found.items():
+                  print(f"テナント={tenant_display}（経路={path}）で配備されている規則（{len(parsed)}件）:")
+                  for group_name, name, expr, duration, state, health in parsed:
+                      line = (
+                          f"  グループ {group_name} / 警報 {name} / 式: {expr} / "
+                          f"継続時間(for): {duration if duration is not None else '(無し)'}"
+                      )
+                      if state is not None or health is not None:
+                          line += f" / state={state} / health={health}"
+                      print(line)
+
+                  if not any(state is not None or health is not None for *_r, state, health in parsed):
+                      print(f"テナント={tenant_display}: 状態（state）・health の情報は応答に含まれない")
+
+                  n_container_name = 0
+                  n_other = 0
+                  for group_name, name, expr, _duration, _state, _health in parsed:
+                      if "container_name" in (expr or ""):
+                          n_container_name += 1
+                          warn(
+                              f"テナント={tenant_display} の規則 {group_name}/{name} は"
+                              "存在しないラベル `container_name` で絞り込んでいるため鳴らない"
+                          )
+                      else:
+                          n_other += 1
+                  print(
+                      f"テナント={tenant_display}: `container_name` を含む規則 {n_container_name} 件 / "
+                      f"含まない規則 {n_other} 件"
+                  )
 
           # ============================================================
           # M5: 出力する計器の数の推移
