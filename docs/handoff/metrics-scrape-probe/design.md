@@ -564,3 +564,69 @@ M4 の「総行数」を、3つの文言と**同じ `container_name` の絞り�
 **`monitoring/` の設定は1行も触っていない。** テナントのずれが事実だとしても、
 直し方（規則の置き場のディレクトリ名を変える／`auth_enabled` を変える／
 promtail 側のテナントを揃える）は**監視の土台に触る**ため PO 判断に回す（§11 の J3 に統合）。
+
+---
+
+## §14 便K の実測結果（2027-01-02）— 規則はどのテナントでも0件だった
+
+§13 で「測って確かめる」とした件の**答え**。
+
+```
+テナント × 経路ごとの状態コード / 取れた規則の本数:
+  テナント=(ヘッダなし) 経路=/loki/api/v1/rules: code=400 件数=(取得せず) (読めなかった)
+  テナント=(ヘッダなし) 経路=/prometheus/api/v1/rules: code=200 件数=0
+  テナント=fake 経路=/loki/api/v1/rules: code=400 件数=(取得せず) (読めなかった)
+  テナント=fake 経路=/prometheus/api/v1/rules: code=200 件数=0
+  テナント=jarvis 経路=/loki/api/v1/rules: code=400 件数=(取得せず) (読めなかった)
+  テナント=jarvis 経路=/prometheus/api/v1/rules: code=200 件数=0
+::warning::配備されている規則はどのテナントでも0件だった＝Loki の ruler に規則が読み込まれていない可能性がある
+```
+
+### 結論
+
+**ruler 自身が 200 を返したうえで「規則0件」と答えている。** これは推論ではなく実測である。
+テナントを3通り変えても結果は同じなので、「読み方が違っただけ」という説明は**成り立たない**。
+
+→ **`monitoring/loki/rules/jarvis/alerts.yml` の警報7本は、1本も動いていない。**
+
+| 動いていない警報 | 札 |
+|---|---|
+| `BruteForceAttempt`（不正ログインの試行） | page |
+| `SustainedAuthFailure`（認証失敗の継続） | page |
+| `PasskeyServerError`（パスキーの5xx） | page |
+| `BackendErrorSpike` | page |
+| **`DatabaseError`** | **critical・page** |
+| `DiscordGatewayReconnectFailure` | page |
+| `DiscordDmWriterError` | ticket |
+
+### §12 の報告の訂正
+
+§12 では「**4本**が存在しないラベルで絞り込んでいる＝鳴りようがない」と報告した。
+便K の実測により「**7本すべてが、そもそも読み込まれていない**」に**訂正する**。
+
+§12 の記述（4本がラベルで絞り込んでいること）自体は事実だが、
+**それ以前に規則が読み込まれていないので、ラベルの話に到達していない**。
+**リポジトリを読んだだけで本番を語ってはいけない**という教訓そのものである。
+
+### Prometheus 側は動いている（対比）
+
+`monitoring/prometheus/alert_rules.yml` の44本は動いている。
+根拠: `ServiceDown` が 2026-12-15 08:49〜12-16 00:40 に**実際に952分鳴っていた**（§10）。
+**止まっているのはログを根拠にした7本だけ。**
+
+### 直し方（PO 判断・§11 の J3 を更新）
+
+`monitoring/` の設定は**1行も触っていない**。候補:
+
+1. 規則の置き場のディレクトリ名とテナントを揃える（`auth_enabled: false` なら `fake`）
+2. `auth_enabled` 側を変える
+3. 配り方（compose のマウント）そのものを見直す
+
+いずれも**監視の土台に触る**。あわせて、`container_name` の絞り込みを直すと
+**閾値の意味が変わる**（正本は `monitoring/tokens.yml`）。
+
+### 測り直し方
+
+`gh workflow run metrics-scrape-probe.yml --repo shingo-ops/salesanchor --ref main -f days=0`
+
+直したあとにこれを走らせ、**規則の件数が0でなくなること**を確かめれば、直ったことが機械で分かる。
