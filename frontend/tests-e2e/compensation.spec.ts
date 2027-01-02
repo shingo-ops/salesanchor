@@ -47,7 +47,63 @@ async function setup(page: Page, saved: unknown[] = []) {
   });
 }
 
-test("古い道を開くと報酬の画面へ移る", async ({ page }) => {
+/** ページ全体が横にはみ出していないか */
+const overflowX = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+test("表とカードの間が空き、理由の文がボタンに重ならず、横にはみ出さない", async ({ page }) => {
+  await setup(page);
+  // 支払い済みにできない理由が1件ある返事
+  await page.route(/\/compensation\/monthly\/5(\?|$)/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        month, month_closed: false, calculated_at: "2027-01-01T00:00:00Z",
+        row: { ...row, blocked_reasons: ["compensation_month_not_closed"] }, pending_orders: [], lines: [],
+      }),
+    }),
+  );
+
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+
+    await page.goto("/management-center/compensation?tab=settings");
+    const lastRule = page.getByTestId("compensation-rule-trouble");
+    await expect(lastRule).toBeVisible();
+    // 6行の表（幅390ではカードの並び）の下端と、還付のカードの上端の間
+    const gap = await lastRule.evaluate((el) => {
+      const title = [...document.querySelectorAll("h1,h2,h3,h4")].find((h) => h.textContent === "消費税の還付");
+      const card = title?.closest(".comp-section-card");
+      const table = el.closest('[role="region"]'); // DataTable の一番外の囲み（表・カードの両方）
+      if (!card || !table) throw new Error(`見つからない: card=${!!card} table=${!!table}`);
+      return card.getBoundingClientRect().top - table.getBoundingClientRect().bottom;
+    });
+    expect.soft(gap, `表と還付カードの間（幅${width}）`).toBeGreaterThanOrEqual(16);
+    expect.soft(await overflowX(page), `報酬設定の横はみ出し（幅${width}）`).toBeLessThanOrEqual(0);
+
+    await page.goto(`/management-center/compensation/5?month=${month}`);
+    const button = page.getByRole("button", { name: "支払い済みにする" });
+    const reason = page.getByTestId("compensation-blocked");
+    await expect(button).toBeVisible();
+    await expect(reason).toBeVisible();
+    const b = (await button.boundingBox())!;
+    // 行頭の点は箱の外に描かれるので、点がある場合はその分も文の範囲に数える
+    const r = await reason.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      const item = el.querySelector("li");
+      const marker = item && getComputedStyle(item).listStyleType !== "none" ? 20 : 0;
+      const left = (item ?? el).getBoundingClientRect().left - marker;
+      return { x: left, y: rect.top, width: rect.right - left, height: rect.height };
+    });
+    const overlaps = r.x < b.x + b.width && b.x < r.x + r.width && r.y < b.y + b.height && b.y < r.y + r.height;
+    expect.soft(overlaps, `理由とボタンの重なり（幅${width}）`).toBe(false);
+    expect.soft(r.y, `理由はボタンの下（幅${width}）`).toBeGreaterThanOrEqual(b.y + b.height);
+    expect.soft(await overflowX(page), `詳細の横はみ出し（幅${width}）`).toBeLessThanOrEqual(0);
+  }
+});
+
+test("古い道を開くと報酬の画面へ移る",async ({ page }) => {
   await setup(page);
 
   await page.goto("/commissions");
