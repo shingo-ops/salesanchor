@@ -18,7 +18,7 @@ import { PageLayout } from "../../components/PageLayout";
 import { ContentToolbar } from "../../components/ContentToolbar";
 import { Button } from "../../components/Button";
 import { ButtonLink } from "../../components/ButtonLink";
-import { TextFieldControl } from "../../components/TextField";
+import { TextField, TextFieldControl } from "../../components/TextField";
 import { LoadingBlock, Spinner } from "../../components/loading";
 import { Modal } from "../../components/Modal";
 import { Stack } from "../../components/Stack";
@@ -202,6 +202,9 @@ export default function InvoiceDetailPage() {
   const [voidReason, setVoidReason] = useState("");
   const [showVoidForm, setShowVoidForm] = useState(false);
   const [paymentDate, setPaymentDate] = useState<string>("");
+  // 決済手数料（請求書の通貨）。空の間は入金を登録できない
+  const [paymentFee, setPaymentFee] = useState<string>("");
+  const paymentFeeValid = /^\d+(\.\d{1,2})?$/.test(paymentFee.trim());
   const [reselect, setReselect] = useState<InvoiceItem | null>(null);
   // 社内用の備考の下書き（null は直していない）
   const [noteDraft, setNoteDraft] = useState<string | null>(null);
@@ -317,7 +320,18 @@ export default function InvoiceDetailPage() {
                     max={localTodayString()}
                     onChange={(e) => setPaymentDate(e.target.value)}
                   />
-                  <Button variant="primary" size="sm" layoutClassName="field-h-md" onClick={() => doAction("pay", paymentDate ? { paid_date: paymentDate } : {})}>{t("invoices.payAction")}</Button>
+                  <TextField
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    inputMode="decimal"
+                    label={t("invoices.paymentFeeInput", { currency: invoice.currency })}
+                    helperText={t("financial.costZeroHint")}
+                    value={paymentFee}
+                    onChange={(e) => setPaymentFee(e.target.value)}
+                    data-testid="invoice-detail-payment-fee"
+                  />
+                  <Button variant="primary" size="sm" layoutClassName="field-h-md" disabled={!paymentFeeValid} onClick={() => doAction("pay", { payment_fee: paymentFee.trim(), ...(paymentDate ? { paid_date: paymentDate } : {}) })} data-testid="invoice-detail-pay">{t("invoices.payAction")}</Button>
                 </>
               )}
               {(invoice.status === "issued" || invoice.status === "overdue") && hasPermission("invoices.update") && invoice.payment_method === "paypal" && !invoice.paypal_approval_url && (

@@ -9,8 +9,10 @@ import { LoadingBlock } from "../../components/loading";
 import { Modal } from "../../components/Modal";
 import { Textarea } from "../../components/Textarea";
 import { TextField } from "../../components/TextField";
+import { usePermissions } from "../../hooks/usePermissions";
 import { api, ApiError } from "../../lib/api";
 import { useInvalidateApi } from "../../lib/query/apiQuery";
+import { costInvalid, costValue } from "./orderSourcing";
 
 export type OrderActionKind = "ship" | "trouble" | "resolve" | "unconfirm" | "cancel";
 
@@ -48,11 +50,26 @@ export function OrderActionModal({ action, onClose }: Props) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const lock = useRef(false);
+  const { hasPermission } = usePermissions();
+  const canViewCost = hasPermission("orders.view_cost");
+  const [shippingFee, setShippingFee] = useState("");
+  // 円に直せる確定送料。あれば欄を出さず、その額を見せる（見る権限が無い人には分からないので欄を出す）
+  const [confirmedFee, setConfirmedFee] = useState<number | null>(null);
 
   useEffect(() => {
     if (kind !== "ship") return;
     let cancelled = false;
     const load = async () => {
+      if (canViewCost) {
+        try {
+          const costs = await api.get<{ shipping_fee: string | number | null; shipping_fee_confirmed: boolean }>(
+            `/orders/${orderId}/costs`,
+          );
+          if (!cancelled && costs?.shipping_fee_confirmed) setConfirmedFee(Number(costs.shipping_fee));
+        } catch {
+          // 読めない時は欄を出す（確定送料がある時、サーバーは入力した値を書かない）
+        }
+      }
       try {
         const data = await api.get<{ tracking_number: string | null }>(`/orders/${orderId}/shipping`);
         if (!cancelled) setTracking(data.tracking_number ?? "");
@@ -67,13 +84,19 @@ export function OrderActionModal({ action, onClose }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [kind, orderId]);
+  }, [kind, orderId, canViewCost]);
 
   const loadFailed = loadError !== null;
-  const body = kind === "ship" ? { tracking_number: tracking.trim() } : kind === "trouble" ? { reason: reason.trim() } : {};
+  const shippingValue = costValue(shippingFee);
+  const body =
+    kind === "ship"
+      ? { tracking_number: tracking.trim(), ...(confirmedFee === null ? { shipping_fee: shippingValue } : {}) }
+      : kind === "trouble"
+        ? { reason: reason.trim() }
+        : {};
   const ready =
     kind === "ship"
-      ? !loading && !loadFailed && tracking.trim() !== ""
+      ? !loading && !loadFailed && tracking.trim() !== "" && (confirmedFee !== null || shippingValue !== null)
       : kind === "trouble"
         ? reason.trim() !== ""
         : true;
@@ -134,6 +157,26 @@ export function OrderActionModal({ action, onClose }: Props) {
             value={tracking}
             onChange={(e) => setTracking(e.target.value)}
             data-testid="action-tracking"
+          />
+        )}
+        {kind === "ship" && !loading && !loadFailed && confirmedFee !== null && (
+          <p data-testid="action-shipping-confirmed">
+            {t("financial.shippingConfirmed", { amount: `¥${confirmedFee.toLocaleString("ja-JP")}` })}
+          </p>
+        )}
+        {kind === "ship" && !loading && !loadFailed && confirmedFee === null && (
+          <TextField
+            label={t("financial.costShippingFee")}
+            helperText={t("financial.costZeroHint")}
+            error={costInvalid(shippingFee) ? t("orders.sourcing.costInteger") : undefined}
+            fullWidth
+            type="number"
+            min={0}
+            step={1}
+            inputMode="numeric"
+            value={shippingFee}
+            onChange={(e) => setShippingFee(e.target.value)}
+            data-testid="action-shipping-fee"
           />
         )}
         {kind === "trouble" && (

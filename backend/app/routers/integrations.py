@@ -815,6 +815,7 @@ async def paypal_return(
             db, tenant_id, invoice_id, actor_user_id=None, via="paypal_return",
             paid_at=paypal_paid_at(result.get("payment_date")),
             payment_fee=result.get("fee"), payment_method="paypal",
+            payment_fee_currency=result.get("fee_currency"),
         )
         await db.commit()
         if not paid:
@@ -981,6 +982,7 @@ async def _handle_invoice_paid(request: Request, db: AsyncSession, event: dict) 
                 db, tenant_id, invoice_id, actor_user_id=None, via="paypal_webhook",
                 paid_at=paypal_paid_at(result.get("payment_date")),
                 payment_fee=result.get("fee"), payment_method="paypal",
+                payment_fee_currency=result.get("fee_currency"),
             )
             await db.commit()
             if not paid:

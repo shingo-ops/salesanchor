@@ -48,6 +48,8 @@ const LEGACY: Record<MenuId, (has: Has) => boolean> = {
   dutyRules: (h) => h("tenant.profile.edit") || h("tenant.profile.view"),
   bots: (h) => h("bots.view"),
   notifications: (h) => h("notifications.manage"),
+  // 新しいメニュー（置き換え前の式は無い）
+  translationTerms: (h) => h("messaging.view"),
 };
 
 const MENU_IDS = Object.keys(MENUS) as MenuId[];
