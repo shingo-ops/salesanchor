@@ -179,12 +179,15 @@ export default function QuoteCreatePage() {
           <Button loading={saving} type="submit" variant="primary" size="md" disabled={saving || filledRows(rows).some(pricePending)}>{t("quotes.saveDraft")}</Button>
         </div>
       </form>
-      <FedExRateModal
-        open={showFedExModal}
-        onClose={() => setShowFedExModal(false)}
-        weightKg={totalWeightKg}
-        onSelectRate={(fee) => setShippingFee(String(Math.round(fee)))}
-      />
+      {/* 開いた時だけ描く。枠は最初に描かれた時の重さを覚えるため、開くたびにその時の総重量を渡す */}
+      {showFedExModal && (
+        <FedExRateModal
+          open
+          onClose={() => setShowFedExModal(false)}
+          weightKg={totalWeightKg}
+          onSelectRate={(fee) => setShippingFee(String(Math.round(fee)))}
+        />
+      )}
     </PageLayout>
   );
 }

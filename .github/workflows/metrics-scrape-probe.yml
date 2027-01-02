@@ -59,15 +59,22 @@ jobs:
           import time
           import urllib.error
           import urllib.request
-          from urllib.parse import urlencode
+          from urllib.parse import urlencode, quote
           from datetime import datetime, timedelta, timezone
+
+          try:
+              import yaml
+          except ImportError:
+              # この self-hosted runner には log-archive-export.yml が既に PyYAML の存在を前提にしているが、
+              # 念のため欠けていても M4(追加) の規則列挙が丸ごと落ちないよう防御する（判断は後段で分岐）
+              yaml = None
 
           PROM_BASE = "http://127.0.0.1:9090"
           LOKI_BASE = "http://127.0.0.1:3100"
           JST = timezone(timedelta(hours=9))
           # 生データの置き場は実行ごとに分ける（sse-lifetime-probe.yml など他の見張りと衝突させないため。設計 G-1）
           RAW_DIR = f"probe-raw-{os.environ.get('GITHUB_RUN_ID', 'local')}"
-          # 前回の生データの削除は本ステップより前の独立したステップ（rm -rf probe-raw-${{ github.run_id }}）に移した（判断6）。
+          # 前回の生データの削除は本ステップより前の独立したステップ（run_id 付きの置き場を rm -rf する）に移した（判断6）。
           # ここでは単にディレクトリの存在を保証するだけ
           os.makedirs(RAW_DIR, exist_ok=True)
 
@@ -622,6 +629,14 @@ jobs:
               )
 
 
+          def loki_get(path, raw_name):
+              # ラベル・値の一覧は問い合わせ可能な長さの制限に当たらないため、チャンク分割せず
+              # 測定対象の全期間（START_TS〜END_TS）を一度に渡す
+              return api_get(
+                  LOKI_BASE, path, {"start": str(START_TS), "end": str(END_TS)}, raw_name
+              )
+
+
           def loki_sum_total(data):
               total = 0.0
               for item in data.get("result") or []:
@@ -630,29 +645,106 @@ jobs:
               return total
 
 
+          def loki_sum_over_ranges(query, raw_prefix):
+              # job ごとの量（追加2）のように、チャンク分割した合計だけが要る場合の共通処理
+              total = 0.0
+              for chunk_idx, (chunk_start, chunk_end) in enumerate(ranges_loki):
+                  data = loki_query_range(
+                      query, chunk_start, chunk_end, STEP_1H, f"{raw_prefix}_chunk{chunk_idx + 1}.json"
+                  )
+                  total += loki_sum_total(data)
+              return total
+
+
+          def escape_logql_label_value(v):
+              return v.replace("\\", "\\\\").replace('"', '\\"')
+
+
+          # 表示件数の先頭30件は政策値ではなく、既存の container_name の値一覧の表示と揃えた表示上の値
+          LABEL_VALUES_DISPLAY_LIMIT = 30
+
           loki_ok = True
           loki_error_msg = None
+          loki_labels_list = []
+          job_values = []
+          container_name_values = None  # None = ラベル自体が存在しない（0件と区別する）
+          all_label_values = {}  # ラベル名 -> 値のlist。個別の問い合わせが失敗したラベルはキーを持たない
+          job_line_counts = {}
           phrase_totals = [0.0] * len(LOKI_PHRASES)
+          phrase_totals_unfiltered = [0.0] * len(LOKI_PHRASES)
           container_names = set()
-          total_log_lines = 0.0
+          total_log_lines_unfiltered = 0.0
+          total_log_lines_filtered = 0.0
 
           try:
+              # --- 追加1: Loki に実際に在るラベル・値を列挙する ---
+              loki_labels_list = loki_get("/loki/api/v1/labels", "m4_labels.json") or []
+              job_values = loki_get("/loki/api/v1/label/job/values", "m4_label_job_values.json") or []
+              if "container_name" in loki_labels_list:
+                  container_name_values = (
+                      loki_get(
+                          "/loki/api/v1/label/container_name/values",
+                          "m4_label_container_name_values.json",
+                      )
+                      or []
+                  )
+
+              # --- 追加1(拡張): 在る全ラベルについて、それぞれの値を列挙する。
+              # job・container_name は上で取得済みの値を使い回し、問い合わせを重複させない。
+              # 1つのラベルの問い合わせが失敗しても、他のラベルの列挙は続ける（ここだけ個別に捕まえる） ---
+              for label_name in sorted(loki_labels_list):
+                  if label_name == "job":
+                      all_label_values[label_name] = job_values
+                      continue
+                  if label_name == "container_name" and container_name_values is not None:
+                      all_label_values[label_name] = container_name_values
+                      continue
+                  try:
+                      all_label_values[label_name] = (
+                          loki_get(
+                              f"/loki/api/v1/label/{quote(label_name, safe='')}/values",
+                              f"m4_label_values_{label_name}.json",
+                          )
+                          or []
+                      )
+                  except Exception as e:
+                      warn(
+                          f"ラベル `{label_name}` の値の問い合わせに失敗したため、"
+                          f"このラベルの値は測れなかった: {type(e).__name__}: {e}"
+                      )
+
+              # --- 追加2: job ごとのログの量（7日ずつ分割して合算） ---
+              for job_idx, job_value in enumerate(sorted(set(job_values))):
+                  query = f'sum(count_over_time({{job="{escape_logql_label_value(job_value)}"}}[1h]))'
+                  job_line_counts[job_value] = loki_sum_over_ranges(
+                      query, f"m4_job_volume_{job_idx + 1}"
+                  )
+
               for chunk_idx, (chunk_start, chunk_end) in enumerate(ranges_loki):
+                  # --- 追加3: 3つの文言を「絞り込みあり／なし」で並べて数える ---
                   for idx, (phrase, _label) in enumerate(LOKI_PHRASES):
-                      query = (
+                      data_filtered = loki_query_range(
                           'sum(count_over_time({job="containerlogs", '
                           'container_name=~".*backend.*"} '
-                          f'|= "{phrase}" [1h]))'
-                      )
-                      data = loki_query_range(
-                          query,
+                          f'|= "{phrase}" [1h]))',
                           chunk_start,
                           chunk_end,
                           STEP_1H,
-                          f"m4_phrase{idx + 1}_chunk{chunk_idx + 1}.json",
+                          f"m4_phrase{idx + 1}_filtered_chunk{chunk_idx + 1}.json",
                       )
-                      phrase_totals[idx] += loki_sum_total(data)
+                      phrase_totals[idx] += loki_sum_total(data_filtered)
 
+                      data_unfiltered = loki_query_range(
+                          'sum(count_over_time({job="containerlogs"} '
+                          f'|= "{phrase}" [1h]))',
+                          chunk_start,
+                          chunk_end,
+                          STEP_1H,
+                          f"m4_phrase{idx + 1}_unfiltered_chunk{chunk_idx + 1}.json",
+                      )
+                      phrase_totals_unfiltered[idx] += loki_sum_total(data_unfiltered)
+
+                  # 実際に見えた container_name（絞り込み済みのログ本体から。ラベル値の一覧＝追加1とは別の実測）
                   cn_data = loki_query_range(
                       'count by (container_name) (count_over_time({job="containerlogs", '
                       'container_name=~".*backend.*"}[1h]))',
@@ -666,39 +758,111 @@ jobs:
                       if cn:
                           container_names.add(cn)
 
-                  # 同じ期間の backend のログの総行数（絞り込みが効いているかを機械で気づけるようにする。設計 E-2）
-                  total_data = loki_query_range(
+                  # --- 追加4: 総行数は絞り込みなしに直し、絞り込みありも並べて出す ---
+                  total_data_unfiltered = loki_query_range(
+                      'sum(count_over_time({job="containerlogs"}[1h]))',
+                      chunk_start,
+                      chunk_end,
+                      STEP_1H,
+                      f"m4_total_lines_unfiltered_chunk{chunk_idx + 1}.json",
+                  )
+                  total_log_lines_unfiltered += loki_sum_total(total_data_unfiltered)
+
+                  total_data_filtered = loki_query_range(
                       'sum(count_over_time({job="containerlogs", '
                       'container_name=~".*backend.*"}[1h]))',
                       chunk_start,
                       chunk_end,
                       STEP_1H,
-                      f"m4_total_lines_chunk{chunk_idx + 1}.json",
+                      f"m4_total_lines_filtered_chunk{chunk_idx + 1}.json",
                   )
-                  total_log_lines += loki_sum_total(total_data)
+                  total_log_lines_filtered += loki_sum_total(total_data_filtered)
           except Exception as e:  # Loki 不達・問い合わせ失敗（判断2: 0件と区別する）
               loki_ok = False
               loki_error_msg = f"{type(e).__name__}: {e}"
 
           if not loki_ok:
               warn(f"Loki への問い合わせに失敗したため測れなかった: {loki_error_msg}")
+              print("ラベル名の一覧: 測れなかった")
+              print("job の値の一覧: 測れなかった")
+              print("container_name の値の一覧: 測れなかった")
+              print("job ごとのログの量: 測れなかった")
               for _phrase, label in LOKI_PHRASES:
-                  print(f"{label}: 測れなかった")
+                  print(f"{label}（絞り込みあり／なし）: 測れなかった")
+              print('job="containerlogs" の総行数（絞り込みあり／なし）: 測れなかった')
               print("見えた container_name の一覧: 測れなかった")
-              print("backend のログの総行数: 測れなかった")
           else:
-              n_total_log_lines = int(round(total_log_lines))
-              for (phrase, label), total in zip(LOKI_PHRASES, phrase_totals):
-                  print(f'{label}（"{phrase}"） 合計 {int(round(total))} 件')
-              print(f"backend のログの総行数（同じ期間） {n_total_log_lines} 行")
-              if all(t == 0 for t in phrase_totals):
-                  if n_total_log_lines > 0:
-                      warn(
-                          "3つの文言とも合計0件なのに backend のログの総行数は"
-                          f"{n_total_log_lines} 行ある＝文言が変わった可能性がある（絞り込みが効いていない）"
+              # --- 追加1 の印字（拡張: 在る全ラベルについて値を列挙する） ---
+              sorted_labels = sorted(loki_labels_list)
+              print(f"ラベル名の一覧（{len(sorted_labels)}件）: {', '.join(sorted_labels)}")
+
+              # container_name 専用の分岐は残す（絞り込みが効くかどうかの答えとして重要なため）
+              if container_name_values is None:
+                  print("ラベル `container_name` は存在しない")
+
+              for label_name in sorted_labels:
+                  if label_name not in all_label_values:
+                      print(f"ラベル {label_name} の値: 測れなかった（問い合わせ失敗）")
+                      continue
+                  values = all_label_values[label_name]
+                  if not values:
+                      print(f"ラベル {label_name} の値: 値なし")
+                      continue
+                  sorted_values = sorted(values)
+                  shown_values = sorted_values[:LABEL_VALUES_DISPLAY_LIMIT]
+                  if len(sorted_values) > len(shown_values):
+                      print(
+                          f"ラベル {label_name} の値（先頭{len(shown_values)}件／"
+                          f"総数{len(sorted_values)}件）: {', '.join(shown_values)}"
                       )
                   else:
-                      print("backend のログ自体が届いていない（総行数も0件）")
+                      print(
+                          f"ラベル {label_name} の値（総数{len(sorted_values)}件）: "
+                          f"{', '.join(shown_values)}"
+                      )
+
+              # --- 追加2 の印字（多い順） ---
+              print("job ごとのログの量（多い順）:")
+              for job_value, total in sorted(
+                  job_line_counts.items(), key=lambda kv: kv[1], reverse=True
+              ):
+                  print(f"  job={job_value}: {int(round(total))} 行")
+
+              # --- 追加3 の印字（文言ごと。絞り込みあり／なしを並べる） ---
+              for (phrase, label), total_f, total_u in zip(
+                  LOKI_PHRASES, phrase_totals, phrase_totals_unfiltered
+              ):
+                  n_f = int(round(total_f))
+                  n_u = int(round(total_u))
+                  print(
+                      f'{label}（"{phrase}"） 絞り込みあり {n_f} 件 / 絞り込みなし {n_u} 件'
+                  )
+                  if n_f == 0 and n_u == 0:
+                      print(f"{label}: その文言のログは無い")
+                  elif n_f == 0 and n_u > 0:
+                      warn(
+                          f'{label}（"{phrase}"）: 絞り込み（container_name）が効いていない'
+                          f"（絞り込みなしは{n_u}件あるのに絞り込みありは0件）"
+                      )
+
+              # --- 追加4 の印字（総行数。絞り込みあり／なしを並べる） ---
+              n_total_unfiltered = int(round(total_log_lines_unfiltered))
+              n_total_filtered = int(round(total_log_lines_filtered))
+              print(
+                  f'job="containerlogs" の総行数: 絞り込みなし {n_total_unfiltered} 行 / '
+                  f"絞り込みあり（container_name=~\".*backend.*\"） {n_total_filtered} 行"
+              )
+              if n_total_unfiltered == 0:
+                  # job="containerlogs" は backend 以外のコンテナも含む。
+                  # ここが0なら「backend だけ」ではなくコンテナのログ全体が届いていない
+                  print('job="containerlogs" のログ自体が1行も届いていない（コンテナのログ全体が無い）')
+              elif n_total_filtered == 0:
+                  warn(
+                      "job=\"containerlogs\" の総行数（絞り込みなし）は"
+                      f"{n_total_unfiltered}行あるのに、絞り込みあり（container_name）の総行数は0行"
+                      "＝絞り込み（container_name）が効いていない"
+                  )
+
               if container_names:
                   print(f"見えた container_name の一覧: {', '.join(sorted(container_names))}")
               else:
@@ -711,6 +875,177 @@ jobs:
               "記録が残るのは7回のうち3回だけ。残り4回（閲覧ページの在庫2回・運用メール2回）は"
               "失敗しても記録が残らないので測れない"
           )
+
+          # ============================================================
+          # M4(追加): 配備されている規則の現物（Loki ruler）。
+          # monitoring/loki/rules/jarvis/alerts.yml のリポジトリの中身と、
+          # 本番に実際に配備されている規則が同じとは限らないため、実測で確かめる
+          # ============================================================
+          print("=== M4(追加): 配備されている規則の現物（Loki ruler） ===")
+
+
+          def fetch_raw(url, raw_name, tenant=None):
+              """生のHTTP GETをして (status_code, body_bytes) を返す。
+              tenant が None でなければ `X-Scope-OrgID` ヘッダを付けて問い合わせる
+              （テナントを変えて同じ問い合わせを複数回行うための引数）。
+              404/501・到達不能はここでは例外にせず、呼び出し側で「読めなかった」として扱う。
+              (status_code, body_bytes) が取れないときは (None, None) を返す"""
+              headers = {}
+              if tenant is not None:
+                  headers["X-Scope-OrgID"] = tenant
+              req = urllib.request.Request(url, headers=headers)
+              try:
+                  with urllib.request.urlopen(req, timeout=180) as resp:
+                      body = resp.read()
+                      code = resp.getcode()
+              except urllib.error.HTTPError as e:
+                  body = e.read()
+                  code = e.code
+              except Exception as e:
+                  save_raw(raw_name, str(e).encode("utf-8", errors="replace"))
+                  return None, None
+              save_raw(raw_name, body)
+              return code, body
+
+
+          def normalize_ruler_yaml(body):
+              """`/loki/api/v1/rules`（ruler設定API。既定はYAML）の応答を
+              [(グループ名, 警報/記録名, expr, for, state, health), ...] に正規化する。
+              この経路の応答には state/health は含まれない（常に None）"""
+              if yaml is None:
+                  raise RuntimeError("PyYAML が無いため解析できない")
+              parsed = yaml.safe_load(body)
+              out = []
+              if not isinstance(parsed, dict):
+                  return out
+              for _namespace, groups in parsed.items():
+                  for group in groups or []:
+                      group_name = group.get("name", "(グループ名不明)")
+                      for rule in group.get("rules") or []:
+                          name = rule.get("alert") or rule.get("record") or "(名前不明)"
+                          expr = rule.get("expr", "")
+                          duration = rule.get("for")
+                          out.append((group_name, name, expr, duration, None, None))
+              return out
+
+
+          def normalize_prom_compat_json(body):
+              """`/prometheus/api/v1/rules`（Loki ruler の Prometheus互換API。JSON）の応答を
+              同じ形に正規化する。こちらは state/health が含まれ得る"""
+              data = json.loads(body)
+              if data.get("status") != "success":
+                  raise RuntimeError(f"status!=success body={data}")
+              out = []
+              for group in (data.get("data") or {}).get("groups") or []:
+                  group_name = group.get("name", "(グループ名不明)")
+                  for rule in group.get("rules") or []:
+                      name = rule.get("name", "(名前不明)")
+                      expr = rule.get("query", "")
+                      duration = rule.get("duration")
+                      state = rule.get("state")
+                      health = rule.get("health")
+                      out.append((group_name, name, expr, duration, state, health))
+              return out
+
+
+          RULES_PATH_PRIMARY = "/loki/api/v1/rules"
+          RULES_PATH_FALLBACK = "/prometheus/api/v1/rules"
+          RULES_PATHS = [
+              (RULES_PATH_PRIMARY, normalize_ruler_yaml),
+              (RULES_PATH_FALLBACK, normalize_prom_compat_json),
+          ]
+
+          # 試すテナント名（`X-Scope-OrgID` ヘッダの値）。None はヘッダを送らない場合。
+          # 業務上の閾値ではなく、Loki の設定（auth_enabled: false）と
+          # 規則の置き場のディレクトリ名から来た値（推測を裏取りするための値であり、しきい値ではない）:
+          #   - "fake":   auth_enabled: false のとき Loki が内部で使うテナント名
+          #               (monitoring/loki/loki-config.yaml:2)
+          #   - "jarvis": ruler の規則の置き場のディレクトリ名
+          #               (monitoring/loki/rules/jarvis/ ←
+          #                docker-compose.monitoring.yml の
+          #                "./monitoring/loki/rules:/loki/rules:ro" マウント。
+          #                Loki のローカルの ruler は置き場の直下のディレクトリ名を
+          #                テナント名として扱う)
+          TENANT_IDS = [None, "fake", "jarvis"]
+
+          # テナント × 経路ごとの結果を全部記録する（1本でも失敗してもそこで止めず次へ進む）
+          table_rows = []  # [(tenant_display, path, code, count_or_None, note), ...]
+          # テナントごとに「最初に規則が1本以上取れた経路」の中身（詳細の印字に使う）
+          tenant_rules_found = {}  # tenant_display -> (path, parsed_rules)
+          any_rules_found = False
+
+          for tenant in TENANT_IDS:
+              tenant_display = tenant if tenant is not None else "(ヘッダなし)"
+              tenant_file = tenant if tenant is not None else "noheader"
+              for path, normalize_fn in RULES_PATHS:
+                  raw_name = (
+                      f"m4_deployed_rules_{tenant_file}_"
+                      f"{path.strip('/').replace('/', '_')}.raw"
+                  )
+                  code, body = fetch_raw(f"{LOKI_BASE}{path}", raw_name, tenant=tenant)
+                  count = None
+                  note = ""
+                  if code is None:
+                      note = "到達不能"
+                  elif code != 200:
+                      note = "読めなかった"
+                  else:
+                      try:
+                          parsed = normalize_fn(body)
+                          count = len(parsed)
+                          if count > 0:
+                              any_rules_found = True
+                              if tenant_display not in tenant_rules_found:
+                                  tenant_rules_found[tenant_display] = (path, parsed)
+                      except Exception as e:
+                          note = f"解析に失敗: {type(e).__name__}: {e}"
+                  table_rows.append((tenant_display, path, code, count, note))
+
+          print("テナント × 経路ごとの状態コード / 取れた規則の本数:")
+          for tenant_display, path, code, count, note in table_rows:
+              code_display = code if code is not None else "(到達不能)"
+              count_display = count if count is not None else "(取得せず)"
+              line = f"  テナント={tenant_display} 経路={path}: code={code_display} 件数={count_display}"
+              if note:
+                  line += f" ({note})"
+              print(line)
+
+          if not any_rules_found:
+              warn(
+                  "配備されている規則はどのテナントでも0件だった"
+                  "＝Loki の ruler に規則が読み込まれていない可能性がある"
+              )
+              print("配備されている規則: どのテナントでも0件だった")
+          else:
+              for tenant_display, (path, parsed) in tenant_rules_found.items():
+                  print(f"テナント={tenant_display}（経路={path}）で配備されている規則（{len(parsed)}件）:")
+                  for group_name, name, expr, duration, state, health in parsed:
+                      line = (
+                          f"  グループ {group_name} / 警報 {name} / 式: {expr} / "
+                          f"継続時間(for): {duration if duration is not None else '(無し)'}"
+                      )
+                      if state is not None or health is not None:
+                          line += f" / state={state} / health={health}"
+                      print(line)
+
+                  if not any(state is not None or health is not None for *_r, state, health in parsed):
+                      print(f"テナント={tenant_display}: 状態（state）・health の情報は応答に含まれない")
+
+                  n_container_name = 0
+                  n_other = 0
+                  for group_name, name, expr, _duration, _state, _health in parsed:
+                      if "container_name" in (expr or ""):
+                          n_container_name += 1
+                          warn(
+                              f"テナント={tenant_display} の規則 {group_name}/{name} は"
+                              "存在しないラベル `container_name` で絞り込んでいるため鳴らない"
+                          )
+                      else:
+                          n_other += 1
+                  print(
+                      f"テナント={tenant_display}: `container_name` を含む規則 {n_container_name} 件 / "
+                      f"含まない規則 {n_other} 件"
+                  )
 
           # ============================================================
           # M5: 出力する計器の数の推移

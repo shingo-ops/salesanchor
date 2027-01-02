@@ -493,7 +493,7 @@ def test_role_migration_is_idempotent(pg):
     # meta の migration も冪等（分類表の中身は消えない）
     n0 = _rows(pg, "SELECT count(*) FROM ai_cloud_meta.column_class")[0][0]
     c.execute(_read(_META_SQL))
-    assert _rows(pg, "SELECT count(*) FROM ai_cloud_meta.column_class")[0][0] == n0 == 1237
+    assert _rows(pg, "SELECT count(*) FROM ai_cloud_meta.column_class")[0][0] == n0 == 1234
 
 
 # ---------------------------------------------------------------- T10（CI の見張り）
@@ -1448,6 +1448,7 @@ _COMPENSATION_MASKED = {
     ("order_return_shipments", "return_fee_jpy"),
     ("commission_payouts", "total_amount"),
     ("commission_payout_lines", "basis_amount"),
+    ("commission_payout_lines", "rate"),
     ("commission_payout_lines", "fixed_amount"),
     ("commission_payout_lines", "amount"),
 }

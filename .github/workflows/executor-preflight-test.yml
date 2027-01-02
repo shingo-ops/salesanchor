@@ -1,0 +1,61 @@
+name: Executor Preflight Test
+
+# scripts/dev/executor-preflight.sh の「作業ツリーの鮮度」機能の試験（偽の origin・作業ツリーだけを使う）。
+# 設計: docs/handoff/agent-mistake-guards/design.md 判断2・判断3。
+# scripts/lessons-view.sh の読み先（本店ではなく作業ツリーから読む）の試験も同居させる
+# （本店固定の写し間違いの再発防止。新しいワークフローを増やさない方針のためここに足す）。
+# ※ 必須チェック（Branch Protection）には登録しない。
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/dev/executor-preflight.sh'
+      - 'scripts/dev/test_executor_preflight_freshness.sh'
+      - 'scripts/lessons-view.sh'
+      - 'scripts/dev/test_lessons_view_root.sh'
+      # 独立審査M-3対応: frontend/scripts/test-repo-guards.jsだけを壊すPRではこの
+      # ワークフローが起動しなかった(必須チェック経由の守り手が、こちらの監視範囲の外にあった)。
+      - 'frontend/scripts/test-repo-guards.js'
+      - 'frontend/scripts/test-docs-commit-scope.js'
+      - '.github/workflows/executor-preflight-test.yml'
+  push:
+    branches-ignore:
+      - 'gh-readonly-queue/**'
+    paths:
+      - 'scripts/dev/executor-preflight.sh'
+      - 'scripts/dev/test_executor_preflight_freshness.sh'
+      - 'scripts/lessons-view.sh'
+      - 'scripts/dev/test_lessons_view_root.sh'
+      - 'frontend/scripts/test-repo-guards.js'
+      - 'frontend/scripts/test-docs-commit-scope.js'
+      - '.github/workflows/executor-preflight-test.yml'
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: executor-preflight.sh freshness test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+
+      # 独立審査L-1対応: 期待件数を ("PASS 23/23" 等の)ハードコードでここに持たず、
+      # シェル試験スクリプト側(EXPECTED_N)の1か所だけに置く(二重管理の解消)。
+      # 件数チェックもスクリプト側の終了コードに含まれているため、ここは終了コードだけ見る。
+      #
+      # 独立審査(4回目)L-2対応: GitHub Actionsの既定シェルは `bash -e {0}` のため、
+      # 1行目(試験の実行)が失敗した時点でステップが終わり、2行目の cat が実行されず
+      # ログが1行も残らなかった(審査がbash -eで再現: step rc=1で出力なし)。
+      # `|| { cat …; exit 1; }` で失敗時にもログを出してから終了コードを伝え、
+      # 成功時も従来どおり cat する。
+      - name: Run test_executor_preflight_freshness.sh
+        run: |
+          bash scripts/dev/test_executor_preflight_freshness.sh > /tmp/freshness-out.txt 2>&1 || { cat /tmp/freshness-out.txt; exit 1; }
+          cat /tmp/freshness-out.txt
+
+      - name: Run test_lessons_view_root.sh
+        run: |
+          bash scripts/dev/test_lessons_view_root.sh > /tmp/lessons-view-out.txt 2>&1 || { cat /tmp/lessons-view-out.txt; exit 1; }
+          cat /tmp/lessons-view-out.txt

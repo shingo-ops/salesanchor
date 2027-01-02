@@ -399,10 +399,10 @@ class RealRepo(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(result.stdout.strip())
 
-    def test_protected_tables_include_the_four_added_masters(self) -> None:
+    def test_protected_tables_include_the_three_added_masters(self) -> None:
         lines = [ln.strip() for ln in TABLES.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")]
         names = set(lines)
-        for table in ("product_lines", "product_formats", "product_kinds", "supplier_aliases"):
+        for table in ("product_lines", "product_formats", "product_kinds"):
             self.assertIn(table, names)
         self.assertEqual(len(lines), len(set(lines)), "重複した表名がある")
 

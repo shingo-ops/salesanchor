@@ -46,6 +46,7 @@ from app.schemas.order import (
     OrderItemResponse,
     OrderListResponse,
     OrderPaidStatusUpdate,
+    OrderPurchaseConfirmRequest,
     OrderResponse,
     OrderShipRequest,
     OrderStatus,
@@ -512,6 +513,7 @@ async def _allocation_view(
 
 def _hide_costs(view: dict) -> None:
     """orders.view_cost が無い人には、払い・小計・見込み利益を空で返す（仕入元名と数は返す）。"""
+    view["purchase_shipping"] = None
     for item in view["items"]:
         item.update(cost_jpy=None, profit_jpy=None)
         for allocation in item["allocations"]:
@@ -562,6 +564,7 @@ async def replace_order_allocations(
              dependencies=[Depends(require_permission("orders.confirm_purchase"))])
 async def confirm_order_purchase(
     order_id: int,
+    data: OrderPurchaseConfirmRequest,
     db: AsyncSession = Depends(get_db),
     tenant_id: int = Depends(get_current_tenant),
     current_user: User = Depends(get_current_user),
@@ -569,7 +572,8 @@ async def confirm_order_purchase(
     """仕入れを確定して発送待ちにする（D6）。"""
     try:
         warnings = await order_flow.confirm_purchase(
-            db, tenant_id, order_id, actor_user_id=current_user.id, audit=record_audit_log,
+            db, tenant_id, order_id, purchase_shipping=data.purchase_shipping,
+            actor_user_id=current_user.id, audit=record_audit_log,
         )
     except order_flow.OrderFlowError as exc:
         raise exc.as_http() from exc
@@ -619,6 +623,7 @@ async def ship_order(
     try:
         await order_flow.ship_order(
             db, tenant_id, order_id, tracking_number=data.tracking_number if data else None,
+            shipping_fee=data.shipping_fee if data else None,
             actor_user_id=current_user.id, audit=record_audit_log,
         )
     except order_flow.OrderFlowError as exc:

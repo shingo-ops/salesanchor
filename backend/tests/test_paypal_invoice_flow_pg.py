@@ -681,7 +681,8 @@ def test_n_an_order_paid_while_cancelling_is_not_cancelled(env, paypal, state, o
     paypal.add("INV2-OLD", state)
     order_id = order_of(env, invoice_id)["id"]
     paid = []
-    _once(paypal, op, lambda number: paid.append(api(env, "POST", f"/invoices/{invoice_id}/pay")))
+    _once(paypal, op, lambda number: paid.append(
+        api(env, "POST", f"/invoices/{invoice_id}/pay", {"payment_fee": 0})))
     answer = api(env, "POST", f"/orders/{order_id}/cancel", status=409)
     assert answer["detail"] == "order_status_changed" and len(paid) == 1
     together(env, invoice_id, own_id, "paid")
@@ -758,9 +759,10 @@ def test_l_the_test_invoice_makes_one_order_that_can_be_confirmed(env, paypal):
     assert _sql(env, f"SELECT exchange_rate_jpy, amount_jpy, total_amount FROM {S}.invoices WHERE id = %s",
                 (invoice_id,))[0] == (1, 600, 600)
     assert _sql(env, f"SELECT COUNT(*) FROM {S}.orders") == [(1,)]
-    api(env, "POST", f"/invoices/{invoice_id}/pay")
+    api(env, "POST", f"/invoices/{invoice_id}/pay", {"payment_fee": 0})
     order_id = order_of(env, invoice_id)["id"]
-    assert api(env, "POST", f"/orders/{order_id}/purchase/confirm")["status"] == "awaiting_shipping"
+    confirmed = api(env, "POST", f"/orders/{order_id}/purchase/confirm", {"purchase_shipping": 0})
+    assert confirmed["status"] == "awaiting_shipping"
 
 
 def test_w_the_test_invoice_makes_the_company_and_the_lead_once(env, paypal):

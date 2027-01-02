@@ -326,6 +326,7 @@ NO_SIGNAL_ROUTES: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/orders"): _PENDING,
     ("DELETE", "/api/v1/orders/{order_id}"): _PENDING,
     ("PATCH", "/api/v1/orders/{order_id}"): _PENDING,
+    ("PATCH", "/api/v1/orders/{order_id}/costs"): _PENDING,
     ("POST", "/api/v1/orders/{order_id}/commissions/assign"): _PENDING,
     ("POST", "/api/v1/orders/{order_id}/commissions/recalc"): _PENDING,
     ("DELETE", "/api/v1/orders/{order_id}/commissions/{role}"): _PENDING,
