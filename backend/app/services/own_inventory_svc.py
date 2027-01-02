@@ -9,6 +9,7 @@ import csv
 import hashlib
 import io
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -110,6 +111,55 @@ async def lock_row(db: AsyncSession, tenant_id: int, own_inventory_id: int) -> d
     )
     row = result.mappings().first()
     return dict(row) if row else None
+
+
+async def find_variant_row(
+    db: AsyncSession, tenant_id: int, product_id: int, condition: str | None, unit: str | None,
+    bundle_size: int | None,
+) -> dict[str, Any] | None:
+    """商品・状態・単位・セットの数が同じ行（空どうしも同じと見る。一意の索引と同じ）。"""
+    result = await db.execute(
+        text(
+            "SELECT id, physical_qty, reserved_qty, unit_price, status, condition, unit, bundle_size, product_id"
+            " FROM own_inventory WHERE tenant_id = :tenant_id AND product_id = :product_id"
+            " AND condition IS NOT DISTINCT FROM CAST(:condition AS varchar)"
+            " AND unit IS NOT DISTINCT FROM CAST(:unit AS varchar)"
+            " AND bundle_size IS NOT DISTINCT FROM CAST(:bundle_size AS integer)"
+        ),
+        {"tenant_id": tenant_id, "product_id": product_id, "condition": condition, "unit": unit,
+         "bundle_size": bundle_size},
+    )
+    row = result.mappings().first()
+    return dict(row) if row else None
+
+
+async def ensure_variant_row(
+    db: AsyncSession, tenant_id: int, product_id: int, condition: str | None, unit: str | None,
+    bundle_size: int | None, unit_price: Decimal | None, *, actor_user_id: int,
+    audit: Callable[..., Awaitable[None]],
+) -> int:
+    """行が無ければ手持ち 0 で作り、行の番号を返す。作った時だけ記録を残す。commit しない。"""
+    created = (await db.execute(
+        text(
+            "INSERT INTO own_inventory (tenant_id, product_id, condition, unit, bundle_size, physical_qty,"
+            " unit_price) VALUES (:tenant_id, :product_id, :condition, :unit, :bundle_size, 0, :unit_price)"
+            " ON CONFLICT DO NOTHING RETURNING id"
+        ),
+        {"tenant_id": tenant_id, "product_id": product_id, "condition": condition, "unit": unit,
+         "bundle_size": bundle_size, "unit_price": unit_price},
+    )).first()
+    if created is None:
+        found = await find_variant_row(db, tenant_id, product_id, condition, unit, bundle_size)
+        if found is None:
+            raise LookupError("own_inventory_variant_missing")
+        return found["id"]
+    # 単価は払いから出した値なので、記録には書かない
+    await audit(
+        db=db, tenant_id=tenant_id, user_id=actor_user_id, action="create", table_name="own_inventory",
+        record_id=created[0],
+        new_data={"product_id": product_id, "condition": condition, "unit": unit, "bundle_size": bundle_size},
+    )
+    return created[0]
 
 
 async def product_is_visible(db: AsyncSession, product_id: int) -> bool:

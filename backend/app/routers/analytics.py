@@ -39,7 +39,9 @@ from app.services.order_sales import (
     can_view_cost,
     counted_order_condition,
     load_order_sales,
+    load_sale_adjustments,
     payment_dates_by_company,
+    sale_date,
     shipped_between,
     total_sales,
 )
@@ -584,7 +586,10 @@ async def dashboard_summary(
         prev_sales_to = jst_day_start_utc(prev_end + timedelta(days=1))
     all_sales = await load_order_sales(db)
     period_sales = shipped_between(all_sales, sales_from, sales_to)
-    period_totals = total_sales(period_sales)
+    # 返品の調整は、検品した（取り消した）日が今の期間の分を入れる
+    period_totals = total_sales(period_sales, await load_sale_adjustments(
+        db, happened_from=sale_date(sales_from), happened_to=sale_date(sales_to),
+    ))
 
     # ── 前期（同じ期間幅の一つ前）を集計して比較データを生成 ──
     if tab == "individual":
@@ -1541,7 +1546,10 @@ async def revenue_summary(
         db, join=order_scope_join, where=order_scope_filter, params=order_scope_params,
     )
     month_sales = shipped_between(scoped_sales, start_utc, end_utc)
-    month_totals = total_sales(month_sales)
+    month_totals = total_sales(month_sales, await load_sale_adjustments(
+        db, join=order_scope_join, where=order_scope_filter, params=order_scope_params,
+        happened_from=sale_date(start_utc), happened_to=sale_date(end_utc),
+    ))
     actual = float(month_totals.revenue)
 
     # ── 新規 / リピート 分類 ──
@@ -1695,10 +1703,13 @@ async def channels_summary(
         row["company_id"]: (row["initiative"], row["channel"]) for row in company_result.mappings().all()
     }
     margin_map: dict[tuple[str, str], float] = {}
+    restocked: dict[int, float] = {}
+    for a in await load_sale_adjustments(db):  # 返品で外した分（全部の日）
+        restocked[a.order_id] = restocked.get(a.order_id, 0.0) + float(a.restocked_cost)
     for sale in await load_order_sales(db):
         key = company_channels.get(sale.company_id)
         if key is not None and sale.gross is not None:
-            margin_map[key] = margin_map.get(key, 0.0) + float(sale.gross)
+            margin_map[key] = margin_map.get(key, 0.0) + float(sale.gross) + restocked.get(sale.order_id, 0.0)
     visible = await can_view_cost(db, tenant_id, current_user.id)
 
     rows: list[ChannelRow] = []

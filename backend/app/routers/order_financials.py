@@ -56,7 +56,9 @@ from app.services.order_sales import (
     AWAITING_PAYMENT,
     can_view_cost,
     load_order_sales,
+    load_sale_adjustments,
     profit_rate,
+    sale_date,
     total_sales,
 )
 from app.services.time import _jst_month_range_utc
@@ -156,14 +158,25 @@ async def _build_response(
         shipped = sale is not None and sale.shipped
         revenue = sale.revenue if shipped else None
         gross = sale.gross if shipped else None
+        purchase_cost = sale.purchase_cost if shipped else None
+        cost_total = sale.total_cost if shipped else None
+        tax_refund = None if gross is None else sale.tax_refund
+        if gross is not None:  # 返品で外した分（全部の日）
+            adjustments = await load_sale_adjustments(db, tenant_id=tenant_id, order_id=order_id)
+            restocked = sum((a.restocked_cost for a in adjustments), Decimal(0))
+            purchase_cost -= restocked
+            cost_total -= restocked
+            gross += restocked
+            if tax_refund is not None:
+                tax_refund -= sum((a.tax_refund_decrease for a in adjustments), Decimal(0))
         enriched.update(
             revenue_amount=revenue,
-            purchase_cost=sale.purchase_cost if shipped else None,
-            cost_total=sale.total_cost if shipped else None,
+            purchase_cost=purchase_cost,
+            cost_total=cost_total,
             gross_profit=gross,
             gross_profit_rate=profit_rate(gross, sale.billed_jpy if sale else None),
             operating_profit_with_tax_refund=(
-                None if gross is None or sale.tax_refund is None else gross + sale.tax_refund
+                None if gross is None or tax_refund is None else gross + tax_refund
             ),
         )
     enriched["missing_costs"] = list(sale.missing_costs) if sale and sale.shipped else []
@@ -412,7 +425,11 @@ async def get_monthly_summary(
     """
     start, end = _jst_month_range_utc(year, month)
     rows = await load_order_sales(db, tenant_id=tenant_id, shipped_from=start, shipped_to=end)
-    totals = total_sales(rows)
+    # 返品の調整は検品した（取り消した）月に数える。ほかの月に発送した注文の分も入る
+    adjustments = await load_sale_adjustments(
+        db, tenant_id=tenant_id, happened_from=sale_date(start), happened_to=sale_date(end),
+    )
+    totals = total_sales(rows, adjustments)
     visible = await can_view_cost(db, tenant_id, current_user.id)
 
     return MonthlySummaryResponse(
@@ -446,12 +463,19 @@ async def list_sales_orders(
     rows = await load_order_sales(db, tenant_id=tenant_id)
     visible = await can_view_cost(db, tenant_id, current_user.id)
 
+    adjustments = await load_sale_adjustments(db, tenant_id=tenant_id)
+    restocked: dict[int, Decimal] = {}
+    for a in adjustments:
+        restocked[a.order_id] = restocked.get(a.order_id, Decimal(0)) + a.restocked_cost
+
     items: list[SalesOrderItem] = []
     balances = {AWAITING_PAYMENT: Decimal(0), ADVANCE_RECEIVED: Decimal(0), ACCOUNTS_RECEIVABLE: Decimal(0)}
     for row in rows:
         if row.sales_state in balances:
             balances[row.sales_state] += row.invoice_amount_jpy or Decimal(0)
         show_cost = visible and row.shipped
+        back = restocked.get(row.order_id, Decimal(0))
+        gross = None if row.gross is None else row.gross + back
         items.append(
             SalesOrderItem(
                 order_id=row.order_id,
@@ -461,9 +485,9 @@ async def list_sales_orders(
                 currency=row.currency,
                 created_at=row.created_at,
                 revenue_amount=row.revenue,
-                cost_total=row.total_cost if show_cost else None,
-                gross_profit=row.gross if show_cost else None,
-                gross_profit_rate=profit_rate(row.gross, row.billed_jpy) if show_cost else None,
+                cost_total=None if not show_cost or row.total_cost is None else row.total_cost - back,
+                gross_profit=gross if show_cost else None,
+                gross_profit_rate=profit_rate(gross, row.billed_jpy) if show_cost else None,
                 missing_costs=(list(row.missing_costs) if row.shipped else []) if visible else None,
                 paid_at=row.paid_at,
                 shipped_at=row.shipped_at,
@@ -473,7 +497,7 @@ async def list_sales_orders(
             )
         )
 
-    totals = total_sales(rows)
+    totals = total_sales(rows, adjustments)
     return SalesListResponse(
         items=items,
         count=len(items),
