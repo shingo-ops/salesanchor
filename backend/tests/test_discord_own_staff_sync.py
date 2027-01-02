@@ -105,16 +105,22 @@ async def _seed(
 ) -> None:
     async with maker() as s:
         await s.execute(text(
-            "INSERT INTO roles (id, tenant_id, name, priority, is_system, discord_role_id)"
-            " VALUES (1, 999, '営業', 10, FALSE, :d)"
-        ), {"d": _SALES_ROLE})
+            "INSERT INTO roles (id, tenant_id, name, priority, is_system)"
+            " VALUES (1, :t, '営業', 10, FALSE)"
+        ), {"t": _TENANT})
+        await s.execute(text(
+            "INSERT INTO role_discord_links (tenant_id, role_id, discord_role_id) VALUES (:t, 1, :d)"
+        ), {"t": _TENANT, "d": _SALES_ROLE})
         for user_id, did, status in staff or []:
             await s.execute(text(
                 "INSERT INTO staff (tenant_id, user_id, staff_code, surname_jp, given_name_jp, discord_user_id, status)"
                 " VALUES (999, :u, :c, '山田', '太郎', :d, :st)"
             ), {"u": user_id, "c": f"S{user_id}", "d": did, "st": status})
         for user_id in sales_for or []:
-            await s.execute(text("INSERT INTO user_roles (user_id, role_id) VALUES (:u, 1)"), {"u": user_id})
+            await s.execute(
+                text("INSERT INTO user_roles (tenant_id, user_id, role_id) VALUES (:t, :u, 1)"),
+                {"t": _TENANT, "u": user_id},
+            )
         for role_id in retired_roles or []:
             await s.execute(text("INSERT INTO discord_retired_roles (discord_role_id) VALUES (:r)"), {"r": role_id})
         for did, kick in retired_members or []:

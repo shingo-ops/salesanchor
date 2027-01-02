@@ -282,10 +282,7 @@ async def create_role(
         row = result.mappings().first()
     except IntegrityError:
         await db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="同じ名前のロールが既に存在します",
-        )
+        raise _same_name_conflict()
 
     await record_audit_log(
         db=db, tenant_id=tenant_id, user_id=current_user.id,
@@ -358,10 +355,7 @@ async def update_role(
         row = result.mappings().first()
     except IntegrityError:
         await db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="同じ名前のロールが既に存在します",
-        )
+        raise _same_name_conflict()
 
     await record_audit_log(
         db=db, tenant_id=tenant_id, user_id=current_user.id,

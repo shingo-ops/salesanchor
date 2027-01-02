@@ -179,6 +179,21 @@ async def _apply_migration(admin_engine, filename: str) -> None:
         await _apply_migration_on_conn(conn, filename)
 
 
+async def bootstrap_shared_roles(admin_engine) -> None:
+    """全社共通ロールの6表（本番の移行）と標準の値（scripts/db/seed_shared_roles.sql）を用意する（ADR-1104・冪等）。
+
+    public.tenants と public.permissions がある DB で呼ぶ（bootstrap_tenant_schema の後）。
+    """
+    async with public_bootstrap_lock(admin_engine):
+        async with admin_engine.begin() as conn:
+            raw = await conn.get_raw_connection()
+            # この transaction の中で流すので BEGIN/COMMIT は除く
+            sql = (_MIGRATIONS_DIR / "20270102_200000_create_shared_role_tables.sql").read_text("utf-8")
+            await raw.driver_connection.execute(sql.replace("BEGIN;", "").replace("COMMIT;", ""))
+            seed = (_REPO_ROOT / "scripts" / "db" / "seed_shared_roles.sql").read_text("utf-8")
+            await raw.driver_connection.execute(seed)
+
+
 # 全テナントを回す正本 migration のうち、試験が1つのテナントに絞って流すもの（lead_merge・calendar・roles の試験）。
 # 値は「テナントを選ぶ条件」が SQL に現れる回数（ずれたら検知して止める）。
 _TENANT_LOOP_SELECTOR_RE = re.compile(r"nspname\s*(?:LIKE\s+'tenant_%'|~\s+'\^tenant_(?:\\d|\[0-9\])\+\$')")

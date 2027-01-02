@@ -336,13 +336,11 @@ class TestInventoryVisibilityAudit:
         async def capturing_audit(**kwargs):
             captured_calls.append(kwargs)
 
-        # roles チェック用モック行
-        mock_role_row = MagicMock()
-        mock_role_row.__getitem__ = lambda self, idx: (10 if idx == 0 else 0)
-        mock_role_row.__bool__ = lambda self: True
-
+        # ロールの取得（使えるロール・システムロールでない）用モック
         mock_role_result = MagicMock()
-        mock_role_result.first = MagicMock(return_value=mock_role_row)
+        mock_role_result.mappings = MagicMock(
+            return_value=MagicMock(first=MagicMock(return_value={"id": 10, "is_system": False}))
+        )
 
         # permissions key_to_id 取得用モック
         key_to_id_rows = [
@@ -355,23 +353,26 @@ class TestInventoryVisibilityAudit:
             return_value=MagicMock(all=MagicMock(return_value=key_to_id_rows))
         )
 
-        # old_keys 取得用モック（変更前: full が付与済み）
-        old_key_rows = [{"key": "inventory.visibility.full"}]
+        # 今の権限の取得用モック（変更前: full が付与済み。(id, key) の行）
         mock_old_keys_result = MagicMock()
-        mock_old_keys_result.mappings = MagicMock(
-            return_value=MagicMock(all=MagicMock(return_value=old_key_rows))
-        )
+        mock_old_keys_result.fetchall = MagicMock(return_value=[(101, "inventory.visibility.full")])
+
+        # 会社だけのロールかの確かめ（行があれば会社のロール＝自社化の印は要らない）
+        mock_company_result = MagicMock()
+        mock_company_result.first = MagicMock(return_value=(1,))
 
         # noop の DELETE / INSERT 結果
         mock_noop_result = MagicMock()
 
         execute_return_values = [
-            mock_role_result,       # 1: SELECT id, is_system FROM roles
+            mock_role_result,       # 1: 使えるロールの取得
             mock_key_to_id_result,  # 2: SELECT id, key FROM permissions (key_to_id)
-            mock_old_keys_result,   # 3: SELECT key FROM permissions (old_keys)
-            mock_noop_result,       # 4: DELETE FROM role_permissions
-            mock_noop_result,       # 5: INSERT INTO role_permissions (staff)
-            mock_noop_result,       # 6: INSERT INTO role_permissions (viewer)
+            mock_old_keys_result,   # 3: 今の権限（old_keys）
+            mock_old_keys_result,   # 4: 置き換え前の今の権限
+            mock_company_result,    # 5: 会社だけのロールか
+            mock_noop_result,       # 6: 自社の visibility の行を消す
+            mock_noop_result,       # 7: INSERT (staff)
+            mock_noop_result,       # 8: INSERT (viewer)
         ]
 
         execute_call_count = 0
