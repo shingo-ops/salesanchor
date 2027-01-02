@@ -116,13 +116,24 @@ describe("受信箱の URL のキーと履歴の目印は1か所でだけ定義�
     expect(definers).toEqual(["frontend/src/pages/inbox/inbox.types.ts"]);
   });
 
-  it('製品コードに "lead_id" の直書きが無い（URL のキーとしての用途）', () => {
-    // API のパス・レスポンス型の属性名（conv.lead_id 等）は対象外。
-    // searchParams の読み書きで文字列リテラルを直に渡している箇所だけを落とす。
-    const offenders = files()
+  // 変数名や引用符の種類に依らず「値そのもの」を数える。
+  // 独立審査（2027-01-02・2回目）の指摘 N1/N2 で、呼び出しの形に頼った検査は
+  //   next.set("lead_id", ...) / sp.get('lead_id') / const 別名 = "lead_id"
+  // をすべて素通りさせることが実証されたため、形ではなく値で見る方式に変えた。
+  // 試験ファイルは URL の中身を期待値として書くので対象外（正本が変われば落ちる側）。
+  function offendersOf(literal: string): string[] {
+    const rx = new RegExp(`["']${literal}["']`);
+    return files()
       .filter((f) => !/\.test\.tsx?$/.test(f))
-      .filter((f) => /searchParams[^\n]*\(\s*"lead_id"|params\.(set|delete|get)\(\s*"lead_id"/.test(readFileSync(f, "utf8")))
+      .filter((f) => rx.test(readFileSync(f, "utf8")))
       .map((f) => f.replace(SRC_ROOT, "frontend/src"));
-    expect(offenders).toEqual([]);
+  }
+
+  it('"lead_id" という値を書いてよいのは inbox.types.ts だけ', () => {
+    expect(offendersOf("lead_id")).toEqual(["frontend/src/pages/inbox/inbox.types.ts"]);
+  });
+
+  it('"inboxLayer" という値を書いてよいのは inbox.types.ts だけ', () => {
+    expect(offendersOf("inboxLayer")).toEqual(["frontend/src/pages/inbox/inbox.types.ts"]);
   });
 });

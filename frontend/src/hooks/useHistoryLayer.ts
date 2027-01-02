@@ -38,9 +38,9 @@ export interface UseHistoryLayerOptions {
   /** 読み書きする既存の searchParams（呼び出し側が持つものをそのまま渡す） */
   searchParams: URLSearchParams;
   setSearchParams: SetURLSearchParams;
-  /** URL の query 名（例: "lead_id"） */
+  /** URL の query 名。値は呼び出し側の正本（受信箱なら inbox.types.ts の LEAD_ID_PARAM）から渡す */
   param: string;
-  /** history state に置く目印のキー（例: "inboxLayer"） */
+  /** history state に置く目印のキー。値は呼び出し側の正本（受信箱なら INBOX_HISTORY_MARKER）から渡す */
   marker: string;
   /** いま開いているものの値。POP 同期で「既に一致しているか」の判定に使う */
   value: number | null;

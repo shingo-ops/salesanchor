@@ -240,7 +240,7 @@ export function useInboxState(): UseInboxStateReturn {
 
   // スマホ判定（ADR-137 の useIsMobile）。selectLead/backToList が使う履歴レイヤー
   // （下の historyLayer）の enabled に渡すため、ここ（selectLead より前）で呼ぶ必要がある。
-  // 先頭会話の自動選択の判定（元はここにあった）でも同じ値をそのまま使う（:830 付近）。
+  // 先頭会話の自動選択の判定（元はここにあった）でも同じ値をそのまま使う（:857 付近の useEffect）。
   const isMobile = useIsMobile();
 
   // 会話リスト

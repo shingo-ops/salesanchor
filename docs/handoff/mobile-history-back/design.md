@@ -141,7 +141,10 @@
 - 守り手: `frontend/src/hooks/useHistoryLayer.ts`（履歴の積み方・戻し方の正本を1か所に固定する）
 - 守り手: `frontend/src/hooks/useHistoryLayer.test.tsx`・`frontend/src/pages/inbox/useInboxState.historyBack.test.tsx`（積む数・往復・PC幅の不変・POP 同期の範囲を機械で固定する）
 - 守り手: `frontend/src/pages/inbox/inbox.types.ts`（URL のキー `LEAD_ID_PARAM` と履歴の目印 `INBOX_HISTORY_MARKER` の正本を1か所に固定する。直書きに戻すと同じ値が複数箇所に散るため）
-- 守り手: `frontend/src/pages/inbox/inbox.types.test.ts`（**SSOT を機械で固定する**。`frontend/src` を走査して ①`LEAD_ID_PARAM` の定義が `inbox.types.ts` の1か所だけ ②`INBOX_HISTORY_MARKER` も同様 ③製品コードに `searchParams` 経由の `"lead_id"` 直書きが無いこと、の3本で落とす。既存の `frontend/src/hooks/useFocusTrap.test.tsx` の C11 と同じ型。直書きを1つ戻すと実際に落ちることを確認済み）
+- 守り手: `frontend/src/pages/inbox/inbox.types.test.ts`（**SSOT を機械で固定する**。`frontend/src` を走査して ①`LEAD_ID_PARAM` の定義が `inbox.types.ts` の1か所だけ ②`INBOX_HISTORY_MARKER` も同様 ③`lead_id` という**値**を書いてよいのは `inbox.types.ts` だけ ④`inboxLayer` も同様、の4本で落とす。既存の `frontend/src/hooks/useFocusTrap.test.tsx` の C11 と同じ型）
+  - **値で見る方式にした理由**: 独立審査の2回目（2027-01-02）で、呼び出しの形（`searchParams.*` / `params.*`）に頼った検査は `next.set("lead_id", ...)`・`sp.get('lead_id')`・`const 別名 = "lead_id"`・`"inboxLayer"` の直書きを**すべて素通り**させることが実証されたため。**4つの書き方それぞれを実際に入れて落ちること**を確認済み（確認後は控えから復元し `md5sum` で検証）。
+  - **副作用として受け入れたこと**: 値で見るため、`frontend/src` の `.ts`/`.tsx` では**コメントの中にもこの値を書けない**（コメント除去の実装を持たない代わりの割り切り）。このため `frontend/src/hooks/useHistoryLayer.ts` の JSDoc からは値の例示を外し、「正本から渡す」という書き方に変えた。
+  - **この守り手が見ないもの（既知の限界）**: 引用符の無いオブジェクトのキー（`new URLSearchParams({ lead_id: x })`）。API のレスポンス型（`lead_id: number`）と区別できず誤検出になるため対象外とした。
 - 守り手: 人手で守る（理由: 「スクロール復元を足さない」「オーバーレイを履歴に載せない」という**足さない約束**は機械で検出しにくいため、ADR-1104 と本設計書に明記して審査で見る）
 
 ## 意図して「やらない」と決めたこと（独立審査で明文化を求められた点）
@@ -149,6 +152,18 @@
 - **POP（戻る操作）では、会話を選び直したときの副作用を走らせない。** `onHistoryPop` は `selectedLeadId` を合わせ、閉じるときにカルテを畳むだけで、`selectLead` がやっている段階別タブの初期化（ADR-1089）・添付のクリア・エラー回数のリセットは行わない。下書きを消さない（受け入れ基準 A6）ことと同じ考え方で、**戻るは「選び直し」ではなく「前の画面に戻るだけ」**と決めた。到達経路は「戻る→進む」か「別の会話への POP」に限られ、スマホでは会話のエントリが連続して積まれない作りのため実害は小さい。独立審査の指摘 F2（2027-01-02）。
 - **PC・タブレットでは POP 同期そのものを動かさない。** `enabled` が false のときは `open()` が replace のままなのに加え、URL→state の同期も行わない。これを囲わないと「PC は一切変えない」という宣言と食い違う（PC でも明示的に会話を選ぶと URL に `lead_id` が載り、左のナビで `/lead-chat` を押すと `lead_id` 無しのエントリが push されるため、その後の戻るで表示が変わってしまう）。独立審査の指摘 F1（2027-01-02）。試験で固定済み。
 - **画面内の「←」でもカルテを畳む。** `close()` が `navigate(-1)` した後の POP 同期は `next === value`（どちらも null）で早期 return するため `onHistoryPop` が走らず、カルテの覆いが一覧の上に残っていた。OS の戻るでは畳まれるため、同じ「戻る」で結果が2通りになっていた。`backToList` で `closeKartePanel()` を呼んで揃えた。独立審査の指摘 F3（2027-01-02）。試験で固定済み。
+
+---
+
+## 便1.5 への宿題（独立審査2回目で洗い出した・本便では到達不能）
+
+いずれも**いまは操作として到達できない**ことを現物で確認済み。便1.5 で履歴レイヤーを在庫表・カルテパネルに広げるときに必ず再検討する。
+
+| # | 何が揃っていないか | いま到達できない理由 |
+|---|---|---|
+| N3 | スマホ幅とPC幅を行き来した瞬間（画面の回転など）、POP 同期が「幅が戻った時点」まで遅れて走る経路がある | 追った全経路で最終状態は URL と整合し、二重実行も起きないことを確認済み。設計に記載の無い挙動なのでここに記録する |
+| N5 | 絞り込みの変更（`onPageFilterChange`）は会話の選択を解くがカルテを畳まない（便1 で揃えた「←」との非対称が残る） | スマホでは絞り込みは一覧画面にしか出ず、会話を開いている間は押せない |
+| N6 | 会話の除外・削除・一括操作は選択を解くが URL と履歴エントリを残す | それらの入口はスマホ以外の分岐の中だけにあり、スマホのヘッダーには渡していない |
 
 ---
 
