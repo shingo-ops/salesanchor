@@ -471,13 +471,13 @@
 
 ---
 
-## ログの絞り込みについて（2027-01-02 実測）
+### ログの絞り込みについて（2027-01-02 実測）
 
 **Loki には `container_name` というラベルは存在しない。** だから
 `{job="containerlogs", container_name=~".*backend.*"}` のような問い合わせは、
 **エラーも出さずに 0 行を返す**。障害のときにこれを打つと「何も起きていない」と誤読する。
 
-### 本番で測った数字（保存期間いっぱい・30日）
+#### 本番で測った数字（保存期間いっぱい・30日）
 
 | 測った値 | 結果 |
 |---|---|
@@ -489,7 +489,7 @@
 測り方: `.github/workflows/metrics-scrape-probe.yml`（手で起こす読み取り専用の見張り）。
 `gh workflow run metrics-scrape-probe.yml --ref main -f days=0` で誰でも測り直せる。
 
-### なぜ存在しないのか
+#### なぜ存在しないのか
 
 `monitoring/promtail/promtail.yml` は、Docker のログの `attrs` の中の `tag` から
 `container_name` を作る作りになっている。
@@ -498,7 +498,7 @@
 `docker-compose.yml` ほかの compose はすべて `driver: json-file` なので、
 **`attrs.tag` は最初から一度も書かれていない**＝`container_name` も一度も作られていない。
 
-### いまできる絞り込み
+#### いまできる絞り込み
 
 **本文の検索（`|=` や `|~`）で絞る。** コンテナの区別はつかないので、他のコンテナの行も混ざる。
 
@@ -506,7 +506,7 @@
 {job="containerlogs"} |~ "ERROR|Exception|Traceback"
 ```
 
-### 直っていないこと（PO 判断待ち）
+#### 直っていないこと（PO 判断待ち）
 
 `monitoring/loki/rules/jarvis/alerts.yml` の**警報7本のうち4本**が、
 この存在しないラベルで絞り込んでいる＝**鳴りようがない**。
