@@ -32,7 +32,8 @@ from app.auth.system_roles import is_tenant_owner
 from app.cache import invalidate_dashboard_cache
 from app.database import get_db
 from app.models import User
-from app.routers.roles import _hidden_role_params, _visible_role_sql, _visible_text
+from app.routers.roles import _hidden_role_params, _visible_text
+from app.routers.staff import _ROLE_JOIN
 from app.schemas.compensation import (
     CompensationDetailResponse,
     CompensationLine,
@@ -85,11 +86,7 @@ async def _roster(db: AsyncSession, current_user: User) -> dict[int, dict]:
         _visible_text(f"""
             SELECT s.user_id, s.surname_jp, s.given_name_jp, s.status, rr.name AS role_name
             FROM staff s
-            LEFT JOIN roles rr ON rr.id = (
-                SELECT r.id FROM user_roles ur JOIN roles r ON r.id = ur.role_id
-                WHERE ur.user_id = s.user_id AND {_visible_role_sql("r.system_key")}
-                ORDER BY r.priority DESC, r.id LIMIT 1
-            )
+            {_ROLE_JOIN}
         """),
         _hidden_role_params(current_user),
     )
@@ -321,7 +318,7 @@ async def _settings(db: AsyncSession, tenant_id: int, current_user: User) -> Com
             for s in suppliers
         ],
         receives_tax_refund=await order_sales.load_receives_tax_refund(db, tenant_id),
-        is_owner=is_tenant_owner(await auth_dependencies.get_user_system_keys(db, current_user.id)),
+        is_owner=is_tenant_owner(await auth_dependencies.get_user_system_keys(db, tenant_id, current_user.id)),
     )
 
 

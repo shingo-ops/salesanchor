@@ -125,11 +125,9 @@ def use_supplier(env, order, supplier_id: int) -> None:
 
 
 def make_owner(env) -> None:
-    found = _sql(env, f"SELECT id FROM {S}.roles WHERE system_key = 'owner'")
-    role_id = found[0][0] if found else _scalar(
-        env, f"INSERT INTO {S}.roles (tenant_id, name, system_key) VALUES (%s,'架空オーナー','owner') RETURNING id", (TID,),
-    )
-    _sql(env, f"INSERT INTO {S}.user_roles (user_id, role_id) VALUES (%s,%s) ON CONFLICT DO NOTHING", (ME, role_id))
+    role_id = _scalar(env, "SELECT id FROM public.roles WHERE tenant_id IS NULL AND system_key = 'owner'")
+    _sql(env, "INSERT INTO public.user_roles (tenant_id, user_id, role_id) VALUES (%s,%s,%s) ON CONFLICT DO NOTHING",
+         (TID, ME, role_id))
 
 
 # ---------------------------------------------------------------------------
@@ -440,6 +438,12 @@ def test_i3_sales_basis_amount_needs_the_cost_permission(pay_world):
     hidden = mine(MEMBER)
     assert (hidden["basis"], hidden["basis_amount"], float(hidden["amount"])) == ("sales", None, 300)  # 6000×5%
     assert float(mine(MEMBER | {"orders.view_cost"})["basis_amount"]) == 6000
+
+
+def test_i4_role_name_comes_from_the_shared_role_table(pay_world):
+    add_staff(pay_world, ME, "操作")
+    make_owner(pay_world)
+    assert person(monthly(pay_world), ME)["role_name"] == "オーナー"
 
 
 def test_i2_other_tenant_is_not_visible(pay_world):
