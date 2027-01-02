@@ -5,7 +5,7 @@ import { useSuperAdmin } from "../../../hooks/useSuperAdmin";
 import i18n from "../../../i18n";
 import ComingSoonPage from "../../coming-soon/ComingSoonPage";
 import SettingsHubPage from "./SettingsHubPage";
-import { SETTINGS_MASTER_ITEMS, SETTINGS_MONEY_ITEMS } from "./settingsNav";
+import { SETTINGS_MASTER_ITEMS, SETTINGS_MONEY_ITEMS, SETTINGS_TRANSLATION_ITEMS } from "./settingsNav";
 
 vi.mock("../../../hooks/useSuperAdmin", () => ({ useSuperAdmin: vi.fn() }));
 
@@ -25,6 +25,8 @@ function renderHub(entry: string) {
             element={<ComingSoonPage title={i18n.t("nav.superAdminSaProducts")} description={i18n.t("superAdmin.settings.comingSoon")} />}
           />
           <Route path="masters/:key" element={<div data-testid="master-body" />} />
+          <Route path="translation-terms" element={<div />} />
+          <Route path="translation-term-proposals" element={<div />} />
         </Route>
       </Routes>
     </MemoryRouter>,
@@ -62,6 +64,17 @@ it("marks the opened master as active in the small menu", () => {
   renderHub("/super-admin/settings/masters/note-master");
   expect(screen.getByTestId("master-body")).toBeTruthy();
   expect(screen.getByRole("link", { name: i18n.t("analysisRules.sidebar.noteMaster") }).className).toContain("comp-subnav__item--active");
+});
+
+it("shows the translation group (2) in the small menu", () => {
+  renderHub("/super-admin/settings");
+  expect(screen.getByText(i18n.t("superAdmin.settings.groupTranslation"))).toBeTruthy();
+  expect(SETTINGS_TRANSLATION_ITEMS).toHaveLength(2);
+});
+
+it.each(SETTINGS_TRANSLATION_ITEMS.map((i) => [i.key, i.labelKey]))("marks %s as active", (key, labelKey) => {
+  renderHub(`/super-admin/settings/${key}`);
+  expect(screen.getByRole("link", { name: i18n.t(labelKey) }).className).toContain("comp-subnav__item--active");
 });
 
 // K9: a non super admin gets no body and no menu.
