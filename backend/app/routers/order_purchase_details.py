@@ -286,6 +286,11 @@ async def update_order_purchase(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="no_fields_to_update",
         )
+    if "purchase_shipping" in update_data and update_data["purchase_shipping"] is None:
+        old_row = await order_flow.refuse_blanking_order_cost(
+            db, tenant_id, order_id, "purchase_shipping",
+            lambda: _fetch_purchase_row(db, order_id, tenant_id),
+        ) or old_row
 
     set_clauses = ", ".join(f"{k} = :{k}" for k in update_data)
     params = dict(update_data)
@@ -337,6 +342,10 @@ async def delete_order_purchase(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="not_found:order_purchase",
         )
+    old_row = await order_flow.refuse_blanking_order_cost(
+        db, tenant_id, order_id, "purchase_shipping",
+        lambda: _fetch_purchase_row(db, order_id, tenant_id),
+    ) or old_row
 
     order_purchase_details_t = tenant_table_ref(db, tenant_id, "order_purchase_details")
     await db.execute(

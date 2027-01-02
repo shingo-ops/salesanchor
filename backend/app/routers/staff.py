@@ -91,9 +91,10 @@ _STAFF_COLS = """
 # メールの正本は users.email（ADR-1008 P4b）。staff.user_id は NOT NULL なので内部結合で足りる。
 _ROLE_JOIN = f"""
     JOIN public.users u ON u.id = s.user_id
-    LEFT JOIN roles rr ON rr.id = (
-        SELECT r.id FROM user_roles ur JOIN roles r ON r.id = ur.role_id
-        WHERE ur.user_id = s.user_id AND {_visible_role_sql("r.system_key")}
+    LEFT JOIN public.roles rr ON rr.id = (
+        SELECT r.id FROM public.user_roles ur
+        JOIN public.roles r ON r.id = ur.role_id AND (r.tenant_id IS NULL OR r.tenant_id = ur.tenant_id)
+        WHERE ur.tenant_id = s.tenant_id AND ur.user_id = s.user_id AND {_visible_role_sql("r.system_key")}
         ORDER BY r.priority DESC, r.id LIMIT 1
     )
 """
@@ -111,6 +112,8 @@ _RETIRE_MEMBER_SQL = text(
     " ON CONFLICT (discord_user_id) DO UPDATE SET retired_at = CURRENT_TIMESTAMP,"
     " kick = discord_retired_members.kick OR EXCLUDED.kick"
 )
+
+_STAFF_REFERENCED_DETAIL = "この担当者は他のデータから参照されているため削除できません"
 
 
 async def _fetch_emails(db: AsyncSession, staff_id: int) -> list[str]:
@@ -681,6 +684,12 @@ async def delete_staff(staff_id: int, db: AsyncSession = Depends(get_db),
     old_row = old.mappings().first()
     if not old_row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:staff")
+    # 報酬の担当の記録がある人は消さない（名簿から消すと社員かどうかが分からなくなり、報酬の額が変わる）
+    referenced = await db.execute(
+        text("SELECT 1 FROM order_commissions WHERE staff_id = :uid LIMIT 1"), {"uid": old_row["user_id"]},
+    )
+    if referenced.first() is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_STAFF_REFERENCED_DETAIL)
     try:
         # 副テーブルは ON DELETE CASCADE で消える
         await db.execute(text("DELETE FROM staff WHERE id = :id"), {"id": staff_id})
@@ -703,7 +712,4 @@ async def delete_staff(staff_id: int, db: AsyncSession = Depends(get_db),
         own_staff_sync.schedule_own_staff_sync(tenant_id)  # 第2段 2b
     except IntegrityError:
         await db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="この担当者は他のデータから参照されているため削除できません",
-        )
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_STAFF_REFERENCED_DETAIL)

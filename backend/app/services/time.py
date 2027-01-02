@@ -27,6 +27,14 @@ from zoneinfo import ZoneInfo
 JST = ZoneInfo("Asia/Tokyo")
 
 
+def jst_date_text(value: str) -> str:
+    """ISO 形式の時刻の文字列を、日本時間の日付 YYYY-MM-DD にする。時差の無い文字列は UTC とみなす。"""
+    moment = datetime.fromisoformat(value)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(JST).date().isoformat()
+
+
 def jst_day_start_utc(day: date) -> datetime:
     """JST の day の 00:00 を、時差つき（UTC）の datetime にする。"""
     return datetime(day.year, day.month, day.day, tzinfo=JST).astimezone(timezone.utc)

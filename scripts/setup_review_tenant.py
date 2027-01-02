@@ -144,17 +144,20 @@ async def _ensure_tenant(engine) -> int:
 
 
 async def _apply_tenant_schema(engine, tenant_id: int) -> None:
-    """テナントスキーマにテーブル・RLS・システムロールを適用する（冪等）。"""
+    """テナントスキーマにテーブル・RLS を適用し、全社共通ロールがあることを確かめる（冪等）。"""
     from app.services.tenant import (
         _TENANT_TABLES_SQL,
         _RLS_ENABLE_SQL,
         _RLS_POLICY_SQL,
-        seed_system_roles,
         _split_sql_preserving_do_blocks,
     )
 
+    # 共通ロールを入れる処理は setup_tenant.py に1つだけ置く
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from setup_tenant import ensure_shared_roles
+
     schema_name = f"tenant_{tenant_id:03d}"
-    logger.info("スキーマ %s にテーブル・RLS・ロールを適用中...", schema_name)
+    logger.info("スキーマ %s にテーブル・RLS を適用中...", schema_name)
 
     async with engine.begin() as conn:
         tables_sql = _TENANT_TABLES_SQL.format(
@@ -174,28 +177,28 @@ async def _apply_tenant_schema(engine, tenant_id: int) -> None:
         policy_sql = _RLS_POLICY_SQL.format(schema=schema_name, schema_raw=schema_name)
         await conn.execute(text(policy_sql))
 
-        await seed_system_roles(conn, tenant_id, schema_name)
+        await ensure_shared_roles(conn)
 
-    logger.info("  テーブル + RLS + ロールシード完了")
+    logger.info("  テーブル + RLS 完了")
 
 
 # ---------------------------------------------------------------------------
 # DB: ユーザー
 # ---------------------------------------------------------------------------
 
-async def _resolve_role_id(conn, tenant_id: int, schema_name: str, role_name: str) -> int:
+async def _resolve_role_id(conn, tenant_id: int, schema_name: str, code: str) -> int:
+    """共通ロールを記号（code）で引く。後の staff と user_roles の読み書きのために会社の文脈も張る。"""
+    from app.services import role_store
+
     await conn.execute(text(f"SET search_path = {schema_name}, public"))
     await conn.execute(text(f"SET app.tenant_id = '{tenant_id}'"))
-    row = (await conn.execute(
-        text("SELECT id FROM roles WHERE tenant_id = :tid AND name = :name"),
-        {"tid": tenant_id, "name": role_name},
-    )).first()
-    if not row:
+    role_id = await role_store.shared_role_id_by_code(conn, code)
+    if role_id is None:
         raise RuntimeError(
-            f"テナント {tenant_id} に CRM ロール '{role_name}' が存在しません。"
-            " seed_system_roles が完了しているか確認してください。"
+            f"全社共通の CRM ロール code='{code}' が存在しません。"
+            " scripts/db/seed_shared_roles.sql が適用されているか確認してください。"
         )
-    return int(row[0])
+    return role_id
 
 
 async def _create_staff_record(
@@ -205,9 +208,8 @@ async def _create_staff_record(
     user_id: int,
     email: str,
     display_name: str,
-    role_id: int,
 ) -> int:
-    """per-tenant staff レコードを作成する（冪等: 既存なら skip）。"""
+    """per-tenant staff レコードを作成する（冪等: 既存なら skip）。staff.role_id には値を入れない。"""
     existing = (await conn.execute(
         text("SELECT id FROM staff WHERE primary_email = :email"),
         {"email": email},
@@ -230,12 +232,12 @@ async def _create_staff_record(
             INSERT INTO staff (
                 tenant_id, user_id, staff_code,
                 surname_jp, given_name_jp,
-                primary_email, role_id, status
+                primary_email, status
             )
             VALUES (
                 :tid, :uid, :code,
                 :sjp, :gjp,
-                :email, :rid, 'active'
+                :email, 'active'
             )
             RETURNING id
         """),
@@ -246,7 +248,6 @@ async def _create_staff_record(
             "sjp": surname_jp,
             "gjp": given_name_jp,
             "email": email,
-            "rid": role_id,
         },
     )).first()
     staff_id = int(row[0])
@@ -339,11 +340,10 @@ async def _setup_user(engine, tenant_id: int, password_hash: str | None) -> int:
             logger.info("  public.users: パスワードを設定 (id=%d)", user_id)
 
         # 新テナントのロール取得 + staff 作成
-        role_id = await _resolve_role_id(conn, tenant_id, schema_name, "オーナー")
-        await conn.execute(
-            text("INSERT INTO user_roles (user_id, role_id) VALUES (:uid, :rid) ON CONFLICT DO NOTHING"),
-            {"uid": user_id, "rid": role_id},
-        )
+        from app.services import role_store
+
+        role_id = await _resolve_role_id(conn, tenant_id, schema_name, "owner")
+        await role_store.add_user_role(conn, tenant_id, user_id, role_id, None, skip_existing=True)
         logger.info("  user_roles: オーナーロール付与")
 
         await _create_staff_record(
@@ -352,7 +352,6 @@ async def _setup_user(engine, tenant_id: int, password_hash: str | None) -> int:
             user_id=user_id,
             email=REVIEW_EMAIL,
             display_name=REVIEW_DISPLAY_NAME,
-            role_id=role_id,
         )
 
     return user_id

@@ -37,6 +37,7 @@ interface SalesOrderItem {
   paid_at?: string | null;
   shipped_at?: string | null;
   sales_state?: string | null;
+  missing_costs?: string[] | null;
 }
 
 /** お金の状態の札（サーバーの sales_state をそのまま出す） */
@@ -160,7 +161,11 @@ export default function SalesPage() {
                 header: t("sales.grossProfit"),
                 renderCell: (o) => (
                   <span data-testid={`sales-gross-${o.order_id}`}>
-                    {o.gross_profit !== null ? fmt(o.gross_profit) : "-"}
+                    {o.missing_costs?.length
+                      ? t("financial.waitingCosts", {
+                          names: o.missing_costs.map((name) => t(`financial.missing.${name}`)).join(t("financial.missingSeparator")),
+                        })
+                      : o.gross_profit !== null ? fmt(o.gross_profit) : "-"}
                   </span>
                 ),
               },
@@ -234,6 +239,7 @@ export default function SalesPage() {
           orderId={editing.order_id}
           orderNumber={editing.order_number}
           amountsFromInvoice={editing.amounts_from_invoice}
+          missingCosts={editing.missing_costs ?? undefined}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);

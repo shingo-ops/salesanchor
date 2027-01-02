@@ -20,7 +20,8 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services import item_sources
+from app.auth.dependencies import tenant_table_ref
+from app.services import compensation_roles, item_sources, order_costs
 from app.services.audit import record_audit_log
 from app.services.customer_conversion import promote_lead_if_customer
 from app.services.inventory_reservation import release_reservation, reserve_available, reserve_qty, ship_qty
@@ -189,6 +190,25 @@ async def load_invoice_order_flag(db: AsyncSession, order_id: int) -> bool | Non
     return None if row is None else is_invoice_order(dict(row))
 
 
+async def refuse_blanking_order_cost(
+    db: AsyncSession, tenant_id: int, order_id: int, column: str,
+    fetch_row: Callable[[], Awaitable[dict | None]],
+) -> dict | None:
+    """費用の欄を空に戻す直しと、行の削除の前に呼ぶ。請求書から作った注文で、今の値が入っていれば409。
+
+    仕入れの確定とすれ違わないよう、注文の行の鍵を取ってから今の行を読む。返すのは鍵を取った後に読んだ行
+    （監査の直す前の値に使う）。請求書の無い注文は鍵を取らず None。
+    """
+    if not await load_invoice_order_flag(db, order_id):
+        return None
+    orders_t = tenant_table_ref(db, tenant_id, "orders")
+    await db.execute(text(f"SELECT id FROM {orders_t} WHERE id = :id FOR UPDATE"), {"id": order_id})
+    row = await fetch_row()
+    if row is not None and row[column] is not None:
+        raise HTTPException(status_code=409, detail="order_cost_cannot_be_blank")
+    return row
+
+
 async def load_reservation_timing(db: AsyncSession, tenant_id: int) -> str:
     """会社の取り置きのタイミング。行が無い会社は on_issue。"""
     value = (await db.execute(
@@ -343,6 +363,7 @@ async def create_order_from_invoice(
                 await reserve_qty(db, int(a["own_inventory_id"]), a["quantity"], tenant_id)
                 await _set_reserved(db, a["id"], a["quantity"])
 
+    await compensation_roles.record_role(db, tenant_id, order_id, "order", actor_user_id)
     await _audit(
         audit, db, tenant_id, actor_user_id, "create", {"id": order_id, "order_number": order_number},
         before=None, after=status, items=len(items),
@@ -367,17 +388,28 @@ async def _reserve_as_possible(db: AsyncSession, tenant_id: int, order_id: int) 
 
 async def mark_invoice_paid(
     db: AsyncSession, tenant_id: int, invoice_id: int, *, actor_user_id: int | None, via: str, paid_at: Any,
-    payment_fee: Any = None, payment_method: str | None = None, audit: Audit = record_audit_log,
+    payment_fee: Any = None, payment_method: str | None = None, payment_fee_currency: str | None = None,
+    audit: Audit = record_audit_log,
 ) -> bool:
     """請求書を入金済みにし、注文を仕入れ中へ進める。請求書が発行済み・期限切れでなければ False。
 
-    payment_method / payment_fee は PayPal の入口だけが渡す。
+    payment_fee は請求書の通貨。payment_method は PayPal の入口だけが渡し、その手数料の通貨が
+    請求書と違う時は手数料を空にする（入金は止めない）。手の入金は手段の列を変えない。
     """
     extra = ""
     params: dict[str, Any] = {"id": invoice_id, "paid_at": paid_at}
     if payment_method is not None:
+        if payment_fee is not None and payment_fee_currency:
+            currency = (await db.execute(
+                text("SELECT currency FROM invoices WHERE id = :id"), {"id": invoice_id},
+            )).scalar_one_or_none()
+            if payment_fee_currency.upper() != (currency or "JPY").upper():
+                payment_fee = None
         extra = ", payment_fee = :fee, payment_method = :payment_method"
         params.update(fee=payment_fee, payment_method=payment_method)
+    elif payment_fee is not None:
+        extra = ", payment_fee = :fee"
+        params["fee"] = payment_fee
     invoice = (await db.execute(
         text(
             f"UPDATE invoices SET status = 'paid', paid_at = {PAID_AT_SQL}{extra}, updated_at = NOW() "
@@ -430,7 +462,7 @@ async def cancel_order(
     if order["status"] not in _CANCELLABLE or shipped:
         raise OrderFlowError("order_status_not_allowed")
     released = await _release_all(db, tenant_id, await _lock_order_stock(db, tenant_id, order_id))
-    await _change_status(db, order_id, order["status"], CANCELLED)
+    await _change_status(db, order_id, order["status"], CANCELLED, set_sql=", cancelled_at = NOW()")
     await _audit(
         audit, db, tenant_id, actor_user_id, "cancel", order, before=order["status"], after=CANCELLED, released=released,
     )
@@ -608,9 +640,13 @@ async def replace_allocations(
 
 
 async def confirm_purchase(
-    db: AsyncSession, tenant_id: int, order_id: int, *, actor_user_id: int | None, audit: Audit = record_audit_log,
+    db: AsyncSession, tenant_id: int, order_id: int, *, purchase_shipping: int, actor_user_id: int | None,
+    audit: Audit = record_audit_log,
 ) -> list[dict]:
-    """仕入れを確定して発送待ちにする（D6）。返すのは、取り置かない設定で残りが足りない商品の注意。"""
+    """仕入れを確定して発送待ちにする（D6）。返すのは、取り置かない設定で残りが足りない商品の注意。
+
+    purchase_shipping（仕入れ送料・円）も同じ取引で書く。
+    """
     order = await _lock_order(db, order_id)
     if not is_invoice_order(order) or order["status"] != SOURCING:
         raise OrderFlowError("order_status_not_allowed")
@@ -655,6 +691,8 @@ async def confirm_purchase(
         ),
         {"user": actor_user_id, **params},
     )
+    await order_costs.save_purchase_shipping(db, tenant_id, order_id, purchase_shipping)
+    await compensation_roles.record_role(db, tenant_id, order_id, "purchase", actor_user_id)
     await _change_status(db, order_id, SOURCING, AWAITING_SHIPPING)
     await _audit(
         audit, db, tenant_id, actor_user_id, "purchase_confirm", order, before=SOURCING, after=AWAITING_SHIPPING,
@@ -681,6 +719,7 @@ async def unconfirm_purchase(
         ),
         {"oid": order_id},
     )
+    await compensation_roles.clear_purchase(db, order_id)
     await _change_status(db, order_id, AWAITING_SHIPPING, SOURCING)
     await _audit(
         audit, db, tenant_id, actor_user_id, "purchase_unconfirm", order, before=AWAITING_SHIPPING, after=SOURCING,
@@ -698,9 +737,12 @@ _TROUBLE_FROM = (SOURCING, AWAITING_SHIPPING, COMPLETED)
 
 async def ship_order(
     db: AsyncSession, tenant_id: int, order_id: int, *, tracking_number: str | None, actor_user_id: int | None,
-    audit: Audit = record_audit_log,
+    shipping_fee: int | None = None, audit: Audit = record_audit_log,
 ) -> None:
-    """発送を記録して完了にする。自社の割り当ての分だけ在庫を減らす。`shipped_at` を書くのはここだけ。"""
+    """発送を記録して完了にする。自社の割り当ての分だけ在庫を減らす。`shipped_at` を書くのはここだけ。
+
+    発送送料（円）は、円に直せる確定送料が無い時は必須で、見込み送料に書く。
+    """
     order = await _lock_order(db, order_id)
     if order["status"] != AWAITING_SHIPPING or order["paid_at"] is None:
         raise OrderFlowError("order_status_not_allowed")
@@ -720,6 +762,14 @@ async def ship_order(
     )).first()
     if found is None or not (found[0] or "").strip():
         raise OrderFlowError("order_tracking_missing")
+
+    _, confirmed = order_costs.shipping_fee_yen(
+        await order_costs.load_shipping_row(db, order_id), await order_costs.load_cost_source(db, order_id),
+    )
+    if not confirmed:
+        if shipping_fee is None:
+            raise OrderFlowError("order_shipping_fee_required", 422)
+        await order_costs.save_est_shipping_fee(db, tenant_id, order_id, shipping_fee)
 
     for a in allocations:
         if a["source_kind"] != SOURCE_KIND_OWN:
@@ -741,6 +791,7 @@ async def ship_order(
         {"oid": order_id},
     )
     await _change_status(db, order_id, AWAITING_SHIPPING, COMPLETED, set_sql=", shipped_at = NOW()")
+    await compensation_roles.record_shipping(db, tenant_id, order_id, actor_user_id)
     await _audit(
         audit, db, tenant_id, actor_user_id, "ship", order, before=AWAITING_SHIPPING, after=COMPLETED,
         allocations=len(allocations),
@@ -779,7 +830,8 @@ async def resolve_trouble(
         target = AWAITING_SHIPPING
     else:
         target = SOURCING
-    await _change_status(db, order_id, TROUBLE, target)
+    await _change_status(db, order_id, TROUBLE, target, set_sql=", trouble_resolved_at = NOW()")
+    await compensation_roles.record_trouble(db, tenant_id, order_id, actor_user_id)
     await _audit(audit, db, tenant_id, actor_user_id, "trouble_resolve", order, before=TROUBLE, after=target)
 
 
@@ -840,4 +892,7 @@ async def load_allocation_view(db: AsyncSession, tenant_id: int, order_id: int) 
             "cost_jpy": cost, "profit_jpy": None if billed is None or cost is None else billed - cost,
             "allocated_qty": sum(a["quantity"] for a in allocations),
         })
-    return {"order_id": order_id, "status": order["status"], "items": result}
+    return {
+        "order_id": order_id, "status": order["status"], "items": result,
+        "purchase_shipping": await order_costs.load_purchase_shipping(db, order_id),
+    }

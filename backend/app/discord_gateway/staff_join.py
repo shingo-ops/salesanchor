@@ -27,6 +27,7 @@ from app.auth.viewer_signup_code import normalize_signup_code, signup_code_sha25
 from app.cache import get_redis
 from app.discord_gateway import private_channel
 from app.discord_gateway import staff_join_texts as T
+from app.services import role_store
 from app.services.discord_own_staff_sync import schedule_own_staff_sync
 from app.services.staff_join import ROOMS_CATEGORY_KEY, find_blueprint_channel_id
 
@@ -38,19 +39,6 @@ _SWEEP_MAX_DELETE = 10
 _SWEEP_MIN_AGE = timedelta(minutes=10)  # 照合の途中は discord_channel_id がまだ空なので、作って間もない部屋は見ない
 _ROOM_NAME_RE = re.compile(r"^staff-join-(\d+)$")
 _DISCORD_ID_RE = re.compile(r"^[0-9]+$")
-
-# 管理者のロール＝その会社の roles のうち staff.create を持ち discord_role_id がある物。
-# 権限の表は load_user_permissions（auth/dependencies.py）と同じ role_permissions × public.permissions。
-# owner / admin のシステムロールは role_permissions の行ではなく権限マスタから計算される
-# （auth/system_roles.py compute_permission_keys）ので、system_key でも拾う。
-_ADMIN_ROLES_SQL = (
-    "SELECT DISTINCT r.discord_role_id FROM roles r "
-    "WHERE r.tenant_id = :tid AND r.discord_role_id IS NOT NULL AND r.discord_role_id <> '' "
-    "AND (r.system_key IN (:k_owner, :k_admin) OR EXISTS ("
-    "SELECT 1 FROM role_permissions rp JOIN public.permissions p ON p.id = rp.permission_id "
-    "WHERE rp.role_id = r.id AND p.key = 'staff.create'))"
-)
-
 
 class _Precheck(NamedTuple):
     registered: bool
@@ -189,7 +177,7 @@ async def _precheck(db_factory: Any, tenant_id: int, discord_user_id: str) -> _P
             ).first() is not None
             rows = (
                 await session.execute(
-                    text(_ADMIN_ROLES_SQL),
+                    text(role_store.ADMIN_DISCORD_ROLES_SQL),
                     {"tid": tenant_id, "k_owner": ROLE_KEY_OWNER, "k_admin": ROLE_KEY_ADMIN},
                 )
             ).all()

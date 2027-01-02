@@ -13,6 +13,7 @@ import logging
 import re
 import unicodedata
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Sequence
 
 from sqlalchemy import text as sql_text
@@ -55,6 +56,11 @@ def _fold(value: str) -> str:
 def normalize_term(value: str) -> str:
     """照合用にそろえた形。文と語の両方に同じ物を使う。"""
     return _fold(value).replace("\n", " ")
+
+
+# カードの語とマスタの名前だけに使う。同じ名前を翻訳のたびにそろえ直さない（設計 G11）。
+# お客様の文には使わない（文を記憶に残さないため）。
+_normalize_name = lru_cache(maxsize=16384)(normalize_term)
 
 
 def _one_line(value: str | None) -> str:
@@ -213,7 +219,7 @@ def _negated(haystack: str, hit: _Hit, blocked: list[bool]) -> bool:
 def _card_candidates(cards: Sequence[CardTerm]) -> list[_Candidate]:
     by_word: dict[str, _Candidate] = {}
     for card in cards:
-        norm, word, target = normalize_term(card.word), _one_line(card.word), _one_line(card.target)
+        norm, word, target = _normalize_name(card.word), _one_line(card.word), _one_line(card.target)
         if not norm or not target:
             continue
         candidate = _Candidate(
@@ -242,10 +248,10 @@ def _master_candidates(masters: Sequence[MasterName], target_language: str) -> l
         if not target:
             continue
         for name in (row.name_ja, row.name_en):
-            norm = normalize_term(name or "")
+            norm = _normalize_name(name or "")
             if not norm:
                 continue
-            targets.setdefault(norm, {}).setdefault(normalize_term(target), target)
+            targets.setdefault(norm, {}).setdefault(_normalize_name(target), target)
             words.setdefault(norm, _one_line(name))
             if row.source == "condition":
                 conditions.add(norm)

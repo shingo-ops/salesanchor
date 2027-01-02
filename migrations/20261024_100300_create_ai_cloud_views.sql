@@ -1,6 +1,6 @@
 -- ADR-1052 段1: 相談係用の伏せたビュー ai_cloud を作る（冪等・1 トランザクション）。
 -- 一覧には載せない。run_all_migrations.sh の EXIT trap が、毎回の実行の最後に流す（ai_ro と同じ形）。
--- 1) 分類表 ai_cloud_meta.column_class を空にして下の 1215 行を入れ直す（このファイルが正本。行の足し引きはこの SQL の変更で行う）。
+-- 1) 分類表 ai_cloud_meta.column_class を空にして下の 1234 行を入れ直す（このファイルが正本。行の足し引きはこの SQL の変更で行う）。
 -- 2) ai_cloud を作り直す。3) ai_cloud_meta.build_views() で全ビューを作り、build_log に 1 行書く。
 -- 4) ai_reader_cloud に ai_cloud の USAGE と SELECT だけを付ける。
 -- 分類表の元: docs/handoff/cloud-case-ai/stage1-column-class.tsv（表ごと・class ごとにまとめて unnest で入れる）。
@@ -218,6 +218,8 @@ FROM (VALUES
   ('public','review_reason_codes',ARRAY['code'],'allow','共用マスタ（運営だけが入れる一覧）。要確認の理由の記号（英小文字・数字・_ だけ）'),
   ('public','review_reason_codes',ARRAY['fix_stage'],'allow','値の決まり review_reason_codes_fix_stage_check で値が限られる'),
   ('public','review_reason_codes',ARRAY['source'],'mask',''),
+  ('public','role_discord_links',ARRAY['discord_role_id'],'mask',''),
+  ('public','roles',ARRAY['code','color','description','name','system_key'],'mask',''),
   ('public','rule_test_cases',ARRAY['expected_canonical','expected_effect'],'mask','値の決まりが無く自由に入る列のため伏せる（初期は最小）'),
   ('public','rule_test_cases',ARRAY['input_text','note'],'mask',''),
   ('public','rule_test_run_results',ARRAY['actual_canonical','actual_effect','expected_canonical','expected_effect'],'mask','値の決まりが無く自由に入る列のため伏せる（初期は最小）'),
@@ -236,9 +238,6 @@ FROM (VALUES
   ('public','secretary_rules',ARRAY['source_kind'],'allow','値の決まり ck_secretary_rules_source_kind で値が限られる'),
   ('public','secretary_rules',ARRAY['status'],'allow','値の決まり ck_secretary_rules_status で値が限られる'),
   ('public','source_messages',ARRAY['raw_sha256','raw_text'],'mask',''),
-  ('public','supplier_aliases',ARRAY['alias_text'],'mask',''),
-  ('public','supplier_aliases',ARRAY['language'],'allow','値の決まり supplier_aliases_language_check で値が限られる'),
-  ('public','supplier_aliases',ARRAY['source'],'mask',''),
   ('public','supplier_channels',ARRAY['channel','external_id'],'mask',''),
   ('public','supplier_discord_routing',ARRAY['discord_channel_id','discord_guild_id','notes'],'mask',''),
   ('public','suppliers',ARRAY['address','address1','address2','city','contact_name'],'mask',''),
@@ -403,6 +402,10 @@ FROM (VALUES
   ('tenant_*','channel_masters',ARRAY['platform'],'mask','値の決まりが無く自由に入る列のため伏せる（初期は最小）'),
   ('tenant_*','close_reasons',ARRAY['label'],'mask',''),
   ('tenant_*','close_reasons',ARRAY['type'],'allow','値の決まり close_reasons_type_check で値が限られる'),
+  ('tenant_*','commission_payout_lines',ARRAY['role'],'allow','値の決まり commission_payout_lines_role_check で値が限られる'),
+  ('tenant_*','commission_payout_lines',ARRAY['basis'],'allow','値の決まり commission_payout_lines_basis_check で値が限られる'),
+  ('tenant_*','commission_payout_lines',ARRAY['basis_amount','rate','fixed_amount','amount'],'mask','社外へ出さない値（D47）'),
+  ('tenant_*','commission_payouts',ARRAY['total_amount'],'mask','社外へ出さない値（D47）'),
   ('tenant_*','companies',ARRAY['billing_display_name','company_code','fedex_account','industry','monthly_forecast_source','name','name_en','normalized_name','notes','payment_recipient_name','priority_focus','shipping_note'],'mask',''),
   ('tenant_*','companies',ARRAY['status'],'allow','値の決まり companies_status_check で値が限られる'),
   ('tenant_*','companies',ARRAY['website'],'mask',''),
@@ -541,6 +544,10 @@ FROM (VALUES
   ('tenant_*','order_purchase_details',ARRAY['purchase_amount'],'mask','社外へ出さない値（D47）'),
   ('tenant_*','order_purchase_details',ARRAY['purchase_status'],'allow','値の決まり order_purchase_details_purchase_status_check で値が限られる'),
   ('tenant_*','order_purchase_details',ARRAY['supplier_name','supplier_url','transaction_no','waybill_no'],'mask',''),
+  ('tenant_*','order_refunds',ARRAY['reason_code'],'allow','値の決まり order_refunds_reason_code_check で値が限られる'),
+  ('tenant_*','order_refunds',ARRAY['reason_note','amount_jpy'],'mask','社外へ出さない値（D47）'),
+  ('tenant_*','order_return_shipments',ARRAY['carrier'],'allow','値の決まり order_return_shipments_carrier_check で値が限られる'),
+  ('tenant_*','order_return_shipments',ARRAY['tracking_number','label_file_id','customs_invoice_file_id','return_fee_jpy'],'mask','社外へ出さない値（D47）'),
   ('tenant_*','order_shipping_details',ARRAY['address1','address2','address3'],'mask',''),
   ('tenant_*','order_shipping_details',ARRAY['address_type'],'allow','値の決まり order_shipping_details_address_type_check で値が限られる'),
   ('tenant_*','order_shipping_details',ARRAY['carrier'],'allow','値の決まり order_shipping_details_carrier_check で値が限られる'),
@@ -641,6 +648,7 @@ FROM (VALUES
   ('tenant_*','tcg_unit_evidence_rules',ARRAY['id','note','structure_pattern'],'mask',''),
   ('tenant_*','teams',ARRAY['description','name'],'mask',''),
   ('tenant_*','tenant_calibrations',ARRAY['label_weights'],'mask',''),
+  ('tenant_*','tenant_commission_setting_versions',ARRAY['rates'],'mask','社外へ出さない値（D47）'),
   ('tenant_*','tenant_commission_settings',ARRAY['commission_rates'],'mask',''),
   ('tenant_*','tenant_duty_rule_components',ARRAY['amount_currency'],'mask','値の決まりが値の一覧でなく文字の形だけのため伏せる（初期は最小）'),
   ('tenant_*','tenant_duty_rule_components',ARRAY['base'],'allow','値の決まり chk_tenant_duty_rule_components_base で値が限られる'),

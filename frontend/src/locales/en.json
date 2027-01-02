@@ -291,6 +291,7 @@
     "superAdminSettings": "Global Settings",
     "superAdminTaxRates": "Tax Rates",
     "superAdminSaProducts": "Products & Plans",
+    "superAdminRoleStandards": "Role Standards",
     "superAdminViewerTemplates": "Viewer Templates",
     "superAdminTcgLineImport": "Import",
     "superAdminTcgDistribution": "Distribution Targets",
@@ -2029,7 +2030,7 @@
       "displayConditionsNote": "Show only rows matching the selected conditions (no selection in a group = all)."
     },
     "search": {
-      "placeholder": "Search by product name, card number, JAN, expansion code, or supplier alias",
+      "placeholder": "Search by product name, card number, JAN, or expansion code",
       "opGroupLabel": "Multi-keyword join mode",
       "opAnd": "AND (all match)",
       "opOr": "OR (any match)",
@@ -2057,8 +2058,7 @@
         "products_expansion_code": "Expansion code",
         "pokemon_dex": "Pokemon dex",
         "trainer_dex": "Trainer dex",
-        "tcg_series": "TCG series",
-        "supplier_alias": "Supplier alias"
+        "tcg_series": "TCG series"
       }
     },
     "itemSourceSettings": {
@@ -2210,7 +2210,7 @@
     "colProduct": "Product",
     "colState": "State",
     "colQuantity": "Qty",
-    "colWeight": "Weight",
+    "colWeight": "Weight (kg)",
     "colUnitPrice": "Unit price",
     "colSubtotal": "Subtotal",
     "colRemove": "Remove",
@@ -2222,8 +2222,8 @@
     "productLoading": "Loading",
     "stateMissing": "Please choose a stock candidate",
     "quantityAria": "Quantity of row {{n}}",
-    "weightMissing": "Weight is not registered. Please add it on the product screen",
-    "weightKg": "{{value}} kg",
+    "weightMissing": "Enter a weight",
+    "weightAria": "Weight for row {{n}}",
     "priceMissing": "Please enter a unit price",
     "priceAria": "Unit price of row {{n}}",
     "removeRow": "Remove row {{n}}",
@@ -2262,6 +2262,7 @@
     "paidAt": "Payment Date",
     "issueAction": "Issue",
     "payAction": "Record Payment",
+    "paymentFeeInput": "Payment fee ({{currency}})",
     "voidAction": "Void",
     "paypal": {
       "issueLink": "Send PayPal Invoice",
@@ -2342,14 +2343,14 @@
       "rate": "(rate at issue: 1 {{currency}} = ¥{{rate}})",
       "billedQuantity": "Invoiced quantity",
       "billedJpy": "Invoiced (JPY)",
-      "profit": "Estimated profit",
+      "profit": "Invoiced minus purchase",
       "profit_plus": "▲ {{amount}} (profit)",
       "profit_minus": "▼ {{amount}} (loss)",
       "profit_zero": "{{amount}}",
       "cannotCalculate": "Cannot be calculated because the invoice has no JPY exchange rate. Check \"Exchange Rate JPY\" on the invoice.",
       "enterCost": "Enter unit costs to see it",
       "costInteger": "Enter the cost as a whole number of yen, 0 or more",
-      "profitNote": "Estimated profit is invoiced amount minus subtotals. Shipping and fees are not deducted.",
+      "profitNote": "This is the invoiced amount minus purchase subtotals, not the gross profit. Shipping and fees are not deducted.",
       "noSources": "No supplier yet",
       "add": "+ Add supplier",
       "addManual": "Enter a supplier not listed",
@@ -2624,7 +2625,6 @@
     "subtitle": "Manage staff accounts and UI preferences.",
     "join": {
       "createButton": "Create invite link",
-      "listButton": "Invite links",
       "createTitle": "Create invite link",
       "create": "Create",
       "inviteUrl": "Invite link",
@@ -2633,18 +2633,10 @@
       "copy": "Copy",
       "copied": "Copied",
       "copyFailed": "Could not copy. Please select the link and copy it manually.",
-      "listTitle": "Invite links",
-      "colStatus": "Status",
-      "colRole": "Role",
-      "colExpires": "Expires",
-      "colCreatedBy": "Created by",
-      "status_open": "Open",
-      "status_submitted": "Submitted",
-      "reissue": "Reissue",
       "revoke": "Revoke",
       "revokeTitle": "Revoke invite link",
       "revokeMessage": "This invite link will be revoked and can no longer be used.",
-      "empty": "No invite links"
+      "revoked": "This invite link has been revoked and can no longer be used."
     }
   },
   "staffJoin": {
@@ -2751,7 +2743,21 @@
     "priority_1000": "Priority 1 (Highest)",
     "priority_900": "Priority 2",
     "priority_500": "Priority 3",
-    "priority_300": "Priority 4"
+    "priority_300": "Priority 4",
+    "badgeStandard": "Standard",
+    "badgeCustomized": "Customized for your company",
+    "sharedRoleNote": "Name, color, and priority are shared by all companies and can't be changed. You can customize what this role can do.",
+    "resetToStandard": "Reset to standard",
+    "resetConfirm": "This resets the role's permissions to the standard shared by all companies. Your company's changes will be removed."
+  },
+  "roleStandards": {
+    "effect": "This applies to {{count}} companies. It does not apply to the {{customized}} companies that customized this role.",
+    "effectTitle": "Companies affected by this standard",
+    "listTitle": "Role standards",
+    "confirmTitle": "Save the standard?",
+    "confirmAdded": "Permissions added: {{count}}",
+    "confirmRemoved": "Permissions removed: {{count}}",
+    "noData": "There are no roles whose standard can be edited"
   },
   "shifts": {
     "title": "Shifts",
@@ -2939,7 +2945,22 @@
     "costTotal": "Cost total",
     "grossProfit": "Gross profit",
     "grossProfitRate": "Gross profit rate",
-    "operatingProfit": "Operating profit (incl. tax refund)"
+    "operatingProfit": "Operating profit (incl. tax refund)",
+    "costsHeading": "Costs",
+    "cost_payment_fee": "Payment fee ({{currency}})",
+    "cost_purchase_shipping": "Purchase shipping (JPY)",
+    "cost_shipping_fee": "Outbound shipping (JPY)",
+    "costPurchaseShipping": "Purchase shipping (JPY)",
+    "costShippingFee": "Outbound shipping (JPY)",
+    "costZeroHint": "Enter 0 if there is no cost",
+    "shippingConfirmed": "Confirmed shipping fee {{amount}}",
+    "waitingCosts": "Waiting for costs ({{names}})",
+    "missingSeparator": ", ",
+    "missing": {
+      "purchase_shipping": "purchase shipping",
+      "payment_fee": "payment fee",
+      "shipping_fee": "outbound shipping"
+    }
   },
   "purchase": {
     "sectionStaffTx": "Purchase staff / transaction",
@@ -3242,20 +3263,18 @@
       "llmBudget": "LLM Budget"
     },
     "knowledge": {
-      "title": "Normalization Rules + Per-Supplier Rules",
+      "title": "Normalization Rules",
       "rulesSection": "Normalization Rules",
       "rulesHelp": "Word rules used when LINE posts are analyzed: words that exclude a post, words for multiple items, and product block delimiters.",
-      "aliasesSection": "Per-Supplier Rules",
-      "aliasesHelp": "Register which supplier an alias (a supplier nickname seen in inbound messages) should be parsed as.",
       "newRule": "New Rule",
-      "newAlias": "New Per-Supplier Rule",
-      "selectSupplier": "Please select a supplier",
+      "whereToRegister": {
+        "title": "Where to register supplier rules and product names",
+        "body": "Set how each supplier's posts are read in \"Supplier Rules\". Register other names for a product as search keywords in \"Product Master\"."
+      },
       "bulkDeleteConfirm": "Delete the {{count}} selected items. Are you sure?",
       "categoryHelp": "Choose the rule type. \"Message Exclude\" filters before Gemini is called; \"Product Block Delimiter\" determines how product blocks are split. \"Words for Multiple Items\" works only with the \"Substring\" match method. You can leave \"Convert To\" blank for types where it has no *. \"Product Block Delimiter\" works only for suppliers that select it in the extraction rule settings.",
       "loadError": {
         "rules": "Could not load the rules. Please check your connection and press \"Search\" again.",
-        "aliases": "Could not load the per-supplier rules. Please check your connection and press \"Search\" again.",
-        "suppliers": "Could not load the suppliers. Please check your connection and open this page again.",
         "categories": "Could not load the rule types. Please check your connection and open this page again."
       },
       "patternTypeHelp": "How the search keyword is matched. Regex is an advanced pattern (e.g. \"^Closed.*today\" matches text that starts with \"Closed\" and later has \"today\").",
@@ -3289,13 +3308,8 @@
         "normalizedTo": "Convert To",
         "priority": "Priority",
         "language": "Language",
-        "isActive": "Active",
-        "supplierId": "Supplier ID",
-        "supplierName": "Supplier",
-        "aliasText": "Inbound word",
-        "resolvedProduct": "Resolved product"
+        "isActive": "Active"
       },
-      "resolvedProductHelp": "Choose which product this word should resolve to when parsed (optional).",
       "csvImport": "CSV Import",
       "csvExport": "CSV Export",
       "csvDryRun": "Preview (dry-run)",
@@ -4942,7 +4956,7 @@
     "newRevenue": "New",
     "repeatRevenue": "Repeat",
     "grossMargin": "Gross Margin",
-    "uncostedNote": "{{count}} orders missing cost",
+    "uncostedNote": "{{count}} orders waiting for costs",
     "newCustomers": "New Customers",
     "activeExisting": "Active Existing",
     "followUpTitle": "Follow-up Required",
@@ -7148,6 +7162,11 @@
     "rolePermissionsNotEditableHere": "This role's permissions can't be changed on the Roles page. Ask the owner to change them.",
     "rolePageKeysNotSavable": "Who can open the Roles page is set by role, so this was not saved. Reload the page and save again.",
     "roleNotAssignable": "Only the owner or system admin can give this role. Ask the owner to give it.",
+    "roleSuperAdminOnly": "Only an app administrator can give the owner or system admin role.",
+    "roleNotInvitable": "This role can't be used in an invite link. Choose a role shown on the roles page.",
+    "sharedRoleNotEditable": "You can't change the name, color, priority, or description of a role shared by all companies. You can only change its permissions.",
+    "roleHasNoStandard": "This role belongs only to your company, so there is no standard to return to. Reload the page.",
+    "roleStandardUnknownPermission": "It could not be saved because it included a permission that does not exist. Reload the page and save again.",
     "mergeTargetArchived": "The customer you chose to keep cannot be merged in its current status. Change its status first, then try again.",
     "billToCountry": "The invoice can't be created because the customer's billing country is missing. Add a default billing address with a country on the customer page.",
     "recurrenceMeetNotAllowed": "Google Meet can't be added to a recurring event. Remove Meet or set it to not repeat, then save again.",
@@ -7299,7 +7318,19 @@
     "paypalStatusNotAllowed": "This action is not available because of a special status in PayPal. Please check in PayPal.",
     "knowledgeNormalizedToRequired": "This rule type needs a \"Convert To\" value. Enter one and save again.",
     "knowledgePatternRequired": "\"Search Keyword\" is blank. Enter a word and save again.",
-    "supplierAliasTextRequired": "\"Inbound word\" is blank. Enter a word and save again.",
+    "orderShippingFeeRequired": "The outbound shipping fee is missing. Enter it (0 if none) and record the shipment again.",
+    "orderShippingFeeConfirmed": "This order has a confirmed shipping fee, so the outbound shipping fee cannot be changed. Save only the other costs.",
+    "orderPaymentNotRecorded": "No payment is recorded yet, so the payment fee cannot be saved. Record the payment on the invoice first.",
+    "orderCostsNeedInvoice": "This order has no invoice, so costs cannot be saved here. Enter them in the sales information fields.",
+    "orderCostCannotBeBlank": "A shipping fee that was entered cannot be cleared. Enter 0 if there was none, then save again.",
+    "compensationMonthNotClosed": "This month has not ended yet. Mark it as paid after the month ends.",
+    "compensationCostsMissing": "Some orders are still waiting for costs. Enter the costs, then mark as paid again.",
+    "compensationSalesUnassigned": "Some orders have no sales person yet. Choose one, then mark as paid again.",
+    "compensationNothingToPay": "The commission for this month is 0, so it cannot be marked as paid. Check the month and the person.",
+    "compensationUserNotFound": "That person is not in the staff list. Choose someone from the list.",
+    "compensationOrderPaid": "Commission for this order is already paid, so its assignee cannot be changed. Set that payment back to unpaid first.",
+    "compensationMonthPaid": "That person's month is already paid, so they cannot be assigned. Set that payment back to unpaid first.",
+    "compensationOwnOnly": "You cannot view other people's commission. Open your own.",
     "termNotFound": "This term was not found. Please reload the page.",
     "termWrongStatus": "The status of this term has changed. Please reload the page.",
     "termChanged": "This term changed after you opened it. Please reload the page and check it again.",

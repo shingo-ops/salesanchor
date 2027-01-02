@@ -44,7 +44,8 @@ from app.schemas.staff_join import (
     StaffJoinSubmit,
     StaffJoinSubmitted,
 )
-from app.services.role_assignment import check_assignable_role
+from app.services import role_store
+from app.services.role_assignment import check_invitable_role
 from app.services.staff_create import EMAIL_UNAVAILABLE_DETAIL, create_staff_record
 from app.services.staff_join import (
     JOIN_LINK_TTL,
@@ -89,7 +90,7 @@ async def create_join_invite(
     current_user: User = Depends(get_current_user),
 ):
     """招待を1本作り、URL を1回だけ返す。メールは送らない。"""
-    await check_assignable_role(db, tenant_id, current_user, data.role_id)  # 400 / 403
+    await check_invitable_role(db, tenant_id, current_user, data.role_id)  # 400 / 403
     key = new_join_key(tenant_id)
     expires_at = _now() + JOIN_LINK_TTL
     invite_id = int((await db.execute(
@@ -125,12 +126,7 @@ async def list_join_invites(
         ),
         {"tid": tenant_id},
     )).all()
-    role_names = {
-        int(r[0]): r[1]
-        for r in (await db.execute(
-            text("SELECT id, name FROM roles WHERE tenant_id = :tid"), {"tid": tenant_id},
-        )).all()
-    }
+    role_names = await role_store.role_names(db, tenant_id)
     creator_ids = sorted({int(i.created_by) for i in rows})
     creator_names: dict[int, str | None] = {}
     for uid in creator_ids:
@@ -178,7 +174,7 @@ async def reissue_join_invite(
 ):
     """open の招待だけ。新しい鍵を作り、期限を 72 時間に戻す。古い鍵は開けなくなる。"""
     invite = await _load_open_invite(db, tenant_id, invite_id)
-    await check_assignable_role(db, tenant_id, current_user, int(invite.role_id))
+    await check_invitable_role(db, tenant_id, current_user, int(invite.role_id))
     key = new_join_key(tenant_id)
     expires_at = _now() + JOIN_LINK_TTL
     await db.execute(
@@ -252,10 +248,7 @@ async def _open_invite_by_key(db: AsyncSession, key: str, ip: str, *, for_update
 
 
 async def _role_name(db: AsyncSession, tenant_id: int, role_id: int) -> str | None:
-    found = (await db.execute(
-        text("SELECT name FROM roles WHERE id = :rid AND tenant_id = :tid"), {"rid": role_id, "tid": tenant_id},
-    )).first()
-    return found[0] if found else None
+    return (await role_store.role_names(db, tenant_id)).get(role_id)
 
 
 @public_router.get("/public/staff-join/{key}", response_model=StaffJoinInfo)
@@ -297,7 +290,7 @@ async def submit_join(key: str, data: StaffJoinSubmit, request: Request, db: Asy
         if "staff.create" not in await auth_deps.load_user_permissions(db, tenant_id, int(granter.id)):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=CREATOR_GONE_DETAIL)
         try:
-            await check_assignable_role(db, tenant_id, granter, int(invite.role_id))
+            await check_invitable_role(db, tenant_id, granter, int(invite.role_id))
         except HTTPException:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=CREATOR_GONE_DETAIL) from None
 

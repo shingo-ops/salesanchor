@@ -9,7 +9,7 @@ from __future__ import annotations
   3. スキーマ内に業務テーブル（companies, contacts, deals, orders, audit_logs,
      roles, role_permissions, user_roles, leads, teams, team_members）を作成
   4. Row Level Security（RLS）ポリシーを自動適用
-  5. システムロール（オーナー/メンバー）をシード
+  （共通ロールは public.roles にあり、会社を作る時に写す処理は無い・ADR-1104）
 
 たとえ話:
   新しい入居者（テナント企業）が契約したら、
@@ -30,167 +30,7 @@ import re
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.system_roles import ROLE_KEY_ADMIN, ROLE_KEY_MANAGER, ROLE_KEY_OWNER, SYSTEM_MANAGE_KEY
-
 logger = logging.getLogger(__name__)
-
-# GAS版互換の既定ロール定義。テナント作成時に自動シードされる。
-#
-# 「permissions」キーの値:
-#   - "ALL": 全権限付与
-#   - "ALL_EXCEPT_SYSTEM_MANAGE": system.manage 以外の全権限
-#   - list[str]: 指定された権限キーのみ付与
-#
-# is_system=True の役割は編集/削除不可（オーナーのみ）。
-# その他の5役割は default として作成されるがテナント管理者が自由に編集可能。
-#
-# 変更履歴:
-#   2026-06-26: 共通6ロール化 段階A — リーダー→マネージャー改名、仕入れ・発送を追加
-DEFAULT_ROLES = [
-    {
-        "name": "オーナー",
-        "color": "#6366f1",  # インディゴ（最高権限レベル）
-        "priority": 1000,
-        "is_system": True,
-        "system_key": ROLE_KEY_OWNER,
-        "permissions": "ALL",
-        "description": "テナントの全権限を持つシステムロール",
-    },
-    {
-        "name": "システム管理者",
-        "color": "#a855f7",  # 紫
-        "priority": 900,
-        "is_system": True,
-        "system_key": ROLE_KEY_ADMIN,
-        "permissions": "ALL_EXCEPT_SYSTEM_MANAGE",
-        "description": "システム設定以外の全機能を管理する管理者",
-    },
-    {
-        "name": "マネージャー",
-        "color": "#3b82f6",  # 青
-        "priority": 500,
-        "is_system": False,
-        "system_key": ROLE_KEY_MANAGER,
-        "permissions": [
-            "dashboard.view", "reports.view", "reports.export",
-            "customers.view", "customers.update",
-            "leads.view", "leads.create", "leads.update", "leads.delete", "leads.convert",
-            "leads.discord_invite", "leads.discord_resync", "leads.discord_remove_channel", "leads.discord_kick", "leads.discord_ban",
-            "deals.view", "deals.update",
-            "orders.view", "orders.confirm_purchase", "orders.view_cost",
-            "teams.view", "teams.manage_members",
-            # Phase 2
-            "products.view",
-            "quotes.view", "quotes.update", "quotes.approve",
-            "invoices.view", "invoices.update",
-            "shipping.view", "shipping.calculate",
-            # Phase 3
-            "suppliers.view",
-            "purchase_orders.view", "purchase_orders.create", "purchase_orders.update", "purchase_orders.receive",
-            # Phase 4
-            "notifications.view",
-            "staff_reports.view_own", "staff_reports.view_team", "staff_reports.create", "staff_reports.review",
-            "archive.view",
-            # 目標管理（migration 075 と同じ状態）
-            "goals.view", "goals.edit",
-        ],
-        "description": "チーム単位でリードや案件を統括するマネージャー",
-    },
-    {
-        "name": "営業",
-        "color": "#22c55e",  # 緑
-        "priority": 300,
-        "is_system": False,
-        "permissions": [
-            "dashboard.view", "reports.view",
-            "customers.view", "customers.create", "customers.update",
-            "leads.view", "leads.create", "leads.update", "leads.convert",
-            "leads.discord_invite", "leads.discord_resync",
-            "deals.view", "deals.create", "deals.update",
-            "orders.view", "orders.create", "orders.update",
-            # Phase 2
-            "products.view",
-            "quotes.view", "quotes.create", "quotes.update",
-            "invoices.view", "invoices.create",
-            "shipping.view", "shipping.calculate",
-            # Phase 3
-            "suppliers.view",
-            "purchase_orders.view", "purchase_orders.create",
-            # Phase 4
-            "staff_reports.view_own", "staff_reports.create",
-            "goals.view",
-        ],
-        "description": "顧客獲得から受注までを担当する営業担当者",
-    },
-    {
-        "name": "CS",
-        "color": "#f97316",  # オレンジ
-        "priority": 300,
-        "is_system": False,
-        "permissions": [
-            "dashboard.view", "reports.view",
-            "customers.view", "customers.update",
-            "leads.view",
-            "deals.view",
-            "orders.view",
-            "teams.view",
-            # Phase 2
-            "products.view",
-            "quotes.view",
-            "invoices.view",
-            "shipping.view",
-            # Phase 4
-            "staff_reports.view_own", "staff_reports.create",
-            "goals.view",
-        ],
-        "description": "顧客からの問い合わせ対応を担当するカスタマーサポート",
-    },
-    {
-        "name": "仕入れ",
-        "color": "#06b6d4",  # シアン
-        "priority": 450,
-        "is_system": False,
-        "permissions": [
-            "dashboard.view", "reports.view",
-            # 注文の仕入れの確定と仕入れ値の閲覧
-            "orders.view", "orders.confirm_purchase", "orders.view_cost",
-            # 商品・仕入先
-            "products.view",
-            "suppliers.view", "suppliers.create", "suppliers.update",
-            # 発注管理（フル）
-            "purchase_orders.view", "purchase_orders.create",
-            "purchase_orders.update", "purchase_orders.receive",
-            # Phase 4
-            "staff_reports.view_own", "staff_reports.create",
-            "goals.view",
-        ],
-        "description": "仕入先管理と発注業務を担当する仕入れ担当者",
-    },
-    {
-        "name": "発送",
-        "color": "#84cc16",  # ライム
-        "priority": 350,
-        "is_system": False,
-        "permissions": [
-            "dashboard.view", "reports.view",
-            # 商品確認
-            "products.view",
-            # 注文確認・更新
-            "orders.view", "orders.update",
-            # 配送管理（フル）
-            "shipping.view", "shipping.calculate", "shipping.manage",
-            # Phase 4
-            "staff_reports.view_own", "staff_reports.create",
-            "goals.view",
-        ],
-        "description": "受注後の梱包・出荷・配送を担当する発送担当者",
-    },
-]
-
-
-# 新規ユーザー登録時に自動付与するデフォルトロール名（auth.py から参照）
-DEFAULT_NEW_USER_ROLE = "CS"
-
 
 # テナントスキーマ内に作成する業務テーブルのSQL定義
 _TENANT_TABLES_SQL = """
@@ -404,8 +244,11 @@ CREATE TABLE IF NOT EXISTS {schema}.leads (
     ai_collection_state VARCHAR(20),
     escalation_flag BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW()
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    -- compensation-page card-1（migrations/20270102_100000_add_compensation_tables.sql と同じ）
+    acquired_by_user_id INTEGER CONSTRAINT leads_acquired_by_user_id_fkey REFERENCES public.users(id) ON DELETE SET NULL
 );
+CREATE INDEX IF NOT EXISTS idx_leads_acquired_by_user_id ON {schema}.leads (acquired_by_user_id);
 CREATE INDEX IF NOT EXISTS idx_leads_next_action_date
     ON {schema}.leads (next_action_date) WHERE next_action_date IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_leads_ai_collection_state
@@ -481,6 +324,9 @@ CREATE TABLE IF NOT EXISTS {schema}.orders (
     -- invoice-order-link 便2-DB2（migrations/20261229_120000_add_orders_trouble_reason.sql と同じ）
     trouble_reason TEXT CONSTRAINT chk_orders_trouble_reason
         CHECK (trouble_reason IS NULL OR (btrim(trouble_reason) <> '' AND char_length(trouble_reason) <= 1000)),
+    -- compensation-page card-1（migrations/20270102_100000_add_compensation_tables.sql と同じ）
+    cancelled_at TIMESTAMPTZ,
+    trouble_resolved_at TIMESTAMPTZ,
     CONSTRAINT uq_orders_order_number UNIQUE (order_number)
 );
 CREATE INDEX IF NOT EXISTS idx_orders_company_id ON {schema}.orders (company_id);
@@ -2125,12 +1971,16 @@ CREATE TABLE IF NOT EXISTS {schema}.order_commissions (
     notes text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    -- compensation-page card-1（migrations/20270102_100000_add_compensation_tables.sql と同じ）
+    assigned_by integer CONSTRAINT order_commissions_assigned_by_fkey REFERENCES public.users(id) ON DELETE SET NULL,
+    assigned_at timestamp with time zone,
     CONSTRAINT order_commissions_pkey PRIMARY KEY (id),
     CONSTRAINT order_commissions_order_id_role_key UNIQUE (order_id, role),
     CONSTRAINT fk_order_commissions_staff_id_user FOREIGN KEY (staff_id) REFERENCES public.users(id) ON DELETE SET NULL,
     CONSTRAINT order_commissions_order_id_fkey FOREIGN KEY (order_id) REFERENCES {schema}.orders(id) ON DELETE CASCADE,
-    CONSTRAINT order_commissions_role_check CHECK ((role = ANY (ARRAY['sales'::text, 'order'::text, 'ship'::text, 'purchase'::text, 'trouble'::text])))
+    CONSTRAINT order_commissions_role_check CHECK ((role = ANY (ARRAY['sales'::text, 'order'::text, 'ship'::text, 'purchase'::text, 'trouble'::text, 'sales_acquired'::text, 'sales_current'::text])))
 );
+CREATE INDEX IF NOT EXISTS idx_order_commissions_assigned_by ON {schema}.order_commissions (assigned_by);
 CREATE INDEX IF NOT EXISTS idx_order_commissions_order ON {schema}.order_commissions USING btree (order_id);
 CREATE INDEX IF NOT EXISTS idx_order_commissions_staff ON {schema}.order_commissions USING btree (staff_id);
 CREATE INDEX IF NOT EXISTS idx_order_commissions_tenant ON {schema}.order_commissions USING btree (tenant_id);
@@ -2179,7 +2029,7 @@ CREATE TABLE IF NOT EXISTS {schema}.order_purchase_details (
     purchase_amount numeric(14,2) DEFAULT 0,
     purchase_quantity integer DEFAULT 0,
     purchase_total numeric(14,2) DEFAULT 0,
-    purchase_shipping numeric(14,2) DEFAULT 0,
+    purchase_shipping numeric(14,2),
     carrier_name text,
     waybill_no text,
     purchase_note text,
@@ -2363,6 +2213,120 @@ CREATE TABLE IF NOT EXISTS {schema}.tenant_commission_settings (
     CONSTRAINT tenant_commission_settings_tenant_id_key UNIQUE (tenant_id)
 );
 CREATE INDEX IF NOT EXISTS idx_tenant_commission_settings_tenant ON {schema}.tenant_commission_settings USING btree (tenant_id);
+
+-- compensation-page card-1: 報酬の置き場所（migrations/20270102_100000_add_compensation_tables.sql を当てた後と同じ形・同じ説明）
+CREATE TABLE IF NOT EXISTS {schema}.tenant_commission_setting_versions (
+    id SERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL DEFAULT {tenant_id},
+    effective_from TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    rates JSONB NOT NULL,
+    include_tax_refund BOOLEAN NOT NULL DEFAULT TRUE,
+    created_by INTEGER CONSTRAINT tenant_commission_setting_versions_created_by_fkey REFERENCES public.users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT tenant_commission_setting_versions_rates_check CHECK (jsonb_typeof(rates) = 'object')
+);
+CREATE INDEX IF NOT EXISTS idx_tenant_commission_setting_versions_effective_from ON {schema}.tenant_commission_setting_versions (effective_from DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_tenant_commission_setting_versions_created_by ON {schema}.tenant_commission_setting_versions (created_by);
+CREATE TABLE IF NOT EXISTS {schema}.tenant_supplier_tax_settings (
+    id SERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL DEFAULT {tenant_id},
+    supplier_id INTEGER NOT NULL CONSTRAINT tenant_supplier_tax_settings_supplier_id_fkey REFERENCES public.suppliers(id) ON DELETE CASCADE,
+    price_excludes_tax BOOLEAN NOT NULL DEFAULT FALSE,
+    partial_refund BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_by INTEGER CONSTRAINT tenant_supplier_tax_settings_updated_by_fkey REFERENCES public.users(id) ON DELETE SET NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT tenant_supplier_tax_settings_supplier_id_key UNIQUE (supplier_id)
+);
+CREATE INDEX IF NOT EXISTS idx_tenant_supplier_tax_settings_updated_by ON {schema}.tenant_supplier_tax_settings (updated_by);
+CREATE TABLE IF NOT EXISTS {schema}.commission_payouts (
+    id SERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL DEFAULT {tenant_id},
+    user_id INTEGER NOT NULL CONSTRAINT commission_payouts_user_id_fkey REFERENCES public.users(id) ON DELETE RESTRICT,
+    period_month DATE NOT NULL,
+    total_amount NUMERIC(14,0) NOT NULL,
+    paid_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    paid_by INTEGER CONSTRAINT commission_payouts_paid_by_fkey REFERENCES public.users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT commission_payouts_period_month_check CHECK (EXTRACT(DAY FROM period_month) = 1),
+    CONSTRAINT commission_payouts_total_amount_check CHECK (total_amount >= 0),
+    CONSTRAINT commission_payouts_user_id_period_month_key UNIQUE (user_id, period_month)
+);
+CREATE INDEX IF NOT EXISTS idx_commission_payouts_paid_by ON {schema}.commission_payouts (paid_by);
+CREATE TABLE IF NOT EXISTS {schema}.commission_payout_lines (
+    id SERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL DEFAULT {tenant_id},
+    payout_id INTEGER NOT NULL CONSTRAINT commission_payout_lines_payout_id_fkey REFERENCES {schema}.commission_payouts(id) ON DELETE CASCADE,
+    order_id INTEGER NOT NULL CONSTRAINT commission_payout_lines_order_id_fkey REFERENCES {schema}.orders(id) ON DELETE RESTRICT,
+    role TEXT NOT NULL,
+    basis TEXT NOT NULL,
+    basis_amount NUMERIC(14,0),
+    rate NUMERIC(7,6) NOT NULL,
+    fixed_amount NUMERIC(14,0) NOT NULL,
+    amount NUMERIC(14,0) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT commission_payout_lines_role_check CHECK (role IN ('sales_acquired','sales_current','order','purchase','ship','trouble')),
+    CONSTRAINT commission_payout_lines_basis_check CHECK (basis IN ('sales','gross')),
+    CONSTRAINT commission_payout_lines_rate_check CHECK (rate >= 0 AND rate <= 1),
+    CONSTRAINT commission_payout_lines_fixed_amount_check CHECK (fixed_amount >= 0),
+    CONSTRAINT commission_payout_lines_amount_check CHECK (amount >= 0),
+    CONSTRAINT commission_payout_lines_order_id_role_key UNIQUE (order_id, role)
+);
+CREATE INDEX IF NOT EXISTS idx_commission_payout_lines_payout_id ON {schema}.commission_payout_lines (payout_id);
+CREATE TABLE IF NOT EXISTS {schema}.order_refunds (
+    id SERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL DEFAULT {tenant_id},
+    order_id INTEGER NOT NULL CONSTRAINT order_refunds_order_id_fkey REFERENCES {schema}.orders(id) ON DELETE RESTRICT,
+    order_item_id INTEGER CONSTRAINT order_refunds_order_item_id_fkey REFERENCES {schema}.order_items(id) ON DELETE RESTRICT,
+    quantity INTEGER,
+    amount_jpy NUMERIC(14,0) NOT NULL,
+    refunded_on DATE NOT NULL,
+    reason_code TEXT NOT NULL,
+    reason_note TEXT,
+    created_by INTEGER CONSTRAINT order_refunds_created_by_fkey REFERENCES public.users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT order_refunds_quantity_check CHECK (quantity IS NULL OR (quantity >= 1 AND order_item_id IS NOT NULL)),
+    CONSTRAINT order_refunds_amount_jpy_check CHECK (amount_jpy >= 1),
+    CONSTRAINT order_refunds_reason_code_check CHECK (reason_code IN ('damaged','wrong_item','not_received','defective','customer_request','other')),
+    CONSTRAINT order_refunds_reason_note_check CHECK (reason_code <> 'other' OR (reason_note IS NOT NULL AND btrim(reason_note) <> ''))
+);
+CREATE INDEX IF NOT EXISTS idx_order_refunds_order_id ON {schema}.order_refunds (order_id);
+CREATE INDEX IF NOT EXISTS idx_order_refunds_order_item_id ON {schema}.order_refunds (order_item_id);
+CREATE INDEX IF NOT EXISTS idx_order_refunds_created_by ON {schema}.order_refunds (created_by);
+CREATE TABLE IF NOT EXISTS {schema}.order_return_shipments (
+    id SERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL DEFAULT {tenant_id},
+    order_id INTEGER NOT NULL CONSTRAINT order_return_shipments_order_id_fkey REFERENCES {schema}.orders(id) ON DELETE RESTRICT,
+    carrier VARCHAR(20),
+    tracking_number VARCHAR(100),
+    return_fee_jpy NUMERIC(14,0),
+    label_file_id TEXT,
+    customs_invoice_file_id TEXT,
+    created_by INTEGER CONSTRAINT order_return_shipments_created_by_fkey REFERENCES public.users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT order_return_shipments_carrier_check CHECK (((carrier IS NULL) OR carrier IN ('elogi', 'fedex', 'dhl', 'yamato', 'other'))),
+    CONSTRAINT order_return_shipments_return_fee_jpy_check CHECK (return_fee_jpy IS NULL OR return_fee_jpy >= 0)
+);
+CREATE INDEX IF NOT EXISTS idx_order_return_shipments_order_id ON {schema}.order_return_shipments (order_id);
+CREATE INDEX IF NOT EXISTS idx_order_return_shipments_created_by ON {schema}.order_return_shipments (created_by);
+CREATE TABLE IF NOT EXISTS {schema}.order_return_shipment_items (
+    id SERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL DEFAULT {tenant_id},
+    return_shipment_id INTEGER NOT NULL CONSTRAINT order_return_shipment_items_return_shipment_id_fkey REFERENCES {schema}.order_return_shipments(id) ON DELETE CASCADE,
+    order_item_id INTEGER NOT NULL CONSTRAINT order_return_shipment_items_order_item_id_fkey REFERENCES {schema}.order_items(id) ON DELETE RESTRICT,
+    quantity INTEGER NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT order_return_shipment_items_quantity_check CHECK (quantity >= 1),
+    CONSTRAINT order_return_shipment_items_shipment_id_order_item_id_key UNIQUE (return_shipment_id, order_item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_order_return_shipment_items_order_item_id ON {schema}.order_return_shipment_items (order_item_id);
+COMMENT ON TABLE {schema}.tenant_commission_setting_versions IS '報酬の設定の履歴。発送した時に有効だった行を使う。ADR-1102';
+COMMENT ON TABLE {schema}.tenant_supplier_tax_settings IS '仕入先ごとの消費税の印（税抜き・還付が一部だけ）。ADR-1102';
+COMMENT ON TABLE {schema}.commission_payouts IS '支払い済みにした報酬（月と人ごと）。ADR-1102';
+COMMENT ON TABLE {schema}.commission_payout_lines IS '支払い済みにした時に固定した報酬の明細。ADR-1102';
+COMMENT ON TABLE {schema}.order_refunds IS 'お客様への返金の記録。ADR-1102';
+COMMENT ON TABLE {schema}.order_return_shipments IS 'お客様から返送される荷物の記録。ADR-1102';
+COMMENT ON TABLE {schema}.order_return_shipment_items IS '返送した商品と数。ADR-1102';
 
 -- 既存の表に足す索引
 CREATE UNIQUE INDEX IF NOT EXISTS idx_ccc_unique_channel_purpose ON {schema}.contact_contact_channels USING btree (contact_id, channel, COALESCE(purpose, ''::character varying));
@@ -2660,6 +2624,13 @@ ALTER TABLE {schema}.shifts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE {schema}.staff_reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE {schema}.tenant_calibrations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE {schema}.tenant_commission_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE {schema}.tenant_commission_setting_versions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE {schema}.tenant_supplier_tax_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE {schema}.commission_payouts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE {schema}.commission_payout_lines ENABLE ROW LEVEL SECURITY;
+ALTER TABLE {schema}.order_refunds ENABLE ROW LEVEL SECURITY;
+ALTER TABLE {schema}.order_return_shipments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE {schema}.order_return_shipment_items ENABLE ROW LEVEL SECURITY;
 """
 
 # テナント分離ポリシー（DO $$ ... END $$ ブロックは1ステートメントとして実行する。
@@ -3026,6 +2997,42 @@ BEGIN
         CREATE POLICY tenant_isolation_tenant_commission_settings ON {schema}.tenant_commission_settings
             USING (tenant_id = current_setting('app.tenant_id', true)::INTEGER);
     END IF;
+    -- compensation-page card-1
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation_tenant_commission_setting_versions' AND schemaname = '{schema_raw}') THEN
+        CREATE POLICY tenant_isolation_tenant_commission_setting_versions ON {schema}.tenant_commission_setting_versions
+            USING (tenant_id = current_setting('app.tenant_id', true)::INTEGER)
+            WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::INTEGER);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation_tenant_supplier_tax_settings' AND schemaname = '{schema_raw}') THEN
+        CREATE POLICY tenant_isolation_tenant_supplier_tax_settings ON {schema}.tenant_supplier_tax_settings
+            USING (tenant_id = current_setting('app.tenant_id', true)::INTEGER)
+            WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::INTEGER);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation_commission_payouts' AND schemaname = '{schema_raw}') THEN
+        CREATE POLICY tenant_isolation_commission_payouts ON {schema}.commission_payouts
+            USING (tenant_id = current_setting('app.tenant_id', true)::INTEGER)
+            WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::INTEGER);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation_commission_payout_lines' AND schemaname = '{schema_raw}') THEN
+        CREATE POLICY tenant_isolation_commission_payout_lines ON {schema}.commission_payout_lines
+            USING (tenant_id = current_setting('app.tenant_id', true)::INTEGER)
+            WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::INTEGER);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation_order_refunds' AND schemaname = '{schema_raw}') THEN
+        CREATE POLICY tenant_isolation_order_refunds ON {schema}.order_refunds
+            USING (tenant_id = current_setting('app.tenant_id', true)::INTEGER)
+            WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::INTEGER);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation_order_return_shipments' AND schemaname = '{schema_raw}') THEN
+        CREATE POLICY tenant_isolation_order_return_shipments ON {schema}.order_return_shipments
+            USING (tenant_id = current_setting('app.tenant_id', true)::INTEGER)
+            WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::INTEGER);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation_order_return_shipment_items' AND schemaname = '{schema_raw}') THEN
+        CREATE POLICY tenant_isolation_order_return_shipment_items ON {schema}.order_return_shipment_items
+            USING (tenant_id = current_setting('app.tenant_id', true)::INTEGER)
+            WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::INTEGER);
+    END IF;
 END $$
 """
 
@@ -3083,112 +3090,14 @@ CREATE TRIGGER trg_sync_meta_page_routing
 """
 
 
-async def _assign_permissions_to_role(
-    db: AsyncSession,
-    schema_name: str,
-    role_id: int,
-    permissions_spec,
-) -> None:
-    """ロールに対して指定された権限を適用する（既存割当は全クリア後に再投入）。"""
-    await db.execute(
-        text(f"DELETE FROM {schema_name}.role_permissions WHERE role_id = :rid"),
-        {"rid": role_id},
-    )
-
-    if permissions_spec == "ALL":
-        await db.execute(
-            text(f"""
-                INSERT INTO {schema_name}.role_permissions (role_id, permission_id)
-                SELECT :rid, id FROM public.permissions
-            """),
-            {"rid": role_id},
-        )
-    elif permissions_spec == "ALL_EXCEPT_SYSTEM_MANAGE":
-        await db.execute(
-            text(f"""
-                INSERT INTO {schema_name}.role_permissions (role_id, permission_id)
-                SELECT :rid, id FROM public.permissions WHERE key != :system_manage_key
-            """),
-            {"rid": role_id, "system_manage_key": SYSTEM_MANAGE_KEY},
-        )
-    elif isinstance(permissions_spec, list):
-        for key in permissions_spec:
-            await db.execute(
-                text(f"""
-                    INSERT INTO {schema_name}.role_permissions (role_id, permission_id)
-                    SELECT :rid, id FROM public.permissions WHERE key = :key
-                    ON CONFLICT DO NOTHING
-                """),
-                {"rid": role_id, "key": key},
-            )
-
-
-async def seed_system_roles(db: AsyncSession, tenant_id: int, schema_name: str) -> None:
-    """
-    共通6ロールをシードする（冪等）。
-
-    - オーナー (system): 全権限、削除/編集不可
-    - システム管理者: system.manage 以外の全権限、編集可
-    - マネージャー: チーム単位のリード/案件管理、編集可
-    - 営業: 顧客〜案件〜注文の販売サイクル、編集可
-    - CS: 顧客フォローアップ、編集可
-    - 仕入れ: 仕入先管理・発注業務、編集可
-    - 発送: 梱包・出荷・配送管理、編集可
-
-    非システムロールは「名前が既存でない場合のみ」権限を初期設定する。
-    既に存在する場合は権限のカスタマイズを上書きしない（priority/descriptionのみ更新）。
-    """
-    for role_def in DEFAULT_ROLES:
-        # 既存チェック（編集済みロールの権限を上書きしないため）
-        existing = await db.execute(
-            text(f"SELECT id FROM {schema_name}.roles WHERE tenant_id = :tid AND name = :name"),
-            {"tid": tenant_id, "name": role_def["name"]},
-        )
-        existing_row = existing.first()
-        is_new = existing_row is None
-
-        # upsert（名前で識別、color/priority/description は常に最新化）
-        # color も更新対象とすることで、パレット変更時に既定ロールの色を一括同期できる。
-        # カスタムロール（名前が DEFAULT_ROLES にないもの）はこのループの対象外なので
-        # ユーザーのカスタマイズは保持される。
-        result = await db.execute(
-            text(f"""
-                INSERT INTO {schema_name}.roles (tenant_id, name, color, priority, is_system, description, system_key)
-                VALUES (:tid, :name, :color, :priority, :is_system, :description, :system_key)
-                ON CONFLICT (tenant_id, name) DO UPDATE
-                SET color = EXCLUDED.color,
-                    priority = EXCLUDED.priority,
-                    description = EXCLUDED.description,
-                    system_key = COALESCE({schema_name}.roles.system_key, EXCLUDED.system_key)
-                RETURNING id
-            """),
-            {
-                "tid": tenant_id,
-                "name": role_def["name"],
-                "color": role_def["color"],
-                "priority": role_def["priority"],
-                "is_system": role_def["is_system"],
-                "description": role_def["description"],
-                "system_key": role_def.get("system_key"),
-            },
-        )
-        role_id = result.scalar_one()
-
-        # 権限割当: システムロールは常に同期（オーナーは必ず全権限）
-        # 非システムロールは「新規作成時のみ」デフォルト権限を入れる
-        # （既存の場合はテナント管理者によるカスタマイズを保持）
-        if role_def["is_system"] or is_new:
-            await _assign_permissions_to_role(db, schema_name, role_id, role_def["permissions"])
-
-
 async def create_tenant_schema(
     db: AsyncSession,
     tenant_id: int,
     admin_db: AsyncSession | None = None,
 ) -> str:
     """
-    テナント専用スキーマを作成し、業務テーブルとRLSポリシー、
-    システムロールを設定する。
+    テナント専用スキーマを作成し、業務テーブルとRLSポリシーを設定する。
+    共通ロールは public.roles にあるので、ここでは書かない。
 
     SA-18 Phase2: DDL（CREATE SCHEMA/TABLE/RLS/POLICY）は admin_db で実行し、
     シード DML（tenant_settings 等）は db で実行する。
@@ -3289,9 +3198,6 @@ async def create_tenant_schema(
             text("SELECT set_config('app.tenant_id', :tid, true)"),
             {"tid": str(safe_id)},
         )
-
-        # 4. システムロール（オーナー/メンバー）をシード（DML → db）
-        await seed_system_roles(db, safe_id, schema_name)
 
         # 6. Sprint 9 / F9 v1.2: public.tenant_settings に Phase='B' で初期行を seed（DML → db）。
         #    migration 070 未適用環境では tenant_settings テーブルが存在しないので

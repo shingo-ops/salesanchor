@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from sqlalchemy import text
 
-from app.auth.system_roles import ROLE_KEY_ADMIN
+from app.auth.system_roles import ROLE_KEY_ADMIN, ROLE_KEY_OWNER
 
 ACTOR_ID = 999
 
@@ -225,3 +225,77 @@ async def test_put_user_roles_of_lower_user_still_succeeds(client, seeded, db_se
 
     assert res.status_code == 200, res.text
     assert await _user_role_ids(db_session, 7102) == {seeded["mid"]}
+
+
+# ---------- super admin（オーナーとシステム管理者を付けられる） ----------
+
+def _as_super_admin():
+    from app.auth.dependencies import get_current_user
+    from app.main import app
+    from tests.conftest import _mock_user
+
+    user = _mock_user()
+    user.is_super_admin = True
+    app.dependency_overrides[get_current_user] = lambda: user
+
+
+@pytest.mark.parametrize("key,priority", [(ROLE_KEY_OWNER, 1000), (ROLE_KEY_ADMIN, 900)])
+async def test_super_admin_can_give_owner_and_admin_on_every_route(client, seeded, db_session, key, priority):
+    role_id = seeded["hidden"] if key == ROLE_KEY_ADMIN else await _insert_role(db_session, "最上位X", priority, key)
+    await db_session.commit()
+    _as_super_admin()
+
+    created = await _create(client, f"sa-{key}@example.com", role_id)
+    user_id = (await _staff_row(db_session, created["id"]))["user_id"]
+    assert await _user_role_ids(db_session, user_id) == {role_id}
+
+    other = await _create(client, f"sb-{key}@example.com", seeded["low"])
+    other_user = (await _staff_row(db_session, other["id"]))["user_id"]
+    res = await client.patch(f"/api/v1/staff/{other['id']}", json={"role_id": role_id})
+    assert res.status_code == 200, res.text
+    assert await _user_role_ids(db_session, other_user) == {role_id}
+
+    # users の行は試験をまたいで残り、自動の番号は最大値の次になるので、間を空けた番号を使う
+    peer = 8100 if key == ROLE_KEY_OWNER else 8200
+    await _insert_peer(db_session, seeded["low"], peer)
+    res = await client.put(f"/api/v1/users/{peer}/roles", json={"role_ids": [role_id]})
+    assert res.status_code == 200, res.text
+    assert await _user_role_ids(db_session, peer) == {role_id}
+
+
+async def test_super_admin_can_change_role_of_peer_at_or_above_own_priority(client, seeded, db_session):
+    peer_staff_id = await _insert_peer(db_session, seeded["same"], 8300)
+    _as_super_admin()
+
+    res = await client.patch(f"/api/v1/staff/{peer_staff_id}", json={"role_id": seeded["low"]})
+    assert res.status_code == 200, res.text
+    assert await _user_role_ids(db_session, 8300) == {seeded["low"]}
+
+    await _insert_peer(db_session, seeded["hidden"], 8400)
+    res = await client.put("/api/v1/users/8400/roles", json={"role_ids": [seeded["low"]]})
+    assert res.status_code == 200, res.text
+    assert await _user_role_ids(db_session, 8400) == {seeded["low"]}
+
+
+async def test_super_admin_cannot_change_own_role(client, seeded, db_session):
+    _as_super_admin()
+
+    res = await client.put(f"/api/v1/users/{ACTOR_ID}/roles", json={"role_ids": [seeded["low"]]})
+
+    assert res.status_code == 403, res.text
+    assert await _user_role_ids(db_session, ACTOR_ID) == {seeded["actor"]}
+
+
+async def test_super_admin_without_any_role_cannot_change_own_role(db_session):
+    from fastapi import HTTPException
+
+    from app.services.role_assignment import ensure_roles_grantable, ensure_target_below_me
+    from tests.conftest import _mock_user
+
+    user = _mock_user()
+    user.is_super_admin = True
+    my_max = await ensure_roles_grantable(db_session, 999, user, [])
+    assert my_max == -1
+    with pytest.raises(HTTPException) as exc:
+        await ensure_target_below_me(db_session, 999, user, user.id, my_max)
+    assert exc.value.status_code == 403

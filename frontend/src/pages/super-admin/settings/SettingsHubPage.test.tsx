@@ -40,13 +40,13 @@ beforeEach(async () => {
 });
 afterEach(() => cleanup());
 
-// K2: groups, 3 money items + 11 masters, and the index opens the FX screen.
-it("shows the money group (3) and master group (11) in the small menu and opens FX first", () => {
+// K2: groups, 3 money items + 12 masters, and the index opens the FX screen.
+it("shows the money group (3) and master group (12) in the small menu and opens FX first", () => {
   renderHub("/super-admin/settings");
   expect(screen.getByText(i18n.t("superAdmin.settings.groupMoney"))).toBeTruthy();
   expect(screen.getByText(i18n.t("analysisRules.sidebar.groupMasterManagement"))).toBeTruthy();
   expect(SETTINGS_MONEY_ITEMS).toHaveLength(3);
-  expect(SETTINGS_MASTER_ITEMS).toHaveLength(11);
+  expect(SETTINGS_MASTER_ITEMS).toHaveLength(12);
   for (const item of [...SETTINGS_MONEY_ITEMS, ...SETTINGS_MASTER_ITEMS]) {
     expect(screen.getByRole("link", { name: i18n.t(item.labelKey) })).toBeTruthy();
   }

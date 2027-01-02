@@ -26,6 +26,7 @@ from enum import Enum
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.schemas.order_costs import MAX_YEN
 from app.services.item_sources import MAX_SOURCES_PER_ITEM, AllocationInput
 
 
@@ -223,6 +224,14 @@ class OrderAllocationsResponse(BaseModel):
     status: str
     items: list[OrderAllocationItemResponse]
     warnings: list[OrderAllocationWarning] = Field(default_factory=list)
+    # 今の仕入れ送料（円）。orders.view_cost が無い人には空
+    purchase_shipping: Decimal | None = None
+
+
+class OrderPurchaseConfirmRequest(BaseModel):
+    """仕入れを確定する。仕入れ送料（円）は必須（無ければ0）。"""
+    model_config = ConfigDict(extra="forbid")
+    purchase_shipping: int = Field(ge=0, le=MAX_YEN)
 
 
 class OrderAllocationsUpdate(BaseModel):
@@ -235,6 +244,8 @@ class OrderShipRequest(BaseModel):
     """発送を記録する。追跡番号は、送った時だけ発送情報へ書いてから進む。"""
     model_config = ConfigDict(extra="forbid")
     tracking_number: str | None = Field(default=None, max_length=200)
+    # 発送の送料（円）。円に直せる確定送料が無い時は必須
+    shipping_fee: int | None = Field(default=None, ge=0, le=MAX_YEN)
 
     @field_validator("tracking_number")
     @classmethod

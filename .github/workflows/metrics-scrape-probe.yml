@@ -1,0 +1,1114 @@
+name: Metrics scrape probe (read-only)
+
+# 監視の穴（/metrics の打ち切り）の原因を確定させるための見張り
+# docs/handoff/metrics-scrape-probe/design.md の §2〜§4 を実装したもの（recon: 同ディレクトリ recon.md）
+# Prometheus と Loki を読むだけで、何も書き込まない。秘密（secrets）は一切使わない
+# 公開リポジトリの self-hosted runner なので workflow_dispatch だけで動かす
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "何日分さかのぼって測るか。0 なら Prometheus の保存期間いっぱい（超える値は保存期間に自動で丸める）"
+        required: false
+        default: "0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: metrics-scrape-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: 監視の穴の実測（M1〜M5）
+    runs-on: [self-hosted, salesanchor-vps]
+    timeout-minutes: 10
+
+    steps:
+      - name: 前回の生データを削除
+        run: rm -rf "probe-raw-${{ github.run_id }}"
+
+      - name: Prometheus と Loki の到達確認
+        run: |
+          prom_code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:9090/-/ready)
+          echo "prometheus_ready=$prom_code"
+          if [ "$prom_code" != "200" ]; then
+            echo "Prometheus に到達できません（http_code=$prom_code）"
+            exit 1
+          fi
+
+          # Loki は到達できなくても本便の目的（Prometheus側の測定）は続けられるため exit しない。
+          # M4 の Loki 問い合わせ自体も別途失敗を検知し「測れなかった」と印字する（設計 判断2）
+          loki_code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/ready)
+          echo "loki_ready=$loki_code"
+          if [ "$loki_code" != "200" ]; then
+            echo "::warning::Loki に到達できません（http_code=$loki_code）。M4 は「測れなかった」として扱います"
+          fi
+
+      - name: M1〜M5 の実測
+        env:
+          DAYS: ${{ inputs.days }}
+        run: |
+          python3 << 'PYEOF'
+          import json
+          import math
+          import os
+          import re
+          import sys
+          import time
+          import urllib.error
+          import urllib.request
+          from urllib.parse import urlencode, quote
+          from datetime import datetime, timedelta, timezone
+
+          try:
+              import yaml
+          except ImportError:
+              # この self-hosted runner には log-archive-export.yml が既に PyYAML の存在を前提にしているが、
+              # 念のため欠けていても M4(追加) の規則列挙が丸ごと落ちないよう防御する（判断は後段で分岐）
+              yaml = None
+
+          PROM_BASE = "http://127.0.0.1:9090"
+          LOKI_BASE = "http://127.0.0.1:3100"
+          JST = timezone(timedelta(hours=9))
+          # 生データの置き場は実行ごとに分ける（sse-lifetime-probe.yml など他の見張りと衝突させないため。設計 G-1）
+          RAW_DIR = f"probe-raw-{os.environ.get('GITHUB_RUN_ID', 'local')}"
+          # 前回の生データの削除は本ステップより前の独立したステップ（run_id 付きの置き場を rm -rf する）に移した（判断6）。
+          # ここでは単にディレクトリの存在を保証するだけ
+          os.makedirs(RAW_DIR, exist_ok=True)
+
+          # 業務上の閾値ではなく、等号比較の許容差（便F の RESTART_EPS と同じ位置づけ。設計 判断3）
+          TIMEOUT_RATIO = 0.99
+
+          # 業務上の閾値ではなく、Prometheus の Web API が1系列あたり返せる点数の上限（11,000点）に
+          # 余裕を持たせた技術的な値（TIMEOUT_RATIO や CHUNK_7D と同じ位置づけ。設計 H）
+          MAX_POINTS_PER_QUERY = 10000
+
+
+          def warn(msg):
+              print(f"::warning::{msg}")
+
+
+          def error_exit(msg):
+              print(f"::error::{msg}")
+              sys.exit(1)
+
+
+          def save_raw(name, body_bytes):
+              with open(os.path.join(RAW_DIR, name), "wb") as f:
+                  f.write(body_bytes)
+
+
+          def api_get(base, path, params, raw_name):
+              # 応答本文は JSON 解析の前に、成功/失敗どちらでも生のまま保存する（判断6）。
+              # HTTP エラーも本文を添えて例外で止める（握り潰さない）
+              url = f"{base}{path}?{urlencode(params)}"
+              try:
+                  with urllib.request.urlopen(url, timeout=180) as resp:
+                      body = resp.read()
+              except urllib.error.HTTPError as e:
+                  err_body = e.read()
+                  save_raw(raw_name, err_body)
+                  raise RuntimeError(
+                      f"エラー応答 url={url} code={e.code} "
+                      f"body={err_body.decode('utf-8', errors='replace')}"
+                  ) from e
+              save_raw(raw_name, body)
+              data = json.loads(body)
+              if data.get("status") != "success":
+                  raise RuntimeError(f"status!=success url={url} body={data}")
+              return data["data"]
+
+
+          def prom_get(path, params, raw_name):
+              return api_get(PROM_BASE, path, params, raw_name)
+
+
+          def query_range(query, start, end, step, raw_name):
+              return prom_get(
+                  "/api/v1/query_range",
+                  {"query": query, "start": start, "end": end, "step": step},
+                  raw_name,
+              )
+
+
+          def query_instant(query, at, raw_name):
+              return prom_get("/api/v1/query", {"query": query, "time": at}, raw_name)
+
+
+          def series_values(data):
+              """query_range の result[0].values を {timestamp(int): value(float)} にする。
+              系列が無ければ空dict。result が2件以上あれば、PromQL 側の集約漏れとして例外で止める。
+              例外メッセージには系列の数とラベルだけを出し、値（生データ）は出さない（設計 G-2）"""
+              result = data.get("result") or []
+              if len(result) > 1:
+                  labels = [item.get("metric") for item in result]
+                  msg = (
+                      "series_values: 宛先が複数あり系列が1つに集約されていない "
+                      f"系列数={len(result)} ラベル={labels}"
+                  )
+                  print(f"::error::{msg}")
+                  raise RuntimeError(msg)
+              if not result:
+                  return {}
+              values = result[0].get("values") or []
+              return {int(round(float(ts))): float(v) for ts, v in values}
+
+
+          def vector_value(data):
+              """query の result[0].value を float で返す。系列が無ければ None。
+              result が2件以上あれば、PromQL 側の集約漏れとして例外で止める。
+              例外メッセージには系列の数とラベルだけを出し、値（生データ）は出さない（設計 G-2）"""
+              result = data.get("result") or []
+              if len(result) > 1:
+                  labels = [item.get("metric") for item in result]
+                  msg = (
+                      "vector_value: 宛先が複数あり系列が1つに集約されていない "
+                      f"系列数={len(result)} ラベル={labels}"
+                  )
+                  print(f"::error::{msg}")
+                  raise RuntimeError(msg)
+              if not result:
+                  return None
+              return float(result[0]["value"][1])
+
+
+          _DURATION_RE = re.compile(r"(\d+)(y|w|d|h|ms|m|s)")
+          _DURATION_UNIT_SECONDS = {
+              "y": 365 * 86400,
+              "w": 7 * 86400,
+              "d": 86400,
+              "h": 3600,
+              "m": 60,
+              "s": 1,
+              "ms": 0.001,
+          }
+
+
+          def parse_prom_duration_seconds(s):
+              """Prometheus の model.Duration 文字列（例: "30d"・"10s"・"4w2d"）を秒に変換する。
+              解釈できなければ None を返す（政策値を持ち込まず、サーバー自身の表記に従う。設計 判断1）"""
+              if not s:
+                  return None
+              total = 0.0
+              pos = 0
+              for m in _DURATION_RE.finditer(s):
+                  if m.start() != pos:
+                      return None
+                  total += int(m.group(1)) * _DURATION_UNIT_SECONDS[m.group(2)]
+                  pos = m.end()
+              if pos == 0 or pos != len(s):
+                  return None
+              return total
+
+
+          def chunk_ranges(start, end, chunk_seconds, step):
+              """[start, end] を chunk_seconds ずつに分割した (chunk_start, chunk_end) の列を返す
+              （query_range は1回あたり11,000点まで。便F の判断2・判断4と同じ理由）。
+              境界の重複取得を避けるため、先頭以外は step を足した位置から始める"""
+              boundaries = []
+              t = start
+              while t < end:
+                  boundaries.append(t)
+                  t += chunk_seconds
+              boundaries.append(end)
+              ranges = []
+              for i in range(len(boundaries) - 1):
+                  chunk_start = boundaries[i] if i == 0 else boundaries[i] + step
+                  chunk_end = boundaries[i + 1]
+                  if chunk_start <= chunk_end:
+                      ranges.append((chunk_start, chunk_end))
+              return ranges
+
+
+          def chunk_seconds_for_step(step):
+              """MAX_POINTS_PER_QUERY に収まる最大のチャンク秒数（丸めはせず、そのまま使う）"""
+              return step * MAX_POINTS_PER_QUERY
+
+
+          # ============================================================
+          # 判断1: 政策値を1つも書かない。必要な値はサーバー自身に聞く
+          # ============================================================
+          print("--- 設定値の取得（サーバー自身に聞く。判断1） ---")
+
+          flags = prom_get("/api/v1/status/flags", {}, "status_flags.json")
+          retention_raw = flags.get("storage.tsdb.retention.time")
+          retention_seconds = parse_prom_duration_seconds(retention_raw)
+          if retention_seconds is None:
+              error_exit(
+                  f"Prometheus の保存期間(storage.tsdb.retention.time={retention_raw!r})"
+                  "を解釈できません"
+              )
+          retention_days = int(retention_seconds // 86400)
+          if retention_days <= 0:
+              error_exit(
+                  f"Prometheus の保存期間が0日以下です(storage.tsdb.retention.time={retention_raw!r})"
+              )
+
+          # --- days の検証（0は保存期間いっぱい、超える値は保存期間に丸める） ---
+          raw_days = os.environ.get("DAYS", "0")
+          try:
+              days_input = int(raw_days)
+              if days_input < 0:
+                  raise ValueError("negative")
+          except ValueError:
+              warn(f"days={raw_days!r} は0以上の整数ではないため0（保存期間いっぱい）を使います")
+              days_input = 0
+
+          if days_input == 0:
+              days = retention_days
+          elif days_input > retention_days:
+              warn(
+                  f"days={days_input} は Prometheus の保存期間 {retention_days} 日を超えるため"
+                  f"{retention_days} 日に丸めます"
+              )
+              days = retention_days
+          else:
+              days = days_input
+
+          print(f"days={days}（Prometheus の保存期間 {retention_days} 日）")
+
+          END_TS = int(time.time())
+          START_TS = END_TS - days * 86400
+
+          # --- 取り込みの制限時間・間隔を宛先から取る ---
+          targets = prom_get("/api/v1/targets", {}, "targets.json")
+          backend_targets = [
+              t
+              for t in (targets.get("activeTargets") or [])
+              if (t.get("labels") or {}).get("job") == "backend"
+          ]
+
+          if not backend_targets:
+              error_exit("GET /api/v1/targets に labels.job==\"backend\" の宛先が見つかりません")
+          # 黙って1つ目を選ばない（設計 判断2 の「黙って捨てない」と揃える）。
+          # 宛先が増えたら、どの宛先の制限時間を使うべきかは人が決めること
+          if len(backend_targets) > 1:
+              error_exit(
+                  f"job=backend の宛先が {len(backend_targets)} 件あります。"
+                  "どの宛先の制限時間を使うべきか決められないため止めます"
+              )
+          backend_target = backend_targets[0]
+
+          scrape_timeout_raw = backend_target.get("scrapeTimeout")
+          scrape_interval_raw = backend_target.get("scrapeInterval")
+          scrape_timeout_seconds = parse_prom_duration_seconds(scrape_timeout_raw)
+          scrape_interval_seconds = parse_prom_duration_seconds(scrape_interval_raw)
+
+          if scrape_timeout_seconds is None:
+              error_exit(
+                  f"job=backend の宛先の scrapeTimeout を解釈できません(値={scrape_timeout_raw!r})"
+              )
+          if scrape_interval_seconds is None:
+              error_exit(
+                  f"job=backend の宛先の scrapeInterval を解釈できません(値={scrape_interval_raw!r})"
+              )
+
+          print(
+              f"scrapeTimeout={scrape_timeout_raw}（{scrape_timeout_seconds:.2f}秒） "
+              f"scrapeInterval={scrape_interval_raw}（{scrape_interval_seconds:.2f}秒）"
+          )
+
+          # PromQL のサブクエリ刻み（[<days>d:<N>s]）やチャンク分割は整数秒で表現する（サーバー自身の値を丸めるだけで、
+          # 政策値を新たに持ち込むわけではない）
+          SCRAPE_INTERVAL_STEP = int(round(scrape_interval_seconds))
+          if SCRAPE_INTERVAL_STEP <= 0:
+              error_exit(
+                  f"job=backend の宛先の scrapeInterval が0秒以下に丸まりました(値={scrape_interval_raw!r})"
+              )
+
+          # --- ServiceDown が鳴るまでの継続時間を alert_rules から取る（無くても落とさない） ---
+          rules_data = prom_get("/api/v1/rules", {}, "rules.json")
+          service_down_duration = None
+          for group in rules_data.get("groups") or []:
+              for rule in group.get("rules") or []:
+                  if rule.get("type") == "alerting" and rule.get("name") == "ServiceDown":
+                      service_down_duration = rule.get("duration")
+                      break
+              if service_down_duration is not None:
+                  break
+
+          if service_down_duration is None:
+              warn("alert_rules に ServiceDown が見つからないため、継続時間が不明です")
+              print("ServiceDown の継続時間: 不明")
+          else:
+              service_down_duration = float(service_down_duration)
+              print(
+                  f"ServiceDown の継続時間 {service_down_duration:.2f} 秒"
+                  f"（{service_down_duration / 60.0:.2f} 分）"
+              )
+
+          # ============================================================
+          # 判断2: 先に「計器がそこに在るか」を確かめ、無ければ数字を出さずに落ちる
+          # ============================================================
+          def require_metric_present(label, count_query, raw_name):
+              data = query_instant(count_query, END_TS, raw_name)
+              val = vector_value(data)
+              if val is None or val == 0:
+                  error_exit(
+                      f"{label} が直近{days}日間に1件も記録されていません"
+                      "（指標名が変わった・ラベルがずれた・取り込みが止まっている、のいずれか）"
+                  )
+
+
+          print("--- 指標の存在確認（判断2） ---")
+          require_metric_present(
+              'scrape_duration_seconds{job="backend"}',
+              f'count(count_over_time(scrape_duration_seconds{{job="backend"}}[{days}d]))',
+              "exist_scrape_duration_seconds.json",
+          )
+          require_metric_present(
+              'up{job="backend"}',
+              f'count(count_over_time(up{{job="backend"}}[{days}d]))',
+              "exist_up.json",
+          )
+
+          # ============================================================
+          # M1/M2/M3 用データ取得: 1分刻み（7日ずつに分割。判断4）
+          # ============================================================
+          STEP_1M = 60
+          CHUNK_7D = 7 * 86400
+          ranges_1m = chunk_ranges(START_TS, END_TS, CHUNK_7D, STEP_1M)
+
+          print("=== M1: 取り込みが打ち切られた回はどれだけか ===")
+
+          # --- 「分」の把握（M2 の穴の長さ分布にも使う。M1 ではあくまで補助の数字） ---
+          up_min_points = {}
+          for idx, (chunk_start, chunk_end) in enumerate(ranges_1m):
+              up_data = query_range(
+                  'min_over_time(up{job="backend"}[1m])',
+                  chunk_start,
+                  chunk_end,
+                  STEP_1M,
+                  f"m1_up_chunk_{idx + 1}.json",
+              )
+              up_min_points.update(series_values(up_data))
+
+          up_zero_points = {tt: v for tt, v in up_min_points.items() if v == 0.0}
+          n_up_zero = len(up_zero_points)
+
+          timeout_floor = scrape_timeout_seconds * TIMEOUT_RATIO
+          print(
+              f"制限時間 {scrape_timeout_seconds:.2f} 秒 / "
+              f"打ち切りとみなす下限 {timeout_floor:.2f} 秒（制限時間の99%。"
+              f"TIMEOUT_RATIO={TIMEOUT_RATIO} は業務上の閾値ではなく等号比較の許容差）"
+          )
+
+          # --- 「回」の把握（本計算。判断: min_over_time/max_over_time の分単位の突き合わせはやめ、
+          # 取り込み間隔を刻みにした部分問い合わせで、失敗した取り込みの応答時間だけを数える。設計 A・C） ---
+          n_failed_total_data = query_instant(
+              f'count_over_time((up{{job="backend"}} == 0)'
+              f"[{days}d:{SCRAPE_INTERVAL_STEP}s])",
+              END_TS,
+              "m1_failed_total.json",
+          )
+          n_failed_total = vector_value(n_failed_total_data)
+          n_failed_total = int(round(n_failed_total)) if n_failed_total is not None else 0
+
+          n_timeout_data = query_instant(
+              f'count_over_time(((scrape_duration_seconds{{job="backend"}} and '
+              f'(up{{job="backend"}} == 0)) >= {timeout_floor})'
+              f"[{days}d:{SCRAPE_INTERVAL_STEP}s])",
+              END_TS,
+              "m1_timeout_count.json",
+          )
+          n_timeout_val = vector_value(n_timeout_data)
+          n_timeout = int(round(n_timeout_val)) if n_timeout_val is not None else 0
+
+          n_other_data = query_instant(
+              f'count_over_time(((scrape_duration_seconds{{job="backend"}} and '
+              f'(up{{job="backend"}} == 0)) < {timeout_floor})'
+              f"[{days}d:{SCRAPE_INTERVAL_STEP}s])",
+              END_TS,
+              "m1_other_count.json",
+          )
+          n_other_val = vector_value(n_other_data)
+          n_other = int(round(n_other_val)) if n_other_val is not None else 0
+
+          judged = n_timeout + n_other
+
+          print(f"失敗した取り込みの回数（回。主） {n_failed_total}")
+          print(f"参考: up=0 だった分の数（分。補助・同じ失敗が複数回/分に畳み込まれている可能性あり） {n_up_zero}")
+
+          if judged == 0:
+              print("判定できた回数が0のため、打ち切り/それ以外の割合は出せない（判定できた回が無い）")
+          else:
+              pct_timeout = n_timeout / judged * 100.0
+              pct_other = n_other / judged * 100.0
+              print(
+                  f"判定できた回数（分母） {judged} 回 ／ 失敗した取り込みの回数（全体） {n_failed_total} 回"
+              )
+              print(f"応答時間が下限以上（打ち切りとみなす） {n_timeout} 回 ({pct_timeout:.1f}%)")
+              print(f"応答時間が下限未満（到達不能など別の失敗とみなす） {n_other} 回 ({pct_other:.1f}%)")
+              if judged != n_failed_total:
+                  warn(
+                      f"判定できた回数（{judged}）と失敗した取り込みの回数（{n_failed_total}）が一致しない"
+                      "（scrape_duration_seconds が取れていない失敗回が含まれる可能性がある）"
+                  )
+
+          # --- 分布のヒストグラムも同じ直し方にする（失敗した取り込みの応答時間だけを取り込み間隔刻みで見る。設計 A） ---
+          CHUNK_SCRAPE = chunk_seconds_for_step(SCRAPE_INTERVAL_STEP)
+          ranges_scrape = chunk_ranges(START_TS, END_TS, CHUNK_SCRAPE, SCRAPE_INTERVAL_STEP)
+
+          hist = {}  # 0.5秒刻みのビン開始値 -> 件数
+          for idx, (chunk_start, chunk_end) in enumerate(ranges_scrape):
+              failed_dur_data = query_range(
+                  'scrape_duration_seconds{job="backend"} and (up{job="backend"} == 0)',
+                  chunk_start,
+                  chunk_end,
+                  SCRAPE_INTERVAL_STEP,
+                  f"m1_failed_dur_chunk_{idx + 1}.json",
+              )
+              for dv in series_values(failed_dur_data).values():
+                  bin_key = math.floor(dv / 0.5) * 0.5
+                  hist[bin_key] = hist.get(bin_key, 0) + 1
+
+          if hist:
+              print("失敗した取り込みの応答時間の分布（0.5秒刻み・生の形）:")
+              for k in sorted(hist):
+                  print(f"  {k:.1f}〜{k + 0.5:.1f}秒: {hist[k]} 回")
+          else:
+              print("失敗した取り込みが無い（打ち切り・到達不能どちらも確認されなかった）")
+
+          # ============================================================
+          # M2: 穴の長さの分布（M1 で取得済みの up_min_points を再利用）
+          # ============================================================
+          print("=== M2: 穴の長さの分布 ===")
+
+          sorted_ts = sorted(up_min_points.keys())
+          runs = []  # (長さ(分), 開始timestamp)
+          cur_len = 0
+          cur_start_t = None
+          prev_t = None
+          for tt in sorted_ts:
+              v = up_min_points[tt]
+              contiguous = prev_t is not None and tt - prev_t == STEP_1M
+              if v == 0.0:
+                  if cur_len > 0 and contiguous:
+                      cur_len += 1
+                  else:
+                      if cur_len > 0:
+                          runs.append((cur_len, cur_start_t))
+                      cur_len = 1
+                      cur_start_t = tt
+              else:
+                  if cur_len > 0:
+                      runs.append((cur_len, cur_start_t))
+                  cur_len = 0
+                  cur_start_t = None
+              prev_t = tt
+          if cur_len > 0:
+              runs.append((cur_len, cur_start_t))
+
+          if not runs:
+              print("up=0 の固まりは無い")
+          else:
+              dist = {}
+              for length, _start in runs:
+                  dist[length] = dist.get(length, 0) + 1
+              print("穴の長さ（分）の度数分布（短い順）:")
+              for length in sorted(dist):
+                  print(f"  {length} 分の固まり: {dist[length]} 本")
+              print(f"固まりの総数 {len(runs)} 本")
+
+          per_minute_scrapes = 60.0 / scrape_interval_seconds
+          print(
+              f"取り込み間隔 {scrape_interval_raw}（{scrape_interval_seconds:.2f}秒） "
+              f"＝ 1分あたり約 {per_minute_scrapes:.2f} 回の取り込み"
+          )
+
+          if service_down_duration is not None:
+              threshold_minutes = service_down_duration / 60.0
+              n_long_enough = sum(
+                  1 for length, _ in runs if length * STEP_1M >= service_down_duration
+              )
+              print(
+                  f"ServiceDown の継続時間（{threshold_minutes:.2f}分）以上の固まり "
+                  f"{n_long_enough} 本"
+              )
+              print(
+                  "  ※ この本数も1分刻みゆえ上振れし得る。"
+                  "1分の目盛り2つぶんの「穴」は、実際の連続時間が継続時間に満たないことがある"
+              )
+          else:
+              print("ServiceDown の継続時間が不明なため、この長さ以上の固まりの本数は出せません")
+
+          print(
+              "注記（判断4の限界）: 1分の中で成功と失敗が混在すると min_over_time は0になるため、"
+              "その分は丸ごと「穴」として数えられる＝穴の長さは上振れ方向に丸められる"
+              "（M1 の「回」の集計はこの限界を受けない。取り込み間隔刻みで1回ずつ数えているため）"
+          )
+
+          # ============================================================
+          # M3: 警報が実際に鳴ったか（ALERTS。job別に合算せず出す）
+          # ============================================================
+          print("=== M3: 警報が実際に鳴ったか（ServiceDown） ===")
+
+          # 本計算の前に、この期間に ALERTS という記録そのものが存在するかを確かめる。
+          # 無ければ「鳴らなかった」と「記録が無くて測れなかった」を区別できない（設計 B）
+          alerts_exist_data = query_instant(
+              f"count(count_over_time(ALERTS[{days}d]))", END_TS, "m3_alerts_exist.json"
+          )
+          alerts_exist_val = vector_value(alerts_exist_data)
+
+          if alerts_exist_val is None or alerts_exist_val == 0:
+              warn(
+                  f"この期間（{days}日）に ALERTS の記録が1件もありません"
+                  "（規則の評価がこの期間をさかのぼって再構成されることは無いため）"
+              )
+              print("測れなかった（この期間に ALERTS の記録が無い）")
+          else:
+              alerts_by_job = {}  # job -> {timestamp: count}
+              for idx, (chunk_start, chunk_end) in enumerate(ranges_1m):
+                  data = query_range(
+                      'count_over_time(ALERTS{alertname="ServiceDown", alertstate="firing"}[1m])',
+                      chunk_start,
+                      chunk_end,
+                      STEP_1M,
+                      f"m3_alerts_chunk_{idx + 1}.json",
+                  )
+                  for item in data.get("result") or []:
+                      job = (item.get("metric") or {}).get("job", "(job不明)")
+                      series = alerts_by_job.setdefault(job, {})
+                      for ts, v in item.get("values") or []:
+                          series[int(round(float(ts)))] = float(v)
+
+              if not alerts_by_job:
+                  # ここに来るのは「ALERTS の記録は在る（上で確認済み）が、ServiceDown の firing が無い」場合だけ
+                  print("鳴っていない（0件）")
+              else:
+                  for job in sorted(alerts_by_job):
+                      series = alerts_by_job[job]
+                      firing_ts = sorted(t for t, v in series.items() if v > 0)
+                      n_firing_minutes = len(firing_ts)
+                      fruns = []
+                      cur_len = 0
+                      prev_t = None
+                      for tt in firing_ts:
+                          if prev_t is not None and tt - prev_t == STEP_1M:
+                              cur_len += 1
+                          else:
+                              if cur_len > 0:
+                                  fruns.append(cur_len)
+                              cur_len = 1
+                          prev_t = tt
+                      if cur_len > 0:
+                          fruns.append(cur_len)
+                      longest = max(fruns) if fruns else 0
+                      print(
+                          f"job={job}: 鳴っていた分数 {n_firing_minutes} 分、"
+                          f"連続した固まり {len(fruns)} 本、最長 {longest} 分"
+                      )
+
+          # ============================================================
+          # M4: どの読み取りが失敗しているか（Loki。数え上げの問い合わせ。判断5）
+          # ============================================================
+          print("=== M4: どの読み取りが失敗しているか（Loki） ===")
+
+          LOKI_PHRASES = [
+              # backend/app/celery_health.py:98
+              ("celery の健康の読み取りに失敗", "celery の健康"),
+              # backend/app/celery_health.py:108
+              ("報告の届いた時刻の読み取りに失敗", "報告の配信時刻"),
+              # backend/app/metrics.py:141
+              ("権限キーの見張り: 数えられなかった", "権限キー"),
+          ]
+          STEP_1H = 3600
+          # Loki の問い合わせ可能な長さ（max_query_length）に近い長さを一度に投げないよう、
+          # Prometheus 側と同じ7日ずつの分割を流用する（設計 H）
+          ranges_loki = chunk_ranges(START_TS, END_TS, CHUNK_7D, STEP_1H)
+
+
+          def loki_query_range(query, start, end, step, raw_name):
+              return api_get(
+                  LOKI_BASE,
+                  "/loki/api/v1/query_range",
+                  {"query": query, "start": str(start), "end": str(end), "step": str(step)},
+                  raw_name,
+              )
+
+
+          def loki_get(path, raw_name):
+              # ラベル・値の一覧は問い合わせ可能な長さの制限に当たらないため、チャンク分割せず
+              # 測定対象の全期間（START_TS〜END_TS）を一度に渡す
+              return api_get(
+                  LOKI_BASE, path, {"start": str(START_TS), "end": str(END_TS)}, raw_name
+              )
+
+
+          def loki_sum_total(data):
+              total = 0.0
+              for item in data.get("result") or []:
+                  for _ts, v in item.get("values") or []:
+                      total += float(v)
+              return total
+
+
+          def loki_sum_over_ranges(query, raw_prefix):
+              # job ごとの量（追加2）のように、チャンク分割した合計だけが要る場合の共通処理
+              total = 0.0
+              for chunk_idx, (chunk_start, chunk_end) in enumerate(ranges_loki):
+                  data = loki_query_range(
+                      query, chunk_start, chunk_end, STEP_1H, f"{raw_prefix}_chunk{chunk_idx + 1}.json"
+                  )
+                  total += loki_sum_total(data)
+              return total
+
+
+          def escape_logql_label_value(v):
+              return v.replace("\\", "\\\\").replace('"', '\\"')
+
+
+          # 表示件数の先頭30件は政策値ではなく、既存の container_name の値一覧の表示と揃えた表示上の値
+          LABEL_VALUES_DISPLAY_LIMIT = 30
+
+          loki_ok = True
+          loki_error_msg = None
+          loki_labels_list = []
+          job_values = []
+          container_name_values = None  # None = ラベル自体が存在しない（0件と区別する）
+          all_label_values = {}  # ラベル名 -> 値のlist。個別の問い合わせが失敗したラベルはキーを持たない
+          job_line_counts = {}
+          phrase_totals = [0.0] * len(LOKI_PHRASES)
+          phrase_totals_unfiltered = [0.0] * len(LOKI_PHRASES)
+          container_names = set()
+          total_log_lines_unfiltered = 0.0
+          total_log_lines_filtered = 0.0
+
+          try:
+              # --- 追加1: Loki に実際に在るラベル・値を列挙する ---
+              loki_labels_list = loki_get("/loki/api/v1/labels", "m4_labels.json") or []
+              job_values = loki_get("/loki/api/v1/label/job/values", "m4_label_job_values.json") or []
+              if "container_name" in loki_labels_list:
+                  container_name_values = (
+                      loki_get(
+                          "/loki/api/v1/label/container_name/values",
+                          "m4_label_container_name_values.json",
+                      )
+                      or []
+                  )
+
+              # --- 追加1(拡張): 在る全ラベルについて、それぞれの値を列挙する。
+              # job・container_name は上で取得済みの値を使い回し、問い合わせを重複させない。
+              # 1つのラベルの問い合わせが失敗しても、他のラベルの列挙は続ける（ここだけ個別に捕まえる） ---
+              for label_name in sorted(loki_labels_list):
+                  if label_name == "job":
+                      all_label_values[label_name] = job_values
+                      continue
+                  if label_name == "container_name" and container_name_values is not None:
+                      all_label_values[label_name] = container_name_values
+                      continue
+                  try:
+                      all_label_values[label_name] = (
+                          loki_get(
+                              f"/loki/api/v1/label/{quote(label_name, safe='')}/values",
+                              f"m4_label_values_{label_name}.json",
+                          )
+                          or []
+                      )
+                  except Exception as e:
+                      warn(
+                          f"ラベル `{label_name}` の値の問い合わせに失敗したため、"
+                          f"このラベルの値は測れなかった: {type(e).__name__}: {e}"
+                      )
+
+              # --- 追加2: job ごとのログの量（7日ずつ分割して合算） ---
+              for job_idx, job_value in enumerate(sorted(set(job_values))):
+                  query = f'sum(count_over_time({{job="{escape_logql_label_value(job_value)}"}}[1h]))'
+                  job_line_counts[job_value] = loki_sum_over_ranges(
+                      query, f"m4_job_volume_{job_idx + 1}"
+                  )
+
+              for chunk_idx, (chunk_start, chunk_end) in enumerate(ranges_loki):
+                  # --- 追加3: 3つの文言を「絞り込みあり／なし」で並べて数える ---
+                  for idx, (phrase, _label) in enumerate(LOKI_PHRASES):
+                      data_filtered = loki_query_range(
+                          'sum(count_over_time({job="containerlogs", '
+                          'container_name=~".*backend.*"} '
+                          f'|= "{phrase}" [1h]))',
+                          chunk_start,
+                          chunk_end,
+                          STEP_1H,
+                          f"m4_phrase{idx + 1}_filtered_chunk{chunk_idx + 1}.json",
+                      )
+                      phrase_totals[idx] += loki_sum_total(data_filtered)
+
+                      data_unfiltered = loki_query_range(
+                          'sum(count_over_time({job="containerlogs"} '
+                          f'|= "{phrase}" [1h]))',
+                          chunk_start,
+                          chunk_end,
+                          STEP_1H,
+                          f"m4_phrase{idx + 1}_unfiltered_chunk{chunk_idx + 1}.json",
+                      )
+                      phrase_totals_unfiltered[idx] += loki_sum_total(data_unfiltered)
+
+                  # 実際に見えた container_name（絞り込み済みのログ本体から。ラベル値の一覧＝追加1とは別の実測）
+                  cn_data = loki_query_range(
+                      'count by (container_name) (count_over_time({job="containerlogs", '
+                      'container_name=~".*backend.*"}[1h]))',
+                      chunk_start,
+                      chunk_end,
+                      STEP_1H,
+                      f"m4_containers_chunk{chunk_idx + 1}.json",
+                  )
+                  for item in cn_data.get("result") or []:
+                      cn = (item.get("metric") or {}).get("container_name")
+                      if cn:
+                          container_names.add(cn)
+
+                  # --- 追加4: 総行数は絞り込みなしに直し、絞り込みありも並べて出す ---
+                  total_data_unfiltered = loki_query_range(
+                      'sum(count_over_time({job="containerlogs"}[1h]))',
+                      chunk_start,
+                      chunk_end,
+                      STEP_1H,
+                      f"m4_total_lines_unfiltered_chunk{chunk_idx + 1}.json",
+                  )
+                  total_log_lines_unfiltered += loki_sum_total(total_data_unfiltered)
+
+                  total_data_filtered = loki_query_range(
+                      'sum(count_over_time({job="containerlogs", '
+                      'container_name=~".*backend.*"}[1h]))',
+                      chunk_start,
+                      chunk_end,
+                      STEP_1H,
+                      f"m4_total_lines_filtered_chunk{chunk_idx + 1}.json",
+                  )
+                  total_log_lines_filtered += loki_sum_total(total_data_filtered)
+          except Exception as e:  # Loki 不達・問い合わせ失敗（判断2: 0件と区別する）
+              loki_ok = False
+              loki_error_msg = f"{type(e).__name__}: {e}"
+
+          if not loki_ok:
+              warn(f"Loki への問い合わせに失敗したため測れなかった: {loki_error_msg}")
+              print("ラベル名の一覧: 測れなかった")
+              print("job の値の一覧: 測れなかった")
+              print("container_name の値の一覧: 測れなかった")
+              print("job ごとのログの量: 測れなかった")
+              for _phrase, label in LOKI_PHRASES:
+                  print(f"{label}（絞り込みあり／なし）: 測れなかった")
+              print('job="containerlogs" の総行数（絞り込みあり／なし）: 測れなかった')
+              print("見えた container_name の一覧: 測れなかった")
+          else:
+              # --- 追加1 の印字（拡張: 在る全ラベルについて値を列挙する） ---
+              sorted_labels = sorted(loki_labels_list)
+              print(f"ラベル名の一覧（{len(sorted_labels)}件）: {', '.join(sorted_labels)}")
+
+              # container_name 専用の分岐は残す（絞り込みが効くかどうかの答えとして重要なため）
+              if container_name_values is None:
+                  print("ラベル `container_name` は存在しない")
+
+              for label_name in sorted_labels:
+                  if label_name not in all_label_values:
+                      print(f"ラベル {label_name} の値: 測れなかった（問い合わせ失敗）")
+                      continue
+                  values = all_label_values[label_name]
+                  if not values:
+                      print(f"ラベル {label_name} の値: 値なし")
+                      continue
+                  sorted_values = sorted(values)
+                  shown_values = sorted_values[:LABEL_VALUES_DISPLAY_LIMIT]
+                  if len(sorted_values) > len(shown_values):
+                      print(
+                          f"ラベル {label_name} の値（先頭{len(shown_values)}件／"
+                          f"総数{len(sorted_values)}件）: {', '.join(shown_values)}"
+                      )
+                  else:
+                      print(
+                          f"ラベル {label_name} の値（総数{len(sorted_values)}件）: "
+                          f"{', '.join(shown_values)}"
+                      )
+
+              # --- 追加2 の印字（多い順） ---
+              print("job ごとのログの量（多い順）:")
+              for job_value, total in sorted(
+                  job_line_counts.items(), key=lambda kv: kv[1], reverse=True
+              ):
+                  print(f"  job={job_value}: {int(round(total))} 行")
+
+              # --- 追加3 の印字（文言ごと。絞り込みあり／なしを並べる） ---
+              for (phrase, label), total_f, total_u in zip(
+                  LOKI_PHRASES, phrase_totals, phrase_totals_unfiltered
+              ):
+                  n_f = int(round(total_f))
+                  n_u = int(round(total_u))
+                  print(
+                      f'{label}（"{phrase}"） 絞り込みあり {n_f} 件 / 絞り込みなし {n_u} 件'
+                  )
+                  if n_f == 0 and n_u == 0:
+                      print(f"{label}: その文言のログは無い")
+                  elif n_f == 0 and n_u > 0:
+                      warn(
+                          f'{label}（"{phrase}"）: 絞り込み（container_name）が効いていない'
+                          f"（絞り込みなしは{n_u}件あるのに絞り込みありは0件）"
+                      )
+
+              # --- 追加4 の印字（総行数。絞り込みあり／なしを並べる） ---
+              n_total_unfiltered = int(round(total_log_lines_unfiltered))
+              n_total_filtered = int(round(total_log_lines_filtered))
+              print(
+                  f'job="containerlogs" の総行数: 絞り込みなし {n_total_unfiltered} 行 / '
+                  f"絞り込みあり（container_name=~\".*backend.*\"） {n_total_filtered} 行"
+              )
+              if n_total_unfiltered == 0:
+                  # job="containerlogs" は backend 以外のコンテナも含む。
+                  # ここが0なら「backend だけ」ではなくコンテナのログ全体が届いていない
+                  print('job="containerlogs" のログ自体が1行も届いていない（コンテナのログ全体が無い）')
+              elif n_total_filtered == 0:
+                  warn(
+                      "job=\"containerlogs\" の総行数（絞り込みなし）は"
+                      f"{n_total_unfiltered}行あるのに、絞り込みあり（container_name）の総行数は0行"
+                      "＝絞り込み（container_name）が効いていない"
+                  )
+
+              if container_names:
+                  print(f"見えた container_name の一覧: {', '.join(sorted(container_names))}")
+              else:
+                  print(
+                      '見えた container_name の一覧: 0件'
+                      '（container_name=~".*backend.*" に一致するログが無い）'
+                  )
+
+          print(
+              "記録が残るのは7回のうち3回だけ。残り4回（閲覧ページの在庫2回・運用メール2回）は"
+              "失敗しても記録が残らないので測れない"
+          )
+
+          # ============================================================
+          # M4(追加): 配備されている規則の現物（Loki ruler）。
+          # monitoring/loki/rules/fake/alerts.yml のリポジトリの中身と、
+          # 本番に実際に配備されている規則が同じとは限らないため、実測で確かめる
+          # ============================================================
+          print("=== M4(追加): 配備されている規則の現物（Loki ruler） ===")
+
+
+          def fetch_raw(url, raw_name, tenant=None):
+              """生のHTTP GETをして (status_code, body_bytes) を返す。
+              tenant が None でなければ `X-Scope-OrgID` ヘッダを付けて問い合わせる
+              （テナントを変えて同じ問い合わせを複数回行うための引数）。
+              404/501・到達不能はここでは例外にせず、呼び出し側で「読めなかった」として扱う。
+              (status_code, body_bytes) が取れないときは (None, None) を返す"""
+              headers = {}
+              if tenant is not None:
+                  headers["X-Scope-OrgID"] = tenant
+              req = urllib.request.Request(url, headers=headers)
+              try:
+                  with urllib.request.urlopen(req, timeout=180) as resp:
+                      body = resp.read()
+                      code = resp.getcode()
+              except urllib.error.HTTPError as e:
+                  body = e.read()
+                  code = e.code
+              except Exception as e:
+                  save_raw(raw_name, str(e).encode("utf-8", errors="replace"))
+                  return None, None
+              save_raw(raw_name, body)
+              return code, body
+
+
+          def normalize_ruler_yaml(body):
+              """`/loki/api/v1/rules`（ruler設定API。既定はYAML）の応答を
+              [(グループ名, 警報/記録名, expr, for, state, health), ...] に正規化する。
+              この経路の応答には state/health は含まれない（常に None）"""
+              if yaml is None:
+                  raise RuntimeError("PyYAML が無いため解析できない")
+              parsed = yaml.safe_load(body)
+              out = []
+              if not isinstance(parsed, dict):
+                  return out
+              for _namespace, groups in parsed.items():
+                  for group in groups or []:
+                      group_name = group.get("name", "(グループ名不明)")
+                      for rule in group.get("rules") or []:
+                          name = rule.get("alert") or rule.get("record") or "(名前不明)"
+                          expr = rule.get("expr", "")
+                          duration = rule.get("for")
+                          out.append((group_name, name, expr, duration, None, None))
+              return out
+
+
+          def normalize_prom_compat_json(body):
+              """`/prometheus/api/v1/rules`（Loki ruler の Prometheus互換API。JSON）の応答を
+              同じ形に正規化する。こちらは state/health が含まれ得る"""
+              data = json.loads(body)
+              if data.get("status") != "success":
+                  raise RuntimeError(f"status!=success body={data}")
+              out = []
+              for group in (data.get("data") or {}).get("groups") or []:
+                  group_name = group.get("name", "(グループ名不明)")
+                  for rule in group.get("rules") or []:
+                      name = rule.get("name", "(名前不明)")
+                      expr = rule.get("query", "")
+                      duration = rule.get("duration")
+                      state = rule.get("state")
+                      health = rule.get("health")
+                      out.append((group_name, name, expr, duration, state, health))
+              return out
+
+
+          RULES_PATH_PRIMARY = "/loki/api/v1/rules"
+          RULES_PATH_FALLBACK = "/prometheus/api/v1/rules"
+          RULES_PATHS = [
+              (RULES_PATH_PRIMARY, normalize_ruler_yaml),
+              (RULES_PATH_FALLBACK, normalize_prom_compat_json),
+          ]
+
+          # 試すテナント名（`X-Scope-OrgID` ヘッダの値）。None はヘッダを送らない場合。
+          # 業務上の閾値ではなく、Loki の設定（auth_enabled: false）と
+          # 規則の置き場のディレクトリ名から来た値（推測を裏取りするための値であり、しきい値ではない）:
+          #   - "fake":   auth_enabled: false のとき Loki が内部で使うテナント名
+          #               (monitoring/loki/loki-config.yaml:2)
+          #   - "jarvis": ruler の規則の置き場の旧ディレクトリ名
+          #               (2027-01-02 に fake へ改名。monitoring/loki/rules/ 配下 ←
+          #                docker-compose.monitoring.yml の
+          #                "./monitoring/loki/rules:/loki/rules:ro" マウント。
+          #                Loki のローカルの ruler は置き場の直下のディレクトリ名を
+          #                テナント名として扱う。改名後も jarvis を試すのは、また同じ名前に
+          #                戻されていないかを確かめる退行検知のため）
+          TENANT_IDS = [None, "fake", "jarvis"]
+
+          # テナント × 経路ごとの結果を全部記録する（1本でも失敗してもそこで止めず次へ進む）
+          table_rows = []  # [(tenant_display, path, code, count_or_None, note), ...]
+          # テナントごとに「最初に規則が1本以上取れた経路」の中身（詳細の印字に使う）
+          tenant_rules_found = {}  # tenant_display -> (path, parsed_rules)
+          any_rules_found = False
+
+          for tenant in TENANT_IDS:
+              tenant_display = tenant if tenant is not None else "(ヘッダなし)"
+              tenant_file = tenant if tenant is not None else "noheader"
+              for path, normalize_fn in RULES_PATHS:
+                  raw_name = (
+                      f"m4_deployed_rules_{tenant_file}_"
+                      f"{path.strip('/').replace('/', '_')}.raw"
+                  )
+                  code, body = fetch_raw(f"{LOKI_BASE}{path}", raw_name, tenant=tenant)
+                  count = None
+                  note = ""
+                  if code is None:
+                      note = "到達不能"
+                  elif code != 200:
+                      note = "読めなかった"
+                  else:
+                      try:
+                          parsed = normalize_fn(body)
+                          count = len(parsed)
+                          if count > 0:
+                              any_rules_found = True
+                              if tenant_display not in tenant_rules_found:
+                                  tenant_rules_found[tenant_display] = (path, parsed)
+                      except Exception as e:
+                          note = f"解析に失敗: {type(e).__name__}: {e}"
+                  table_rows.append((tenant_display, path, code, count, note))
+
+          print("テナント × 経路ごとの状態コード / 取れた規則の本数:")
+          for tenant_display, path, code, count, note in table_rows:
+              code_display = code if code is not None else "(到達不能)"
+              count_display = count if count is not None else "(取得せず)"
+              line = f"  テナント={tenant_display} 経路={path}: code={code_display} 件数={count_display}"
+              if note:
+                  line += f" ({note})"
+              print(line)
+
+          if not any_rules_found:
+              warn(
+                  "配備されている規則はどのテナントでも0件だった"
+                  "＝Loki の ruler に規則が読み込まれていない可能性がある"
+              )
+              print("配備されている規則: どのテナントでも0件だった")
+          else:
+              for tenant_display, (path, parsed) in tenant_rules_found.items():
+                  print(f"テナント={tenant_display}（経路={path}）で配備されている規則（{len(parsed)}件）:")
+                  for group_name, name, expr, duration, state, health in parsed:
+                      line = (
+                          f"  グループ {group_name} / 警報 {name} / 式: {expr} / "
+                          f"継続時間(for): {duration if duration is not None else '(無し)'}"
+                      )
+                      if state is not None or health is not None:
+                          line += f" / state={state} / health={health}"
+                      print(line)
+
+                  if not any(state is not None or health is not None for *_r, state, health in parsed):
+                      print(f"テナント={tenant_display}: 状態（state）・health の情報は応答に含まれない")
+
+                  n_container_name = 0
+                  n_other = 0
+                  for group_name, name, expr, _duration, _state, _health in parsed:
+                      if "container_name" in (expr or ""):
+                          n_container_name += 1
+                          warn(
+                              f"テナント={tenant_display} の規則 {group_name}/{name} は"
+                              "存在しないラベル `container_name` で絞り込んでいるため鳴らない"
+                          )
+                      else:
+                          n_other += 1
+                  print(
+                      f"テナント={tenant_display}: `container_name` を含む規則 {n_container_name} 件 / "
+                      f"含まない規則 {n_other} 件"
+                  )
+
+          # ============================================================
+          # M5: 出力する計器の数の推移
+          # ============================================================
+          print("=== M5: 出力する計器の数の推移 ===")
+
+          STEP_1D = 86400
+          samples_range = query_range(
+              'max_over_time(scrape_samples_scraped{job="backend"}[1d])',
+              START_TS,
+              END_TS,
+              STEP_1D,
+              "m5_samples_range.json",
+          )
+          samples_vals = series_values(samples_range)
+          if not samples_vals:
+              print("計器の数の推移: データなし")
+          else:
+              # ラベルは暦日ではなく、刻み(86400秒)の窓の開始と終了を JST で両方出す（設計 F）
+              for tt in sorted(samples_vals):
+                  window_end = datetime.fromtimestamp(tt, JST)
+                  window_start = datetime.fromtimestamp(tt - STEP_1D, JST)
+                  print(
+                      f"  {window_start.strftime('%Y-%m-%d %H:%M')} 〜 "
+                      f"{window_end.strftime('%Y-%m-%d %H:%M')} JST: {samples_vals[tt]:.0f} 個"
+                  )
+
+          p50_data = query_instant(
+              f'quantile_over_time(0.5, max(scrape_duration_seconds{{job="backend"}})[{days}d:])',
+              END_TS,
+              "m5_p50.json",
+          )
+          p95_data = query_instant(
+              f'quantile_over_time(0.95, max(scrape_duration_seconds{{job="backend"}})[{days}d:])',
+              END_TS,
+              "m5_p95.json",
+          )
+          max_data = query_instant(
+              f'max_over_time(max(scrape_duration_seconds{{job="backend"}})[{days}d:])',
+              END_TS,
+              "m5_max.json",
+          )
+          p50_val = vector_value(p50_data)
+          p95_val = vector_value(p95_data)
+          max_val = vector_value(max_data)
+
+
+          def fmt_sec(v):
+              return f"{v:.3f} 秒" if v is not None else "データなし"
+
+
+          print(
+              f"scrape_duration_seconds の中央値 {fmt_sec(p50_val)} ／ "
+              f"95%点 {fmt_sec(p95_val)} ／ 最大 {fmt_sec(max_val)}"
+          )
+          PYEOF
+
+      - name: 生データを添付
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: metrics-scrape-probe-raw-${{ github.run_id }}
+          path: probe-raw-${{ github.run_id }}
+          retention-days: 30
+          if-no-files-found: warn

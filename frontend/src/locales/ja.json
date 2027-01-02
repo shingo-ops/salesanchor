@@ -291,6 +291,7 @@
     "superAdminSettings": "全体設定",
     "superAdminTaxRates": "税率",
     "superAdminSaProducts": "商材とプラン",
+    "superAdminRoleStandards": "ロールの標準",
     "superAdminViewerTemplates": "閲覧者向けテンプレート",
     "superAdminTcgLineImport": "インポート",
     "superAdminTcgDistribution": "配信先管理",
@@ -2029,7 +2030,7 @@
       "displayConditionsNote": "選択した条件に一致する行だけを表示します（各項目で未選択なら全件）。"
     },
     "search": {
-      "placeholder": "商品名・カード番号・JAN・型番・仕入元 alias で検索",
+      "placeholder": "商品名・カード番号・JAN・型番で検索",
       "opGroupLabel": "複数キーワードの結合方法",
       "opAnd": "AND（全部一致）",
       "opOr": "OR（いずれか一致）",
@@ -2057,8 +2058,7 @@
         "products_expansion_code": "拡張型番",
         "pokemon_dex": "ポケモン図鑑",
         "trainer_dex": "トレーナー図鑑",
-        "tcg_series": "TCG シリーズ",
-        "supplier_alias": "仕入元 alias"
+        "tcg_series": "TCG シリーズ"
       }
     },
     "itemSourceSettings": {
@@ -2210,7 +2210,7 @@
     "colProduct": "商品",
     "colState": "状態",
     "colQuantity": "数量",
-    "colWeight": "重さ",
+    "colWeight": "重さ(kg)",
     "colUnitPrice": "単価",
     "colSubtotal": "小計",
     "colRemove": "削除",
@@ -2222,8 +2222,8 @@
     "productLoading": "読み込み中",
     "stateMissing": "在庫の候補を選んでください",
     "quantityAria": "{{n}}行目の数量",
-    "weightMissing": "重さが未登録です。商品の画面で重さを入れてください",
-    "weightKg": "{{value}} kg",
+    "weightMissing": "重さを入れてください",
+    "weightAria": "{{n}}行目の重さ",
     "priceMissing": "単価を入れてください",
     "priceAria": "{{n}}行目の単価",
     "removeRow": "{{n}}行目を消す",
@@ -2262,6 +2262,7 @@
     "paidAt": "入金日",
     "issueAction": "発行する",
     "payAction": "入金登録",
+    "paymentFeeInput": "決済手数料（{{currency}}）",
     "voidAction": "無効化",
     "paypal": {
       "issueLink": "PayPal請求書を送付",
@@ -2342,14 +2343,14 @@
       "rate": "（発行時の為替 1 {{currency}} = ¥{{rate}}）",
       "billedQuantity": "請求数",
       "billedJpy": "請求（円）",
-      "profit": "見込み利益",
+      "profit": "請求と仕入れの差額",
       "profit_plus": "▲ {{amount}}（黒字）",
       "profit_minus": "▼ {{amount}}（赤字）",
       "profit_zero": "{{amount}}",
       "cannotCalculate": "請求書に円の為替が無いため計算できません。請求書の「為替 JPY」を確認してください。",
       "enterCost": "払いを入れると出ます",
       "costInteger": "払いは0以上の整数（円）で入れてください",
-      "profitNote": "見込み利益は「請求 − 小計」です。送料と手数料は引いていません。",
+      "profitNote": "請求と仕入れの差額は「請求 − 小計」です。粗利ではありません。送料と手数料は引いていません。",
       "noSources": "仕入元はまだありません",
       "add": "＋ 仕入元を追加",
       "addManual": "一覧に無い仕入元を入れる",
@@ -2624,7 +2625,6 @@
     "subtitle": "スタッフ情報とUI設定を管理します。",
     "join": {
       "createButton": "招待リンクを作る",
-      "listButton": "招待リンクの一覧",
       "createTitle": "招待リンクを作る",
       "create": "作成",
       "inviteUrl": "招待リンク",
@@ -2633,18 +2633,10 @@
       "copy": "コピー",
       "copied": "コピーしました",
       "copyFailed": "コピーできませんでした。リンクを選んで手でコピーしてください。",
-      "listTitle": "招待リンクの一覧",
-      "colStatus": "状態",
-      "colRole": "役割",
-      "colExpires": "期限",
-      "colCreatedBy": "作った人",
-      "status_open": "受付中",
-      "status_submitted": "申込済み",
-      "reissue": "作り直す",
       "revoke": "取り消す",
       "revokeTitle": "招待リンクを取り消す",
       "revokeMessage": "この招待リンクを取り消します。取り消すと、このリンクは使えなくなります。",
-      "empty": "招待リンクはありません"
+      "revoked": "この招待リンクを取り消しました。もう使えません。"
     }
   },
   "staffJoin": {
@@ -2751,7 +2743,21 @@
     "priority_1000": "第1順位（最上位）",
     "priority_900": "第2順位",
     "priority_500": "第3順位",
-    "priority_300": "第4順位"
+    "priority_300": "第4順位",
+    "badgeStandard": "標準のまま",
+    "badgeCustomized": "自社用に変更中",
+    "sharedRoleNote": "名前・色・順位は全社共通のため変えられません。できることは自社用に変えられます。",
+    "resetToStandard": "標準に戻す",
+    "resetConfirm": "このロールの権限を全社共通の標準に戻します。自社で変えた内容は消えます。"
+  },
+  "roleStandards": {
+    "effect": "{{count}}社に効きます。自社用に変えている{{customized}}社には効きません。",
+    "effectTitle": "この標準が効く会社",
+    "listTitle": "ロールの標準",
+    "confirmTitle": "標準を保存しますか？",
+    "confirmAdded": "増える権限: {{count}}件",
+    "confirmRemoved": "減る権限: {{count}}件",
+    "noData": "標準を直せるロールがありません"
   },
   "shifts": {
     "title": "シフト管理",
@@ -2939,7 +2945,22 @@
     "costTotal": "原価合計",
     "grossProfit": "粗利",
     "grossProfitRate": "粗利率",
-    "operatingProfit": "営業利益（消費税還付込）"
+    "operatingProfit": "営業利益（消費税還付込）",
+    "costsHeading": "費用",
+    "cost_payment_fee": "決済手数料（{{currency}}）",
+    "cost_purchase_shipping": "仕入れ送料（円）",
+    "cost_shipping_fee": "発送の送料（円）",
+    "costPurchaseShipping": "仕入れ送料（円）",
+    "costShippingFee": "発送の送料（円）",
+    "costZeroHint": "費用が無ければ0を入れてください",
+    "shippingConfirmed": "確定送料 {{amount}}",
+    "waitingCosts": "費用の入力待ち（{{names}}）",
+    "missingSeparator": "・",
+    "missing": {
+      "purchase_shipping": "仕入れ送料",
+      "payment_fee": "決済手数料",
+      "shipping_fee": "発送の送料"
+    }
   },
   "purchase": {
     "sectionStaffTx": "仕入担当・取引",
@@ -3242,20 +3263,18 @@
       "llmBudget": "LLM 予算"
     },
     "knowledge": {
-      "title": "正規化ルール + 仕入元個別ルール",
+      "title": "正規化ルール",
       "rulesSection": "正規化ルール",
       "rulesHelp": "LINEの投稿を解析する時に使う言葉のルールです。解析しない投稿の言葉、複数を指す言葉、商品の区切り記号を登録します。",
-      "aliasesSection": "仕入元個別ルール",
-      "aliasesHelp": "受信通知に出てくる仕入元の呼び名（別名）を、どの仕入元として解析するか登録します。",
       "newRule": "ルール新規作成",
-      "newAlias": "個別ルール新規作成",
-      "selectSupplier": "仕入元を選択してください",
+      "whereToRegister": {
+        "title": "仕入元ごとの読み方と、商品の呼び名の登録先",
+        "body": "仕入元ごとの読み方は「仕入元別ルール」で決めます。商品の別の呼び名は「商品マスタ」の検索キーワードに登録します。"
+      },
       "bulkDeleteConfirm": "選択した {{count}} 件を削除します。よろしいですか？",
       "categoryHelp": "このルールの種類を選びます。「メッセージ除外」はGemini呼び出し前のフィルタ、「商品の区切り記号」は商品ブロックの区切り判定に使います。「複数を指す言葉」は、一致方法が部分一致の時だけ働きます。「変換先」に * が無い種類は、空のまま保存できます。「商品の区切り記号」は、抽出ルール設定で選んだ仕入元だけに働きます。",
       "loadError": {
         "rules": "ルールの一覧を読み込めませんでした。通信の状態を確かめて、もう一度「検索」を押してください。",
-        "aliases": "仕入元個別ルールの一覧を読み込めませんでした。通信の状態を確かめて、もう一度「検索」を押してください。",
-        "suppliers": "仕入元の一覧を読み込めませんでした。通信の状態を確かめて、この画面を開き直してください。",
         "categories": "ルールの種類を読み込めませんでした。通信の状態を確かめて、この画面を開き直してください。"
       },
       "patternTypeHelp": "検索キーワードの照合方法。正規表現は高度な指定です（例:『^本日.*休み』は「本日」で始まり、その後に「休み」がある文に一致）。",
@@ -3289,13 +3308,8 @@
         "normalizedTo": "変換先",
         "priority": "優先度",
         "language": "言語",
-        "isActive": "有効",
-        "supplierId": "仕入元 ID",
-        "supplierName": "仕入元",
-        "aliasText": "受信通知のワード",
-        "resolvedProduct": "変換後（商品）"
+        "isActive": "有効"
       },
-      "resolvedProductHelp": "このワードを解析したときに、どの商品として扱うかを選びます（任意）。",
       "csvImport": "CSV インポート",
       "csvExport": "CSV エクスポート",
       "csvDryRun": "プレビュー（dry-run）",
@@ -4942,7 +4956,7 @@
     "newRevenue": "新規",
     "repeatRevenue": "リピート",
     "grossMargin": "粗利",
-    "uncostedNote": "{{count}}件 仕入コスト未入力",
+    "uncostedNote": "{{count}}件 費用の入力待ち",
     "newCustomers": "新規顧客獲得",
     "activeExisting": "アクティブ既存顧客",
     "followUpTitle": "要フォロー顧客",
@@ -7148,6 +7162,11 @@
     "rolePermissionsNotEditableHere": "このロールの権限はロール画面では直せません。直したいときはオーナーに頼んでください。",
     "rolePageKeysNotSavable": "ロール画面を開ける人は役割で決まるため、保存できませんでした。画面を開き直してから、もう一度保存してください。",
     "roleNotAssignable": "このロールを付けられるのは、オーナーとシステム管理者だけです。付けたいときはオーナーに頼んでください。",
+    "roleSuperAdminOnly": "オーナーとシステム管理者を付けられるのは、アプリの管理者だけです。",
+    "roleNotInvitable": "この役割は招待リンクでは選べません。ロールのページに出ている役割を選んでください。",
+    "sharedRoleNotEditable": "全社共通のロールの名前・色・順位・説明は変えられません。権限だけを変えられます。",
+    "roleHasNoStandard": "このロールは会社だけのロールなので、戻せる標準がありません。画面を開き直してください。",
+    "roleStandardUnknownPermission": "存在しない権限が含まれていたため、保存できませんでした。画面を開き直してから、もう一度保存してください。",
     "mergeTargetArchived": "残す方の顧客は今の状態ではまとめられません。先に残す方の状態を変えてから、やり直してください。",
     "billToCountry": "請求先の国が入っていないため、請求書を作れません。取引先の画面で、既定の請求先の住所と国を入れてください。",
     "recurrenceMeetNotAllowed": "繰り返しの予定には Google Meet を付けられません。Meet を外すか、繰り返さない予定にしてから保存してください。",
@@ -7299,7 +7318,19 @@
     "paypalStatusNotAllowed": "PayPal で特別な状態になっているため、この操作はできません。PayPal の画面で確かめてください。",
     "knowledgeNormalizedToRequired": "この種類のルールには「変換先」が必要です。入力して、もう一度保存してください。",
     "knowledgePatternRequired": "「検索キーワード」が空白だけです。言葉を入力して、もう一度保存してください。",
-    "supplierAliasTextRequired": "「受信通知のワード」が空白だけです。言葉を入力して、もう一度保存してください。",
+    "orderShippingFeeRequired": "発送の送料がまだ入っていません。送料を入れて（無ければ0）、もう一度記録してください。",
+    "orderShippingFeeConfirmed": "この注文は確定送料があるため、発送の送料は変えられません。ほかの費用だけを保存してください。",
+    "orderPaymentNotRecorded": "まだ入金を登録していないため、決済手数料は保存できません。先に請求書の画面で入金を登録してください。",
+    "orderCostsNeedInvoice": "請求書の無い注文のため、費用はここでは保存できません。売上情報の欄に入れてください。",
+    "orderCostCannotBeBlank": "一度入れた送料は空に戻せません。かかっていなければ0を入れて、もう一度保存してください。",
+    "compensationMonthNotClosed": "この月はまだ終わっていません。月が終わってから支払い済みにしてください。",
+    "compensationCostsMissing": "費用の入力待ちの注文があります。費用を入力してから、もう一度支払い済みにしてください。",
+    "compensationSalesUnassigned": "営業の担当者が未定の注文があります。担当者を選んでから、もう一度支払い済みにしてください。",
+    "compensationNothingToPay": "この月の報酬は0円のため、支払い済みにできません。月と担当者を確かめてください。",
+    "compensationUserNotFound": "選んだ人がスタッフの一覧にいません。一覧から選び直してください。",
+    "compensationOrderPaid": "この注文の報酬は支払い済みのため、担当者を変えられません。先にその支払いを未払いに戻してください。",
+    "compensationMonthPaid": "選んだ人のこの月は支払い済みのため、担当者にできません。先にその支払いを未払いに戻してください。",
+    "compensationOwnOnly": "ほかの人の報酬は見られません。自分の報酬を開いてください。",
     "termNotFound": "この用語が見つかりません。画面を読み込み直してください。",
     "termWrongStatus": "この用語の状態が変わっています。画面を読み込み直してください。",
     "termChanged": "開いた後に、この用語の中身が変わりました。画面を読み込み直して、もう一度確かめてください。",

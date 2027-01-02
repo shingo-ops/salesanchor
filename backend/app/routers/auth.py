@@ -48,7 +48,7 @@ from app.models import Tenant, User
 from app.realtime.publisher import publish_user_change
 from app.realtime.topics import TOPIC_AUTH_LOGIN_REQUEST
 from app.schemas.auth import PasswordChange
-from app.services import web_push
+from app.services import role_store, web_push
 from app.services.audit import record_audit_log
 from app.services.auth_mail import (
     send_invite_email,
@@ -147,23 +147,12 @@ async def register_user(
         },
     )
 
-    # 新規ユーザーにデフォルトロール（CS）を自動付与（Phase 1以降）
-    # CSロール未作成（Phase 1マイグレーション未適用）の場合はスキップ
-    from app.services.tenant import DEFAULT_NEW_USER_ROLE
+    # 新規ユーザーに共通ロール CS（code='cs'）を自動付与。共通ロールがまだ無い環境では付けない
     await set_tenant_context(db, tenant.id)
-    default_role = await db.execute(
-        text("SELECT id FROM roles WHERE tenant_id = :tid AND name = :name"),
-        {"tid": tenant.id, "name": DEFAULT_NEW_USER_ROLE},
-    )
-    default_row = default_role.first()
-    if default_row:
-        await db.execute(
-            text("""
-                INSERT INTO user_roles (user_id, role_id, assigned_by)
-                VALUES (:uid, :rid, :by)
-                ON CONFLICT (user_id, role_id) DO NOTHING
-            """),
-            {"uid": user.id, "rid": default_row[0], "by": current_user.id},
+    default_role_id = await role_store.shared_role_id_by_code(db, "cs")
+    if default_role_id is not None:
+        await role_store.add_user_role(
+            db, tenant.id, user.id, default_role_id, current_user.id, skip_existing=True
         )
         await invalidate_user_permissions(tenant.id, user.id)
 

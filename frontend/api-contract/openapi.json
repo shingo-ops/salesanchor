@@ -2609,20 +2609,6 @@
         "title": "Body_import_conditions_preview_api_v1_super_admin_conditions_import_preview_post",
         "type": "object"
       },
-      "Body_import_csv_api_v1_super_admin_aliases_import_post": {
-        "properties": {
-          "file": {
-            "contentMediaType": "application/octet-stream",
-            "title": "File",
-            "type": "string"
-          }
-        },
-        "required": [
-          "file"
-        ],
-        "title": "Body_import_csv_api_v1_super_admin_aliases_import_post",
-        "type": "object"
-      },
       "Body_import_csv_api_v1_super_admin_knowledge_import_post": {
         "properties": {
           "file": {
@@ -7224,6 +7210,735 @@
         "title": "CompatEngineStats",
         "type": "object"
       },
+      "CompensationDetailResponse": {
+        "properties": {
+          "calculated_at": {
+            "format": "date-time",
+            "title": "Calculated At",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/CompensationLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "month_closed": {
+            "title": "Month Closed",
+            "type": "boolean"
+          },
+          "pending_orders": {
+            "items": {
+              "$ref": "#/components/schemas/CompensationPendingOrder"
+            },
+            "title": "Pending Orders",
+            "type": "array"
+          },
+          "row": {
+            "$ref": "#/components/schemas/CompensationRow"
+          }
+        },
+        "required": [
+          "month",
+          "calculated_at",
+          "month_closed",
+          "row",
+          "lines",
+          "pending_orders"
+        ],
+        "title": "CompensationDetailResponse",
+        "type": "object"
+      },
+      "CompensationLine": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "basis": {
+            "enum": [
+              "sales",
+              "gross"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "basis_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis Amount"
+          },
+          "company_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Name"
+          },
+          "editable": {
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "fixed_amount": {
+            "title": "Fixed Amount",
+            "type": "string"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "integer"
+          },
+          "order_number": {
+            "title": "Order Number",
+            "type": "string"
+          },
+          "rate": {
+            "title": "Rate",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "sales_acquired",
+              "sales_current",
+              "order",
+              "purchase",
+              "ship",
+              "trouble"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "shipped_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shipped Date"
+          }
+        },
+        "required": [
+          "order_id",
+          "order_number",
+          "company_name",
+          "role",
+          "shipped_date",
+          "basis",
+          "basis_amount",
+          "rate",
+          "fixed_amount",
+          "amount",
+          "editable"
+        ],
+        "title": "CompensationLine",
+        "type": "object"
+      },
+      "CompensationMonthlyResponse": {
+        "properties": {
+          "calculated_at": {
+            "format": "date-time",
+            "title": "Calculated At",
+            "type": "string"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "month_closed": {
+            "title": "Month Closed",
+            "type": "boolean"
+          },
+          "pending_orders": {
+            "items": {
+              "$ref": "#/components/schemas/CompensationPendingOrder"
+            },
+            "title": "Pending Orders",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/CompensationRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "unassigned_orders": {
+            "items": {
+              "$ref": "#/components/schemas/CompensationUnassignedOrder"
+            },
+            "title": "Unassigned Orders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "month",
+          "calculated_at",
+          "month_closed",
+          "rows",
+          "pending_orders",
+          "unassigned_orders"
+        ],
+        "title": "CompensationMonthlyResponse",
+        "type": "object"
+      },
+      "CompensationPayoutUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "month": {
+            "pattern": "^2\\d{3}-(0[1-9]|1[0-2])$",
+            "title": "Month",
+            "type": "string"
+          },
+          "paid": {
+            "title": "Paid",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "month",
+          "paid"
+        ],
+        "title": "CompensationPayoutUpdate",
+        "type": "object"
+      },
+      "CompensationPendingOrder": {
+        "properties": {
+          "company_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Name"
+          },
+          "missing_costs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Costs",
+            "type": "array"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "integer"
+          },
+          "order_number": {
+            "title": "Order Number",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id",
+          "order_number",
+          "company_name",
+          "missing_costs"
+        ],
+        "title": "CompensationPendingOrder",
+        "type": "object"
+      },
+      "CompensationRates": {
+        "additionalProperties": false,
+        "properties": {
+          "order": {
+            "$ref": "#/components/schemas/CompensationRule"
+          },
+          "purchase": {
+            "$ref": "#/components/schemas/CompensationRule"
+          },
+          "sales_acquired": {
+            "$ref": "#/components/schemas/CompensationRule"
+          },
+          "sales_current": {
+            "$ref": "#/components/schemas/CompensationRule"
+          },
+          "ship": {
+            "$ref": "#/components/schemas/CompensationRule"
+          },
+          "trouble": {
+            "$ref": "#/components/schemas/CompensationRule"
+          }
+        },
+        "required": [
+          "sales_acquired",
+          "sales_current",
+          "order",
+          "purchase",
+          "ship",
+          "trouble"
+        ],
+        "title": "CompensationRates",
+        "type": "object"
+      },
+      "CompensationRoleResponse": {
+        "properties": {
+          "order_id": {
+            "title": "Order Id",
+            "type": "integer"
+          },
+          "role": {
+            "enum": [
+              "sales_acquired",
+              "sales_current",
+              "order",
+              "purchase",
+              "ship",
+              "trouble"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "order_id",
+          "role",
+          "user_id"
+        ],
+        "title": "CompensationRoleResponse",
+        "type": "object"
+      },
+      "CompensationRoleUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "user_id": {
+            "minimum": 1.0,
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "title": "CompensationRoleUpdate",
+        "type": "object"
+      },
+      "CompensationRow": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "blocked_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blocked Reasons",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "paid_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid At"
+          },
+          "paid_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid By Name"
+          },
+          "role_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Name"
+          },
+          "status": {
+            "enum": [
+              "paid",
+              "unpaid",
+              "none"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "role_name",
+          "amount",
+          "status",
+          "paid_at",
+          "paid_by_name",
+          "blocked_reasons"
+        ],
+        "title": "CompensationRow",
+        "type": "object"
+      },
+      "CompensationRule": {
+        "additionalProperties": false,
+        "properties": {
+          "basis": {
+            "enum": [
+              "sales",
+              "gross"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "fixed": {
+            "maximum": 1000000000.0,
+            "minimum": 0.0,
+            "title": "Fixed",
+            "type": "integer"
+          },
+          "rate": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Rate"
+          }
+        },
+        "required": [
+          "fixed",
+          "basis",
+          "rate"
+        ],
+        "title": "CompensationRule",
+        "type": "object"
+      },
+      "CompensationRuleValue": {
+        "properties": {
+          "basis": {
+            "enum": [
+              "sales",
+              "gross"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "fixed": {
+            "title": "Fixed",
+            "type": "integer"
+          },
+          "rate": {
+            "title": "Rate",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fixed",
+          "basis",
+          "rate"
+        ],
+        "title": "CompensationRuleValue",
+        "type": "object"
+      },
+      "CompensationSettingsCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "include_tax_refund": {
+            "title": "Include Tax Refund",
+            "type": "boolean"
+          },
+          "rates": {
+            "$ref": "#/components/schemas/CompensationRates"
+          }
+        },
+        "required": [
+          "rates",
+          "include_tax_refund"
+        ],
+        "title": "CompensationSettingsCreate",
+        "type": "object"
+      },
+      "CompensationSettingsResponse": {
+        "properties": {
+          "effective_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective From"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/CompensationSettingsVersion"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "include_tax_refund": {
+            "title": "Include Tax Refund",
+            "type": "boolean"
+          },
+          "is_owner": {
+            "title": "Is Owner",
+            "type": "boolean"
+          },
+          "rates": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CompensationRuleValue"
+            },
+            "title": "Rates",
+            "type": "object"
+          },
+          "receives_tax_refund": {
+            "title": "Receives Tax Refund",
+            "type": "boolean"
+          },
+          "saved": {
+            "title": "Saved",
+            "type": "boolean"
+          },
+          "suppliers": {
+            "items": {
+              "$ref": "#/components/schemas/CompensationSupplier"
+            },
+            "title": "Suppliers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "saved",
+          "effective_from",
+          "rates",
+          "include_tax_refund",
+          "history",
+          "suppliers",
+          "receives_tax_refund",
+          "is_owner"
+        ],
+        "title": "CompensationSettingsResponse",
+        "type": "object"
+      },
+      "CompensationSettingsVersion": {
+        "properties": {
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "created_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Name"
+          },
+          "effective_from": {
+            "format": "date-time",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "include_tax_refund": {
+            "title": "Include Tax Refund",
+            "type": "boolean"
+          },
+          "rates": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CompensationRuleValue"
+            },
+            "title": "Rates",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "effective_from",
+          "rates",
+          "include_tax_refund",
+          "created_by",
+          "created_by_name"
+        ],
+        "title": "CompensationSettingsVersion",
+        "type": "object"
+      },
+      "CompensationSupplier": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "partial_refund": {
+            "title": "Partial Refund",
+            "type": "boolean"
+          },
+          "price_excludes_tax": {
+            "title": "Price Excludes Tax",
+            "type": "boolean"
+          },
+          "supplier_id": {
+            "title": "Supplier Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "supplier_id",
+          "name",
+          "price_excludes_tax",
+          "partial_refund"
+        ],
+        "title": "CompensationSupplier",
+        "type": "object"
+      },
+      "CompensationSupplierUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "partial_refund": {
+            "title": "Partial Refund",
+            "type": "boolean"
+          },
+          "price_excludes_tax": {
+            "title": "Price Excludes Tax",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "price_excludes_tax",
+          "partial_refund"
+        ],
+        "title": "CompensationSupplierUpdate",
+        "type": "object"
+      },
+      "CompensationTaxRefundResponse": {
+        "properties": {
+          "receives_tax_refund": {
+            "title": "Receives Tax Refund",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "receives_tax_refund"
+        ],
+        "title": "CompensationTaxRefundResponse",
+        "type": "object"
+      },
+      "CompensationTaxRefundUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "receives_tax_refund": {
+            "title": "Receives Tax Refund",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "receives_tax_refund"
+        ],
+        "title": "CompensationTaxRefundUpdate",
+        "type": "object"
+      },
+      "CompensationUnassignedOrder": {
+        "properties": {
+          "company_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Name"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "integer"
+          },
+          "order_number": {
+            "title": "Order Number",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "enum": [
+                "sales_acquired",
+                "sales_current",
+                "order",
+                "purchase",
+                "ship",
+                "trouble"
+              ],
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "order_id",
+          "order_number",
+          "company_name",
+          "roles"
+        ],
+        "title": "CompensationUnassignedOrder",
+        "type": "object"
+      },
       "ConditionAliasCreate": {
         "properties": {
           "alias_text": {
@@ -9719,12 +10434,26 @@
         "description": "FedEx ラベル発行レスポンス（ADR-128）。",
         "properties": {
           "confirmed_currency": {
-            "title": "Confirmed Currency",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Currency"
           },
           "confirmed_shipping_fee": {
-            "title": "Confirmed Shipping Fee",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Shipping Fee"
           },
           "label_drive_url": {
             "title": "Label Drive Url",
@@ -9750,9 +10479,7 @@
         "required": [
           "order_id",
           "tracking_number",
-          "label_drive_url",
-          "confirmed_shipping_fee",
-          "confirmed_currency"
+          "label_drive_url"
         ],
         "title": "CreateShipmentResponse",
         "type": "object"
@@ -15620,7 +16347,7 @@
             "title": "Mark"
           },
           "matched_via": {
-            "description": "ヒット経路: products_name / products_name_en / products_card_number_exact / products_card_number / products_jan_code_exact / products_jan_code / products_expansion_code / pokemon_dex / trainer_dex / tcg_series / supplier_alias",
+            "description": "ヒット経路: products_name / products_name_en / products_card_number_exact / products_card_number / products_jan_code_exact / products_jan_code / products_expansion_code / pokemon_dex / trainer_dex / tcg_series",
             "title": "Matched Via",
             "type": "string"
           },
@@ -23925,6 +24652,17 @@
             "title": "Order Id",
             "type": "integer"
           },
+          "purchase_shipping": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Shipping"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -24117,6 +24855,129 @@
           "commissions"
         ],
         "title": "OrderCommissionsBundleResponse",
+        "type": "object"
+      },
+      "OrderCostsResponse": {
+        "properties": {
+          "missing_costs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Costs",
+            "type": "array"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "integer"
+          },
+          "payment_fee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Fee"
+          },
+          "payment_fee_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Fee Currency"
+          },
+          "purchase_shipping": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Shipping"
+          },
+          "shipping_fee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shipping Fee"
+          },
+          "shipping_fee_confirmed": {
+            "title": "Shipping Fee Confirmed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "order_id",
+          "payment_fee",
+          "payment_fee_currency",
+          "purchase_shipping",
+          "shipping_fee",
+          "shipping_fee_confirmed",
+          "missing_costs"
+        ],
+        "title": "OrderCostsResponse",
+        "type": "object"
+      },
+      "OrderCostsUpdate": {
+        "additionalProperties": false,
+        "description": "`PATCH /orders/{id}/costs`。送った欄だけを直す。空（null）は受け付けない。",
+        "properties": {
+          "payment_fee": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Fee"
+          },
+          "purchase_shipping": {
+            "anyOf": [
+              {
+                "maximum": 9999999999.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Shipping"
+          },
+          "shipping_fee": {
+            "anyOf": [
+              {
+                "maximum": 9999999999.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shipping Fee"
+          }
+        },
+        "title": "OrderCostsUpdate",
         "type": "object"
       },
       "OrderCreate": {
@@ -24510,9 +25371,28 @@
             ],
             "title": "Gross Profit Rate"
           },
+          "has_invoice": {
+            "default": false,
+            "title": "Has Invoice",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "missing_costs": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Costs"
           },
           "notes": {
             "anyOf": [
@@ -25534,6 +26414,23 @@
         "title": "OrderPaidStatusUpdate",
         "type": "object"
       },
+      "OrderPurchaseConfirmRequest": {
+        "additionalProperties": false,
+        "description": "仕入れを確定する。仕入れ送料（円）は必須（無ければ0）。",
+        "properties": {
+          "purchase_shipping": {
+            "maximum": 9999999999.0,
+            "minimum": 0.0,
+            "title": "Purchase Shipping",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "purchase_shipping"
+        ],
+        "title": "OrderPurchaseConfirmRequest",
+        "type": "object"
+      },
       "OrderPurchaseDetailCreate": {
         "description": "新規作成リクエスト。order_id は URL パスから渡される。",
         "properties": {
@@ -26334,6 +27231,19 @@
         "additionalProperties": false,
         "description": "発送を記録する。追跡番号は、送った時だけ発送情報へ書いてから進む。",
         "properties": {
+          "shipping_fee": {
+            "anyOf": [
+              {
+                "maximum": 9999999999.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shipping Fee"
+          },
           "tracking_number": {
             "anyOf": [
               {
@@ -29816,7 +30726,7 @@
         "type": "object"
       },
       "PayInvoiceRequest": {
-        "description": "入金登録 POST ボディ（paid_date は省略可・日付のみ）。",
+        "description": "入金登録 POST ボディ。決済手数料（請求書の通貨）は必須（無ければ0）。paid_date は省略可・日付のみ。",
         "properties": {
           "paid_date": {
             "anyOf": [
@@ -29829,8 +30739,23 @@
               }
             ],
             "title": "Paid Date"
+          },
+          "payment_fee": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Payment Fee"
           }
         },
+        "required": [
+          "payment_fee"
+        ],
         "title": "PayInvoiceRequest",
         "type": "object"
       },
@@ -37202,6 +38127,16 @@
             "title": "Id",
             "type": "integer"
           },
+          "is_customized": {
+            "default": false,
+            "title": "Is Customized",
+            "type": "boolean"
+          },
+          "is_shared": {
+            "default": false,
+            "title": "Is Shared",
+            "type": "boolean"
+          },
           "is_system": {
             "title": "Is System",
             "type": "boolean"
@@ -37231,6 +38166,103 @@
           "updated_at"
         ],
         "title": "RoleResponse",
+        "type": "object"
+      },
+      "RoleStandardPermissionAssign": {
+        "additionalProperties": false,
+        "description": "全社共通の標準の保存リクエスト",
+        "properties": {
+          "permission_ids": {
+            "description": "権限IDのリスト",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Permission Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "permission_ids"
+        ],
+        "title": "RoleStandardPermissionAssign",
+        "type": "object"
+      },
+      "RoleStandardResponse": {
+        "description": "全社共通の標準（運営の画面）の1件",
+        "properties": {
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "customized_tenant_count": {
+            "title": "Customized Tenant Count",
+            "type": "integer"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "effective_tenant_count": {
+            "title": "Effective Tenant Count",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "permission_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Permission Ids",
+            "type": "array"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "integer"
+          },
+          "system_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "System Key"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "color",
+          "priority",
+          "description",
+          "system_key",
+          "permission_ids",
+          "effective_tenant_count",
+          "customized_tenant_count"
+        ],
+        "title": "RoleStandardResponse",
         "type": "object"
       },
       "RoleSyncResponse": {
@@ -38205,6 +39237,20 @@
               }
             ],
             "title": "Invoice Amount Jpy"
+          },
+          "missing_costs": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Costs"
           },
           "order_id": {
             "title": "Order Id",
@@ -41042,238 +42088,6 @@
           "detail"
         ],
         "title": "SummaryBody",
-        "type": "object"
-      },
-      "SupplierAliasCreate": {
-        "properties": {
-          "alias_text": {
-            "maxLength": 500,
-            "minLength": 1,
-            "title": "Alias Text",
-            "type": "string"
-          },
-          "confidence": {
-            "anyOf": [
-              {
-                "maximum": 1.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Confidence"
-          },
-          "language": {
-            "default": "ja",
-            "maxLength": 2,
-            "minLength": 2,
-            "title": "Language",
-            "type": "string"
-          },
-          "product_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Product Id"
-          },
-          "source": {
-            "anyOf": [
-              {
-                "maxLength": 50,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source"
-          },
-          "supplier_id": {
-            "title": "Supplier Id",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "supplier_id",
-          "alias_text"
-        ],
-        "title": "SupplierAliasCreate",
-        "type": "object"
-      },
-      "SupplierAliasResponse": {
-        "properties": {
-          "alias_text": {
-            "maxLength": 500,
-            "minLength": 1,
-            "title": "Alias Text",
-            "type": "string"
-          },
-          "confidence": {
-            "anyOf": [
-              {
-                "maximum": 1.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Confidence"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "created_by": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created By"
-          },
-          "id": {
-            "title": "Id",
-            "type": "integer"
-          },
-          "language": {
-            "default": "ja",
-            "maxLength": 2,
-            "minLength": 2,
-            "title": "Language",
-            "type": "string"
-          },
-          "product_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Product Id"
-          },
-          "source": {
-            "anyOf": [
-              {
-                "maxLength": 50,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source"
-          },
-          "supplier_id": {
-            "title": "Supplier Id",
-            "type": "integer"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "title": "Updated At",
-            "type": "string"
-          }
-        },
-        "required": [
-          "supplier_id",
-          "alias_text",
-          "id",
-          "created_at",
-          "updated_at"
-        ],
-        "title": "SupplierAliasResponse",
-        "type": "object"
-      },
-      "SupplierAliasUpdate": {
-        "properties": {
-          "alias_text": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Alias Text"
-          },
-          "confidence": {
-            "anyOf": [
-              {
-                "maximum": 1.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Confidence"
-          },
-          "language": {
-            "anyOf": [
-              {
-                "maxLength": 2,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Language"
-          },
-          "product_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Product Id"
-          },
-          "source": {
-            "anyOf": [
-              {
-                "maxLength": 50,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source"
-          },
-          "supplier_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Supplier Id"
-          }
-        },
-        "title": "SupplierAliasUpdate",
         "type": "object"
       },
       "SupplierAnalysisInfo": {
@@ -48695,7 +49509,7 @@
     },
     "/api/v1/admin/inventory-visibility/roles/{role_id}": {
       "put": {
-        "description": "指定ロールに割り当てる visibility_keys を上書きする（差分計算）。\n\nテナント分離:\n  search_path が自テナントに固定されているため、roles / role_permissions の\n  INSERT / DELETE は自テナント schema 内のみ。\n  role_id が他テナントの場合は roles テーブルから引けないため 404。",
+        "description": "指定ロールに割り当てる visibility_keys を上書きする（差分計算）。\n\nテナント分離:\n  書くのは自社の行だけ（共通ロールは初めての時に自社化してから直す）。\n  role_id が他テナントのロール・この会社で使えないロールの場合は 404。",
         "operationId": "set_role_visibility_api_v1_admin_inventory_visibility_roles__role_id__put",
         "parameters": [
           {
@@ -54458,6 +55272,423 @@
         "summary": "Merge Companies",
         "tags": [
           "companies"
+        ]
+      }
+    },
+    "/api/v1/compensation/monthly": {
+      "get": {
+        "description": "月の報酬。鍵の無い人には自分の行と、自分が担当の入力待ちだけを返す。",
+        "operationId": "get_monthly_api_v1_compensation_monthly_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "pattern": "^2\\d{3}-(0[1-9]|1[0-2])$",
+              "title": "Month",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompensationMonthlyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Monthly",
+        "tags": [
+          "compensation"
+        ]
+      }
+    },
+    "/api/v1/compensation/monthly/{user_id}": {
+      "get": {
+        "description": "1人の月の明細。支払い済みの月は固定した明細を返す。",
+        "operationId": "get_monthly_detail_api_v1_compensation_monthly__user_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "pattern": "^2\\d{3}-(0[1-9]|1[0-2])$",
+              "title": "Month",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompensationDetailResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Monthly Detail",
+        "tags": [
+          "compensation"
+        ]
+      }
+    },
+    "/api/v1/compensation/monthly/{user_id}/payout": {
+      "put": {
+        "description": "支払い済みにする（paid=true）／未払いに戻す（false）。同じ指示が2回来たら今の状態を返す。",
+        "operationId": "put_payout_api_v1_compensation_monthly__user_id__payout_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompensationPayoutUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompensationRow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Payout",
+        "tags": [
+          "compensation"
+        ]
+      }
+    },
+    "/api/v1/compensation/orders/{order_id}/roles/{role}": {
+      "put": {
+        "description": "担当を直す。支払い済みの明細にある注文・支払い済みの月の人へは直せない。",
+        "operationId": "put_order_role_api_v1_compensation_orders__order_id__roles__role__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "enum": [
+                "sales_acquired",
+                "sales_current",
+                "order",
+                "purchase",
+                "ship",
+                "trouble"
+              ],
+              "title": "Role",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompensationRoleUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompensationRoleResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Order Role",
+        "tags": [
+          "compensation"
+        ]
+      }
+    },
+    "/api/v1/compensation/settings": {
+      "get": {
+        "description": "今の設定（保存が1件も無ければ初めの値と saved=false）・履歴・仕入先の印・切り替え。",
+        "operationId": "get_settings_api_v1_compensation_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompensationSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Settings",
+        "tags": [
+          "compensation"
+        ]
+      },
+      "post": {
+        "description": "設定の版を足す。使い始めはサーバーの今の時刻。最初の保存より前の発送は報酬の対象外になる。",
+        "operationId": "create_settings_api_v1_compensation_settings_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompensationSettingsCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompensationSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Settings",
+        "tags": [
+          "compensation"
+        ]
+      }
+    },
+    "/api/v1/compensation/suppliers/{supplier_id}": {
+      "put": {
+        "description": "仕入先の消費税の印を保存する。この会社から見えない仕入先は 404。",
+        "operationId": "put_supplier_api_v1_compensation_suppliers__supplier_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "supplier_id",
+            "required": true,
+            "schema": {
+              "title": "Supplier Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompensationSupplierUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompensationSupplier"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Supplier",
+        "tags": [
+          "compensation"
+        ]
+      }
+    },
+    "/api/v1/compensation/tax-refund": {
+      "put": {
+        "description": "会社が消費税の還付を受けるかを保存する（オーナーだけ）。",
+        "operationId": "put_tax_refund_api_v1_compensation_tax_refund_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompensationTaxRefundUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompensationTaxRefundResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Tax Refund",
+        "tags": [
+          "compensation"
         ]
       }
     },
@@ -60310,18 +61541,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/PayInvoiceRequest"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Body"
+                "$ref": "#/components/schemas/PayInvoiceRequest"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -65372,6 +66596,108 @@
         ]
       }
     },
+    "/api/v1/orders/{order_id}/costs": {
+      "get": {
+        "operationId": "get_order_costs_api_v1_orders__order_id__costs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderCostsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Order Costs",
+        "tags": [
+          "order_costs"
+        ]
+      },
+      "patch": {
+        "operationId": "update_order_costs_api_v1_orders__order_id__costs_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderCostsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderCostsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Order Costs",
+        "tags": [
+          "order_costs"
+        ]
+      }
+    },
     "/api/v1/orders/{order_id}/financial": {
       "delete": {
         "description": "受注の売上情報を削除する（受注本体は残る）。",
@@ -66186,6 +67512,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderPurchaseConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -69006,7 +70342,7 @@
     },
     "/api/v1/purchase-orders/{po_id}/pdf": {
       "get": {
-        "description": "PO PDF を生成して Response として返す (AC8.1)。\n\nalias 置換 + 敬称分岐 + テナント名義差出人を含む。",
+        "description": "PO PDF を生成して Response として返す (AC8.1)。\n\n商品の標準名 + 敬称分岐 + テナント名義差出人を含む。",
         "operationId": "download_po_pdf_api_v1_purchase_orders__po_id__pdf_get",
         "parameters": [
           {
@@ -70154,7 +71490,7 @@
     },
     "/api/v1/roles/{role_id}": {
       "delete": {
-        "description": "ロールを削除する（システムロール不可、priority制限あり）",
+        "description": "ロールを削除する（システムロール・全社共通のロールは不可、priority制限あり）",
         "operationId": "delete_role_api_v1_roles__role_id__delete",
         "parameters": [
           {
@@ -70193,7 +71529,7 @@
         ]
       },
       "patch": {
-        "description": "ロール情報を更新する（部分更新）。システムロール不可、priority制限あり。",
+        "description": "ロール情報を更新する（部分更新）。システムロール・全社共通のロールは不可、priority制限あり。",
         "operationId": "update_role_api_v1_roles__role_id__patch",
         "parameters": [
           {
@@ -70350,6 +71686,52 @@
           }
         ],
         "summary": "Set Role Permissions",
+        "tags": [
+          "roles"
+        ]
+      }
+    },
+    "/api/v1/roles/{role_id}/permissions/reset": {
+      "post": {
+        "description": "自社用に変えた共通ロールの権限を、全社共通の標準に戻す",
+        "operationId": "reset_role_permissions_api_v1_roles__role_id__permissions_reset_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role_id",
+            "required": true,
+            "schema": {
+              "title": "Role Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reset Role Permissions",
         "tags": [
           "roles"
         ]
@@ -72716,323 +74098,6 @@
           }
         ],
         "summary": "Put Ai Job",
-        "tags": [
-          "super-admin"
-        ]
-      }
-    },
-    "/api/v1/super-admin/aliases": {
-      "get": {
-        "operationId": "list_aliases_api_v1_super_admin_aliases_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "supplier_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Supplier Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "q",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 255,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Q"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page",
-            "required": false,
-            "schema": {
-              "default": 1,
-              "minimum": 1,
-              "title": "Page",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "per_page",
-            "required": false,
-            "schema": {
-              "default": 50,
-              "maximum": 500,
-              "minimum": 1,
-              "title": "Per Page",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/SupplierAliasResponse"
-                  },
-                  "title": "Response List Aliases Api V1 Super Admin Aliases Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "List Aliases",
-        "tags": [
-          "super-admin"
-        ]
-      },
-      "post": {
-        "operationId": "create_alias_api_v1_super_admin_aliases_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SupplierAliasCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SupplierAliasResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Create Alias",
-        "tags": [
-          "super-admin"
-        ]
-      }
-    },
-    "/api/v1/super-admin/aliases/export": {
-      "get": {
-        "operationId": "export_csv_api_v1_super_admin_aliases_export_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Export Csv",
-        "tags": [
-          "super-admin"
-        ]
-      }
-    },
-    "/api/v1/super-admin/aliases/import": {
-      "post": {
-        "operationId": "import_csv_api_v1_super_admin_aliases_import_post",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "dry_run",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Dry Run",
-              "type": "boolean"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/Body_import_csv_api_v1_super_admin_aliases_import_post"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Import Csv",
-        "tags": [
-          "super-admin"
-        ]
-      }
-    },
-    "/api/v1/super-admin/aliases/{alias_id}": {
-      "delete": {
-        "operationId": "delete_alias_api_v1_super_admin_aliases__alias_id__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "alias_id",
-            "required": true,
-            "schema": {
-              "title": "Alias Id",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Delete Alias",
-        "tags": [
-          "super-admin"
-        ]
-      },
-      "patch": {
-        "operationId": "update_alias_api_v1_super_admin_aliases__alias_id__patch",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "alias_id",
-            "required": true,
-            "schema": {
-              "title": "Alias Id",
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SupplierAliasUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SupplierAliasResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Update Alias",
         "tags": [
           "super-admin"
         ]
@@ -77667,72 +78732,6 @@
         ]
       }
     },
-    "/api/v1/super-admin/product-options": {
-      "get": {
-        "description": "個別ルールの「変換後（商品）」選択肢用。public.products の id / 名称を返す。\n\nsupplier_aliases.product_id は public.products.id を参照するため、中央の\npublic.products を一覧する（テナント別 products とは別）。",
-        "operationId": "list_product_options_api_v1_super_admin_product_options_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "q",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 255,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Q"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 1000,
-              "maximum": 5000,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "List Product Options",
-        "tags": [
-          "super-admin"
-        ]
-      }
-    },
     "/api/v1/super-admin/quantity-units": {
       "get": {
         "operationId": "list_quantity_units_api_v1_super_admin_quantity_units_get",
@@ -78015,6 +79014,97 @@
         ],
         "summary": "Get Quantity Unit Links",
         "tags": [
+          "super-admin"
+        ]
+      }
+    },
+    "/api/v1/super-admin/role-standards": {
+      "get": {
+        "description": "標準を直せるロールと、効く会社の数・自社用に変えている会社の数を返す（順位の高い順）。",
+        "operationId": "list_role_standards_api_v1_super_admin_role_standards_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RoleStandardResponse"
+                  },
+                  "title": "Response List Role Standards Api V1 Super Admin Role Standards Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Role Standards",
+        "tags": [
+          "super-admin",
+          "super-admin"
+        ]
+      }
+    },
+    "/api/v1/super-admin/role-standards/{role_id}/permissions": {
+      "put": {
+        "description": "全社共通の標準の権限を置き換える。会社が自社用に変えた分は変えない。",
+        "operationId": "set_role_standard_permissions_api_v1_super_admin_role_standards__role_id__permissions_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role_id",
+            "required": true,
+            "schema": {
+              "title": "Role Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleStandardPermissionAssign"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleStandardResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Role Standard Permissions",
+        "tags": [
+          "super-admin",
           "super-admin"
         ]
       }

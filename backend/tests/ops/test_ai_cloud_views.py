@@ -493,7 +493,7 @@ def test_role_migration_is_idempotent(pg):
     # meta の migration も冪等（分類表の中身は消えない）
     n0 = _rows(pg, "SELECT count(*) FROM ai_cloud_meta.column_class")[0][0]
     c.execute(_read(_META_SQL))
-    assert _rows(pg, "SELECT count(*) FROM ai_cloud_meta.column_class")[0][0] == n0 == 1215
+    assert _rows(pg, "SELECT count(*) FROM ai_cloud_meta.column_class")[0][0] == n0 == 1234
 
 
 # ---------------------------------------------------------------- T10（CI の見張り）
@@ -1049,6 +1049,67 @@ def test_t10_translation_term_columns_are_classified_on_bootstrapped_db(cluster)
         cur.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
 
 
+_SHARED_ROLE_TABLES_SQL = "20270102_200000_create_shared_role_tables.sql"
+_SHARED_ROLE_TABLES = {
+    "roles", "role_permissions", "role_permission_customizations",
+    "user_roles", "role_discord_links", "role_allowed_tenants",
+}  # fmt: skip
+_SHARED_ROLE_CLASSIFIED = {
+    ("role_discord_links", "discord_role_id"),
+    ("roles", "code"),
+    ("roles", "color"),
+    ("roles", "description"),
+    ("roles", "name"),
+    ("roles", "system_key"),
+}
+
+
+def test_t10_shared_role_columns_are_classified_on_bootstrapped_db(cluster):
+    """role-shared-master 便1: ロールの6表の文字の6列に column_class の行があり、分類の漏れが無い。
+
+    流す順: bootstrap → pipeline の public 表 → llm_usage_events → ロールの6表（2回・冪等）→ ai_cloud の分類。
+    専用の DB を作り、終わったら消す。"""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    assert len(_SHARED_ROLE_CLASSIFIED) == 6
+    name, conn = _new_db(cluster.control, "ai_cloud_t10_roles")
+    try:
+        c = conn.cursor()
+        with role_catalog_lock():
+            c.execute(_read(_AI_READER_SQL))
+            c.execute(_read(_ROLE_SQL))
+        c.execute(_read(_META_SQL))
+        url = _psycopg_url(ADMIN_PG_URL, name).replace("postgresql://", "postgresql+asyncpg://", 1)
+        from tests.rls_bootstrap import bootstrap_tenant_schema
+
+        async def build():
+            eng = create_async_engine(url)
+            try:
+                await bootstrap_tenant_schema(eng, 1)
+            finally:
+                await eng.dispose()
+
+        asyncio.run(build())
+        c.execute(_read(_PIPELINE_PUBLIC_SQL))
+        c.execute(_read(_LLM_USAGE_SQL))
+        c.execute(_read(_SHARED_ROLE_TABLES_SQL))
+        c.execute(_read(_SHARED_ROLE_TABLES_SQL))  # 冪等
+        c.execute(_read(_CREATE_SQL))
+        rows = _rows(
+            conn,
+            "SELECT table_name, column_name, class FROM ai_cloud_meta.column_class WHERE schema_pattern = 'public'",
+        )
+        have = {(r[0], r[1]): r[2] for r in rows}
+        assert {k: have.get(k) for k in _SHARED_ROLE_CLASSIFIED} == {k: "mask" for k in _SHARED_ROLE_CLASSIFIED}
+
+        gaps = [g for g in _classification_gaps(conn) if g[1] in _SHARED_ROLE_TABLES]
+        assert gaps == [], f"分類の漏れ（表名・列名）: {[(g[1], g[2]) for g in gaps]}"
+    finally:
+        conn.close()
+        cur = cluster.control.cursor()
+        cur.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
 # translation-growth card-1: users.message_display の分類が allow で1行あること。
 def test_t10_users_message_display_is_classified_allow_on_bootstrapped_db(cluster):
     """流す順: bootstrap（users の message_display を含む）→ pipeline の public 表 → llm_usage_events → ai_cloud の分類。
@@ -1347,6 +1408,92 @@ def test_t10_ops_incidents_alertname_severity_are_allowed(cluster):
             assert modes.get(col) == "pass", f"{col} が pass でない: {modes.get(col)}"
         for col in ("labels", "annotations", "fingerprint", "root_cause", "review_note"):
             assert modes.get(col) is not None and modes[col] != "pass", f"{col} が伏せたままでない: {modes.get(col)}"
+    finally:
+        conn.close()
+        cur = cluster.control.cursor()
+        cur.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+# compensation-page card-1: 報酬の置き場所の新しい表と、今ある表に足した列。
+_COMPENSATION_TABLES = (
+    "tenant_commission_setting_versions",
+    "tenant_supplier_tax_settings",
+    "commission_payouts",
+    "commission_payout_lines",
+    "order_refunds",
+    "order_return_shipments",
+    "order_return_shipment_items",
+)
+_COMPENSATION_ADDED_COLUMNS = {
+    ("leads", "acquired_by_user_id"),
+    ("orders", "cancelled_at"),
+    ("orders", "trouble_resolved_at"),
+    ("order_commissions", "assigned_by"),
+    ("order_commissions", "assigned_at"),
+    ("tenant_settings", "receives_tax_refund"),
+}
+_COMPENSATION_ALLOWED = {
+    ("commission_payout_lines", "role"),
+    ("commission_payout_lines", "basis"),
+    ("order_refunds", "reason_code"),
+    ("order_return_shipments", "carrier"),
+}
+_COMPENSATION_MASKED = {
+    ("tenant_commission_setting_versions", "rates"),
+    ("order_refunds", "reason_note"),
+    ("order_refunds", "amount_jpy"),
+    ("order_return_shipments", "tracking_number"),
+    ("order_return_shipments", "label_file_id"),
+    ("order_return_shipments", "customs_invoice_file_id"),
+    ("order_return_shipments", "return_fee_jpy"),
+    ("commission_payouts", "total_amount"),
+    ("commission_payout_lines", "basis_amount"),
+    ("commission_payout_lines", "rate"),
+    ("commission_payout_lines", "fixed_amount"),
+    ("commission_payout_lines", "amount"),
+}
+
+
+def test_t10_compensation_columns_are_classified_on_bootstrapped_db(cluster):
+    """新しい表と足した列に分類の漏れが無く、allow はそのまま・金額と文字は伏せてビューに出る。"""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    name, conn = _new_db(cluster.control, "ai_cloud_t10_comp")
+    try:
+        c = conn.cursor()
+        with role_catalog_lock():
+            c.execute(_read(_AI_READER_SQL))
+            c.execute(_read(_ROLE_SQL))
+        c.execute(_read(_META_SQL))
+        url = _psycopg_url(ADMIN_PG_URL, name).replace("postgresql://", "postgresql+asyncpg://", 1)
+        from tests.rls_bootstrap import bootstrap_tenant_schema
+
+        async def build():
+            eng = create_async_engine(url)
+            try:
+                await bootstrap_tenant_schema(eng, 1)
+            finally:
+                await eng.dispose()
+
+        asyncio.run(build())
+        c.execute(_read("070_add_spreadsheet_phase.sql"))
+        c.execute(_read("20270102_100000_add_compensation_tables.sql"))
+        c.execute(_read(_CREATE_SQL))
+        gaps = [
+            g for g in _classification_gaps(conn)
+            if g[1] in _COMPENSATION_TABLES or (g[1], g[2]) in _COMPENSATION_ADDED_COLUMNS
+        ]
+        assert gaps == []
+        modes = {
+            (r[0].split("__", 1)[1], r[1]): r[2]
+            for r in _rows(
+                conn,
+                "SELECT view_name, column_name, mode FROM ai_cloud_meta.build_columns WHERE view_name LIKE 'tenant_001__%%'",
+                params=(),
+            )
+        }
+        assert {k for k in _COMPENSATION_ALLOWED if modes.get(k) != "pass"} == set()
+        assert {k for k in _COMPENSATION_MASKED if modes.get(k) != "mask"} == set()
     finally:
         conn.close()
         cur = cluster.control.cursor()

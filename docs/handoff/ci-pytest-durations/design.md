@@ -462,3 +462,259 @@ os.environ.setdefault("CELERY_RESULT_BACKEND", os.environ.get("REDIS_URL") or "c
 - 根拠: run 53017985996 の job の時刻（`gh api .../attempts/N/jobs`）と、各 job の記録の最後の行と `--durations` 行。
 - 審査役（Opus）の指摘で K2・K3 の書き方、遅い試験の秒、出どころを直した。
 - 判定: 記録として APPROVE。3台の本採用は KGI 未達のため出さない。
+
+## 48. 機械ごとの速さのずれ（2027-01-02・Opus）
+PO が §47（５）の「機械ごとの速さのずれを調べる」を選んだ（2027-01-02「1」）。新しく流さず、すでに取った記録で数えた。
+
+### （１）出どころ
+- 直しの前 run 52913633562 と直しあり run 53017985996 の pytest の job 60件の記録（各10回×3台）。
+- 各 job の記録にある `lscpu` の `Model name`（CPU の型）と `CPU(s)`、最後の行 `N passed ... in X s`（pytest 自身の秒）。
+- 集計の台本は作業メモ（リポジトリ外）。型ごとの表と10回の内訳はその出力を書き写した。
+
+### （２）CPU の型ごとの pytest の秒（同じ台の中身で比べる）
+`CPU(s)` は60件すべて 4。比は「同じ中身の台の中央値」に対する倍率。
+
+| CPU の型 | job 数 | 比の中央値 | 比の幅 |
+|---|---|---|---|
+| Intel Xeon 6975P-C | 14 | 0.71 | 0.57〜1.00 |
+| AMD EPYC 9V45 | 9 | 0.71 | 0.67〜1.01 |
+| Intel Xeon 6973P-C | 1 | 0.77 | 0.77 |
+| Intel Xeon Platinum 8573C | 7 | 0.99 | 0.94〜1.16 |
+| AMD EPYC 7763 | 19 | 1.05 | 1.00〜1.24 |
+| AMD EPYC 9V74 | 10 | 1.10 | 0.81〜1.41 |
+
+- 例（直しあり・同じ 3885 件の台）: 6975P-C 328秒・9V45 354〜376秒・7763 548〜554秒・9V74 513〜657秒。
+- 比が 1.00 付近まで上がる 6975P-C と 9V45 の job は、直しの前の 2908 件の台（19秒の待ちが入っていた台・495〜504秒）だけ。
+- 速い型（6975P-C・9V45・6973P-C）は 60件中24件（40%）。残り36件（60%）は遅い型。
+
+### （３）直しあり10回の全体の時間の内訳
+全体 = いちばん遅い台の pytest の秒 ＋ 準備など（機械の準備・まとめ役・台の開始のずれ）。
+
+| 回 | 全体 | 3台の型 | いちばん遅い台 | 準備など |
+|---|---|---|---|---|
+| 1 | 624 | 遅・遅・遅 | 544 | 80 |
+| 2 | 767 | 遅・遅・遅 | 657 | 110 |
+| 3 | 736 | 速・遅・遅 | 512 | 224 |
+| 4 | 454 | 速・速・速 | 376 | 78 |
+| 5 | 655 | 速・速・遅 | 570 | 85 |
+| 6 | 746 | 遅・遅・遅 | 649 | 97 |
+| 7 | 592 | 速・速・遅 | 517 | 75 |
+| 8 | 633 | 遅・遅・遅 | 553 | 80 |
+| 9 | 606 | 速・遅・遅 | 526 | 80 |
+| 10 | 640 | 遅・遅・遅 | 549 | 91 |
+
+- 3台とも速い型だった回は10回中1回（回4・454秒）。残り9回は遅い型が1台以上あり、592〜767秒。
+- 「準備など」の中央値は 82.5秒。回3の 224秒は台の開始のずれが大きかった回（原因は確かめていない）。
+
+### （４）分かったこと
+- 観測事実: 直しありの30件では、速い型の job は最長 376秒、遅い型の job は最短 417秒で、2つの組は重ならない。
+- 解釈（観測から読んだこと）: §47 の「同じ台で約2倍ずれる」の大部分は、GitHub が割り当てる CPU の型の違いで説明できる。ただし同じ AMD EPYC 9V74 の中でも比が 0.81〜1.41（約1.7倍）ずれ、型だけでは説明しきれない。
+- 観測事実: 3台では、いちばん遅い台が遅い型に当たる回がほとんどで、その台の秒で全体が決まる。
+- 未確認: CPU の型を選べるか（今の `ubuntu-latest` の機械では選ぶ設定を確かめていない）。
+- 計算（測っていない）: 4台に分けると1台の中身は3台のときの約3/4。遅い型の台の 417〜657秒（最短は回3の台3・AMD EPYC 9V74 の 417.35秒、最長は回2の 657.45秒）が 313〜493秒になり、準備などの 82.5秒を足すと 396〜576秒（小数のまま足して丸めた）。これは中身が均等に減る仮定の計算で、確かめるには4台で10回流す必要がある。
+
+### （５）次の候補（PO が選ぶ）
+- 4台で10回流して確かめる（§43 の試しの枝で台の数だけ変える）。
+- 遅い型に当たっても間に合うよう、試験の中の遅い所を減らす（遅い試験の上位から）。
+- ここで止める（今の1台のまま）。
+
+### （６）審査（Opus 自己審査）
+- 根拠は60件の job の記録の `lscpu` と最後の行。型ごとの件数と秒は集計の台本の出力どおり。
+- 4台の見込みは計算で、測った値ではないと書き分けた。
+- 判定: 記録として APPROVE。
+
+## 49. 4台の10回の結果（2027-01-02・Opus）
+PO が §48（５）の「4台で10回流して確かめる」を選び、そのあと遅い試験を減らす順にした（2027-01-02「1」）。§43 の試しの枝（Draft PR #6080・マージしない）で、`.github/workflows/test.yml` の台の数の行だけを `shard: [1, 2, 3]` から `shard: [1, 2, 3, 4]` に変えた（commit 885178b8・変更はその1行だけと diff で確かめた）。
+
+### （１）出どころ
+- run 53172138585（Backend Tests・commit 885178b8）の attempt 1〜10。attempt 2〜10 は1回ずつ順に rerun した。
+- 各 job の開始・終了の時刻（GitHub の記録）、記録にある `lscpu` の `Model name`、pytest の最後の行 `N passed ... in X s`。
+- 集計の台本と生の記録は作業メモ（リポジトリ外）。下の表はその出力を書き写した。
+- 全体 = 最初の pytest の台の開始から、まとめ役（pytest-combine-internal）の終了まで（§46 と同じ数え方）。
+
+### （２）10回の内訳（秒）
+「最後の台」は最後に終わった台。型は台1〜4の順で、速い型（6975P-C・9V45・6973P-C）を速、それ以外を遅と書いた。
+
+| 回 | 全体 | 台の開始のずれ | 最後の台の pytest | 準備など | 4台の型 | 結果 |
+|---|---|---|---|---|---|---|
+| 1 | 441 | 41 | 365 | 76 | 速・遅・遅・遅 | 成功 |
+| 2 | 501 | 0 | 418 | 83 | 遅・速・遅・遅 | 成功 |
+| 3 | — | 24 | 351 | — | 速・遅・速・遅 | 失敗（下の（４）） |
+| 4 | 614 | 96 | 445 | 169 | 遅・速・遅・遅 | 成功 |
+| 5 | 720 | 160 | 482 | 238 | 遅・速・速・遅 | 成功 |
+| 6 | 1090 | 446 | 629 | 461 | 遅・遅・速・速 | 成功 |
+| 7 | 542 | 1 | 469 | 73 | 遅・遅・遅・遅 | 成功 |
+| 8 | 491 | 19 | 408 | 83 | 速・速・遅・遅 | 成功 |
+| 9 | 504 | 18 | 417 | 87 | 速・遅・遅・遅 | 成功 |
+| 10 | 526 | 58 | 425 | 101 | 速・速・遅・遅 | 成功 |
+
+- 成功した9回: 全体の中央値 526秒・最小 441秒・最大 1090秒。600秒以下は9回中6回。
+- 比べる値: 3台（直しあり・§47）の中央値 636.5秒、600秒以下は10回中2回（454秒・592秒）。
+- 成功した9回はどれも、4台の合計で 11636 件が通った（回ごとに件数は同じ）。
+- 準備など（全体 − 最後の台の pytest）の中央値は 87秒。3台のときの 82.5秒とほぼ同じ。
+
+### （３）600秒を超えた3回の中身
+- 回4（614秒）と回5（720秒）: 最後の台の pytest は 445秒・482秒で、600秒より十分短い。超えた分は台の開始のずれ（96秒・160秒）と、台が終わってからまとめ役が始まるまでの待ち（65秒・99秒）。
+- 回6（1090秒）: 台3だけ 18:52:24（UTC）に始まり、残り3台は 18:58:06〜18:59:50（UTC）に始まった（約6分のずれ）。さらに台1（AMD EPYC 9V74）の pytest が 629秒かかった。同じ台1・同じ型の回2は 411秒、回4は 445秒で、回6は回4の約1.41倍・回2の約1.53倍遅い。
+- 解釈（観測から読んだこと）: 3回とも、超えた分の大部分は試験の中身ではなく、機械が空くまでの待ちとその機械の遅さ。どちらも GitHub 側で決まり、こちらの設定では変えられない。
+- 未確認: 台の開始がずれた理由（GitHub の待ち行列の記録は見ていない）。
+
+### （４）回3の失敗
+- 台1で `tests/test_customer_conversion_pg.py::test_does_not_see_other_tenant_tables` が PostgreSQL の deadlock detected で1件失敗した（3884 passed・1 failed）。ほかの3台は成功した。
+- 同じ種類の失敗（deadlock detected・pytest の表示は FAILED でなく ERROR）は、台が1つの run にもある。main の run 52425220640（2026-12-29）と、release の枝の run 52252791138（2026-12-28）で、どちらも `tests/test_tenant_user_ref_guard_pg.py::test_create_lead_rejects_other_tenant_user`。確かめた範囲は、最近の失敗した Backend Tests 40件の記録。
+- 解釈: 4台に分けたことで新しく出た失敗ではなく、前からある時々の失敗と同じ種類。ただしこの1件だけでは、4台で出やすくなったかは言えない。
+- 未確認: この deadlock の元の原因。
+
+### （５）分かったこと
+- 観測事実: 4台では、最後の台の pytest は 351〜629秒で、10回中9回は 482秒以下だった。3台のときの 376〜657秒（§48（３）・中央値 546.5秒）より短い。
+- 観測事実: 全体の中央値は 636.5秒から 526秒に下がり、600秒以下の回は10回中2回から9回中6回に増えた。
+- 観測事実: 600秒を超えた3回は、どれも台の開始のずれかまとめ役までの待ちが 96秒以上あった回。
+- §48（４）の計算の見込み 396〜576秒に対し、待ちの小さかった6回（441〜542秒）はその範囲に入った。
+
+### （６）次の候補（PO が選ぶ）
+- 4台を main の設定に入れる（実装の変更。設計・カード・クラウドの担当・審査が要る。必須の確かめの名前が変わらないかを先に調べる）。
+- 遅い試験を減らす（PO が先に選んだ次の手）。
+- ここで止める（今の1台のまま）。
+
+### （７）審査（Opus 自己審査）
+- 根拠は run 53172138585 の10回の job の時刻・`lscpu`・最後の行。表は集計の台本の出力どおり。
+- 回3の失敗は1件の観測で、原因も出やすさも確かめていないと書き分けた。
+- 判定: 記録として APPROVE。
+
+## 50. 4台を main の設定に入れる（2027-01-02・Opus）
+PO の返事「1」（2027-01-02・4台をふだんの確かめに入れ、そのあと遅い試験を減らす）を受けた設計。試しの枝で10回確かめた形（§49）を、そのまま main に入れる。
+
+### （１）目的と成功条件
+| 基準 | 検証方法 |
+|---|---|
+| 合流後、main への push で走った Backend Tests を続けて10回数え、全体の時間（最初の `pytest-run-internal (N)` の始まり〜`pytest-combine-internal` の終わり）の中央値が 600 秒以下 | job の開始・終了の時刻から数える（§49 と同じ数え方）。今の1台は、main の push で成功した直近10回の `pytest-run-internal` の job だけで中央値 1087.5 秒（最小 798・最大 1364。run 53208085701〜53020690366・Opus が 2027-01-02 に数えた） |
+| この PR の CI で、4台・まとめる job・まとめ役 `pytest (SQLite + PostgreSQL RLS)` がすべて success | `gh pr view --json statusCheckRollup` |
+| 試験の件数が分ける前と同じ | この PR の4台の passed・skipped・xfailed の合計が、main の先頭 0fec58691 の1台の回（run 53208085701: 11739 passed・75 skipped・1 xfailed）と一致する。PR が main を取り込み直して試験が増減した場合は、取り込んだ先の main の回と比べる |
+| カバレッジがまとめて 60% 以上で、分ける前との差が 1 点以内 | まとめる job の `TOTAL` を、同じ回の1台の `TOTAL`（run 53208085701 は 76%）と比べる |
+| 必須チェックの名前が変わらない | `docs/specs/rule-enforcement/required-checks.txt` を変えない。まとめ役の名前 `pytest (SQLite + PostgreSQL RLS)` を変えない |
+| 台の配り忘れ 0 件 | 各台の記録の `all=<全体> shard=<台の数>` で、4台の shard の合計が all と一致する |
+
+### （２）現在地（観測事実）
+- 試しの枝 `origin/release/ci-pytest-shard-trial` の先頭は 885178b834222089bdbf3ab51c5c77787a91872f。main との違いは次の5つ（`git diff origin/main...origin/release/ci-pytest-shard-trial --stat`）。
+  - `.github/workflows/test.yml`（+70 −7: 4台の matrix・CPU の記録・台ごとのファイルの選び方・カバレッジの付け替えと上げ下ろし・まとめる job・まとめ役の needs と判定）
+  - `scripts/ci/split_test_files.py`（新規 75 行: 秒数の表で台へ配る）
+  - `scripts/ci/test_file_durations.tsv`（新規 544 行: run 52868586056 のファイルごとの秒）
+  - `backend/tests/test_lead_country_control.py`（+6: scripts を読む道を自分で足す。§39）
+  - `backend/tests/conftest.py`（Celery の送り先。同じ直しは既に main にある: `backend/tests/conftest.py:23-24`）
+- 試しの枝が分かれた点 bb8ffd565 から main 0fec58691 までに、`.github/workflows/test.yml`・`backend/tests/test_lead_country_control.py`・`scripts/ci/` は変わっていない（`git diff --stat` が空）。変わったのは `backend/tests/conftest.py` だけ。
+- main の試験ファイルは 554 個（`backend/tests` の test_ で始まる .py・`tests/sandbox/` を除く）。秒数の表に無いのは 12 個で、台本は表の中央値で数える（`scripts/ci/split_test_files.py` の `split`）。表にあって今は無いのは 1 個で、配る対象にならないだけ。
+- リポジトリは公開（`gh api repos/shingo-ops/salesanchor` の `private: false`）。公開のリポジトリの標準の機械は無料で、使う量の上限も無い。同時に動かせる job は無料の契約で 20 個（GitHub の公式資料・Context7 `/websites/github_en_actions` で確認）。
+- 持ち主の契約の種類は、shingo-cc の名義では読めない（`gh api user` の plan が null）。未確認。
+
+### （３）変更（触ってよいファイルは4つだけ）
+（１）`.github/workflows/test.yml`・`scripts/ci/split_test_files.py`・`scripts/ci/test_file_durations.tsv`・`backend/tests/test_lead_country_control.py` を、試しの枝の先頭 885178b83 のものと同じにする（`git checkout 885178b834222089bdbf3ab51c5c77787a91872f -- <4つ>`）。10回確かめた形をそのまま使う。
+（２）`backend/tests/conftest.py` は持ってこない。main のほうが新しく、同じ直しが入り済み。
+（３）足すのは1つだけ。まとめる job `pytest-combine` に `timeout-minutes: 10` を足す（今は書いていないので既定の 360 分。止まったときに長く待たないため）。
+
+### （４）代替案と選ばない理由
+- 3台: 中央値 636.5 秒で、600 秒以下は10回中2回（§47）。届かない。
+- 5台以上: 試していない。まとめる job までの待ちと台の開始のずれが、台が増えるほど大きくなる見込み【推測】。確かめずに入れない。
+- 遅い試験を先に減らす: 効き目が出るまで日数がかかる。PO は4台を先に選んだ。
+
+### （５）影響範囲と弊害
+- 変わるのは CI の Backend Tests の中の job の数だけ。製品のコード・本番・データは変わらない。
+- 1回の確かめで同時に動く job が 1→4 に増え、まとめる job が1つ増える。同時に多くの PR が動くと、上限の 20 個に当たって待ちが増え、短くなった分が減ることがある。合流後の10回で待ちも数える。
+- 台の名前が `pytest-run-internal` から `pytest-run-internal (1)`〜`(4)` になる。必須チェックではない（`docs/specs/rule-enforcement/required-checks.txt`）。`docs/specs/client-ip/kgi.md:35` の記述は過去の記録なので直さない。
+- 秒数の表は古くなる。古くなっても全部のファイルは必ず走る（一覧は毎回 `find` で作り、台本が全部を1回ずつ配ったかを確かめて、違えば止まる）。ずれるのは台の釣り合いだけ。
+- 前からある時々の deadlock（§49（４））は、分けても分けなくても出る。この変更では直さない。
+- `backend/pyproject.toml:62` の「2 vCPU」の注記は古い（§35（11））。この変更では直さない。
+
+### （６）戻し方
+- この PR を取り消す（revert の PR）。1台の形に戻る。
+
+### （７）維持
+- 秒数の表の作り直しは、次の「遅い試験を減らす」で、その時点の main の4台の記録（junit の成果物 `junit-shard-<N>`）から作り直す。
+- 合流後の10回の数えは Opus が行い、この文書に §51 として残す。中央値が 600 秒を超えたら、原因（待ち・遅い機械・試験）を分けて PO に伝える。
+
+### （８）実装カード（クラウドの Sonnet へ）
+- 場所: `bash scripts/new-worktree.sh release/ci-pytest-four-shard-main` で作る。そのあと `git -C <wt> fetch origin` と `git -C <wt> switch -C release/ci-pytest-four-shard-main origin/release/ci-pytest-four-shard-main` で、Opus が先に push したこの設計の commit に合わせる。先頭が `origin/release/ci-pytest-four-shard-main` と同じことを確かめる。
+- 触ってよいファイル: （３）の4つだけ。設計・台帳は触らない。
+- 手順:
+  （１）`git -C <wt> checkout 885178b834222089bdbf3ab51c5c77787a91872f -- .github/workflows/test.yml scripts/ci/split_test_files.py scripts/ci/test_file_durations.tsv backend/tests/test_lead_country_control.py`
+  （２）`git -C <wt> diff --cached --stat` が4ファイルで、`.github/workflows/test.yml` の差分が §50（２）のとおりか見る。
+  （３）`.github/workflows/test.yml` の `pytest-combine:` の `runs-on: ubuntu-latest` の次の行に `    timeout-minutes: 10` を足す（字下げは空白4つ）。
+  （４）commit は1つ。文は `ci: run backend tests on 4 machines (design §50)`。最後の行に `Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>`。
+  （５）commit の後で `python3 -I scripts/ci/check_workflow_script_paths.py`・`python3 -I scripts/ci/check_ci_aggregators.py`・`bash scripts/dev/check-before-submit.sh` を流し、どれも 0 で終わることを確かめる。0 でなければ push せずに止まる。試験は手元で流さない。
+  （６）`git -C <wt> push -u origin release/ci-pytest-four-shard-main`（力ずくの push はしない）。
+- 順番の理由: 1つ目の検査は実在の一覧を `git ls-tree -r --name-only HEAD` で作る（`scripts/ci/check_workflow_script_paths.py:44`）。3つ目は commit していない変更があると止まる（`scripts/dev/check-before-submit.sh:129`）。どちらも commit の後でないと 0 にならない。
+- 終わりの報告: 先頭の SHA・`git diff origin/main --stat` の全文・（３）の足した行の前後5行・3つの検査の終了番号。CI の結果は待たない。
+- 止まる条件: 先頭が合わない・（２）で4ファイル以外が出た・守られたファイルの見張りに止められた・検査が 0 で終わらない・push を断られた。止まって理由と出力を報告する。
+
+### （９）審査（Opus 自己審査）
+- 根拠: 試しの10回（§49）・今の1台の10回（（１））・`git diff` の結果・Context7 の公式資料。
+- 危ない場所: `scripts/` と `.github/workflows/` を含むので、合流の前に GO 記録が要る（`scripts/check-process-artifacts.js` の `DANGEROUS_PATTERNS`）。GO は「POの委任に基づくClaude Opus発行」で、PO の返事「1」の範囲。
+- 未確認: 持ち主の契約の種類（同時の上限が 20 より多いかどうか）。上限が 20 でも成り立つ前提で設計した。
+- 判定: APPROVE（実装に進めてよい）。
+- 直し（2027-01-02）: クラウドの1回目と2回目は BLOCKED。カードが検査を commit の前に流す順だったため、1つ目と3つ目の検査が 0 にならなかった（担当の報告を PO が画面から写した・上の2つの行で Opus が裏付けた）。（８）の順を「commit → 検査 → push」に直した。直す前の順を書いたのは Opus の設計漏れ。
+
+## 51. 読み込む順で中身が変わる試験を直す（2027-01-02・Opus）
+### （１）起きたこと（観測事実）
+- 先頭 251dc184d（main 144953acb を取り込んだ後）の CI で、台2だけが落ちた。run 53257809199 job 164929762957。
+- 落ちたのは `backend/tests/test_staff_join_discord.py` の集め込み（collection）で、`AttributeError: module 'discord' has no attribute 'ui'`。結果は `2459 passed, 9 skipped, 1 xfailed, 4 errors`。
+- 原因: `backend/tests/test_discord_ticket_channel.py:10-42` は、そのときまだ `discord` が読み込まれていなければ、中身の少ない作り物を `sys.modules["discord"]` に入れる。`backend/tests/test_staff_join_discord.py:18` は本物の `discord` が要る。
+- 試験はファイルの一覧の順に集め込まれる。台2の一覧（`scripts/ci/split_test_files.py` の出力）では、作り物を入れるファイルが22番目、壊れたファイルが93番目だった。その前の21個に、本物の `discord` を読むファイルが無かった。
+- 1つ前の先頭 f8be05141 の台2では、作り物を入れるファイルの前に `backend/tests/test_discord_outside_ticket_notice.py`（`import discord` が7行目）があった。だから本物が先に入り、通っていた。main で `backend/tests/test_order_costs_pg.py` が1つ増え、秒数の表に無いので中央値で数えたため、配り方がずれた（審査役の配る台本の出力 s8-2 と s9-2 の比べ）。
+- 1台の main では、名前の順で `backend/tests/test_conversation_unify_bin15.py:31` と `backend/tests/test_discord_bot_texts.py:22` の `import discord` が先に来る。だから作り物は一度も入らず、いつも本物で通っている。
+
+### （２）同じ形の試験（全部）
+`git grep -n 'sys.modules\[' -- backend/tests` と `git grep -n 'ModuleType(' -- backend/tests` で探した。読み込む順で本物と作り物が入れ替わるのは次の3つだけ。
+- `backend/tests/test_discord_ticket_channel.py:10`（`discord`）
+- `backend/tests/test_real_redis_lockout.py:56-57`（`reportlab` とその下の14個）
+- `backend/tests/test_security_hardening.py:45-46`（同じ）
+
+`discord.py==2.4.0`（`backend/requirements.txt:24`）と `reportlab`（`backend/requirements.txt:39`）は CI に入っている。今の4台では、reportlab の2つはどちらも本物を読むファイル（`backend/tests/test_invoice_pdf_payment.py` は台1、`backend/tests/test_invoice_pdf_address.py` は台4）の後ろにある。だから今は落ちない。ただ、表やファイルが増えると、同じ形で落ちうる。
+
+### （３）直し方（試験のファイル3つ・どれも「本物があれば本物を使う」）
+- `backend/tests/test_discord_ticket_channel.py:10` の `if "discord" not in sys.modules:` を、次の3行にする。下の作り物の中身（11〜42行目）は字下げも含めてそのまま残す。
+```
+try:
+    import discord  # noqa: F401  本物があれば本物を使う（読み込む順で作り物に入れ替わらないように。設計 §51）
+except ImportError:  # discord.py が入っていない所だけ作り物を使う
+```
+- `backend/tests/test_real_redis_lockout.py:56-57` と `backend/tests/test_security_hardening.py:45-46` の2行を、次の4行にする（ループの中・字下げは空白4つ）。
+```
+    try:
+        importlib.import_module(_mod)  # 本物があれば本物を使う（設計 §51）
+    except ImportError:
+        sys.modules[_mod] = MagicMock()
+```
+  さらに、両方のファイルの `import hashlib` の次の行に `import importlib` を足す。
+- 1台の main では、3つとも今でも本物を読んで通っている（（１）の最後の行と、reportlab は `backend/tests/test_invoice_pdf_address.py`・`backend/tests/test_invoice_pdf_payment.py` が名前の順で先に来るため）。だから直した後の中身は、main で今走っているものと同じになる。
+
+### （４）代替案と選ばない理由
+- `backend/tests/conftest.py` の先頭で本物を読む: 全部の試験に効く。ただ、作り物を入れる側の書き方が残り、別の場所で同じ形が増える。直すのは入れる側にする。
+- 台への配り方を固定する: 表やファイルが増えるたびにずれる。根本にならない。
+
+### （５）基準と検証方法
+| 基準 | 検証方法 |
+|---|---|
+| 3つのファイルだけが変わる | `git diff origin/main...HEAD --stat` で、§50 の6つに `backend/tests/test_discord_ticket_channel.py`・`backend/tests/test_real_redis_lockout.py`・`backend/tests/test_security_hardening.py` が足されるだけ |
+| 集め込みの失敗が 0 件 | 直した先頭の CI で、4台すべてが success。`errors` の行が無い |
+| 試験の件数が main と同じ | 4台の passed・skipped・xfailed の合計が、同じ main の1台の回と一致する |
+| 作り物の行は残る | `backend/tests/test_discord_ticket_channel.py` の `types.ModuleType("discord")` と、2つのファイルの `sys.modules[_mod] = MagicMock()` が残っている |
+
+### （６）実装カード（クラウドの Sonnet へ）
+- 場所: `bash scripts/new-worktree.sh release/ci-pytest-four-shard-main` で作る。そのあと `git -C <wt> fetch origin` と `git -C <wt> switch -C release/ci-pytest-four-shard-main origin/release/ci-pytest-four-shard-main`。先頭が `origin/release/ci-pytest-four-shard-main` と同じことを確かめる。
+- 触ってよいファイル: （３）の3つだけ。設計・台帳・workflow・scripts は触らない。
+- 手順:
+  （１）（３）のとおり3つのファイルを直す。
+  （２）`git -C <wt> diff --stat` が3ファイルで、足した行と消した行が（３）のとおりか見る。
+  （３）`python3 -I -c "import ast,sys; [ast.parse(open(p).read()) for p in sys.argv[1:]]" backend/tests/test_discord_ticket_channel.py backend/tests/test_real_redis_lockout.py backend/tests/test_security_hardening.py` が 0 で終わることを確かめる（書き方の誤りが無いことだけを見る。試験は手元で流さない）。
+  （４）commit は1つ。文は `test: use the real discord/reportlab when installed so shard order cannot swap in stubs (design §51)`。最後の行に `Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>`。
+  （５）commit の後で `bash scripts/dev/check-before-submit.sh` を流し、0 で終わることを確かめる。0 でなければ push せずに止まる。
+  （６）`git -C <wt> push -u origin release/ci-pytest-four-shard-main`（力ずくの push はしない）。
+- 終わりの報告: 先頭の SHA・`git diff HEAD~1 --stat` の全文・3つのファイルの直した所の前後5行・（３）と（５）の終了番号。CI の結果は待たない。
+- 止まる条件: 先頭が合わない・3ファイル以外が変わった・見張りに止められた・検査が 0 で終わらない・push を断られた。止まって理由と出力を報告する。
+- 注意: `backend/tests/test_real_redis_lockout.py` の中の接続先の既定値と合言葉の行は、報告に書き写さない。直す所（56-57行目と import の所）の前後だけを示す。
+
+### （７）審査（Opus 自己審査）
+- 根拠: 落ちた job の記録・審査役の配る台本の出力・`git grep` の結果・1台の main の名前の順。
+- 危ない場所: 変えるのは試験のファイルだけ。製品のコード・本番・データは変わらない。workflow と scripts は変えないので、GO 記録の「test.yml が GO の後で変わっていない」は保たれる。
+- 未確認: 4台で3つのファイルが本物を読んで通るかは、直した先頭の CI で確かめる。1台の main では毎回本物で通っている（（３）の最後）。
+- 判定: APPROVE（実装に進めてよい）。§50 の PO の返事「1」の範囲（4台を入れるのに要る直し）。
+- 設計漏れ: §50 の審査では、読み込む順で中身が変わる試験を探していなかった。§39（test_lead_country_control）で同じ種類の失敗を一度見ていたのに、全部を探す手順を入れ忘れたのが原因です。

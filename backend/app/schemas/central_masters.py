@@ -3,7 +3,6 @@
 
 spec.md v1.1 F2 (Sprint 2):
   - public.knowledge_rules
-  - public.supplier_aliases
   - public.tcg_series_master
   - public.pokemon_dex, public.trainer_dex
   - public.suppliers (拡張)
@@ -86,42 +85,6 @@ class KnowledgeRuleCategoryResponse(BaseModel):
     value: str
     normalized_to_required: bool
     used_in_analysis: bool
-
-
-# ============================================================================
-# supplier_aliases
-# ============================================================================
-
-
-class SupplierAliasBase(BaseModel):
-    supplier_id: int
-    alias_text: str = Field(min_length=1, max_length=500)
-    language: str = Field(default="ja", min_length=2, max_length=2)
-    product_id: Optional[int] = None
-    confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0)
-    source: Optional[str] = Field(default=None, max_length=50)
-
-
-class SupplierAliasCreate(SupplierAliasBase):
-    pass
-
-
-class SupplierAliasUpdate(BaseModel):
-    supplier_id: Optional[int] = None
-    alias_text: Optional[str] = Field(default=None, min_length=1, max_length=500)
-    language: Optional[str] = Field(default=None, max_length=2)
-    product_id: Optional[int] = None
-    confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0)
-    source: Optional[str] = Field(default=None, max_length=50)
-
-
-class SupplierAliasResponse(SupplierAliasBase):
-    id: int
-    created_by: Optional[int] = None
-    created_at: datetime
-    updated_at: datetime
-
-    model_config = ConfigDict(from_attributes=True)
 
 
 # ============================================================================

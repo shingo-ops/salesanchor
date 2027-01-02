@@ -11,7 +11,6 @@ const mock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), pu
 vi.mock('../lib/api', () => ({ api: mock }));
 const role = { id: 1, name: 'Fixture role', color: null, priority: 500, description: null, is_system: false, user_count: 0 };
 const rule = { id: 11, category: 'split', pattern_type: 'prefix', pattern: 'old pattern', normalized_to: 'old normalized', priority: 300, language: 'en', is_active: false, created_at: '' };
-const alias = { id: 12, supplier_id: 7, alias_text: 'old alias', language: 'en', product_id: 8, source: 'import' };
 let instance = createInstance(); let permissions: string[] = []; let roleColor: string | null = null;
 const tr = (key: string) => String(instance.t(key));
 function deferred() { let resolve!: (v: unknown) => void; let reject!: (e: Error) => void; const promise = new Promise((res, rej) => { resolve = res; reject = rej; }); return { promise, resolve, reject }; }
@@ -27,9 +26,6 @@ beforeEach(async () => {
     if (url === '/permissions' || url === '/roles/1/permissions') return [];
     if (url === '/super-admin/knowledge/categories') return [{ value: 'normalize', normalized_to_required: true, used_in_analysis: true }, { value: 'split', normalized_to_required: true, used_in_analysis: true }];
     if (url === '/super-admin/knowledge?per_page=500' || url.startsWith('/super-admin/knowledge?per_page=500&q=')) return [rule];
-    if (url === '/super-admin/aliases' || url.startsWith('/super-admin/aliases?q=')) return [alias];
-    if (url === '/super-admin/suppliers?per_page=500') return [{ id: 7, name: 'Fixture supplier' }];
-    if (url === '/super-admin/product-options?limit=2000') return [{ id: 8, name: 'Fixture product', name_en: null }];
     throw new Error(`Unexpected GET ${url}`);
   });
   for (const method of ['post', 'patch', 'put', 'delete'] as const) mock[method].mockImplementation(() => { throw new Error(`Unexpected ${method}`); });
@@ -46,21 +42,16 @@ function fillRole(dialog: HTMLElement, name = ' New role ') {
   fireEvent.change(dialog.querySelector('select')!, { target: { value: '900' } });
   fireEvent.change(dialog.querySelector('textarea')!, { target: { value: ' desc ' } });
 }
-async function renderKnowledge() { render(provider(<KnowledgeAliasesTab />)); await screen.findByTestId('rule-row-11'); await screen.findByTestId('alias-row-12'); }
-type Kind = 'rule' | 'alias';
+async function renderKnowledge() { render(provider(<KnowledgeAliasesTab onNavigate={() => {}} />)); await screen.findByTestId('rule-row-11'); }
+type Kind = 'rule';
 function openKnowledge(kind: Kind, edit = false) {
-  const group = kind === 'rule' ? 'rules' : 'aliases';
-  const trigger = screen.getByTestId(edit ? `${kind}-edit-${kind === 'rule' ? 11 : 12}` : `${group}-new`) as HTMLButtonElement;
+  const trigger = screen.getByTestId(edit ? `${kind}-edit-11` : 'rules-new') as HTMLButtonElement;
   trigger.focus(); fireEvent.click(trigger); return { trigger, dialog: screen.getByRole('dialog') };
 }
-function fillKnowledge(kind: Kind, dialog: HTMLElement) {
-  if (kind === 'rule') {
-    const inputs = dialog.querySelectorAll<HTMLInputElement>('input');
-    fireEvent.change(dialog.querySelector('select')!, { target: { value: 'normalize' } });
-    fireEvent.change(inputs[0], { target: { value: 'pattern value' } }); fireEvent.change(inputs[1], { target: { value: 'normalized value' } }); fireEvent.change(inputs[2], { target: { value: '250' } });
-  } else {
-    fireEvent.change(screen.getByTestId('alias-supplier-select'), { target: { value: '7' } }); fireEvent.change(screen.getByTestId('alias-text-input'), { target: { value: 'alias value' } }); fireEvent.change(screen.getByTestId('alias-product-select'), { target: { value: '8' } });
-  }
+function fillKnowledge(dialog: HTMLElement) {
+  const inputs = dialog.querySelectorAll<HTMLInputElement>('input');
+  fireEvent.change(dialog.querySelector('select')!, { target: { value: 'normalize' } });
+  fireEvent.change(inputs[0], { target: { value: 'pattern value' } }); fireEvent.change(inputs[1], { target: { value: 'normalized value' } }); fireEvent.change(inputs[2], { target: { value: '250' } });
 }
 
 describe('role Button migration contracts', () => {
@@ -136,39 +127,37 @@ describe('role Button migration contracts', () => {
 });
 
 describe('knowledge Button migration contracts', () => {
-  it.each(['rule', 'alias'] as const)('covers %s create/edit exact payload and filtered reload', async kind => {
+  it.each(['rule'] as const)('covers %s create/edit exact payload and filtered reload', async kind => {
     mock.post.mockResolvedValue({}); mock.patch.mockResolvedValue({}); await renderKnowledge();
-    const group = kind === 'rule' ? 'rules' : 'aliases';
-    fireEvent.change(screen.getByTestId(`${group}-search`), { target: { value: 'filter value' } }); fireEvent.click(screen.getByTestId(`${group}-search-btn`));
-    const endpoint = kind === 'rule' ? 'knowledge' : 'aliases'; const reload = kind === 'rule' ? '/super-admin/knowledge?per_page=500&q=filter%20value' : '/super-admin/aliases?q=filter%20value'; await waitFor(() => expect(mock.get).toHaveBeenCalledWith(reload));
-    let { dialog } = openKnowledge(kind); fillKnowledge(kind, dialog); const reads = mock.get.mock.calls.filter(c => c[0] === reload).length; fireEvent.click(screen.getByTestId(`${kind}-save`));
-    const created = kind === 'rule' ? { category: 'normalize', pattern_type: 'substring', pattern: 'pattern value', normalized_to: 'normalized value', priority: 250, language: 'ja', is_active: true } : { supplier_id: 7, alias_text: 'alias value', language: 'ja', product_id: 8, source: 'manual' };
-    await waitFor(() => expect(mock.post).toHaveBeenCalledExactlyOnceWith(`/super-admin/${endpoint}`, created)); await waitFor(() => expect(mock.get.mock.calls.filter(c => c[0] === reload)).toHaveLength(reads + 1));
+    fireEvent.change(screen.getByTestId('rules-search'), { target: { value: 'filter value' } }); fireEvent.click(screen.getByTestId('rules-search-btn'));
+    const reload = '/super-admin/knowledge?per_page=500&q=filter%20value'; await waitFor(() => expect(mock.get).toHaveBeenCalledWith(reload));
+    let { dialog } = openKnowledge(kind); fillKnowledge(dialog); const reads = mock.get.mock.calls.filter(c => c[0] === reload).length; fireEvent.click(screen.getByTestId(`${kind}-save`));
+    const created = { category: 'normalize', pattern_type: 'substring', pattern: 'pattern value', normalized_to: 'normalized value', priority: 250, language: 'ja', is_active: true };
+    await waitFor(() => expect(mock.post).toHaveBeenCalledExactlyOnceWith('/super-admin/knowledge', created)); await waitFor(() => expect(mock.get.mock.calls.filter(c => c[0] === reload)).toHaveLength(reads + 1));
     ({ dialog } = openKnowledge(kind, true)); fireEvent.click(screen.getByTestId(`${kind}-save`));
-    const edited = kind === 'rule' ? { category: 'split', pattern_type: 'prefix', pattern: 'old pattern', normalized_to: 'old normalized', priority: 300, language: 'en', is_active: false } : { supplier_id: 7, alias_text: 'old alias', language: 'en', product_id: 8, source: 'import' };
-    await waitFor(() => expect(mock.patch).toHaveBeenCalledExactlyOnceWith(`/super-admin/${endpoint}/${kind === 'rule' ? 11 : 12}`, edited));
+    const edited = { category: 'split', pattern_type: 'prefix', pattern: 'old pattern', normalized_to: 'old normalized', priority: 300, language: 'en', is_active: false };
+    await waitFor(() => expect(mock.patch).toHaveBeenCalledExactlyOnceWith('/super-admin/knowledge/11', edited));
   });
 
-  it('keeps rule required and alias supplier guards at zero writes', async () => {
-    await renderKnowledge(); let { dialog } = openKnowledge('rule'); fireEvent.change(dialog.querySelector('select')!, { target: { value: 'normalize' } }); expect(dialog.querySelectorAll('[required]')).toHaveLength(3); fireEvent.click(screen.getByTestId('rule-save')); expect(mock.post).not.toHaveBeenCalled(); fireEvent.click(within(dialog).getByRole('button', { name: tr('common.cancel') }));
-    ({ dialog } = openKnowledge('alias')); fireEvent.change(screen.getByTestId('alias-text-input'), { target: { value: 'alias without supplier' } }); fireEvent.submit(dialog.querySelector('form')!); expect(mock.post).not.toHaveBeenCalled();
+  it('keeps rule required guard at zero writes', async () => {
+    await renderKnowledge(); const { dialog } = openKnowledge('rule'); fireEvent.change(dialog.querySelector('select')!, { target: { value: 'normalize' } }); expect(dialog.querySelectorAll('[required]')).toHaveLength(3); fireEvent.click(screen.getByTestId('rule-save')); expect(mock.post).not.toHaveBeenCalled(); fireEvent.click(within(dialog).getByRole('button', { name: tr('common.cancel') }));
   });
 
   it.each([
-    ['rule', 'create'], ['rule', 'edit'], ['alias', 'create'], ['alias', 'edit'],
+    ['rule', 'create'], ['rule', 'edit'],
   ] as const)('%s %s covers cancel, failure/retry and pending cancel resolve/reject', async (kind, mode) => {
     const send = mode === 'create' ? mock.post : mock.patch;
     await renderKnowledge(); let { dialog } = openKnowledge(kind, mode === 'edit');
     if (mode === 'create') {
-      fillKnowledge(kind, dialog); fireEvent.click(within(dialog).getByRole('button', { name: tr('common.cancel') })); ({ dialog } = openKnowledge(kind));
-      expect(kind === 'rule' ? dialog.querySelector<HTMLInputElement>('input')!.value : (screen.getByTestId('alias-text-input') as HTMLInputElement).value).toBe(''); fillKnowledge(kind, dialog);
+      fillKnowledge(dialog); fireEvent.click(within(dialog).getByRole('button', { name: tr('common.cancel') })); ({ dialog } = openKnowledge(kind));
+      expect(dialog.querySelector<HTMLInputElement>('input')!.value).toBe(''); fillKnowledge(dialog);
     }
     send.mockRejectedValueOnce(new Error(`${kind} failure`)).mockResolvedValueOnce({}); let save = screen.getByTestId(`${kind}-save`) as HTMLButtonElement; fireEvent.click(save); expect(await screen.findByText(`${kind} failure`)).toBeTruthy(); fireEvent.click(save); await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    ({ dialog } = openKnowledge(kind, mode === 'edit')); if (mode === 'create') fillKnowledge(kind, dialog); const resolving = deferred(); send.mockReturnValue(resolving.promise); save = screen.getByTestId(`${kind}-save`); let stop = within(dialog).getByRole('button', { name: tr('common.cancel') }) as HTMLButtonElement; const beforeResolve = send.mock.calls.length; fireEvent.click(save); fireEvent.click(save); expect(send).toHaveBeenCalledTimes(beforeResolve + 2); expect(save.disabled).toBe(false); expect(stop.disabled).toBe(false); expect(save.getAttribute('aria-busy')).toBeNull(); expect(stop.getAttribute('aria-busy')).toBeNull(); fireEvent.click(stop); await act(async () => resolving.resolve({}));
-    ({ dialog } = openKnowledge(kind, mode === 'edit')); if (mode === 'create') fillKnowledge(kind, dialog); const rejecting = deferred(); send.mockReturnValue(rejecting.promise); save = screen.getByTestId(`${kind}-save`); stop = within(dialog).getByRole('button', { name: tr('common.cancel') }) as HTMLButtonElement; const beforeReject = send.mock.calls.length; fireEvent.click(save); expect(send).toHaveBeenCalledTimes(beforeReject + 1); fireEvent.click(stop); await act(async () => rejecting.reject(new Error(`late ${kind} failure`))); expect(await screen.findByText(`late ${kind} failure`)).toBeTruthy();
+    ({ dialog } = openKnowledge(kind, mode === 'edit')); if (mode === 'create') fillKnowledge(dialog); const resolving = deferred(); send.mockReturnValue(resolving.promise); save = screen.getByTestId(`${kind}-save`); let stop = within(dialog).getByRole('button', { name: tr('common.cancel') }) as HTMLButtonElement; const beforeResolve = send.mock.calls.length; fireEvent.click(save); fireEvent.click(save); expect(send).toHaveBeenCalledTimes(beforeResolve + 2); expect(save.disabled).toBe(false); expect(stop.disabled).toBe(false); expect(save.getAttribute('aria-busy')).toBeNull(); expect(stop.getAttribute('aria-busy')).toBeNull(); fireEvent.click(stop); await act(async () => resolving.resolve({}));
+    ({ dialog } = openKnowledge(kind, mode === 'edit')); if (mode === 'create') fillKnowledge(dialog); const rejecting = deferred(); send.mockReturnValue(rejecting.promise); save = screen.getByTestId(`${kind}-save`); stop = within(dialog).getByRole('button', { name: tr('common.cancel') }) as HTMLButtonElement; const beforeReject = send.mock.calls.length; fireEvent.click(save); expect(send).toHaveBeenCalledTimes(beforeReject + 1); fireEvent.click(stop); await act(async () => rejecting.reject(new Error(`late ${kind} failure`))); expect(await screen.findByText(`late ${kind} failure`)).toBeTruthy();
   });
 
-  it.each([['rule', 'close'], ['rule', 'escape'], ['alias', 'close'], ['alias', 'escape']] as const)('%s Modal keeps focus and %s close', async (kind, method) => {
+  it.each([['rule', 'close'], ['rule', 'escape']] as const)('%s Modal keeps focus and %s close', async (kind, method) => {
     await renderKnowledge(); const { trigger, dialog } = openKnowledge(kind); expect(document.activeElement).toBe(dialog.querySelector('button'));
     if (method === 'close') fireEvent.click(within(dialog).getByRole('button', { name: tr('common.close') })); else fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull()); expect(document.activeElement).toBe(trigger);

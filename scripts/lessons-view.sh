@@ -3,10 +3,13 @@
 # 使い方: bash scripts/lessons-view.sh
 # 設計: docs/specs/lessons-guard/design.md §1（KGI-L3の実体）
 set -u
-GIT_COMMON_DIR="$(git rev-parse --git-common-dir 2>/dev/null)"
-if [[ "${GIT_COMMON_DIR}" = /* ]]; then MAIN_REPO_ROOT="$(dirname "${GIT_COMMON_DIR}")"; else MAIN_REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"; fi
-DP_FILE="${MAIN_REPO_ROOT}/docs/ai-agents/design-partner.md"
-LESSONS_DIR="${MAIN_REPO_ROOT}/docs/ai-agents/lessons.d"
+# 読み先は「いま実行している作業ツリー」(本店ではない)。
+# scripts/ledger-*.sh の「本店固定」の型(git-common-dirの親を本店とみなす)を流用したのは写し間違い。
+# 台帳(ledger)は本店にしか無い共有1枚だが、教訓(lessons.d/)はリポジトリの中身なので、
+# 作業ツリーから読むのが正しい(本店から実行すれば従来どおり本店が読める。退行なし)。
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"
+DP_FILE="${REPO_ROOT}/docs/ai-agents/design-partner.md"
+LESSONS_DIR="${REPO_ROOT}/docs/ai-agents/lessons.d"
 N_BODY=0; N_POST=0
 echo "===== §6 本文（design-partner.md） ====="
 if [ -f "${DP_FILE}" ]; then

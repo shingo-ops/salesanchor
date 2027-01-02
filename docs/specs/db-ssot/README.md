@@ -20,6 +20,7 @@
 - 金額の集約（受注・請求・仕入・見積の金額を集約する）: design済 → ./money-consolidation/design.md
 - 分類値の台帳化（国・流入元・顧客規模などを台帳から選ぶ）: design済 → ./classification-master/design.md
 - チャネル名簿を全社1つに（共用＋会社独自・分析とカルテは名簿から読む）: KGI承認済・設計中 → ./channel-master/README.md
+- ロールを全社1か所の表に（共用＋会社独自）: PO承認 2027-01-02・ADR-1104 → ../../handoff/role-shared-master/design.md
 - 本丸実装の計画（STEP1分類マスタ→STEP2戸籍→STEP3金額/会話・各段recon→設計→dry-run→移行）: 計画済 → ./implementation-plan/design.md
 
 ## 維持の仕組み

@@ -10,7 +10,7 @@ import InvoiceCreatePage from './InvoiceCreatePage';
 import en from '../../locales/en.json';
 import { queryClient } from '../../lib/query/apiQuery';
 
-const mock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn(), getBlob: vi.fn() }));
+const mock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn(), getBlob: vi.fn() }));
 const saveBlobMock = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/saveBlob', () => ({ saveBlob: saveBlobMock }));
 vi.mock('../../lib/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/api')>()), api: mock }));
@@ -113,6 +113,10 @@ const posts = (path: string) => mock.post.mock.calls.filter(([url]) => url === p
 const previewCalls = () => posts('/invoices/preview') as unknown as PreviewBody[];
 const rows = () => screen.getAllByTestId(/^invoice-item-row-\d+$/);
 const submit = () => screen.getByTestId('invoice-create-submit') as HTMLButtonElement;
+const weight = () => screen.getByTestId('invoice-item-weight-0') as HTMLInputElement;
+/** 重さの欄の下の文（「未登録」か案内）。出ていなければ null */
+const weightHint = () => weight().parentElement!.querySelector('p')?.textContent ?? null;
+const totalWeightText = () => screen.getByTestId('invoice-total-weight').textContent;
 /** 送料「無し」と支払方法を選んで作成し、作成のあとの枠を返す（K15） */
 async function createAndOpenDialog() {
   await openWithProduct();
@@ -307,9 +311,40 @@ describe('InvoiceCreatePage (invoice-create-portfolio R5)', () => {
     expect(optionValues('invoice-item-source-first-0')).toEqual(['', 'r7-case', 'r7-sealed']);
     fireEvent.change(screen.getByTestId('invoice-item-source-first-0'), { target: { value: 'r7-sealed' } });
     expect(stateText()).toBe('Sealed box');
-    expect(screen.getByTestId('invoice-item-weight-0').textContent).toBe(tr('lineItems.weightKg', { value: 0.5 }));
-    expect(within(screen.getByTestId('invoice-item-row-0')).queryAllByRole('spinbutton').map((el) => el.getAttribute('data-testid'))).toEqual(['invoice-item-source-qty-0-0', 'invoice-item-quantity-0', 'invoice-item-price-0']);
+    expect(weight().value).toBe('0.5');
+    expect(weightHint()).toBeNull();
+    expect(within(screen.getByTestId('invoice-item-row-0')).queryAllByRole('spinbutton').map((el) => el.getAttribute('data-testid'))).toEqual(['invoice-item-source-qty-0-0', 'invoice-item-quantity-0', 'invoice-item-weight-0', 'invoice-item-price-0']);
     await waitFor(() => expect((screen.getByTestId('invoice-item-price-0') as HTMLInputElement).value).toBe('100'));
+  });
+
+  it('K1 (weight): the registered weight is filled in, can be changed, and the total follows weight × quantity', async () => {
+    view();
+    await screen.findByTestId('invoice-ship-to-address');
+    expect(weight().disabled).toBe(true);
+    expect(weightHint()).toBeNull();
+    cleanup();
+    await openWithProduct();
+    expect(weight().value).toBe('0.5');
+    expect(weight().disabled).toBe(false);
+    fireEvent.change(weight(), { target: { value: '0.7' } });
+    expect(weight().value).toBe('0.7');
+    fireEvent.change(screen.getByTestId('invoice-item-quantity-0'), { target: { value: '2' } });
+    expect(totalWeightText()).toBe(tr('invoiceForm.totalWeightLine', { value: 1.4 }));
+  });
+
+  it('K5 (weight): supplier changes keep the typed weight; choosing the product again restores the registered one', async () => {
+    stock = [...candidates, candidate({ ...boxA, row_id: 'r7-b', supplier_id: 4, source_name: 'Supplier B', condition: 'Sealed box', quantity: 5, unit_price: 16000 })];
+    await openWithProduct();
+    fireEvent.change(weight(), { target: { value: '0.7' } });
+    fireEvent.change(screen.getByTestId('invoice-item-quantity-0'), { target: { value: '5' } });
+    fireEvent.click(screen.getByTestId('invoice-item-source-add-0'));
+    fireEvent.change(screen.getByTestId('invoice-item-source-qty-0-1'), { target: { value: '3' } });
+    expect(weight().value).toBe('0.7');
+    const input = within(screen.getByTestId('invoice-item-product-0')).getByRole('combobox');
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: 'booster' } });
+    fireEvent.click((await screen.findAllByRole('option', { name: /^Booster Box A \(OP-01\) · Sealed box/ }))[0]);
+    expect(weight().value).toBe('0.5');
   });
 
   it('K12: a quantity above one supplier stock keeps the product quantity and stops the supplier at its stock', async () => {
@@ -366,11 +401,40 @@ describe('InvoiceCreatePage (invoice-create-portfolio R5)', () => {
     expect(posts('/invoices')).toEqual([]);
   });
 
-  it('K21: a product without a registered weight shows "unregistered" and is not created', async () => {
+  it('K21/K2/K7 (weight): an unregistered weight can be typed, is sent on create, and no product is written', async () => {
     await openWithProduct(8, 'Sealed box');
-    expect(within(screen.getByTestId('invoice-item-weight-0')).getByText(tr('common.unregistered'))).toBeTruthy();
+    expect(weight().value).toBe('');
+    expect(weightHint()).toBe(tr('common.unregistered'));
+    await waitFor(() => expect(optionValues('invoice-payment-select')).toContain('bank:3'));
+    fireEvent.change(screen.getByTestId('invoice-payment-select'), { target: { value: 'bank:3' } });
+    fireEvent.click(screen.getByTestId('invoice-shipping-none'));
+    fireEvent.change(weight(), { target: { value: '1.25' } });
+    expect(totalWeightText()).toBe(tr('invoiceForm.totalWeightLine', { value: 1.25 }));
+    await waitFor(() => expect(screen.getByTestId('invoice-total-amount').textContent).not.toBe(tr('invoiceForm.notComputed')), SLOW);
     fireEvent.click(submit());
-    expect(await screen.findByTestId('invoice-item-weight-missing-0')).toBeTruthy();
+    await waitFor(() => expect(posts('/invoices').length).toBe(1));
+    expect((posts('/invoices')[0].items as { weight: number }[])[0].weight).toBe(1.25);
+    expect(mock.put).not.toHaveBeenCalled();
+    expect(mock.patch).not.toHaveBeenCalled();
+    expect(mock.post.mock.calls.filter(([url]) => String(url).startsWith('/products'))).toEqual([]);
+  });
+
+  it('K3 (weight): an empty or zero weight stops creation with a message', async () => {
+    await openWithProduct(8, 'Sealed box');
+    for (const value of ['', '0']) {
+      fireEvent.change(weight(), { target: { value } });
+      fireEvent.click(submit());
+      expect(weightHint()).toBe(tr('lineItems.weightMissing'));
+      expect(posts('/invoices')).toEqual([]);
+    }
+  });
+
+  it('K3 (weight): erasing a registered weight does not show "unregistered", and creation is stopped', async () => {
+    await openWithProduct();
+    fireEvent.change(weight(), { target: { value: '' } });
+    expect(weightHint()).toBeNull();
+    fireEvent.click(submit());
+    expect(weightHint()).toBe(tr('lineItems.weightMissing'));
     expect(posts('/invoices')).toEqual([]);
   });
 

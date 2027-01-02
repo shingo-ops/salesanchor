@@ -28,6 +28,7 @@ from app.cache import (
 from app.client_ip import get_client_ip as _get_client_ip
 from app.database import get_db
 from app.models import Tenant, User
+from app.services import role_store
 
 logger = logging.getLogger(__name__)
 
@@ -498,7 +499,7 @@ async def require_super_admin(
     背景:
       spec.md v1.1 F2 (Sprint 2) の二層権限構造:
         - 中央 admin (is_super_admin = true): /super-admin/masters 配下で
-          public schema のマスタを編集（knowledge_rules / supplier_aliases /
+          public schema のマスタを編集（knowledge_rules /
           tcg_series_master / pokemon_dex / trainer_dex / suppliers /
           supplier_discord_routing）
         - テナント admin (role = 'admin'): 自テナント内の操作のみ
@@ -520,22 +521,9 @@ async def require_super_admin(
     return current_user
 
 
-async def get_user_system_keys(db: AsyncSession, user_id: int) -> set[str]:
-    """ユーザーが user_roles 経由で持つシステムロールの system_key 集合（権限判定の正本）。
-
-    search_path は呼び出し元（get_current_tenant）で設定済みのため、user_roles / roles は
-    テナントスキーマから参照される。
-    """
-    role_result = await db.execute(
-        text("""
-            SELECT DISTINCT r.system_key
-            FROM user_roles ur
-            JOIN roles r ON r.id = ur.role_id
-            WHERE ur.user_id = :user_id AND r.system_key IS NOT NULL
-        """),
-        {"user_id": user_id},
-    )
-    return {row[0] for row in role_result.fetchall()}
+async def get_user_system_keys(db: AsyncSession, tenant_id: int, user_id: int) -> set[str]:
+    """ユーザーが public.user_roles 経由で持つシステムロールの system_key 集合（権限判定の正本）。"""
+    return await role_store.user_system_keys(db, tenant_id, user_id)
 
 
 async def load_user_permissions(
@@ -553,24 +541,11 @@ async def load_user_permissions(
     if cached is not None:
         return cached
 
-    # DBクエリ: user_roles → role_permissions → public.permissions をJOIN
-    # search_pathは呼び出し元（get_current_tenant）で設定済みのため
-    # user_roles/role_permissionsはテナントスキーマから参照される
-    result = await db.execute(
-        text("""
-            SELECT DISTINCT p.key
-            FROM user_roles ur
-            JOIN role_permissions rp ON rp.role_id = ur.role_id
-            JOIN public.permissions p ON p.id = rp.permission_id
-            WHERE ur.user_id = :user_id
-        """),
-        {"user_id": user_id},
-    )
-    keys = {row[0] for row in result.fetchall()}
+    keys = await role_store.user_permission_keys(db, tenant_id, user_id)
 
     # システムロール（owner / admin）は role_permissions の行に頼らず、権限マスタから計算した集合を
     # 保存済みの付与に和集合で加える（新しい権限キーが行の追加なしで owner / admin に届く）
-    system_keys = await get_user_system_keys(db, user_id)
+    system_keys = await get_user_system_keys(db, tenant_id, user_id)
     master = await db.execute(text("SELECT key FROM public.permissions"))
     keys = compute_permission_keys(keys, system_keys, {row[0] for row in master.fetchall()})
 
@@ -587,7 +562,7 @@ async def require_tenant_admin(
 
     判定の正本は user_roles。users.role は見ない。
     """
-    if not is_tenant_admin(await get_user_system_keys(db, user.id)):
+    if not is_tenant_admin(await get_user_system_keys(db, tenant_id, user.id)):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="この操作は管理者のみ実行できます",
@@ -604,7 +579,7 @@ async def require_tenant_owner(
 
     判定の正本は user_roles。users.role は見ない。
     """
-    if not is_tenant_owner(await get_user_system_keys(db, user.id)):
+    if not is_tenant_owner(await get_user_system_keys(db, tenant_id, user.id)):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="owner_only")
     return user
 

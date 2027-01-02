@@ -32,7 +32,7 @@ from app.auth.system_roles import TENANT_HIDDEN_SYSTEM_KEYS
 from app.cache import get_redis
 from app.database import get_db
 from app.models import User
-from app.routers.roles import _visible_role_sql, _visible_text
+from app.services import role_store
 from app.services.audit import record_audit_log
 from app.services.discord_blueprint import (
     APP_ROLE_KEY_PREFIX,
@@ -234,7 +234,7 @@ async def check_own_server_plan(
 ) -> OwnServerPlanResponse:
     """設計図と今の自社用サーバーを比べて、差を返す。読むだけ（DB にも Discord にも書かない）。"""
     guild_id, blueprint, bot_token = await _load_own_context(db, tenant_id)
-    plan = await _read_and_plan(db, guild_id, blueprint, bot_token)
+    plan = await _read_and_plan(db, tenant_id, guild_id, blueprint, bot_token)
     return OwnServerPlanResponse(
         plan_digest=plan["plan_digest"],
         changes=plan["changes"],
@@ -276,7 +276,9 @@ async def _load_own_context(db: AsyncSession, tenant_id: int) -> tuple[str, Blue
     return guild_id, blueprint, bot_token
 
 
-async def _read_and_plan(db: AsyncSession, guild_id: str, blueprint: Blueprint, bot_token: str) -> dict[str, Any]:
+async def _read_and_plan(
+    db: AsyncSession, tenant_id: int, guild_id: str, blueprint: Blueprint, bot_token: str
+) -> dict[str, Any]:
     """Discord を GET で 4 回読み、アプリの役割を DB から読み、設計図との差（build_plan の戻り値）を返す。"""
     try:
         roles: list[dict[str, Any]] = await discord_api_request(
@@ -309,11 +311,9 @@ async def _read_and_plan(db: AsyncSession, guild_id: str, blueprint: Blueprint, 
 
     bot_role_ids = [str(r) for r in (member.get("roles") or [])]
     # アプリの役割（第2段 2a-2）。管理者の隠しロールは見る人が誰でも Discord の対象にしない
-    app_result = await db.execute(
-        _visible_text(f"SELECT id, name, color, discord_role_id FROM roles WHERE {_visible_role_sql()} ORDER BY id"),
-        {"show_hidden": False, "hidden_keys": sorted(TENANT_HIDDEN_SYSTEM_KEYS)},
+    app_roles = await role_store.roles_with_discord_link(
+        db, tenant_id, show_hidden=False, hidden_keys=sorted(TENANT_HIDDEN_SYSTEM_KEYS)
     )
-    app_roles = [dict(r) for r in app_result.mappings().all()]
     # 知らせの送り先（第2段 2c）。表が無い会社（新しい会社）はつなぎの段を出さない
     notice_links: list[dict[str, Any]] | None = None
     notice_rooms: dict[str, dict[str, Any] | None] | None = None
@@ -369,10 +369,10 @@ class OwnServerApplyResponse(BaseModel):
 _APP_ROLE_WRITE_KINDS = ("create_role", "link_role")
 
 
-async def _write_back_app_roles(db: AsyncSession, results: list[dict[str, Any]]) -> int:
-    """反映で作った・見つけたロールの番号をアプリの役割に書く（第2段 2a-2）。書いた数を返す。
+async def _write_back_app_roles(db: AsyncSession, tenant_id: int, results: list[dict[str, Any]]) -> int:
+    """反映で作った・見つけたロールの番号を自社のつなぎに書く（第2段 2a-2）。書いた数を返す。
 
-    既に番号がある役割は書き換えない。その番号を「消した番号の表」から外す（つなぎ直したロールを外さないため）。
+    既につないでいる役割は書き換えない。その番号を「消した番号の表」から外す（つなぎ直したロールを外さないため）。
     """
     written = 0
     for x in results:
@@ -381,11 +381,7 @@ async def _write_back_app_roles(db: AsyncSession, results: list[dict[str, Any]])
                 or not key.startswith(APP_ROLE_KEY_PREFIX) or not x.get("discord_id")):
             continue
         role_id = int(key[len(APP_ROLE_KEY_PREFIX):])
-        res = await db.execute(
-            text("UPDATE roles SET discord_role_id = :did WHERE id = :rid AND discord_role_id IS NULL"),
-            {"did": str(x["discord_id"]), "rid": role_id},
-        )
-        written += int(res.rowcount or 0)
+        written += await role_store.add_discord_link(db, tenant_id, role_id, str(x["discord_id"]))
         await db.execute(
             text("DELETE FROM discord_retired_roles WHERE discord_role_id = :did"),
             {"did": str(x["discord_id"])},
@@ -464,7 +460,7 @@ async def apply_own_server_plan(
 
     try:
         started_at = datetime.now(timezone.utc)
-        plan = await _read_and_plan(db, guild_id, blueprint, bot_token)
+        plan = await _read_and_plan(db, tenant_id, guild_id, blueprint, bot_token)
         if plan["plan_digest"] != body.plan_digest:
             raise HTTPException(
                 status_code=409,
@@ -473,7 +469,7 @@ async def apply_own_server_plan(
 
         webhook_urls: dict[str, str] = {}
         results = await apply_plan(plan, guild_id, bot_token, webhook_urls=webhook_urls)
-        app_roles_written = await _write_back_app_roles(db, results)
+        app_roles_written = await _write_back_app_roles(db, tenant_id, results)
         notice_links_written = await _write_notice_links(db, tenant_id, results, webhook_urls)
 
         inserted = await db.execute(
