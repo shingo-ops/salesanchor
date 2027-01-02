@@ -51,6 +51,8 @@ def test_table_rows_are_read():
         "role_super_admin_only",
         "role_not_invitable",
         "shared_role_not_editable",
+        "role_has_no_standard",
+        # "role_standard.unknown_permission" は点を含むので _ROW に入らない（画面側の突き合わせが確かめる）
         "merge_target_archived",
         "bill_to_country",
         "recurrence_meet_not_allowed",

@@ -14,7 +14,7 @@ export const SETTINGS_MONEY_ITEMS: readonly SettingsNavItem[] = [
   { key: "sa-products", labelKey: "nav.superAdminSaProducts" },
 ];
 
-/** マスタ管理の組（LINE解析にあった11件。並びも同じ）。 */
+/** マスタ管理の組（LINE解析にあった11件（並びも同じ）の後ろに、ロールの標準）。 */
 export const SETTINGS_MASTER_ITEMS: readonly SettingsNavItem[] = [
   { key: "product-master", labelKey: "analysisRules.sidebar.productMaster" },
   { key: "product-categories-master", labelKey: "analysisRules.sidebar.productCategoriesMaster" },
@@ -27,6 +27,7 @@ export const SETTINGS_MASTER_ITEMS: readonly SettingsNavItem[] = [
   { key: "quantity-units-master", labelKey: "analysisRules.sidebar.quantityUnitsMaster" },
   { key: "condition-defs-master", labelKey: "analysisRules.sidebar.conditionDefsMaster" },
   { key: "weight-classes-master", labelKey: "analysisRules.sidebar.weightClassesMaster" },
+  { key: "role-standards", labelKey: "nav.superAdminRoleStandards" },
 ];
 
 export function settingsMasterPath(key: string): string {

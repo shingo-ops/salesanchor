@@ -37106,6 +37106,16 @@
             "title": "Id",
             "type": "integer"
           },
+          "is_customized": {
+            "default": false,
+            "title": "Is Customized",
+            "type": "boolean"
+          },
+          "is_shared": {
+            "default": false,
+            "title": "Is Shared",
+            "type": "boolean"
+          },
           "is_system": {
             "title": "Is System",
             "type": "boolean"
@@ -37135,6 +37145,103 @@
           "updated_at"
         ],
         "title": "RoleResponse",
+        "type": "object"
+      },
+      "RoleStandardPermissionAssign": {
+        "additionalProperties": false,
+        "description": "全社共通の標準の保存リクエスト",
+        "properties": {
+          "permission_ids": {
+            "description": "権限IDのリスト",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Permission Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "permission_ids"
+        ],
+        "title": "RoleStandardPermissionAssign",
+        "type": "object"
+      },
+      "RoleStandardResponse": {
+        "description": "全社共通の標準（運営の画面）の1件",
+        "properties": {
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "customized_tenant_count": {
+            "title": "Customized Tenant Count",
+            "type": "integer"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "effective_tenant_count": {
+            "title": "Effective Tenant Count",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "permission_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Permission Ids",
+            "type": "array"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "integer"
+          },
+          "system_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "System Key"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "color",
+          "priority",
+          "description",
+          "system_key",
+          "permission_ids",
+          "effective_tenant_count",
+          "customized_tenant_count"
+        ],
+        "title": "RoleStandardResponse",
         "type": "object"
       },
       "RoleSyncResponse": {
@@ -48316,7 +48423,7 @@
     },
     "/api/v1/admin/inventory-visibility/roles/{role_id}": {
       "put": {
-        "description": "指定ロールに割り当てる visibility_keys を上書きする（差分計算）。\n\nテナント分離:\n  search_path が自テナントに固定されているため、roles / role_permissions の\n  INSERT / DELETE は自テナント schema 内のみ。\n  role_id が他テナントの場合は roles テーブルから引けないため 404。",
+        "description": "指定ロールに割り当てる visibility_keys を上書きする（差分計算）。\n\nテナント分離:\n  書くのは自社の行だけ（共通ロールは初めての時に自社化してから直す）。\n  role_id が他テナントのロール・この会社で使えないロールの場合は 404。",
         "operationId": "set_role_visibility_api_v1_admin_inventory_visibility_roles__role_id__put",
         "parameters": [
           {
@@ -69775,7 +69882,7 @@
     },
     "/api/v1/roles/{role_id}": {
       "delete": {
-        "description": "ロールを削除する（システムロール不可、priority制限あり）",
+        "description": "ロールを削除する（システムロール・全社共通のロールは不可、priority制限あり）",
         "operationId": "delete_role_api_v1_roles__role_id__delete",
         "parameters": [
           {
@@ -69814,7 +69921,7 @@
         ]
       },
       "patch": {
-        "description": "ロール情報を更新する（部分更新）。システムロール不可、priority制限あり。",
+        "description": "ロール情報を更新する（部分更新）。システムロール・全社共通のロールは不可、priority制限あり。",
         "operationId": "update_role_api_v1_roles__role_id__patch",
         "parameters": [
           {
@@ -69971,6 +70078,52 @@
           }
         ],
         "summary": "Set Role Permissions",
+        "tags": [
+          "roles"
+        ]
+      }
+    },
+    "/api/v1/roles/{role_id}/permissions/reset": {
+      "post": {
+        "description": "自社用に変えた共通ロールの権限を、全社共通の標準に戻す",
+        "operationId": "reset_role_permissions_api_v1_roles__role_id__permissions_reset_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role_id",
+            "required": true,
+            "schema": {
+              "title": "Role Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reset Role Permissions",
         "tags": [
           "roles"
         ]
@@ -77253,6 +77406,97 @@
         ],
         "summary": "Get Quantity Unit Links",
         "tags": [
+          "super-admin"
+        ]
+      }
+    },
+    "/api/v1/super-admin/role-standards": {
+      "get": {
+        "description": "標準を直せるロールと、効く会社の数・自社用に変えている会社の数を返す（順位の高い順）。",
+        "operationId": "list_role_standards_api_v1_super_admin_role_standards_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RoleStandardResponse"
+                  },
+                  "title": "Response List Role Standards Api V1 Super Admin Role Standards Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Role Standards",
+        "tags": [
+          "super-admin",
+          "super-admin"
+        ]
+      }
+    },
+    "/api/v1/super-admin/role-standards/{role_id}/permissions": {
+      "put": {
+        "description": "全社共通の標準の権限を置き換える。会社が自社用に変えた分は変えない。",
+        "operationId": "set_role_standard_permissions_api_v1_super_admin_role_standards__role_id__permissions_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role_id",
+            "required": true,
+            "schema": {
+              "title": "Role Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleStandardPermissionAssign"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleStandardResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Role Standard Permissions",
+        "tags": [
+          "super-admin",
           "super-admin"
         ]
       }
