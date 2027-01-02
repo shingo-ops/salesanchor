@@ -48316,7 +48316,7 @@
     },
     "/api/v1/admin/inventory-visibility/roles/{role_id}": {
       "put": {
-        "description": "指定ロールに割り当てる visibility_keys を上書きする（差分計算）。\n\nテナント分離:\n  search_path が自テナントに固定されているため、roles / role_permissions の\n  INSERT / DELETE は自テナント schema 内のみ。\n  role_id が他テナントの場合は roles テーブルから引けないため 404。",
+        "description": "指定ロールに割り当てる visibility_keys を上書きする（差分計算）。\n\nテナント分離:\n  書くのは自社の行だけ（共通ロールは初めての時に自社化してから直す）。\n  role_id が他テナントのロール・この会社で使えないロールの場合は 404。",
         "operationId": "set_role_visibility_api_v1_admin_inventory_visibility_roles__role_id__put",
         "parameters": [
           {
@@ -69775,7 +69775,7 @@
     },
     "/api/v1/roles/{role_id}": {
       "delete": {
-        "description": "ロールを削除する（システムロール不可、priority制限あり）",
+        "description": "ロールを削除する（システムロール・全社共通のロールは不可、priority制限あり）",
         "operationId": "delete_role_api_v1_roles__role_id__delete",
         "parameters": [
           {
@@ -69814,7 +69814,7 @@
         ]
       },
       "patch": {
-        "description": "ロール情報を更新する（部分更新）。システムロール不可、priority制限あり。",
+        "description": "ロール情報を更新する（部分更新）。システムロール・全社共通のロールは不可、priority制限あり。",
         "operationId": "update_role_api_v1_roles__role_id__patch",
         "parameters": [
           {
