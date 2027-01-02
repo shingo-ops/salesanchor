@@ -124,4 +124,34 @@ describe('commerce navigation Button migration contracts', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: tr('common.cancel') }));
     expect(screen.queryByRole('dialog')).toBeNull(); expect(mock.post).not.toHaveBeenCalled();
   });
+
+  it('the FedEx dialog opens with the current total weight, also after reopening (line-item-weight-input K6)', async () => {
+    const row = { row_id: 'r7-sealed', source_kind: 'B_feed', supplier_id: 3, own_inventory_id: null, source_name: 'Supplier A', quantity: 3, unit_price: 15000, product_id: 7, product_name: 'Booster Box A', name_en: null, mark: 'OP-01', work_code: 'OP', condition: 'Sealed box', unit: 'box', bundle_size: null, box_weight_kg: 0.5, case_weight_kg: 6 };
+    const original = mock.get.getMockImplementation()!;
+    mock.get.mockImplementation(async (url: string) => {
+      if (url.startsWith('/inventory/item-candidates/default-price?')) return { unit_price: 15000 };
+      if (url.startsWith('/inventory/item-candidates?')) return { items: [row] };
+      return original(url);
+    });
+    const state = { selectedProducts: [{ product_id: 7, product_name: 'Booster Box A', unit_price: null }] };
+    render(<I18nextProvider i18n={instance}><MemoryRouter initialEntries={[{ pathname: '/quotes/new', state }]}><QuoteCreatePage /></MemoryRouter></I18nextProvider>);
+    const first = await screen.findByTestId('invoice-item-source-first-0') as HTMLSelectElement;
+    await waitFor(() => expect(Array.from(first.options).map((o) => o.value)).toContain('r7-sealed'));
+    fireEvent.change(first, { target: { value: 'r7-sealed' } });
+    const openAndReadWeight = () => {
+      fireEvent.click(screen.getByTestId('fedex-estimate-btn'));
+      const dialog = screen.getByRole('dialog');
+      const value = (dialog.querySelector('#fedex-weight') as HTMLInputElement).value;
+      fireEvent.click(within(dialog).getByRole('button', { name: tr('common.cancel') }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      return value;
+    };
+    fireEvent.change(screen.getByTestId('invoice-item-weight-0'), { target: { value: '1.25' } });
+    fireEvent.change(screen.getByTestId('invoice-item-quantity-0'), { target: { value: '2' } });
+    expect(screen.getByTestId('quote-total-weight').textContent).toBe('2.5 kg');
+    expect(openAndReadWeight()).toBe('2.5');
+    fireEvent.change(screen.getByTestId('invoice-item-weight-0'), { target: { value: '0.7' } });
+    expect(openAndReadWeight()).toBe('1.4');
+    expect(mock.post).not.toHaveBeenCalled();
+  });
 });

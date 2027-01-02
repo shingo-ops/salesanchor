@@ -9,7 +9,7 @@ import QuoteCreatePage from '../pages/quote-create/QuoteCreatePage';
 import en from '../locales/en.json';
 import { queryClient } from '../lib/query/apiQuery';
 
-const mock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
+const mock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
 vi.mock('../lib/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../lib/api')>()), api: mock }));
 let instance = createInstance();
 function Location() { const location = useLocation(); return <output data-testid="location">{location.pathname}</output>; }
@@ -90,10 +90,10 @@ afterEach(() => { cleanup(); queryClient.clear(); vi.restoreAllMocks(); vi.unstu
 
 describe('commerce submit Button migration contracts', () => {
   it.each([
-    // invoice-create-portfolio 便R5: 請求書の行は選ぶ欄（カテゴリ・商品・状態）と数の欄 2 つ（数量・単価）。空の行は数の欄も空
-    ['invoice', <InvoiceCreatePage />, 'invoice-add-row', 'invoice-item-row-', [], ['', '']],
+    // invoice-create-portfolio 便R5: 請求書の行は選ぶ欄（カテゴリ・商品・状態）と数の欄 3 つ（数量・重さ・単価）。空の行は数の欄も空
+    ['invoice', <InvoiceCreatePage />, 'invoice-add-row', 'invoice-item-row-', [], ['', '', '']],
     // invoice-create-portfolio 便R7: 見積も同じ商品行の表（K16 (a)）
-    ['quote', <QuoteCreatePage />, 'invoice-add-row', 'invoice-item-row-', [], ['', '']],
+    ['quote', <QuoteCreatePage />, 'invoice-add-row', 'invoice-item-row-', [], ['', '', '']],
   ] as const)('%s addItem appends one blank row per click with zero writes', async (_name, page, buttonId, rowPrefix, textValues, numberValues) => {
     render(wrap(page));
     const button = await screen.findByTestId(buttonId) as HTMLButtonElement;
@@ -141,7 +141,7 @@ describe('commerce submit Button migration contracts', () => {
     await openQuoteWithProduct('Sealed box');
     // USD: 在庫表の円の値段 15000 ÷ 為替 150 = 100。Sealed box の重さは箱の重さ 0.5
     await waitFor(() => expect(priceValue()).toBe('100'));
-    expect(screen.getByTestId('invoice-item-weight-0').textContent).toBe(String(instance.t('lineItems.weightKg', { value: 0.5 })));
+    expect((screen.getByTestId('invoice-item-weight-0') as HTMLInputElement).value).toBe('0.5');
     fireEvent.change(screen.getByTestId('shipping-fee-input'), { target: { value: '3' } });
     fireEvent.change(screen.getByText(String(instance.t('quotes.tax'))).parentElement!.querySelector('input')!, { target: { value: '7' } }); fireEvent.change(screen.getByText(String(instance.t('common.notes'))).parentElement!.querySelector('input')!, { target: { value: 'memo' } });
     const submit = screen.getByRole('button', { name: String(instance.t('quotes.saveDraft')) }) as HTMLButtonElement;
@@ -159,6 +159,21 @@ describe('commerce submit Button migration contracts', () => {
     mock.post.mockResolvedValue({}); await openQuoteWithProduct('Sealed box'); await waitFor(() => expect(priceValue()).toBe('100'));
     fireEvent.click(screen.getByRole('button', { name: String(instance.t('quotes.saveDraft')) })); await waitFor(() => expect(mock.post).toHaveBeenCalledTimes(1));
     expect(mock.post).toHaveBeenCalledExactlyOnceWith('/quotes', { company_id: 4, contact_id: 5, currency: 'USD', shipping_fee: null, tax_amount: null, notes: null, internal_note: null, items: [stockRow] }); expect((await screen.findByTestId('location')).textContent).toBe('/quotes');
+  });
+
+  it('Quote sends the typed weight of a product without a registered weight and writes no product (line-item-weight-input K2/K7)', async () => {
+    mock.post.mockResolvedValue({});
+    const original = mock.get.getMockImplementation()!;
+    mock.get.mockImplementation(async (url: string) => (url.startsWith('/inventory/item-candidates?') ? { items: [candidate({ box_weight_kg: null })] } : original(url)));
+    await openQuoteWithProduct('Sealed box'); await waitFor(() => expect(priceValue()).toBe('100'));
+    const weight = screen.getByTestId('invoice-item-weight-0') as HTMLInputElement;
+    expect(weight.value).toBe('');
+    expect(weight.parentElement!.querySelector('p')!.textContent).toBe(String(instance.t('common.unregistered')));
+    fireEvent.change(weight, { target: { value: '1.25' } });
+    fireEvent.click(screen.getByRole('button', { name: String(instance.t('quotes.saveDraft')) })); await waitFor(() => expect(mock.post).toHaveBeenCalledTimes(1));
+    expect(mock.post).toHaveBeenCalledExactlyOnceWith('/quotes', { company_id: 4, contact_id: 5, currency: 'USD', shipping_fee: null, tax_amount: null, notes: null, internal_note: null, items: [{ ...stockRow, weight: 1.25 }] });
+    expect(mock.put).not.toHaveBeenCalled(); expect(mock.patch).not.toHaveBeenCalled();
+    expect((await screen.findByTestId('location')).textContent).toBe('/quotes');
   });
 
   it('Product create sends all 33 payload keys, blocks duplicate pending writes, preserves failure state, and retries', async () => {
