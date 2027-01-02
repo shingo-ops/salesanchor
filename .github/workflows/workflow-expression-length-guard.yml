@@ -1,0 +1,33 @@
+name: ワークフローの式の長さ検査
+
+# ${{ }} を含む run: ブロックは GitHub Actions の仕様で21,000文字の上限がかかる。
+# 2027-01-02、metrics-scrape-probe.yml が上限超過で起動失敗した実測を受けて新設。
+# 詳細: .github/scripts/check-workflow-expression-length.js の先頭コメント
+#
+# このワークフロー自身の run: ブロックには ${{ }} を書かない（自分で自分を壊さないため）
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: 式の長さ検査
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: 検査自身の試験
+        run: node .github/scripts/test-check-workflow-expression-length.js
+
+      - name: 式の長さ検査の実行
+        run: node .github/scripts/check-workflow-expression-length.js

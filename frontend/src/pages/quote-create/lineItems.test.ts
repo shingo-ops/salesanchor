@@ -7,6 +7,7 @@ import {
   applyDefaultPrice,
   applyQuantity,
   applyUnitPrice,
+  applyWeight,
   changeCategory,
   emptyRow,
   filledRows,
@@ -175,6 +176,25 @@ describe("行の操作", () => {
     expect(rowStatus(noState)).toBe("needsState");
     expect(rowStatus(chosen(candidate({ box_weight_kg: null })))).toBe("weightMissing");
     expect(allRowsReady([noState, emptyRow()])).toBe(false);
+  });
+
+  it("K4: 打った重さは小数3けた。空・文字・マイナスは null", () => {
+    const row = chosen(candidate({ box_weight_kg: null }));
+    for (const text of ["", "  ", "abc", "-1"]) expect(applyWeight(row, text).weight).toBeNull();
+    expect(applyWeight(row, "1.23456").weight).toBe(1.235);
+    expect(applyWeight(row, "1.25")).toEqual({ ...row, weight: 1.25 });
+  });
+
+  it("K4: 0 と 99999.999 超は作れず、0.001 と 99999.999 は作れる", () => {
+    const row = chosen();
+    for (const text of ["0", "100000"]) expect(rowStatus(applyWeight(row, text))).toBe("weightMissing");
+    for (const text of ["0.001", "99999.999"]) expect(rowStatus(applyWeight(row, text))).toBe("ready");
+  });
+
+  it("K5: 数の変更では打った重さが残り、候補の選び直しで登録値に戻る", () => {
+    const typed = applyWeight(chosen(), "0.7");
+    expect(applyQuantity(typed, "2").weight).toBe(0.7);
+    expect(applyCandidate(typed, candidate(), 2).weight).toBe(0.5);
   });
 
   it("為替が無い通貨の行は単価 0 で作れない", () => {
