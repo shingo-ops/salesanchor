@@ -46,7 +46,7 @@ ssh -o BatchMode=yes prod1 'docker exec -i astro-webapp-postgres-1 psql -X -U ja
 | 段 | 日時・実行者・SQL sha256・出力 |
 |---|---|
 | precheck | 2027-01-02 18:17・20:14:57・20:15:41 JST・Claude Opus・reader 鍵・`00_precheck_read.sql` sha256 `2fcaac6de3bdebe91b6ba0f5f3e2be1cebbb9cc03d0a4b8ab7a5d4ab83ab5d97`・3回とも `KEY_ROWS=0` |
-| backup | 2027-01-02 18:17:40〜18:21:40 JST・Claude Opus・prod1 の `scripts/backup.sh`・rc=0・`salesanchor_db_20270102_181740.sql.gz`（1194666913 バイト）。apply までの約2時間40分は、手元の見張りの停止と PO の同意を待った時間 |
+| backup | 2027-01-02 18:17:40〜18:21:40 JST・Claude Opus・prod1 の `scripts/backup.sh`・rc=0・`salesanchor_db_20270102_181740.sql.gz`（1194666913 バイト）。apply まで約2時間40分空いた（直前ではない） |
 | dry-run | 2027-01-02 20:14 JST・Claude Opus（PO「1」の同意で実行）・`01_dryrun.sql` sha256 `606d11bb4f4473ae203f6c8bfc8c847d3df4e7e0bc82486ddf2e6070a91704f9`・`DRYRUN_OK` の後 ROLLBACK |
 | apply | 2027-01-02 21:01 JST・Claude Opus（PO「1」の同意で実行。20:15 の回は手元の見張りが止め、本番へ書き込みなし）・`01_apply.sql` sha256 `5678ff7940c98cfb810f18c0087f62f4a7ca852ebb5a80c52007fc097277a189`・`APPLY_OK` の後 COMMIT |
 | verify | 2027-01-02 21:01:40 JST・Claude Opus・reader 鍵・`02_verify_read.sql` sha256 `2fcaac6de3bdebe91b6ba0f5f3e2be1cebbb9cc03d0a4b8ab7a5d4ab83ab5d97`・`KEY_ROWS=1`・5つの値が手順書どおり |
