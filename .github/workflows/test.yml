@@ -123,6 +123,10 @@ jobs:
     if: needs.detect-changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
 
     services:
       postgres:
@@ -153,6 +157,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+
+      - name: CPU info
+        run: |
+          nproc
+          lscpu
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -221,6 +230,13 @@ jobs:
             GRANT USAGE, SELECT ON SEQUENCES TO salesanchor_app;
           SQL
 
+      - name: Pick test files for this shard
+        working-directory: backend
+        run: |
+          find tests -name 'test_*.py' -not -path 'tests/sandbox/*' | sort > /tmp/all-tests.txt
+          python3 -I ../scripts/ci/split_test_files.py /tmp/all-tests.txt ../scripts/ci/test_file_durations.tsv "${{ strategy.job-total }}" "${{ matrix.shard }}" > /tmp/shard-tests.txt
+          echo "all=$(wc -l < /tmp/all-tests.txt) shard=$(wc -l < /tmp/shard-tests.txt)"
+
       - name: Run pytest (full suite + PostgreSQL RLS)
         working-directory: backend
         env:
@@ -256,18 +272,65 @@ jobs:
           SKIP_REAL_LLM_TESTS: "1"
           GEMINI_API_KEY: ""
         run: |
-          pytest -q --tb=short --durations=30
+          pytest -q --tb=short --durations=30 --cov-fail-under=0 $(cat /tmp/shard-tests.txt) --junitxml=/tmp/junit-shard-${{ matrix.shard }}.xml
+
+      - name: Rename coverage data
+        working-directory: backend
+        run: mv .coverage .coverage.shard-${{ matrix.shard }}
+
+      - name: Upload coverage data
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-shard-${{ matrix.shard }}
+          path: backend/.coverage.shard-${{ matrix.shard }}
+          include-hidden-files: true
+          if-no-files-found: error
+
+      - name: Upload test timings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-shard-${{ matrix.shard }}
+          path: /tmp/junit-shard-${{ matrix.shard }}.xml
 
       # Phase 1-E F3-S2 v2 で test_rls_tenant_meta_config.py の fixture を修正後、
       # RLS テストを有効化する（services.postgres は workflow に既に組み込み済）。
       # 現在は SQLite skip で skip 件数 3 件のまま。
+
+  pytest-combine:
+    name: pytest-combine-internal
+    needs: [detect-changes, pytest-run]
+    if: needs.detect-changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        working-directory: backend
+        run: pip install -r requirements-dev.txt
+      - name: Download coverage data
+        uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-shard-*
+          merge-multiple: true
+          path: backend
+      - name: Combine and check coverage
+        working-directory: backend
+        run: |
+          coverage combine
+          coverage report -m --fail-under=60
 
   # ルールセット必須 Check の名前と一致させる。always() で常に実行し、
   # - backend 変更あり: pytest-run と lint-backend 両方の結果を集約
   # - backend 変更なし（frontend-only）: 両ジョブが skipped → 成功として報告
   pytest:
     name: pytest (SQLite + PostgreSQL RLS)
-    needs: [detect-changes, pytest-run, lint-backend]
+    needs: [detect-changes, pytest-run, pytest-combine, lint-backend]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -296,26 +359,27 @@ jobs:
           out="${{ needs.detect-changes.outputs.backend }}"
           pr="${{ needs.pytest-run.result }}"
           lint="${{ needs.lint-backend.result }}"
-          echo "detect-changes: $det (backend=$out) / pytest-run: $pr / lint-backend: $lint"
+          cb="${{ needs.pytest-combine.result }}"
+          echo "detect-changes: $det (backend=$out) / pytest-run: $pr / lint-backend: $lint / pytest-combine: $cb"
           if [[ "$det" != "success" ]]; then
             echo "FAIL: detect-changes is not success (detect-changes=$det)"
             exit 1
           fi
           case "$out" in
             true)
-              if [[ "$pr" == "success" && "$lint" == "success" ]]; then
+              if [[ "$pr" == "success" && "$lint" == "success" && "$cb" == "success" ]]; then
                 echo "OK: backend changed and all checks passed"
                 exit 0
               fi
-              echo "FAIL: backend changed but checks did not succeed: pytest-run=$pr lint-backend=$lint"
+              echo "FAIL: backend changed but checks did not succeed: pytest-run=$pr pytest-combine=$cb lint-backend=$lint"
               exit 1
               ;;
             false)
-              if [[ "$pr" == "skipped" && "$lint" == "skipped" ]]; then
+              if [[ "$pr" == "skipped" && "$lint" == "skipped" && "$cb" == "skipped" ]]; then
                 echo "OK: backend not changed and checks were skipped"
                 exit 0
               fi
-              echo "FAIL: backend not changed but checks were not skipped: pytest-run=$pr lint-backend=$lint"
+              echo "FAIL: backend not changed but checks were not skipped: pytest-run=$pr pytest-combine=$cb lint-backend=$lint"
               exit 1
               ;;
             *)
