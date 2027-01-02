@@ -469,7 +469,7 @@ async def list_sales_orders(
         restocked[a.order_id] = restocked.get(a.order_id, Decimal(0)) + a.restocked_cost
 
     items: list[SalesOrderItem] = []
-    balances ={AWAITING_PAYMENT: Decimal(0), ADVANCE_RECEIVED: Decimal(0), ACCOUNTS_RECEIVABLE: Decimal(0)}
+    balances = {AWAITING_PAYMENT: Decimal(0), ADVANCE_RECEIVED: Decimal(0), ACCOUNTS_RECEIVABLE: Decimal(0)}
     for row in rows:
         if row.sales_state in balances:
             balances[row.sales_state] += row.invoice_amount_jpy or Decimal(0)

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import os
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -30,6 +31,18 @@ from tests.test_order_flow_pg import (
     ship,
     view,
 )
+from tests.test_order_sales_pg import (
+    at,
+    channel_margin,
+    inbound_lead,
+    make,
+    monthly,
+    revenue_summary,
+    row_of,
+    sales_list,
+    summary,
+    today,
+)
 
 pytestmark = pytest.mark.skipif(os.getenv("GITHUB_ACTIONS") != "true", reason="Disposable CI PostgreSQL service required")
 
@@ -51,6 +64,9 @@ def env(world):
     _sql(world, "CREATE VIEW public.line_conditions AS SELECT * FROM public.conditions")
     _sql(world, "INSERT INTO public.units (code, canonical, kubun, is_active) VALUES "
                 "('RT0001','Box','箱系',TRUE), ('RT0002','Pack','パック系',TRUE)")
+    # 土台の public.tenant_settings は報酬の移行を流していないので、集計が読む列だけ足す
+    _sql(world, "ALTER TABLE public.tenant_settings ADD COLUMN IF NOT EXISTS "
+                "receives_tax_refund BOOLEAN NOT NULL DEFAULT TRUE")
     world.manual = {}
     yield world
     assert_no_drift(world)
@@ -167,6 +183,41 @@ def own_order(env, *, physical: int = 10, quantity: int = 3, **own_kw) -> tuple[
     return order_id, allocation_ids(env, order_id)[0], own_id
 
 
+def open_financial(env, order_id: int) -> None:
+    api(env, "POST", f"/orders/{order_id}/financial", {}, status=201, perms=PERMS)
+
+
+def money(env, order_id: int) -> tuple[float, float, float, float]:
+    """注文1件の (仕入れ代金, 原価の合計, 粗利, 還付の見込みを足した利益)。"""
+    answer = api(env, "GET", f"/orders/{order_id}/financial", perms=PERMS)
+    return tuple(float(answer[key]) for key in (
+        "purchase_cost", "cost_total", "gross_profit", "operating_profit_with_tax_refund"))
+
+
+def month_money(env, year: int, month: int) -> tuple[float, float, float]:
+    """月の集計の (売上, 原価の合計, 粗利)。"""
+    answer = monthly(env, year, month)
+    return tuple(float(answer[key]) for key in ("revenue_total", "cost_total", "gross_profit_total"))
+
+
+def ship_on(env, order_id: int, stamp: str) -> None:
+    _sql(env, f"UPDATE {S}.orders SET shipped_at = %s WHERE id = %s", (stamp, order_id))
+
+
+def save_at(env, order_id: int, stamp: str, *lines) -> int:
+    """検品して、検品の時刻を直接置く。足した記録の番号（1件目）を返す。"""
+    before = {r["id"] for r in records(read(env, order_id))}
+    added = sorted(r["id"] for r in records(save(env, order_id, *lines)) if r["id"] not in before)
+    for return_id in added:
+        _sql(env, f"UPDATE {S}.order_item_returns SET inspected_at = %s WHERE id = %s", (stamp, return_id))
+    return added[0]
+
+
+def void_at(env, order_id: int, return_id: int, stamp: str) -> None:
+    void_return(env, order_id, return_id)
+    _sql(env, f"UPDATE {S}.order_item_returns SET voided_at = %s WHERE id = %s", (stamp, return_id))
+
+
 # ---------------------------------------------------------------------------
 # k1: 結果の空の行では何も変わらない
 # ---------------------------------------------------------------------------
@@ -274,9 +325,15 @@ def test_k3b_a_missing_row_is_created(env):
 
 def test_k4_discard_moves_no_stock(env):
     order_id, aid = plain_order(env)
+    ship_on(env, order_id, at("2026-06-10"))
+    open_financial(env, order_id)
     before = own_rows(env)
+    amounts = (money(env, order_id), monthly(env, 2026, 6), sales_list(env))
+    assert amounts[0][:3] == (3000, 3000, 3000)
     answer = save(env, order_id, line(aid, "discard", 2, restock_condition="Case", restock_unit="Box",
                                       note="架空のメモ"))
+    _sql(env, f"UPDATE {S}.order_item_returns SET inspected_at = %s", (at("2026-06-20"),))
+    assert (money(env, order_id), monthly(env, 2026, 6), sales_list(env)) == amounts
     assert own_rows(env) == before
     (record,) = records(answer)
     assert (record["disposition"], record["quantity"], record["restock_condition"],
@@ -308,10 +365,15 @@ def test_k5_restocked_goods_cost_the_same_when_sold_again(env, excluded, price):
     order_id = troubled(env, [feed_item(env, price=1000, quantity=3, excluded=excluded)])
     aid = allocation_ids(env, order_id)[0]
     before = own_rows(env)
+    open_financial(env, order_id)
+    original = int(Decimal(price)) * 3
+    assert money(env, order_id)[0] == original
     save(env, order_id, line(aid, quantity=3))
+    assert money(env, order_id)[:2] == (0, 0)  # 全部戻すと元の注文の仕入れ代金は 0 円
+    assert money(env, order_id)[3] == money(env, order_id)[2]  # 還付の見込みも残らない
     ((own_id, row),) = [(k, v) for k, v in own_rows(env).items() if k not in before]
     assert row[5] == Decimal(price)
-    assert _resell_cost(env, own_id) == int(Decimal(price)) * 3
+    assert _resell_cost(env, own_id) == original
 
 
 @pytest.mark.parametrize("excluded,price", [(False, "333.33"), (True, "366.66")])
@@ -330,6 +392,119 @@ def test_k5_existing_row_keeps_its_price(env):
     assert (float(shown["current_unit_price"]), float(shown["new_unit_price"])) == (555, 700)
     save(env, order_id, line(aid))
     assert own_rows(env)[own_id][5] == Decimal("555.00")
+
+
+# ---------------------------------------------------------------------------
+# k6・k7: 起きた月に数える
+# ---------------------------------------------------------------------------
+
+
+def _shipped_in_june(env, item: dict) -> tuple[int, int]:
+    order_id = troubled(env, [item])
+    ship_on(env, order_id, at("2026-06-10"))
+    open_financial(env, order_id)
+    return order_id, allocation_ids(env, order_id)[0]
+
+
+def test_k6_inspection_in_the_next_month_leaves_the_shipped_month_alone(env):
+    order_id, aid = _shipped_in_june(env, _item(env, env.ids.p1, [manual(3, 1000)], quantity=3, price=2000))
+    june = (monthly(env, 2026, 6), revenue_summary(env, "2026-06"))
+    assert month_money(env, 2026, 6) == (6600, 3000, 3000)
+    assert month_money(env, 2026, 7) == (0, 0, 0)
+    # 日本時間では7月1日、UTC では6月30日の時刻
+    save_at(env, order_id, "2026-07-01 00:30:00+09", line(aid, quantity=2, restock_unit=""))
+    assert (monthly(env, 2026, 6), revenue_summary(env, "2026-06")) == june
+    assert month_money(env, 2026, 7) == (0, -2000, 2000)
+    assert monthly(env, 2026, 7)["count"] == 0
+    assert revenue_summary(env, "2026-07")["gross_margin"]["amount"] == 2000
+    assert money(env, order_id)[:3] == (1000, 1000, 5000)
+
+
+def test_k7_single_order_matches_the_sum_of_months_and_void_counts_on_its_day(env):
+    item = _item(env, env.ids.p1, [manual(1, 1000)], quantity=1, price=9000, bundle_size=3)
+    order_id, aid = _shipped_in_june(env, item)
+    one = line(aid, quantity=1, is_loose=True, restock_unit="")
+    assert money(env, order_id)[:3] == (1000, 1000, 8000)
+    first = save_at(env, order_id, at("2026-06-20"), one)
+    save_at(env, order_id, "2026-07-01 00:30:00+09", one)
+    save_at(env, order_id, at("2026-07-15"), one)
+    # 累計の切り捨て: 333 → 666 → 1000
+    assert [month_money(env, 2026, m)[2] for m in (6, 7)] == [8333, 667]
+    assert money(env, order_id)[:3] == (0, 0, 9000) and 8333 + 667 == 9000
+
+    void_at(env, order_id, first, "2026-08-01 00:10:00+09")
+    assert [month_money(env, 2026, m)[2] for m in (6, 7, 8)] == [8333, 667, -334]
+    assert money(env, order_id)[:3] == (334, 334, 8666) and 8333 + 667 - 334 == 8666
+    row = next(r for r in sales_list(env)["items"] if r["order_id"] == order_id)
+    assert (float(row["cost_total"]), float(row["gross_profit"])) == (334, 8666)
+
+    at_once, other = _shipped_in_june(env, item)
+    save_at(env, at_once, at("2026-06-20"), line(other, quantity=3, is_loose=True, restock_unit=""))
+    assert money(env, at_once)[:3] == (0, 0, 9000)
+
+
+def test_k7_tax_excluded_supplier_split_into_three_days_adds_up(env):
+    order_id, aid = _shipped_in_june(env, feed_item(env, price=1000, quantity=1, unit="Pack", bundle=3, excluded=True))
+    cost, _, gross, with_refund = money(env, order_id)
+    assert (cost, gross) == (1100, 900) and with_refund > gross
+    for day in ("2026-07-10", "2026-08-10", "2026-09-10"):
+        save_at(env, order_id, at(day), line(aid, quantity=1, is_loose=True))
+    assert [month_money(env, 2026, m)[2] for m in (7, 8, 9)] == [367, 366, 367]
+    assert money(env, order_id) == (0, 0, 2000, 2000)
+
+
+def test_k7_restock_and_void_on_the_same_day_leave_nothing(env):
+    order_id, aid = _shipped_in_june(env, _item(env, env.ids.p1, [manual(3, 1000)], quantity=3, price=2000))
+    june = monthly(env, 2026, 6)
+    return_id = save_at(env, order_id, at("2026-07-05"), line(aid, quantity=2, restock_unit=""))
+    void_at(env, order_id, return_id, at("2026-07-05", "18:00:00"))
+    assert month_money(env, 2026, 7) == (0, 0, 0)
+    assert monthly(env, 2026, 6) == june and money(env, order_id)[:3] == (3000, 3000, 3000)
+
+
+# ---------------------------------------------------------------------------
+# places: 足し込む6か所で1回だけ
+# ---------------------------------------------------------------------------
+
+
+def test_places_add_the_adjustment_exactly_once(env, monkeypatch):
+    today(monkeypatch, date(2026, 6, 15))
+    inbound_lead(env, env.company)
+    order = make(env)
+    trouble(env, order.order_id)
+    open_financial(env, order.order_id)
+    aid = allocation_ids(env, order.order_id)[0]
+
+    def six() -> tuple:
+        listed = sales_list(env)
+        row = row_of(listed, order)
+        board = summary(env)["orders"]
+        return (
+            money(env, order.order_id)[2],
+            float(monthly(env, 2026, 6)["gross_profit_total"]),
+            (float(row["gross_profit"]), float(listed["gross_profit_total"])),
+            board["gross_profit"],
+            revenue_summary(env, "2026-06")["gross_margin"]["amount"],
+            channel_margin(env, "2026-06"),
+        )
+
+    assert six() == (3000, 3000, (3000, 3000), 3000, 3000, 3000)
+    save_at(env, order.order_id, at("2026-06-12"), line(aid, quantity=3, restock_unit=""))
+    assert six() == (6000, 6000, (6000, 6000), 6000, 6000, 6000)
+    listed = sales_list(env)
+    assert (float(row_of(listed, order)["cost_total"]), float(listed["cost_total"]),
+            float(listed["revenue_total"])) == (0, 0, 6600)
+    assert float(row_of(listed, order)["gross_profit_rate"]) == 1.0
+    assert summary(env)["orders"]["total_revenue"] == 6600
+
+    # 担当の絞り込み: 自分の会社の分だけ入る
+    _sql(env, f"UPDATE {S}.companies SET sales_rep_id = 999 WHERE id = %s", (env.company,))
+    mine = api(env, "GET", "/analytics/revenue-summary?month=2026-06&scope=mine", perms=PERMS | {"dashboard.view"})
+    assert mine["gross_margin"]["amount"] == 6000
+    _sql(env, f"UPDATE {S}.companies SET sales_rep_id = NULL WHERE id = %s", (env.company,))
+    _sql(env, f"UPDATE {S}.leads SET assigned_to = NULL")
+    other = api(env, "GET", "/analytics/revenue-summary?month=2026-06&scope=mine", perms=PERMS | {"dashboard.view"})
+    assert other["gross_margin"]["amount"] == 0
 
 
 # ---------------------------------------------------------------------------
