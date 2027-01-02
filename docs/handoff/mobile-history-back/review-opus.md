@@ -1,6 +1,6 @@
 # Opus 審査記録 — mobile-history-back（便1・案A）
 
-**審査者**: Claude Opus 5（メインセッション）＋ 独立審査（opus・読み取り専用）2回
+**審査者**: Claude Opus 5（メインセッション）＋ 独立審査（opus・読み取り専用）6回
 **日付**: 2027-01-02
 **対象**: `release/mobile-history-back`
 
@@ -13,6 +13,8 @@
 | 3回目 | 独立審査（opus・再審査） | **REQUEST_CHANGES** | N4（行番号ずれの再発）・N1/N2（SSOT の守り手に抜け穴）ほか |
 | 4回目 | 独立審査（opus・最終確認） | **REQUEST_CHANGES** | R1（recon.md の file:line が5件ずれ）・R2（守り手の限界の申告漏れ）・R3（宿題 N6 の根拠が事実と違う） |
 | 5回目 | 独立審査（opus・最終確認） | **REQUEST_CHANGES** | S1（限界の申告を1件消してしまった。引用符の無いオブジェクトのキーが全部素通り） |
+| 6回目 | 独立審査（opus・最終判定） | **REQUEST_CHANGES** | (d)退行＋(b)記録の不一致＝守り手の節を書き直したときに「意図して『やらない』と決めたこと」節（F1/F2/F3）と「守り手: 人手で守る」を巻き添えで削除していた |
+| 7回目 | 独立審査（opus・最終判定） | **APPROVE** | 本番が壊れる欠陥・記録の食い違い・受け入れ基準の未担保・退行のいずれも無し |
 
 各回の指摘は**すべて対応済み**。詳細は下の節に記す。
 
@@ -166,11 +168,38 @@ PO 決定（2027-01-02）「独立審査の結果で進める（記録は正直�
 
 | # | 指摘 | 再確認の結果 | 対応 |
 |---|---|---|---|
-| S1 | **4回目に明記していた「引用符の無いオブジェクトのキー」という限界を、書き直しのときに消してしまった**。`setSearchParams({ lead_id: String(id) })` と `new URLSearchParams({ lead_id: x })` は守り手5本すべてを素通りする | **事実**。実地で当てて素通りを確認。さらに `setSearchParams({ key: value })` の形は**この repo で現に4か所で使われている**（`frontend/src/pages/super-admin/AnalysisRulesPage.tsx:109` ほか）＝便1.5 での現実的な再発経路 | **申告を戻すのではなく、穴そのものを塞いだ**。`setSearchParams` / `URLSearchParams` の引数内の `lead_id` を落とす6本目を追加。採用前に `frontend/src` 全体で誤検出 0 件を確認し、実際に入れて落ちることも確認（`Tests 1 failed | 11 passed`）。`lead_id:` だけで見る案は API 型・モック・生成物の12ファイルを誤検出するため採らなかった |
+| S1 | **4回目に明記していた「引用符の無いオブジェクトのキー」という限界を、書き直しのときに消してしまった**。`setSearchParams({ lead_id: String(id) })` と `new URLSearchParams({ lead_id: x })` は守り手5本すべてを素通りする | **事実**。実地で当てて素通りを確認。さらに `setSearchParams({ key: value })` の形は**この repo で現に3か所で使われている**（`frontend/src/pages/design-preview/DesignPreviewPage.tsx:63`・`frontend/src/pages/super-admin/AnalysisRulesPage.tsx:109`・`frontend/src/pages/super-admin/ViewerAccountsPage.tsx:485`。`setSearchParams({…})` を使うファイル数は4）＝便1.5 での現実的な再発経路 | **申告を戻すのではなく、穴そのものを塞いだ**。`setSearchParams` / `URLSearchParams` の引数内の `lead_id` を落とす6本目を追加。採用前に `frontend/src` 全体で誤検出 0 件を確認し、実際に入れて落ちることも確認（`Tests 1 failed | 11 passed`）。`lead_id:` だけで見る案は API 型・モック・生成物の12ファイルを誤検出するため採らなかった |
 
 あわせて、5回目が付随で指摘した記録のずれも直した: 守り手の本数（4本→実際は6本）、「引用符を使わない言及は通る」の但し書き（`lead_id=` を含む言及は落ちる）、生成物の逃げ道が4本目には効かないこと。
 
 **いま repo に現存する書き方のうち、残る限界は文字列の結合（`"lead" + "_id"`）のみ**。6回目の審査が、ほかにも素通りする形（`setSearchParams((prev) => ({ lead_id: x }))` の関数形・変数経由・入れ子のオブジェクト・`createSearchParams`）を実証したが、**いずれもこの repo に現存しない**（`setSearchParams\s*\(\s*\(` と `createSearchParams` はともに 0 件）。`lead_id` は API のフィールド名として裸で正当に使われる（`frontend/src/pages/inbox/useInboxState.ts:864`）ため、この族を完全に塞ぐことはできないと判断した。design.md の記述は「**既知の**抜け穴は塞いだ」と限定してある。
+
+---
+
+## 独立審査（2027-01-02・7回目＝最終判定）
+
+**結果: `VERDICT: APPROVE on 161cb6c93764be0ba6ba9bc8064612f7d1ee1658 PR #6134`**
+
+6回目の指摘（巻き添え削除）の解消を、`## ` 節の員数で機械的に確認された: 消える前の版 = **13**、削除後 = **12**、現在 = **13** で見出し一覧が消える前と完全一致。新たに消えた節・行は **0**。
+
+そのほか合格と判定された点:
+
+| 観点 | 結果 |
+|---|---|
+| 守り手の検出能力 | `beforeAll` で1回走査に変えても落ちていない。実ファイル900件＋合成1件で6本すべての検出を実測。空配列で黙って無力化する穴も無い（空なら1/2/3/6本目が落ちる） |
+| 記録の数値 | `schema.d.ts` の `lead_id` 131件・引用符つき0・`lead_id=` 0・素朴案の誤検出12ファイル、いずれも再現一致 |
+| 引用 | 6文書＋ADR-1105 のバッククォート引用 **82件、問題0**（行番号つき31件は中身まで照合。実在しない11件は外部リポジトリのパスで、外部事例の比較表の列） |
+| 退行 | `Test Files 39 passed / Tests 347 passed / 0 failed`。F1 ガード・F3・試験8/9 すべて健在 |
+| 受け入れ基準 | A1/A7/A8/A10 は現 HEAD の実ブラウザで緑。A9 は grep 0件。A2 のみ実機＝本番反映後と正直に申告 |
+| CI | `process-artifacts gate`（GO 記録待ち）以外に赤なし |
+
+審査中に HEAD が動いた点について: `8725ae152` → `161cb6c93` の移動は**本審査者（メインセッション）が行った ADR 番号の振り直し（1104→1105）と main 取り込み**であり、独立審査役の変更ではない（作業ツリー差分は開始時・終了時とも0件）。main が先に `docs/adr/ADR-1104-roles-single-shared-table.md` をマージしたため番号が衝突し、待っている間に振り直す必要が生じたもの。frontend の実装ロジックの変更は0。
+
+### 次便への申し送り（7回目が挙げたもの。差し戻し事由ではない）
+
+1. 4・5本目の守り手は `[]` を期待するため、単独では空コーパスでも通る。`beforeAll` に `expect(sources.length).toBeGreaterThan(0)` を足すと自証になる（1/2/3/6本目が守っているので現状は安全）。
+2. `frontend/src/hooks/useFocusTrap.test.tsx` の C11 は 900 ファイルの走査を `it` 1本の中で既定5秒のまま行っており、負荷の高い端末で時間切れする（本PRが自分の試験に施した `beforeAll` 化が同じ効き方をする）。別ファイル・別便。
+3. `.inbox-back-to-list` は2要素（`frontend/src/pages/inbox/InboxMessageThread.tsx:488`・`frontend/src/pages/inbox/InboxThreadHeaderMobile.tsx:128`）にあり、画面検査はスマホ幅で片方しか描画されない前提に乗っている。今は緑だが将来 strict mode で紛らわしくなりうる。
 
 ---
 
