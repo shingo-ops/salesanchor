@@ -8,7 +8,7 @@ import { PageLayout } from "../../../components/PageLayout";
 import { LoadingBlock } from "../../../components/loading";
 import { SubMenu, type SubMenuGroup } from "../../../components/SubMenu";
 import { useSuperAdmin } from "../../../hooks/useSuperAdmin";
-import { SETTINGS_MASTER_ITEMS, SETTINGS_MONEY_ITEMS } from "./settingsNav";
+import { SETTINGS_MASTER_ITEMS, SETTINGS_MONEY_ITEMS, SETTINGS_TRANSLATION_ITEMS } from "./settingsNav";
 
 export default function SettingsHubPage() {
   const { t } = useTranslation();
@@ -46,9 +46,13 @@ export default function SettingsHubPage() {
         to: `masters/${i.key}`,
       })),
     },
+    {
+      title: t("superAdmin.settings.groupTranslation"),
+      items: SETTINGS_TRANSLATION_ITEMS.map((i) => ({ key: i.key, label: t(i.labelKey), to: i.key })),
+    },
   ];
 
-  const allKeys = [...SETTINGS_MONEY_ITEMS, ...SETTINGS_MASTER_ITEMS].map((i) => i.key);
+  const allKeys = [...SETTINGS_MONEY_ITEMS, ...SETTINGS_MASTER_ITEMS, ...SETTINGS_TRANSLATION_ITEMS].map((i) => i.key);
   const last = location.pathname.split("/").filter(Boolean).pop() ?? "";
   const activeKey = allKeys.includes(last) ? last : allKeys[0];
 
