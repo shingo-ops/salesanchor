@@ -63,7 +63,6 @@ async def test_create_tenant_schema_does_not_copy_channel_masters(monkeypatch):
         ddl_statements.append(sql)
 
     monkeypatch.setattr(tenant_service, "_execute_statements_preserving_do_blocks", record_ddl)
-    monkeypatch.setattr(tenant_service, "seed_system_roles", AsyncMock())
     monkeypatch.setattr(tenant_service, "_META_PAGE_ROUTING_TRIGGER_SQL", "SELECT 1")
     monkeypatch.setattr(ddl_db, "execute", AsyncMock())
     monkeypatch.setattr(db, "execute", AsyncMock())

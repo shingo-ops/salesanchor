@@ -2,7 +2,7 @@
 
 使い捨て DB を作り、本物の create_tenant_schema（rls_bootstrap）と migration を流し、
 アプリ接続役 salesanchor_app（NOBYPASSRLS）で確かめる。
-(1) オーナー探し _owner_user_ids は会社の文脈が無いと RLS が拒否する、文脈があればその会社のオーナーだけ。
+(1) オーナー探し _owner_user_ids は会社の文脈が無いと RLS で行が見えない、文脈があればその会社のオーナーだけ。
 (2) devices の部品は別の会社・頼んでいない依頼・自分の依頼を許可しない。一覧は同じ会社の頼んだ依頼だけ。
 (3) require_tenant_owner はオーナーだけ通す（admin・社員・別の会社のオーナーは 403）。
 """
@@ -17,7 +17,6 @@ from urllib.parse import urlsplit, urlunsplit
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy.exc import DBAPIError
 
 ADMIN_PG_URL = os.getenv("RLS_ADMIN_DATABASE_URL") or os.getenv("TEST_PG_URL")
 APP_PG_URL = os.getenv("RLS_TEST_DATABASE_URL")
@@ -54,8 +53,6 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO salesanch
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO salesanchor_app;
 GRANT USAGE ON SCHEMA tenant_970 TO salesanchor_app;
 GRANT USAGE ON SCHEMA tenant_971 TO salesanchor_app;
-GRANT SELECT ON tenant_970.roles, tenant_970.user_roles TO salesanchor_app;
-GRANT SELECT ON tenant_971.roles, tenant_971.user_roles TO salesanchor_app;
 """
 
 
@@ -69,7 +66,7 @@ async def _fresh():
     from sqlalchemy import text
     from sqlalchemy.ext.asyncio import create_async_engine
 
-    from tests.rls_bootstrap import _apply_migration, bootstrap_tenant_schema
+    from tests.rls_bootstrap import _apply_migration, bootstrap_shared_roles, bootstrap_tenant_schema
 
     control = create_async_engine(ADMIN_PG_URL, isolation_level="AUTOCOMMIT")
     name = "owner_lr_" + uuid.uuid4().hex[:12]
@@ -80,6 +77,7 @@ async def _fresh():
     try:
         await bootstrap_tenant_schema(admin_engine, _TA)
         await bootstrap_tenant_schema(admin_engine, _TB)
+        await bootstrap_shared_roles(admin_engine)
         async with admin_engine.begin() as conn:
             raw = await conn.get_raw_connection()
             await raw.driver_connection.execute(_EXTRA_DDL)
@@ -94,17 +92,20 @@ async def _fresh():
                     ),
                     {"u": uid, "t": tid, "n": f"u{uid}", "e": f"u{uid}@example.com"},
                 )
-            for uid, schema, key in (
-                (_OWNER_A, "tenant_970", "owner"),
-                (_ADMIN_A, "tenant_970", "admin"),
-                (_OWNER_B, "tenant_971", "owner"),
+            for uid, tid, key in (
+                (_OWNER_A, _TA, "owner"),
+                (_ADMIN_A, _TA, "admin"),
+                (_OWNER_B, _TB, "owner"),
             ):
+                # 表の守りを通らない接続でも、引き金は会社で使えるロールかを見る
+                await conn.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": str(tid)})
                 await conn.execute(
                     text(
-                        f"INSERT INTO {schema}.user_roles (user_id, role_id) "
-                        f"SELECT :u, id FROM {schema}.roles WHERE system_key = :k"
+                        "INSERT INTO public.user_roles (tenant_id, user_id, role_id) "
+                        "SELECT CAST(:t AS INTEGER), :u, id FROM public.roles "
+                        "WHERE tenant_id IS NULL AND system_key = :k"
                     ),
-                    {"u": uid, "k": key},
+                    {"t": tid, "u": uid, "k": key},
                 )
             raw = await conn.get_raw_connection()
             await raw.driver_connection.execute(_GRANT_DDL)
@@ -153,9 +154,8 @@ async def test_owner_lookup_needs_tenant_context():
     async with _fresh() as (_admin, app_engine):
         async with _session(app_engine) as db:
             await clear_tenant_context(db)
-            # 会社の設定が空だと RLS の型変換で拒否される（フェイルクローズ・行は返らない）
-            with pytest.raises(DBAPIError):
-                await _owner_user_ids(db, _TA)
+            # 会社の設定が空だと public の表の守りで行が見えない（フェイルクローズ・行は返らない）
+            assert await _owner_user_ids(db, _TA) == []
             await db.rollback()
             await set_tenant_context(db, _TA)
             assert await _owner_user_ids(db, _TA) == [_OWNER_A]

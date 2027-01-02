@@ -120,8 +120,9 @@ DELETE FROM tenant_006.products      WHERE product_code  LIKE 'QA-%';
 -- staff / users (qa- 接頭辞)
 DELETE FROM tenant_006.staff_ui_preferences
     WHERE staff_id IN (SELECT id FROM tenant_006.staff WHERE primary_email LIKE 'qa-%');
-DELETE FROM tenant_006.user_roles
-    WHERE user_id IN (SELECT id FROM public.users WHERE email LIKE 'qa-%@salesanchor.jp');
+DELETE FROM public.user_roles
+    WHERE tenant_id = 6
+      AND user_id IN (SELECT id FROM public.users WHERE email LIKE 'qa-%@salesanchor.jp');
 DELETE FROM tenant_006.staff WHERE primary_email LIKE 'qa-%';
 DELETE FROM public.users WHERE email LIKE 'qa-%@salesanchor.jp';
 

@@ -38,6 +38,7 @@
 - 実際に効く差は、会社1・3に足りない分だけ。初期値に無くて会社にだけある権限は0件。
   - 営業の13件: invoices.create / invoices.view / products.view / purchase_orders.create / purchase_orders.view / quotes.create / quotes.update / quotes.view / shipping.calculate / shipping.view / staff_reports.create / staff_reports.view_own / suppliers.view
   - CSの6件: invoices.view / products.view / quotes.view / shipping.view / staff_reports.create / staff_reports.view_own
+- オーナー128・システム管理者127は、標準（139・138）より表の行が11件少ない。ただし実際の権限は今も全部ある。アプリが権限の一覧から計算して足すため（`backend/app/auth/system_roles.py` の `compute_permission_keys`）。切り替えで変わる権限は0件。足りない11件: conditions の4件 / product_categories の3件 / orders.confirm_purchase / orders.view_cost / inventory.settings.manage / translation.terms.manage（2027-01-02 の本番の試しで分かり、追記）。
 - 影響する人: 会社1の営業1人、会社3のCS1人。会社1は「テスト株式会社」、会社3は「権限確認用」。
 - 会社だけのロール: 会社1「点検用（見るだけ）」（inspector）、会社4「スモーク専用」（smoke）。会社が画面から作ったロールは0件。
 - システム管理者を持つ人は0人。Discord とつないだロールは会社1だけ。終わっていない分も含め招待の行は会社1の1件。

@@ -58,7 +58,7 @@ class TestGetUserSystemKeys:
     @pytest.mark.asyncio
     async def test_returns_set_of_system_keys(self):
         db = _db_returning([("owner",), ("admin",)])
-        assert await get_user_system_keys(db, 7) == {"owner", "admin"}
+        assert await get_user_system_keys(db, 3, 7) == {"owner", "admin"}
         assert db.execute.await_count == 1
 
 

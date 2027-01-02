@@ -324,10 +324,6 @@ _REVIEWED: dict[str, tuple[str, str]] = {
         "pg fixture が CREATE DATABASE（:58）。TRUNCATE は has_table_privilege に渡す権限の種類の文字で、消す文ではない（:251）",
     ),
     # --- caller_locked（recon §2-2） ---
-    "test_permission_resolution_pg.py::_remove_test_tenant_rows": (
-        "caller_locked",
-        "呼び出し元 :98-100 と :241-243 がどちらも public_bootstrap_lock(admin_engine) の中（外側に tenant_schema_lock）",
-    ),
     "test_rls_auth_audit.py::_remove_test_tenant_rows": (
         "caller_locked",
         "呼び出し元 :69-71 と :81-83 がどちらも public_bootstrap_lock(admin_engine) の中",
