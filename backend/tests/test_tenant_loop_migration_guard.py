@@ -242,6 +242,7 @@ _REVIEWED: dict[str, tuple[str, str, frozenset[str]]] = {
             "20261229_100000_add_quote_invoice_item_sources.sql",
             "20261229_110000_add_order_item_allocations.sql",
             "20261229_120000_add_orders_trouble_reason.sql",
+            "20270102_210000_add_order_item_returns_inspection.sql",
         }),
     ),
     "test_item_sources_migration_pg.py": (

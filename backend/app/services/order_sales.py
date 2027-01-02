@@ -332,6 +332,54 @@ def _tax_rate_on(rates: list[tuple[date, Decimal]], day: date | None) -> Decimal
     return next((rate for effective_from, rate in rates if effective_from <= day), None)
 
 
+@dataclass(frozen=True)
+class TaxBasis:
+    """消費税の計算の元: 仕入先の印・税抜きの仕入先の小計・税率・税率を見る日。"""
+
+    marks: dict[int, tuple[bool, bool]]  # 仕入先 → (値段が税抜き, 一部だけ戻る)
+    excluded: dict[int, Decimal]  # 注文 → 税抜きの仕入先の小計の合計
+    rates: list[tuple[date, Decimal]]
+    days: dict[int, date | None]  # 注文 → 税率と割合を見る日
+
+    def excludes_tax(self, supplier_id: int | None) -> bool:
+        return self.marks.get(supplier_id, (False, False))[0]
+
+    def rate_of(self, order_id: int) -> Decimal | None:
+        return _tax_rate_on(self.rates, self.days.get(order_id))
+
+
+def tax_day(confirmed_at: Any, shipped_at: Any) -> date | None:
+    """税率と割合を見る日は、仕入れを確定した日。無ければ発送の日（どちらも日本の日付）。"""
+    return sale_date(confirmed_at or shipped_at)
+
+
+async def load_tax_basis(
+    db: AsyncSession, table: Callable[[str], str], days: dict[int, date | None],
+    allocations: dict[int, list[dict]], *, receives: bool,
+) -> TaxBasis:
+    """仕入先の印と税率を読む。allocations は注文ごとの割り当て（supplier_id・subtotal）。"""
+    # 仕入先の印（税抜き・一部だけ戻る）は、1回でまとめて読む
+    marks: dict[int, tuple[bool, bool]] = {}
+    if allocations:
+        result = await db.execute(text(
+            f"SELECT supplier_id, price_excludes_tax, partial_refund FROM {table('tenant_supplier_tax_settings')}"
+        ))
+        marks = {r["supplier_id"]: (bool(r["price_excludes_tax"]), bool(r["partial_refund"]))
+                 for r in result.mappings().all()}
+    excluded: dict[int, Decimal] = {}
+    for oid, parts in allocations.items():
+        for part in parts:
+            if part["subtotal"] is not None and marks.get(part["supplier_id"], (False, False))[0]:
+                excluded[oid] = excluded.get(oid, Decimal(0)) + Decimal(str(part["subtotal"]))
+    rates: list[tuple[date, Decimal]] = []
+    if excluded or (receives and allocations):
+        result = await db.execute(
+            text("SELECT effective_from, rate_percent FROM public.tax_rates ORDER BY effective_from DESC")
+        )
+        rates = [(as_date(r["effective_from"]), Decimal(str(r["rate_percent"]))) for r in result.mappings().all()]
+    return TaxBasis(marks=marks, excluded=excluded, rates=rates, days=days)
+
+
 async def _load_costs(db: AsyncSession, table: Callable[[str], str], rows: list) -> dict[int, _Costs]:
     """請求書のある注文の費用を、表ごとにまとめて読む。"""
     ids = [row["order_id"] for row in rows if row["invoice_row_id"] is not None]
@@ -357,40 +405,23 @@ async def _load_costs(db: AsyncSession, table: Callable[[str], str], rows: list)
         ids,
     ):
         allocations.setdefault(r["order_id"], []).append(r)
-    # 仕入先の印（税抜き・一部だけ戻る）は、1回でまとめて読む
-    marks: dict[int, tuple[bool, bool]] = {}
-    if allocations:
-        result = await db.execute(text(
-            f"SELECT supplier_id, price_excludes_tax, partial_refund FROM {table('tenant_supplier_tax_settings')}"
-        ))
-        marks = {r["supplier_id"]: (bool(r["price_excludes_tax"]), bool(r["partial_refund"]))
-                 for r in result.mappings().all()}
-    excluded: dict[int, Decimal] = {}
-    for oid, parts in allocations.items():
-        for part in parts:
-            if part["subtotal"] is not None and marks.get(part["supplier_id"], (False, False))[0]:
-                excluded[oid] = excluded.get(oid, Decimal(0)) + Decimal(str(part["subtotal"]))
     receives = await load_receives_tax_refund(db, rows[0]["tenant_id"])
-    rates: list[tuple[date, Decimal]] = []
-    if excluded or (receives and allocations):
-        result = await db.execute(
-            text("SELECT effective_from, rate_percent FROM public.tax_rates ORDER BY effective_from DESC")
-        )
-        rates = [(as_date(r["effective_from"]), Decimal(str(r["rate_percent"]))) for r in result.mappings().all()]
-    # 税率と割合を見る日は、仕入れを確定した日。無ければ発送の日（どちらも日本の日付）
-    dates = {row["order_id"]: sale_date(row["confirmed_at"] or row["shipped_at"]) for row in rows}
+    basis = await load_tax_basis(
+        db, table, {row["order_id"]: tax_day(row["confirmed_at"], row["shipped_at"]) for row in rows},
+        allocations, receives=receives,
+    )
     refund_by_order: dict[int, Decimal] = {}
     if receives:
         for oid, parts in allocations.items():
-            rate = _tax_rate_on(rates, dates[oid])
+            rate = basis.rate_of(oid)
             if rate is None or any(p["subtotal"] is None for p in parts):
                 continue
             refund_by_order[oid] = refunds.order_tax_refund(
                 (
-                    refunds.RefundPart(Decimal(str(p["subtotal"])), *marks.get(p["supplier_id"], (False, False)))
+                    refunds.RefundPart(Decimal(str(p["subtotal"])), *basis.marks.get(p["supplier_id"], (False, False)))
                     for p in parts
                 ),
-                rate_percent=rate, day=dates[oid],
+                rate_percent=rate, day=basis.days[oid],
             )
     deductions = await _load_deductions(db, table, rows)
     return {
@@ -398,8 +429,8 @@ async def _load_costs(db: AsyncSession, table: Callable[[str], str], rows: list)
             purchase_shipping=purchase.get(order_id),
             shipping=shipping.get(order_id),
             others=others.get(order_id),
-            excluded_subtotal=excluded.get(order_id),
-            tax_rate_percent=_tax_rate_on(rates, dates[order_id]) if order_id in excluded else None,
+            excluded_subtotal=basis.excluded.get(order_id),
+            tax_rate_percent=basis.rate_of(order_id) if order_id in basis.excluded else None,
             deductions=deductions.get(order_id, ()),
             receives_refund=receives,
             refund=refund_by_order.get(order_id),
