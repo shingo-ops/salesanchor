@@ -11,8 +11,9 @@
 | 1回目 | メインセッション（実装直後） | 指摘2件を出して反映を確認 | hook の戻り値の memo 化／外部事例から分かった地雷4点の回避 |
 | 2回目 | 独立審査（opus） | **REQUEST_CHANGES** | B1〜B3・F1〜F4 の7件（ADR 番号の衝突・PC の挙動・戻るの非対称ほか） |
 | 3回目 | 独立審査（opus・再審査） | **REQUEST_CHANGES** | N4（行番号ずれの再発）・N1/N2（SSOT の守り手に抜け穴）ほか |
+| 4回目 | 独立審査（opus・最終確認） | **REQUEST_CHANGES** | R1（recon.md の file:line が5件ずれ）・R2（守り手の限界の申告漏れ）・R3（宿題 N6 の根拠が事実と違う） |
 
-7件・2件とも**すべて対応済み**。各回の詳細は下の節に記す。
+各回の指摘は**すべて対応済み**。詳細は下の節に記す。
 
 ---
 
@@ -105,7 +106,7 @@ PO 決定（2027-01-02）「独立審査の結果で進める（記録は正直�
 | B3 | 設計書の「守り手」に実在しないパス4か所（`.test.ts` と書いたが実体は `.test.tsx` 等） | **事実**。バッククォート内のパスを機械で実在確認して判明 | 4か所を実ファイル名に直し、A3 の検証方法の記述も実装に合わせた。併せて design.md 内の全パスの実在を機械で確認 |
 | F1 | POP 同期が `enabled` で囲われておらず、PC でも挙動が変わる | **事実**。`frontend/src/hooks/useHistoryLayer.ts` の効果が `navigationType` しか見ていないことをコードで確認 | 効果の先頭に `if (!enabled) return;` を追加。**試験8**（PC 幅で POP しても `selectedLeadId` が変わらない）で固定 |
 | F2 | POP で別の会話に移ったとき `selectLead` の副作用が走らない | **事実**（意図どおり） | 「意図して『やらない』と決めたこと」として design.md に明文化 |
-| F3 | 「←」経路だけカルテの覆いが残る（OS の戻るとの非対称） | **事実**。`backToList` が先に `setSelectedLeadId(null)` するため POP 同期が早期 return し `closeKartePanel()` に到達しないこと、覆いの条件（`InboxPage.tsx:256`）が `selectedLeadId` を見ていないことを両方確認 | `backToList` で `closeKartePanel()` を呼んで揃えた。**試験9**で固定 |
+| F3 | 「←」経路だけカルテの覆いが残る（OS の戻るとの非対称） | **事実**。`backToList` が先に `setSelectedLeadId(null)` するため POP 同期が早期 return し `closeKartePanel()` に到達しないこと、覆いの条件（`frontend/src/pages/inbox/InboxPage.tsx:256`）が `selectedLeadId` を見ていないことを両方確認 | `backToList` で `closeKartePanel()` を呼んで揃えた。**試験9**で固定 |
 | F4 | コメントの行番号ずれ（`:242` → 実際は `:244`）／本記録の A3 の表現が強い | **事実** | コメントを直し、A3 の検証方法を実装に合わせて書き直した |
 
 ### 追加した守り手が「本物か」の確認
@@ -133,8 +134,33 @@ PO 決定（2027-01-02）「独立審査の結果で進める（記録は正直�
 
 ---
 
+## 独立審査（2027-01-02・4回目＝最終確認）
+
+3回目の指摘を直した版（HEAD `c6c5ca9b57b6504d5a4b078396580d23e6f0e454`）に対する確認。N4・N1/N2・N7 の解消と、本番コードに退行が無いことは確認された（`Test Files 28 passed / Tests 234 passed / 0 failed`）。止まった理由は次の3点で、**いずれも本審査者が現物で再確認してから直した**。コードの挙動は変えていない。
+
+| # | 指摘 | 再確認の結果 | 対応 |
+|---|---|---|---|
+| R1 | **`docs/handoff/mobile-history-back/recon.md` の file:line が5件ずれている**。しかも HEAD でも merge-base でも外れており「当時は正しかった」が成立しない | **事実**。5件とも `sed -n` で開いて確認（例: `frontend/src/pages/inbox/useInboxState.ts:755` は実際には `setPageIdFilter(value)`） | 5件を正しい行に直した。さらに**書いたあとに引用21件を機械で全数照合**し、相対ファイル名だけだった3件もフルパスに直した |
+| R2 | 守り手の「既知の限界」の申告が不完全。テンプレートリテラル・URL の手組み・`state.inboxLayer` のドットアクセスなどが素通りする | **事実**。7つの書き方を正規表現に当てて実測 | **守り手を3形態に強化**（引用符＋バッククォート／`lead_id=` の手組み／裸の `inboxLayer`）。採用前に `frontend/src` 全体で誤検出 0 件を確認。残る限界（文字列の結合）と生成物の逃げ道を明記 |
+| R3 | 宿題 N6 の根拠が事実と違う（「入口はスマホ以外の分岐の中だけ」は一括操作について誤り） | **事実**。一括の除外・削除は `frontend/src/pages/inbox/InboxConversationListMobile.tsx:161`・`:165`＝スマホ側の部品にある | 根拠を2通りに分けて書き直した。結論（会話を開いている間は一覧ごと隠れて到達しない）は `frontend/src/pages/inbox/InboxPage.css:1052` で裏取り。N3 の欄も「到達するが無害」と正確に書き直した |
+
+### 強化した守り手の実測
+
+素通りしていた書き方を1つずつ入れて確認した結果:
+
+| 入れた書き方 | 落ちた検査 |
+|---|---|
+| `` `lead_id` ``（テンプレートリテラル） | 1本 |
+| `"/lead-chat?lead_id=" + String(1)`（URL の手組み） | 1本 |
+| `{ inboxLayer: true }`（裸の識別子） | 1本 |
+| `"lead" + "_id"`（文字列の結合） | **0本**＝既知の限界として明記 |
+
+確認のたびに控えから復元し、`md5sum -c` でファイルが元どおりであることを検証している。
+
+---
+
 ## 残っているリスク（正直な申告）
 
-1. ~~画面検査がこの端末で走っていない~~ → **解消**。CI の実ブラウザで合格を確認した（HEAD `d039b46f2` の run。`vl-mobile-390` で `inbox-history-back.spec.ts:40` と `:76` が ✓、`vl-tablet-768`／`vl-desktop-1280` で `:94` が ✓。全体 `559 passed / 104 skipped / 0 failed`）。
+1. ~~画面検査がこの端末で走っていない~~ → **解消**。CI の実ブラウザで合格を確認した（HEAD `d039b46f2` の run。`vl-mobile-390` で `frontend/tests-e2e/visual-language/inbox-history-back.spec.ts:40` と `frontend/tests-e2e/visual-language/inbox-history-back.spec.ts:76` が ✓、`vl-tablet-768`／`vl-desktop-1280` で `frontend/tests-e2e/visual-language/inbox-history-back.spec.ts:94` が ✓。全体 `559 passed / 104 skipped / 0 failed`）。
 2. **実機での前後比較が未実施。** 本番反映後でなければ測れない。コード上の原因（`replace: true` で履歴を積んでいないこと）は確定しているので設計判断には影響しない。
 3. **スクロール位置は復元しない。** 一覧に戻ったとき先頭に戻る可能性がある。地雷を避けるため意図的に見送った。PO が気になると言った場合は、iOS 実機検証つきの別便で扱う。

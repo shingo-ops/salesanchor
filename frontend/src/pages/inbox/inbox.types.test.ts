@@ -116,24 +116,39 @@ describe("受信箱の URL のキーと履歴の目印は1か所でだけ定義�
     expect(definers).toEqual(["frontend/src/pages/inbox/inbox.types.ts"]);
   });
 
-  // 変数名や引用符の種類に依らず「値そのもの」を数える。
-  // 独立審査（2027-01-02・2回目）の指摘 N1/N2 で、呼び出しの形に頼った検査は
-  //   next.set("lead_id", ...) / sp.get('lead_id') / const 別名 = "lead_id"
-  // をすべて素通りさせることが実証されたため、形ではなく値で見る方式に変えた。
+  // 呼び出しの形ではなく「値そのもの」を数える。
+  // 独立審査の2回目・4回目（2027-01-02）で、形に頼った検査も引用符だけの検査も
+  //   next.set("lead_id", ...) / sp.get('lead_id') / const 別名 = `lead_id`
+  //   navigate(`/lead-chat?lead_id=${id}`) / state: { inboxLayer: true }
+  //   location.state?.inboxLayer
+  // を素通りさせることが実地で確かめられたため、次の3つの形を全部見る。
+  // 採用前に frontend/src 全体で誤検出 0 件であることを確認済み。
   // 試験ファイルは URL の中身を期待値として書くので対象外（正本が変われば落ちる側）。
-  function offendersOf(literal: string): string[] {
-    const rx = new RegExp(`["']${literal}["']`);
+  //
+  // 既知の限界（機械では塞げないと判断して受け入れたもの）:
+  //   - 文字列の結合（"lead" + "_id"）。一般に静的解析でしか追えない。
+  //   - 生成物 src/api/generated/schema.d.ts は lead_id を多数含むが、現在は
+  //     引用符つきが 0 件なので緑。将来 openapi-typescript が引用符つきで出すように
+  //     なったら、この検査の allow-list にその1ファイルを足して逃がすこと（生成物を
+  //     手で直してはいけない）。
+  function scan(rx: RegExp): string[] {
     return files()
       .filter((f) => !/\.test\.tsx?$/.test(f))
       .filter((f) => rx.test(readFileSync(f, "utf8")))
       .map((f) => f.replace(SRC_ROOT, "frontend/src"));
   }
 
-  it('"lead_id" という値を書いてよいのは inbox.types.ts だけ', () => {
-    expect(offendersOf("lead_id")).toEqual(["frontend/src/pages/inbox/inbox.types.ts"]);
+  const SSOT = ["frontend/src/pages/inbox/inbox.types.ts"];
+
+  it("URL のキー lead_id を引用符で書いてよいのは inbox.types.ts だけ", () => {
+    expect(scan(/["'`]lead_id["'`]/)).toEqual(SSOT);
   });
 
-  it('"inboxLayer" という値を書いてよいのは inbox.types.ts だけ', () => {
-    expect(offendersOf("inboxLayer")).toEqual(["frontend/src/pages/inbox/inbox.types.ts"]);
+  it("URL を手で組み立てて lead_id= と書いている箇所が無い", () => {
+    expect(scan(/lead_id=/)).toEqual([]);
+  });
+
+  it("履歴の目印 inboxLayer を書いてよいのは inbox.types.ts だけ（裸の識別子も含む）", () => {
+    expect(scan(/\binboxLayer\b/)).toEqual(SSOT);
   });
 });

@@ -143,8 +143,10 @@
 - 守り手: `frontend/src/pages/inbox/inbox.types.ts`（URL のキー `LEAD_ID_PARAM` と履歴の目印 `INBOX_HISTORY_MARKER` の正本を1か所に固定する。直書きに戻すと同じ値が複数箇所に散るため）
 - 守り手: `frontend/src/pages/inbox/inbox.types.test.ts`（**SSOT を機械で固定する**。`frontend/src` を走査して ①`LEAD_ID_PARAM` の定義が `inbox.types.ts` の1か所だけ ②`INBOX_HISTORY_MARKER` も同様 ③`lead_id` という**値**を書いてよいのは `inbox.types.ts` だけ ④`inboxLayer` も同様、の4本で落とす。既存の `frontend/src/hooks/useFocusTrap.test.tsx` の C11 と同じ型）
   - **値で見る方式にした理由**: 独立審査の2回目（2027-01-02）で、呼び出しの形（`searchParams.*` / `params.*`）に頼った検査は `next.set("lead_id", ...)`・`sp.get('lead_id')`・`const 別名 = "lead_id"`・`"inboxLayer"` の直書きを**すべて素通り**させることが実証されたため。**4つの書き方それぞれを実際に入れて落ちること**を確認済み（確認後は控えから復元し `md5sum` で検証）。
-  - **副作用として受け入れたこと**: 値で見るため、`frontend/src` の `.ts`/`.tsx` では**コメントの中にもこの値を書けない**（コメント除去の実装を持たない代わりの割り切り）。このため `frontend/src/hooks/useHistoryLayer.ts` の JSDoc からは値の例示を外し、「正本から渡す」という書き方に変えた。
-  - **この守り手が見ないもの（既知の限界）**: 引用符の無いオブジェクトのキー（`new URLSearchParams({ lead_id: x })`）。API のレスポンス型（`lead_id: number`）と区別できず誤検出になるため対象外とした。
+  - **検出する形（実地で確かめたもの）**: `next.set("lead_id", x)` / `sp.get('lead_id')` / 別名の定数 / テンプレートリテラル `` `lead_id` `` / URL の手組み `` `?lead_id=${id}` `` / `state: { inboxLayer: true }` / `location.state?.inboxLayer`。**それぞれを実際に入れて毎回落ちること**を確認し、確認後は控えから復元して `md5sum` で検証した。
+  - **副作用として受け入れたこと**: 値で見るため、`frontend/src` の `.ts`/`.tsx` では**引用符で囲んでこの値を書けない**（コメントの中でも同じ。引用符を使わない言及は通る）。このため `frontend/src/hooks/useHistoryLayer.ts` の JSDoc からは値の例示を外し、「正本から渡す」という書き方に変えた。
+  - **この守り手が見ないもの（既知の限界）**: 文字列の結合（`"lead" + "_id"`）。静的解析でしか追えないため対象外とした（実地で素通りすることを確認済み）。
+  - **将来の逃げ道**: 生成物 `frontend/src/api/generated/schema.d.ts` は `lead_id` を多数含むが、現在は引用符つきが 0 件なので緑。将来 openapi-typescript が引用符つきで出すようになったら、検査の allow-list にその1ファイルを足して逃がすこと（生成物を手で直してはいけない）。試験のコメントにも同じ注意を書いた。
 - 守り手: 人手で守る（理由: 「スクロール復元を足さない」「オーバーレイを履歴に載せない」という**足さない約束**は機械で検出しにくいため、ADR-1104 と本設計書に明記して審査で見る）
 
 ## 意図して「やらない」と決めたこと（独立審査で明文化を求められた点）
@@ -155,15 +157,15 @@
 
 ---
 
-## 便1.5 への宿題（独立審査2回目で洗い出した・本便では到達不能）
+## 便1.5 への宿題（独立審査で洗い出した）
 
-いずれも**いまは操作として到達できない**ことを現物で確認済み。便1.5 で履歴レイヤーを在庫表・カルテパネルに広げるときに必ず再検討する。
+便1.5 で履歴レイヤーを在庫表・カルテパネルに広げるときに必ず再検討する。
 
-| # | 何が揃っていないか | いま到達できない理由 |
+| # | 何が揃っていないか | いまの状態（現物で確認した根拠） |
 |---|---|---|
-| N3 | スマホ幅とPC幅を行き来した瞬間（画面の回転など）、POP 同期が「幅が戻った時点」まで遅れて走る経路がある | 追った全経路で最終状態は URL と整合し、二重実行も起きないことを確認済み。設計に記載の無い挙動なのでここに記録する |
-| N5 | 絞り込みの変更（`onPageFilterChange`）は会話の選択を解くがカルテを畳まない（便1 で揃えた「←」との非対称が残る） | スマホでは絞り込みは一覧画面にしか出ず、会話を開いている間は押せない |
-| N6 | 会話の除外・削除・一括操作は選択を解くが URL と履歴エントリを残す | それらの入口はスマホ以外の分岐の中だけにあり、スマホのヘッダーには渡していない |
+| N3 | スマホ幅とPC幅を行き来した瞬間（画面の回転など）、POP 同期が「幅が戻った時点」まで遅れて走る経路がある | **到達はする。ただし無害であることを確認済み**：追った全経路で最終状態は URL と整合し、二重実行も起きない（`enabled` の依存変化1回につき `onPop` は1回）。設計に記載の無い挙動なのでここに記録する |
+| N5 | 絞り込みの変更（`frontend/src/pages/inbox/useInboxState.ts:763` の `onPageFilterChange`）は会話の選択を解くがカルテを畳まない（便1 で揃えた「←」との非対称が残る） | **会話を開いている間は到達しない**：絞り込みはスマホにも存在する（`frontend/src/pages/inbox/InboxConversationListMobile.tsx:197`）が、会話を開くと `frontend/src/pages/inbox/InboxPage.tsx:174` が付ける `thread-open` により `frontend/src/pages/inbox/InboxPage.css:1052` で一覧ごと `display: none` になり押せない |
+| N6 | 会話の除外・削除・一括操作は選択を解くが URL と履歴エントリを残す | **会話を開いている間は到達しない**。ただし理由は2通りで、独立審査4回目の指摘 R3 で当初の記述（「入口はスマホ以外の分岐の中だけ」）が**一括操作については誤り**と判明したので訂正する：<br>・単体の除外・削除＝`frontend/src/pages/inbox/InboxMessageThread.tsx` の非スマホ側の分岐にしかなく、スマホのヘッダー（`InboxThreadHeaderMobile`）には渡していない<br>・**一括の除外・削除＝スマホ側の部品にある**（`frontend/src/pages/inbox/InboxConversationListMobile.tsx:161`・`:165`）。到達しないのは N5 と同じく、会話を開くと一覧ごと隠れるため |
 
 ---
 
@@ -173,7 +175,7 @@
 |---|---|
 | 「開いている会話」が state と URL の2か所にある件 | PO 決定「今のまま維持する」。既存の決定（審査 D3・機械試験で固定）であり、URL 単一正本にすると未読バッジの挙動が変わるため。詳細は ADR-1104 の追記 |
 | スクロール位置の復元 | PO 決定「まず便1を本番で触ってから決める」。本便では復元しない |
-| 受け入れ基準 A1（ブラウザの戻るで一覧に戻る） | **CI の実ブラウザで合格**。`vl-mobile-390`（390×844）で `inbox-history-back.spec.ts:40` が ✓、同 `:76`（2回目の戻るでアプリ外＝履歴を1つしか積んでいない証拠）も ✓。全体 559 passed / 104 skipped / 0 failed |
-| 受け入れ基準 A7（PC・タブレット不変） | 同 spec の `:94` が `vl-tablet-768` と `vl-desktop-1280` の両方で ✓。加えて単体の回帰175本が緑 |
+| 受け入れ基準 A1（ブラウザの戻るで一覧に戻る） | **CI の実ブラウザで合格**。`vl-mobile-390`（390×844）で `frontend/tests-e2e/visual-language/inbox-history-back.spec.ts:40` が ✓、同 `frontend/tests-e2e/visual-language/inbox-history-back.spec.ts:76`（2回目の戻るでアプリ外＝履歴を1つしか積んでいない証拠）も ✓。全体 559 passed / 104 skipped / 0 failed |
+| 受け入れ基準 A7（PC・タブレット不変） | 同 spec の `frontend/tests-e2e/visual-language/inbox-history-back.spec.ts:94` が `vl-tablet-768` と `vl-desktop-1280` の両方で ✓。加えて単体の回帰175本が緑 |
 | デザイントークン・金型 | 該当なし（CSS 変更 0 件・色/寸法の直書き 0 件・新しい UI 部品 0 件を機械で確認） |
 | DB / サーバー側の SSOT | 変更 0 件（`backend/`・`migrations/`・api-contract・`.sql` いずれも差分なしを機械で確認） |
