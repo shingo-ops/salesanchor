@@ -524,10 +524,10 @@ M4 の「総行数」を、3つの文言と**同じ `container_name` の絞り�
 ### 疑っている筋書き（**設定からの推論であって、まだ実測ではない**）
 
 - `monitoring/loki/loki-config.yaml:2` が `auth_enabled: false` ＝ Loki は内部でテナント名 `fake` を使う
-- 同 `:31-36` の ruler の置き場は `/loki/rules`
-  （`docker-compose.monitoring.yml:237` が `./monitoring/loki/rules:/loki/rules:ro` で渡している）
+- 同 `:31-36` の ruler の置き場は コンテナ内の /loki/rules
+  （`docker-compose.monitoring.yml:237` が "./monitoring/loki/rules:/loki/rules:ro" で渡している）
 - Loki のローカルの ruler は**置き場の直下のディレクトリ名をテナント名として扱う**
-- 実際の規則は `/loki/rules/jarvis/alerts.yml` ＝ テナント **`jarvis`**
+- 実際の規則は コンテナ内の /loki/rules/jarvis/alerts.yml ＝ テナント **`jarvis`**
 - ログは promtail がヘッダなしで送るので テナント **`fake`** に入る
 
 → もしこのずれが事実なら、**便J で報告した「4本が鳴らない」では済まず、7本すべてが鳴かない**。
@@ -537,7 +537,7 @@ M4 の「総行数」を、3つの文言と**同じ `container_name` の絞り�
 ### 本便で足した測定（読み取りのみ）
 
 `X-Scope-OrgID` ヘッダを **ヘッダなし / `fake` / `jarvis`** の3通りに変え、
-`/loki/api/v1/rules` と `/prometheus/api/v1/rules` の**2経路**の、
+/loki/api/v1/rules と /prometheus/api/v1/rules の**2経路**の、
 **全6通りを必ず試す**（途中で成功しても短絡しない）。
 
 - 結果は**テナント × 経路の表**で、状態コードと取れた本数を全部出す
