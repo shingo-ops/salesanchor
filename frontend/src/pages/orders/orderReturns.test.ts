@@ -22,6 +22,7 @@ const allocation = (patch: Partial<ReturnAllocation> = {}): ReturnAllocation => 
   total_pieces: 3,
   remaining_pieces: 3,
   unit_cost: 800,
+  source_kind: "B_feed",
   supplier_id: 5,
   supplier_name: "Supplier",
   needs_unit: false,

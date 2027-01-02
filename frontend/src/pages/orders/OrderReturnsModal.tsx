@@ -16,6 +16,8 @@ import { Stack } from "../../components/Stack";
 import { Textarea } from "../../components/Textarea";
 import { TextField } from "../../components/TextField";
 import { api } from "../../lib/api";
+import { sourceName } from "../quote-create/LineItemSources";
+import type { SourceKind } from "./orderSourcing";
 import {
   isBundle,
   lineState,
@@ -186,6 +188,15 @@ function AllocationBlock({
   const { t } = useTranslation();
   const open = allocation.remaining_pieces > 0;
   const noUnit = t("ownInventory.noUnit");
+  // 名前を出さない会社の「仕入元n」は、同じ商品行の自社でない割り当てを並び順に数える
+  const sourceNumber = view.allocations
+    .filter((a) => a.order_item_id === allocation.order_item_id && a.source_kind !== "A_own")
+    .findIndex((a) => a.allocation_id === allocation.allocation_id) + 1;
+  const source = sourceName(t, {
+    kind: allocation.source_kind as SourceKind,
+    name: allocation.supplier_name ?? null,
+    supplier_id: allocation.supplier_id ?? null,
+  }, sourceNumber);
 
   return (
     <section
@@ -198,7 +209,7 @@ function AllocationBlock({
         {allocation.condition && <Badge>{allocation.condition}</Badge>}
       </h4>
       <dl className="order-returns__facts">
-        <Fact label={t("orders.sourcing.source")} value={allocation.supplier_name ?? t("inventory.ownInventory")} />
+        <Fact label={t("orders.sourcing.source")} value={source} />
         <Fact
           label={t("orders.returns.shipped")}
           value={[

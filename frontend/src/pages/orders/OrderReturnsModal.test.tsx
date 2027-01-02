@@ -24,8 +24,8 @@ let previewPatch: Partial<PreviewLine>;
 
 const allocation = (patch: Partial<ReturnAllocation> = {}): ReturnAllocation => ({
   allocation_id: 101, order_item_id: 11, product_id: 1, product_name: "Box A", condition: "Sealed box", unit: "Box",
-  bundle_size: null, quantity: 3, total_pieces: 3, remaining_pieces: 3, unit_cost: 800, supplier_id: 5,
-  supplier_name: "Supplier Secret", needs_unit: false, needs_product: false, returns: [], ...patch,
+  bundle_size: null, quantity: 3, total_pieces: 3, remaining_pieces: 3, unit_cost: 800, source_kind: "B_feed",
+  supplier_id: 5, supplier_name: "Supplier Secret",needs_unit: false, needs_product: false, returns: [], ...patch,
 });
 const response = (allocations = [allocation()], seen = 0): ReturnsView => ({
   order_id: 9, status: "trouble", seen_count: seen, condition_options: ["Sealed box", "Case"],
@@ -374,6 +374,47 @@ describe("(q) after a save", () => {
     const heads = spy.mock.calls.map((c) => (c[0]?.queryKey as unknown[])[2]);
     expect(heads).toEqual(expect.arrayContaining(["orders", "own-inventory"]));
     await waitFor(() => expect(field("quantity").value).toBe(""));
+  });
+});
+
+describe("the source of each allocation", () => {
+  const sourceOf = (id: number) => within(screen.getByTestId(`returns-allocation-${id}`))
+    .getByText(tr("orders.sourcing.source")).nextElementSibling?.textContent;
+  const hidden = { supplier_id: null, supplier_name: null };
+  const numbered = (n: number) => tr("itemSources.numbered", { n });
+
+  it("(r1) numbers a supplier whose name and id are hidden", async () => {
+    view = response([allocation(hidden)]);
+    open();
+    await opened();
+    expect(sourceOf(101)).toBe(numbered(1));
+    expect(screen.queryByText(tr("inventory.ownInventory"))).toBeNull();
+  });
+
+  it("(r2) shows own stock as own stock", async () => {
+    view = response([allocation({ ...hidden, source_kind: "A_own" })]);
+    open();
+    await opened();
+    expect(sourceOf(101)).toBe(tr("inventory.ownInventory"));
+  });
+
+  it("(r3) shows the supplier name when there is one", async () => {
+    open();
+    await opened();
+    expect(sourceOf(101)).toBe("Supplier Secret");
+  });
+
+  it("(r4) counts only suppliers, starting again on each order item", async () => {
+    view = response([
+      allocation({ ...hidden, source_kind: "A_own" }),
+      allocation({ ...hidden, allocation_id: 102 }),
+      allocation({ ...hidden, allocation_id: 103 }),
+      allocation({ ...hidden, allocation_id: 104, order_item_id: 12, product_name: "Box B" }),
+    ]);
+    open();
+    await opened();
+    expect([101, 102, 103, 104].map(sourceOf))
+      .toEqual([tr("inventory.ownInventory"), numbered(1), numbered(2), numbered(1)]);
   });
 });
 
