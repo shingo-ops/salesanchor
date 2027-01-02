@@ -127,6 +127,7 @@ describe("受信箱の URL のキーと履歴の目印は1か所でだけ定義�
   //
   // 既知の限界（機械では塞げないと判断して受け入れたもの）:
   //   - 文字列の結合（"lead" + "_id"）。一般に静的解析でしか追えない。
+  //     （引用符の無いオブジェクトのキーは下の5本目で塞いだ。残るのはこの結合だけ）
   //   - 生成物 src/api/generated/schema.d.ts は lead_id を多数含むが、現在は
   //     引用符つきが 0 件なので緑。将来 openapi-typescript が引用符つきで出すように
   //     なったら、この検査の allow-list にその1ファイルを足して逃がすこと（生成物を
@@ -146,6 +147,15 @@ describe("受信箱の URL のキーと履歴の目印は1か所でだけ定義�
 
   it("URL を手で組み立てて lead_id= と書いている箇所が無い", () => {
     expect(scan(/lead_id=/)).toEqual([]);
+  });
+
+  // 引用符の無いオブジェクトのキー。setSearchParams({ lead_id: x }) / new URLSearchParams({ lead_id: x })
+  // はこの repo で現に使われている書き方（例: AnalysisRulesPage.tsx の setSearchParams({ section: key })）
+  // なので、便1.5 で別ファイルに書かれる現実的な再発経路。独立審査5回目の指摘 S1。
+  // `\blead_id\s*:` だけで見ると API 型・モック・生成物の 12 ファイルを誤検出するため、
+  // URL を作る呼び出しの中に限定する（採用前に frontend/src 全体で誤検出 0 件を確認）。
+  it("setSearchParams / URLSearchParams の引数に lead_id をキーとして直に書いていない", () => {
+    expect(scan(/(?:setSearchParams|URLSearchParams)\s*\(\s*\{[^}]*\blead_id\b/s)).toEqual([]);
   });
 
   it("履歴の目印 inboxLayer を書いてよいのは inbox.types.ts だけ（裸の識別子も含む）", () => {

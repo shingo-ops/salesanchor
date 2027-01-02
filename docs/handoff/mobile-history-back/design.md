@@ -141,21 +141,24 @@
 - 守り手: `frontend/src/hooks/useHistoryLayer.ts`（履歴の積み方・戻し方の正本を1か所に固定する）
 - 守り手: `frontend/src/hooks/useHistoryLayer.test.tsx`・`frontend/src/pages/inbox/useInboxState.historyBack.test.tsx`（積む数・往復・PC幅の不変・POP 同期の範囲を機械で固定する）
 - 守り手: `frontend/src/pages/inbox/inbox.types.ts`（URL のキー `LEAD_ID_PARAM` と履歴の目印 `INBOX_HISTORY_MARKER` の正本を1か所に固定する。直書きに戻すと同じ値が複数箇所に散るため）
-- 守り手: `frontend/src/pages/inbox/inbox.types.test.ts`（**SSOT を機械で固定する**。`frontend/src` を走査して ①`LEAD_ID_PARAM` の定義が `inbox.types.ts` の1か所だけ ②`INBOX_HISTORY_MARKER` も同様 ③`lead_id` という**値**を書いてよいのは `inbox.types.ts` だけ ④`inboxLayer` も同様、の4本で落とす。既存の `frontend/src/hooks/useFocusTrap.test.tsx` の C11 と同じ型）
-  - **値で見る方式にした理由**: 独立審査の2回目（2027-01-02）で、呼び出しの形（`searchParams.*` / `params.*`）に頼った検査は `next.set("lead_id", ...)`・`sp.get('lead_id')`・`const 別名 = "lead_id"`・`"inboxLayer"` の直書きを**すべて素通り**させることが実証されたため。**4つの書き方それぞれを実際に入れて落ちること**を確認済み（確認後は控えから復元し `md5sum` で検証）。
-  - **検出する形（実地で確かめたもの）**: `next.set("lead_id", x)` / `sp.get('lead_id')` / 別名の定数 / テンプレートリテラル `` `lead_id` `` / URL の手組み `` `?lead_id=${id}` `` / `state: { inboxLayer: true }` / `location.state?.inboxLayer`。**それぞれを実際に入れて毎回落ちること**を確認し、確認後は控えから復元して `md5sum` で検証した。
-  - **副作用として受け入れたこと**: 値で見るため、`frontend/src` の `.ts`/`.tsx` では**引用符で囲んでこの値を書けない**（コメントの中でも同じ。引用符を使わない言及は通る）。このため `frontend/src/hooks/useHistoryLayer.ts` の JSDoc からは値の例示を外し、「正本から渡す」という書き方に変えた。
-  - **この守り手が見ないもの（既知の限界）**: 文字列の結合（`"lead" + "_id"`）。静的解析でしか追えないため対象外とした（実地で素通りすることを確認済み）。
-  - **将来の逃げ道**: 生成物 `frontend/src/api/generated/schema.d.ts` は `lead_id` を多数含むが、現在は引用符つきが 0 件なので緑。将来 openapi-typescript が引用符つきで出すようになったら、検査の allow-list にその1ファイルを足して逃がすこと（生成物を手で直してはいけない）。試験のコメントにも同じ注意を書いた。
-- 守り手: 人手で守る（理由: 「スクロール復元を足さない」「オーバーレイを履歴に載せない」という**足さない約束**は機械で検出しにくいため、ADR-1104 と本設計書に明記して審査で見る）
+- 守り手: `frontend/src/pages/inbox/inbox.types.test.ts`（**SSOT を機械で固定する**。`frontend/src` を走査して落とす。既存の `frontend/src/hooks/useFocusTrap.test.tsx` の C11 と同じ型）
 
-## 意図して「やらない」と決めたこと（独立審査で明文化を求められた点）
+  | # | 見るもの | 落とす書き方の例 |
+  |---|---|---|
+  | 1 | `LEAD_ID_PARAM` の定義が `inbox.types.ts` の1か所だけ | 別ファイルでの再定義 |
+  | 2 | `INBOX_HISTORY_MARKER` も同様 | 同上 |
+  | 3 | `lead_id` を引用符（`'` `"` バッククォート）で書いてよいのは `inbox.types.ts` だけ | `next.set("lead_id", x)` / `sp.get('lead_id')` / 別名の定数 / `` `lead_id` `` |
+  | 4 | `lead_id=` と書いている箇所が無い | `` navigate(`/lead-chat?lead_id=${id}`) `` |
+  | 5 | `setSearchParams` / `URLSearchParams` の引数に `lead_id` をキーとして直に書いていない | `setSearchParams({ lead_id: String(id) })` / `new URLSearchParams({ lead_id: x })` |
+  | 6 | `inboxLayer` を書いてよいのは `inbox.types.ts` だけ（裸の識別子も含む） | `state: { inboxLayer: true }` / `location.state?.inboxLayer` |
 
-- **POP（戻る操作）では、会話を選び直したときの副作用を走らせない。** `onHistoryPop` は `selectedLeadId` を合わせ、閉じるときにカルテを畳むだけで、`selectLead` がやっている段階別タブの初期化（ADR-1089）・添付のクリア・エラー回数のリセットは行わない。下書きを消さない（受け入れ基準 A6）ことと同じ考え方で、**戻るは「選び直し」ではなく「前の画面に戻るだけ」**と決めた。到達経路は「戻る→進む」か「別の会話への POP」に限られ、スマホでは会話のエントリが連続して積まれない作りのため実害は小さい。独立審査の指摘 F2（2027-01-02）。
-- **PC・タブレットでは POP 同期そのものを動かさない。** `enabled` が false のときは `open()` が replace のままなのに加え、URL→state の同期も行わない。これを囲わないと「PC は一切変えない」という宣言と食い違う（PC でも明示的に会話を選ぶと URL に `lead_id` が載り、左のナビで `/lead-chat` を押すと `lead_id` 無しのエントリが push されるため、その後の戻るで表示が変わってしまう）。独立審査の指摘 F1（2027-01-02）。試験で固定済み。
-- **画面内の「←」でもカルテを畳む。** `close()` が `navigate(-1)` した後の POP 同期は `next === value`（どちらも null）で早期 return するため `onHistoryPop` が走らず、カルテの覆いが一覧の上に残っていた。OS の戻るでは畳まれるため、同じ「戻る」で結果が2通りになっていた。`backToList` で `closeKartePanel()` を呼んで揃えた。独立審査の指摘 F3（2027-01-02）。試験で固定済み。
+  （`it` は6本。3と4と5は `lead_id` の別の見方、6は目印）
 
----
+  - **この守り手の作り方**: 「呼び出しの形」ではなく「値そのもの」を見る。独立審査の2回目・4回目・5回目で、形に頼った検査も引用符だけの検査も現実的な書き方を素通りさせることが実地で確かめられたため。**上の表の各例を1つずつ実際に入れて、毎回落ちること**を確認し、確認後は控えから復元して `md5sum` で検証した。
+  - **採用前の誤検出の確認**: 4・5・6 は広いパターンなので、採用前に `frontend/src` 全体（`.d.ts`・`.stories.tsx`・生成物 `api/generated/schema.d.ts` を含む）で誤検出 0 件であることを測ってから入れた。なお `lead_id:` だけで見る案は API 型・モック・生成物の **12 ファイル**を誤検出するため採らなかった。
+  - **残る限界（機械では塞げないと判断したもの）**: 文字列の結合（`"lead" + "_id"`）。静的解析でしか追えないため対象外（実地で素通りすることを確認済み）。**これ以外の既知の抜け穴は 5 本目で塞いだ。**
+  - **副作用として受け入れたこと**: `frontend/src` の `.ts`/`.tsx` では、引用符で囲んで `lead_id` と書けない（コメントの中でも同じ）。また**引用符が無くても `lead_id=` を含む言及はコメントでも落ちる**（4 本目）。引用符も `=` も無い言及（例: `frontend/src/hooks/useHistoryLayer.ts:98` の「URL に lead_id が載る経路」）は通る。
+  - **将来の逃げ道**: 生成物 `frontend/src/api/generated/schema.d.ts` は `lead_id` を 131 件含むが、現在は引用符つきも `lead_id=` も 0 件なので緑。将来 openapi-typescript が引用符つきで出すようになったら 3 本目の許可リストにその1ファイルを足して逃がすこと（生成物を手で直してはいけない）。4 本目は許可枠が無い作りなので、その場合は許可リストを持つ形に変えること。
 
 ## 便1.5 への宿題（独立審査で洗い出した）
 
