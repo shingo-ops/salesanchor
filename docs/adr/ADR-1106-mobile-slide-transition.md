@@ -49,7 +49,7 @@
 --transition-slow: var(--duration-slow) var(--ease-standard);
 ```
 
-に変え、**値は1文字も変えない**（`280ms cubic-bezier(0.4, 0, 0.2, 1)` に解決される）。`--duration-slow` は本便で実際に必要（下記「滑り終わってから隠す」の遅延に、曲線なしの時間が要る）。非色トークンなので `tokens.css` の `:root` のみに追加する（ADR-067 の手順）。
+に変え、**値は1文字も変えない**（`280ms cubic-bezier(0.4, 0, 0.2, 1)` に解決される）。`--duration-slow` は本便で実際に必要（下記「滑り終わってから隠す」の遅延に、曲線なしの時間が要る）。非色トークンなので `frontend/src/tokens.css` の `:root` のみに追加する（ADR-067 の手順）。
 
 ### 「滑り終わってから隠す」を採る理由
 
@@ -59,7 +59,16 @@
 transition: transform var(--transition-slow), visibility 0s linear var(--duration-slow);
 ```
 
-`visibility` は hidden→visible が即座に、visible→hidden が遅延後に適用される仕様なので、**入ってくる側はすぐ見え、出ていく側は滑り終わってから消える**。落ち着いた後は `visibility: hidden` になるため、読み上げ・タブ移動から外れ、**ADR-1105 の画面検査（`toBeHidden()`）もそのまま通る**。
+**遅延は両方向に効く**。そのため上の指定だけでは、入ってくる側も滑っている間ずっと `visibility: hidden` のままになり、着いた瞬間にパッと現れる＝**滑りが見えない**。これは独立審査（2027-01-02）が捕まえた実際の不具合で、当初この ADR は「hidden→visible は即座に適用される仕様」と誤って書いていた。
+
+正しくは、**見える側だけ遅延を打ち消す**必要がある。
+
+```css
+.inbox-wrapper:not(.thread-open) .inbox-left-panel,
+.inbox-wrapper.thread-open .inbox-center { transition-delay: 0s; }
+```
+
+この2つを合わせて初めて、**入ってくる側は滑っている間ずっと見えていて、出ていく側は滑り終わってから消える**という意図した動きになる。落ち着いた後は出ていった側が `visibility: hidden` になるため、読み上げ・タブ移動から外れ、**ADR-1105 の画面検査（`toBeHidden()`）もそのまま通る**。
 
 ### OS の動きと二重にしない
 

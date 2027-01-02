@@ -49,15 +49,17 @@
 
 **守り手**: `frontend/src/pages/inbox/InboxPage.reducedMotion.test.ts` に、この指定が消えたら落ちる検査を置いた。**外すと実際に落ちることを確認済み**。
 
-あわせて、同じ誤りを断定形で書いていた説明を4か所すべて直した（CSS のコメント・ADR-1106・design.md・recon.md）。
+あわせて、同じ誤りを断定形で書いていた説明を直した。**ただし1回目の修正では CSS のコメントと recon.md の2か所しか直せておらず、ADR-1106 と design.md §3-2 に誤った仕様の説明が残っていた**（再審査の指摘で判明。恒久の ADR に「hidden→visible は即座に適用される仕様」という誤りが残るのは重い）。再審査後に4か所すべてを直し、`transition-delay: 0s` の規則も両文書に明記した。
 
-**画面検査が捕まえられなかった理由も記録する**: `boundingBox()` は `visibility: hidden` の要素にも箱を返すため、「見えないまま滑った」でも位置の検査は緑になる。検査に「滑っている最中に見えているか」の判定を足す必要がある（次便への申し送り 5）。
+**画面検査が捕まえられなかった理由も記録する**: `boundingBox()` は `visibility: hidden` の要素にも箱を返すため、「見えないまま滑った」でも位置の検査は緑になる。
+
+そこで「滑っている最中に見えているか」の判定を足したが、**1回目に足した位置では空振りだった**（再審査の指摘）。`openConversation()` は `.inbox-textarea`（`.inbox-center` の子孫）が見えるまで待つため、**その後に読むと不具合があっても必ず `visible` になる**。再審査後、**自分で会話を押して滑っている最中に読む**形に直した。
 
 ### 止2〜止9（記録の食い違い・検査の不足）
 
 | # | 指摘 | 再確認 | 対応 |
 |---|---|---|---|
-| 止2 | 引用先 `00-design-B.md` がリポジトリに存在しない（10か所。うち1つは恒久の ADR-067） | **事実**（`find` で0件） | 全10か所を `docs/handoff/mobile-slide-transition/design.md` に直した |
+| 止2 | 引用先 00-design-B.md がリポジトリに存在しない（10か所。うち1つは恒久の ADR-067） | **事実**（`find` で0件） | 全10か所を `docs/handoff/mobile-slide-transition/design.md` に直した |
 | 止3 | B6 の主張「直書きは1行だけ」が現物と食い違う（`visibility 0s` と `linear` がある） | **事実** | B6 を実態に書き換え、**`0s`（遅延の有無を表す零）と `linear`（前例あり）を例外として明記** |
 | 止4 | **画面検査を書いたが実行していない**ことがどこにも書かれていない | **事実**（3文書に記載0件） | recon.md の不明点リストに #8 として追加し、design.md の「測れないこと」にも明記 |
 | 止5 | B8（動きを減らす設定）に対応する試験が存在しない | **事実** | `frontend/src/pages/inbox/InboxPage.reducedMotion.test.ts` を新設（3本）。**外すと落ちることを確認済み** |
@@ -74,8 +76,40 @@
 - **CSS の検査**: `check:css-values` `check:css-colors` `check:dark-parity` `check:undefined-css-vars` `check:stylelint` ほか計11種が**すべて PASSED**。
 - **範囲逸脱なし**: CSS の変更はすべて `@media (max-width: 767px)` の内側。`.inbox-center` は基本定義の `display: flex` を失っていない。高さも `.inbox-wrapper → .inbox-main-area → .inbox-columns` の連鎖で確定する。
 - **変形による副作用なし**: 両パネルが `transform` を持つと `position: fixed` の子孫の包含ブロックになるが、受信箱で `fixed` なのはカルテパネルと暗幕の2つだけで、どちらも変形するパネルの**外**（兄弟）。パネル内の覆いは全部 `createPortal` で body 直下。
-- **便1 を壊していない**: `useHistoryLayer.ts` の既存の効果は無改変（追加行のみ・削除行0）。便1 の画面検査は**無変更**。
-- **退行なし**: `npx vitest run --config vitest.unit.config.ts src/hooks src/pages/inbox` が **40ファイル / 353試験すべて緑**。
+- **便1 を壊していない**: useHistoryLayer.ts の既存の効果は無改変（追加行のみ・削除行0）。便1 の画面検査は**無変更**。
+- **退行なし**: `npx vitest run --config vitest.unit.config.ts src/hooks src/pages/inbox` が **41ファイル / 356試験すべて緑**（B8 の守り手3本を足した後の数）。
+
+---
+
+## 独立審査（2027-01-02・再審査）
+
+**結果: REQUEST_CHANGES**。本番の直し自体は正しく、CI の実ブラウザでも滑りが出ていることが実証された
+（`vl-mobile-390` で B1 8.4s ✓・B2 9.3s ✓・B3 8.9s ✓、便1 の検査も緑で退行なし、全体 563 passed）。
+差し戻しの理由は**記録が事実と違う**1点に絞られた。対応は次のとおり。
+
+| # | 指摘 | 再確認の結果 | 対応 |
+|---|---|---|---|
+| 1 | 止1 の説明の訂正が「4か所すべて」ではなく**2か所しか行われていない**。`docs/adr/ADR-1106-mobile-slide-transition.md` と `docs/handoff/mobile-slide-transition/design.md` §3-2 に誤った仕様の説明が残り、**そのとおり実装すると同じ不具合が再現する** | **事実**。両ファイルに `transition-delay` の記載が0件であることを grep で確認 | 両方を直し、`transition-delay: 0s` の規則を明記した |
+| 2 | 追加した画面検査の判定が**空振り**（`openConversation()` が先に可視を待つため、不具合があっても必ず緑） | **事実**。`frontend/tests-e2e/visual-language/inbox-helpers.ts:201` が `.inbox-textarea` の可視を待ち、それは `.inbox-center` の子孫であることを確認 | **自分で押して滑っている最中に読む**形に直した |
+| 3 | 台帳の「PR は未起票」が再び事実と違う（#6159 は起票済み） | **事実** | 直した |
+| 4 | 本記録の試験数が古い（40/353 → 41/356） | **事実** | 直した |
+| 5 | 本記録と ADR にバッククォート内の裸ファイル名 | **事実** | 外した |
+
+### 再審査が「合格」と確認した点
+
+- **止1 の直しは仕様上も正しい**: 追加規則の詳細度は 0-3-0 で基本規則（0-1-0）に勝ち、かつ後ろにある。
+  `transition-delay: 0s` は値1つだが `transition-property` が2つなので**両方に繰り返し適用**される。
+  出ていく側には追加規則が当たらないので遅延が残る＝滑り終わってから隠れる。
+- 動きを減らす設定と OS の印の規則は `transition-property: none` を勝ち取るので、**便1 の仕組みを復活させない**（退行なし）。
+- トークン・ハードコード禁止・SSOT は**すべて合格**（設計値の直書きは `--duration-slow: 280ms;` の1行のみ、
+  `frontend/src/index.css` は差分0、検査11種すべて PASS）。
+
+### 申し送り（差し戻し事由ではない）
+
+- B8 の3本目は `.inbox-wrapper.thread-open .inbox-center` 側のセレクタを消しても緑のまま。両方向を固定するのが安全。
+- 280ms のあいだ、出ていくパネルが読み上げの対象に残る（従来は `display: none` で即消えていた）。意図した代償。
+- `--inbox-center-min-h` が参照ゼロになった（死んだトークンの掃除）。
+- `process-artifacts gate` は GO 未受領で段止まり中＝**後段はまだ一度も走っていない**。GO 記入後に赤が出る可能性が残る。
 
 ---
 

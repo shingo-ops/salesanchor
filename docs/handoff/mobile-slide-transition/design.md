@@ -85,8 +85,15 @@ transition: transform var(--transition-slow),
             visibility 0s linear var(--duration-slow);   /* 滑り終わってから隠す */
 ```
 
-- 出ていく側: 滑っている間は見えていて、**滑り終わった瞬間に `visibility: hidden`** になる。
-- 入ってくる側: `visibility: visible` は遅らせない（すぐ見える）。
+**ただし遅延は両方向に効く**（独立審査が捕まえた実際の不具合。当初この設計書は「入ってくる側は遅らせない」と誤って書いていた）。そのため、**見える側だけ遅延を打ち消す**指定を必ず添える。
+
+```css
+.inbox-wrapper:not(.thread-open) .inbox-left-panel,
+.inbox-wrapper.thread-open .inbox-center { transition-delay: 0s; }
+```
+
+- 出ていく側: 遅延が残るので、滑っている間は見えていて、**滑り終わった瞬間に `visibility: hidden`** になる。
+- 入ってくる側: 上の指定で遅延が 0 になるので、**滑っている間ずっと見えている**。この指定が無いと滑りが見えない。
 - 結果として、**落ち着いた後は `visibility: hidden`** なので
   - 読み上げ・タブ移動から外れる
   - **便1 の画面検査の `toBeHidden()` がそのまま通る**（`visibility: hidden` は「隠れている」と判定される）

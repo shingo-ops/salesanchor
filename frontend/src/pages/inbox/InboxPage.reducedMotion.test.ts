@@ -55,7 +55,13 @@ describe("inbox mobile slide: prefers-reduced-motion and the visible-side delay 
     // 入ってくるパネルが滑っている間ずっと隠れたままになり、滑りが見えない。
     const mobileAt = css.indexOf("@media (max-width: 767px)");
     const mobile = blockAfter(css, mobileAt).replace(/\s+/g, " ");
-    expect(mobile).toContain(".inbox-wrapper:not(.thread-open) .inbox-left-panel");
-    expect(mobile).toContain("transition-delay: 0s");
+    // 両方の向きを固定する。片方（会話を開く向き）だけ消しても緑のままだと、
+    // 利用者が一番見る向きが守られない（再審査の申し送り）。
+    // 「その規則の中に transition-delay: 0s がある」ことを1つの条件として見る。
+    const rule = mobile.match(
+      /\.inbox-wrapper:not\(\.thread-open\) \.inbox-left-panel, \.inbox-wrapper\.thread-open \.inbox-center \{([^}]*)\}/,
+    );
+    expect(rule).not.toBeNull();
+    expect(rule![1]).toContain("transition-delay: 0s");
   });
 });

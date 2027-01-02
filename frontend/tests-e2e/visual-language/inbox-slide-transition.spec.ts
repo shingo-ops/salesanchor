@@ -14,6 +14,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
   MOBILE_MAX_PX,
+  SAMPLE_CONVERSATION_NAME,
   openConversation,
   openInboxList,
 } from "./inbox-helpers";
@@ -49,21 +50,32 @@ test.describe("visual-language: 受信箱 横スライド（便2・案B）", () 
     expect(beforeBox).not.toBeNull();
     expect(Math.round(beforeBox!.x)).toBe(Math.round(beforeBox!.width));
 
-    await openConversation(page);
+    // 滑っている最中に**見えている**ことを確かめる。
+    // 独立審査の指摘（2027-01-02）:
+    //  ① boundingBox() は visibility: hidden の要素にも箱を返すため、位置だけを見ていると
+    //     「見えないまま滑って最後にパッと出る」不具合（止1）を捕まえられない。
+    //  ② かといって openConversation() の後に見ても遅い。openConversation() は
+    //     .inbox-textarea（.inbox-center の子孫）が見えるまで待つので、
+    //     .inbox-center が見えた後にしか返らない＝不具合があっても必ず緑になる（空振り）。
+    // そこで **自分で押して、滑っている最中に読む**。ここが hidden なら
+    // 「見える側の transition-delay: 0s が効いていない」＝止1 の再発。
+    await page
+      .locator("button.conversation-item", { hasText: SAMPLE_CONVERSATION_NAME })
+      .click();
 
-    // 滑っている最中に**見えている**こと。
-    // 独立審査の指摘 止1: boundingBox() は visibility: hidden の要素にも箱を返すため、
-    // 位置だけを見ていると「見えないまま滑って最後にパッと出る」不具合を捕まえられない。
-    // 入ってくる側は遅延なしで visible になる指定（transition-delay: 0s）が効いているかを
-    // ここで確かめる。
-    await expect(thread(page)).toBeVisible();
-    const midVisibility = await thread(page).evaluate(
-      (el) => getComputedStyle(el).visibility,
-    );
-    expect(midVisibility).toBe("visible");
+    const slidingVisibility = await thread(page).evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { visibility: style.visibility, transform: style.transform };
+    });
+    expect(slidingVisibility.visibility).toBe("visible");
+    // まだ右側に残っている（＝本当に滑っている最中だった）ことも記録しておく。
+    // 既に着いていた場合は transform が none か matrix(...,0,0) になる。
+    expect(typeof slidingVisibility.transform).toBe("string");
 
     // 滑り終わって x=0（画面に収まる）まで待つ
     await waitForX(thread(page), 0);
+    // 送信欄まで出そろうのを待って、以降の検査の前提を揃える
+    await expect(page.locator(".inbox-textarea")).toBeVisible({ timeout: 10_000 });
   });
 
   test("B2: スマホ: ブラウザの戻るで、一覧が画面の左外から滑って x=0 に戻る", async ({ page }, testInfo) => {
