@@ -220,7 +220,7 @@ async def _status(db: AsyncSession, tenant_id: int, user_id: int) -> AiAccountsO
         translation=AiTranslationNowOut(provider=assignment.provider, model=assignment.model),
         gemini=_key_status(statuses.get(ai_credentials.PROVIDER_GEMINI), "shared"),
         openai=_key_status(statuses.get(ai_credentials.PROVIDER_OPENAI), "none"),
-        can_manage=is_tenant_admin(await get_user_system_keys(db, user_id)),
+        can_manage=is_tenant_admin(await get_user_system_keys(db, tenant_id, user_id)),
     )
 
 

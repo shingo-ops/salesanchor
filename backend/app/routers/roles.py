@@ -50,6 +50,7 @@ from app.schemas.role import (
     UserRoleResponse,
 )
 from app.services import discord_own_staff_sync as own_staff_sync
+from app.services import role_store
 from app.services.audit import record_audit_log
 
 router = APIRouter()
@@ -85,49 +86,42 @@ def _keys_not_grantable(requested: set[str], current: set[str], mine: set[str]) 
     return (requested - current) - mine
 
 
-async def _get_role(db: AsyncSession, role_id: int, current_user: User) -> dict | None:
-    """ロールを1件取る。super admin 以外には隠すロールを「無い」ものとして扱う。"""
-    result = await db.execute(
-        text("""
-            SELECT id, tenant_id, name, color, priority, is_system, description,
-                   system_key, created_at, updated_at
-            FROM roles WHERE id = :id
-        """),
-        {"id": role_id},
-    )
-    row = result.mappings().first()
-    if not row:
+async def _get_role(db: AsyncSession, tenant_id: int, role_id: int, current_user: User) -> dict | None:
+    """使えるロールを1件取る。super admin 以外には隠すロールを「無い」ものとして扱う。"""
+    role = await role_store.get_role(db, tenant_id, role_id)
+    if not role:
         return None
-    role = dict(row)
     is_hidden = role.pop("system_key") in TENANT_HIDDEN_SYSTEM_KEYS
     if is_hidden and not _is_super_admin(current_user):
         return None
     return role
 
 
-async def _role_system_key(db: AsyncSession, role_id: int) -> str | None:
-    """ロールの system_key を1件取る（無ければ None）。"""
-    result = await db.execute(text("SELECT system_key FROM roles WHERE id = :id"), {"id": role_id})
-    row = result.first()
-    return row[0] if row else None
+async def _role_system_key(db: AsyncSession, tenant_id: int, role_id: int) -> str | None:
+    """使えるロールの system_key を1件取る（無ければ None）。"""
+    role = await role_store.get_role(db, tenant_id, role_id)
+    return role["system_key"] if role else None
 
 
-async def _max_priority_for_user(db: AsyncSession, user_id: int) -> int:
+async def _max_priority_for_user(db: AsyncSession, tenant_id: int, user_id: int) -> int:
     """
     該当ユーザーが保持しているロールの最大 priority を返す。
     ロール未割当ユーザーは -1（何も管理できない）。users.role は見ない（正本は user_roles）。
     """
-    result = await db.execute(
-        text("""
-            SELECT COALESCE(MAX(r.priority), -1) AS max_prio
-            FROM user_roles ur
-            JOIN roles r ON r.id = ur.role_id
-            WHERE ur.user_id = :uid
-        """),
-        {"uid": user_id},
+    return await role_store.user_max_priority(db, tenant_id, user_id)
+
+
+def _reject_shared_role(role: dict) -> None:
+    """全社共通のロール（会社の番号が空）の名前・色・順位・説明は変えられない・消せない。"""
+    if role["tenant_id"] is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="shared_role_not_editable")
+
+
+def _same_name_conflict() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="同じ名前のロールが既に存在します",
     )
-    row = result.first()
-    return int(row.max_prio) if row and row.max_prio is not None else -1
 
 
 # =========================================================================
@@ -165,7 +159,7 @@ async def get_my_permissions(
       導線を出すかどうかの判定に使用）。
     """
     keys = await load_user_permissions(db, tenant_id, current_user.id)
-    system_keys = await get_user_system_keys(db, current_user.id)
+    system_keys = await get_user_system_keys(db, tenant_id, current_user.id)
 
     # テナント単位フィーチャーフラグ: enabled=true の feature_key を配列で返す
     features_result = await db.execute(
@@ -214,27 +208,34 @@ async def list_roles(
     offset = (page - 1) * per_page
     if scope == "role_page":
         result = await db.execute(
-            text("""
-                SELECT id, tenant_id, name, color, priority, is_system, description,
-                       created_at, updated_at
-                FROM roles WHERE (system_key IS NULL OR system_key NOT IN :page_hidden_keys)
-                ORDER BY priority DESC, name
+            text(f"""
+                SELECT {role_store.ROLE_COLUMNS}
+                FROM public.roles r
+                WHERE {role_store.grantable_role_sql('r')}
+                  AND (r.system_key IS NULL OR r.system_key NOT IN :page_hidden_keys)
+                ORDER BY r.priority DESC, r.name
                 LIMIT :limit OFFSET :offset
             """).bindparams(bindparam("page_hidden_keys", expanding=True)),
-            {"limit": per_page, "offset": offset, "page_hidden_keys": sorted(ROLE_PAGE_HIDDEN_KEYS)},
+            {
+                "tid": tenant_id, "limit": per_page, "offset": offset,
+                "page_hidden_keys": sorted(ROLE_PAGE_HIDDEN_KEYS),
+            },
         )
         return [RoleResponse(**row) for row in result.mappings().all()]
     # この一覧は役割を選ぶためのものなので、super admin 以外には付けられないロールも出さない
     list_hidden_keys = sorted(TENANT_HIDDEN_SYSTEM_KEYS | SUPER_ADMIN_ONLY_KEYS)
     result = await db.execute(
         _visible_text(f"""
-            SELECT id, tenant_id, name, color, priority, is_system, description,
-                   created_at, updated_at
-            FROM roles WHERE {_visible_role_sql()}
-            ORDER BY priority DESC, name
+            SELECT {role_store.ROLE_COLUMNS}
+            FROM public.roles r
+            WHERE {role_store.grantable_role_sql('r')} AND {_visible_role_sql('r.system_key')}
+            ORDER BY r.priority DESC, r.name
             LIMIT :limit OFFSET :offset
         """),
-        {"limit": per_page, "offset": offset, **_hidden_role_params(current_user), "hidden_keys": list_hidden_keys},
+        {
+            "tid": tenant_id, "limit": per_page, "offset": offset,
+            **_hidden_role_params(current_user), "hidden_keys": list_hidden_keys,
+        },
     )
     rows = result.mappings().all()
     return [RoleResponse(**row) for row in rows]
@@ -253,17 +254,19 @@ async def create_role(
     current_user: User = Depends(get_current_user),
 ):
     """ロールを作成する。自分より高い priority のロールは作成不可。"""
-    my_max = await _max_priority_for_user(db, current_user.id)
+    my_max = await _max_priority_for_user(db, tenant_id, current_user.id)
     if data.priority >= my_max:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="自分の最大priority以上のロールは作成できません",
         )
+    if await role_store.shared_role_name_exists(db, data.name):
+        raise _same_name_conflict()
 
     try:
         result = await db.execute(
             text("""
-                INSERT INTO roles (tenant_id, name, color, priority, is_system, description)
+                INSERT INTO public.roles (tenant_id, name, color, priority, is_system, description)
                 VALUES (:tenant_id, :name, :color, :priority, FALSE, :description)
                 RETURNING id, tenant_id, name, color, priority, is_system, description,
                           created_at, updated_at
@@ -308,16 +311,17 @@ async def update_role(
     tenant_id: int = Depends(get_current_tenant),
     current_user: User = Depends(get_current_user),
 ):
-    """ロール情報を更新する（部分更新）。システムロール不可、priority制限あり。"""
-    old = await _get_role(db, role_id, current_user)
+    """ロール情報を更新する（部分更新）。システムロール・全社共通のロールは不可、priority制限あり。"""
+    old = await _get_role(db, tenant_id, role_id, current_user)
     if not old:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:role")
     if old["is_system"]:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="システムロールは編集できません")
-    if await _role_system_key(db, role_id) in ROLE_PAGE_HIDDEN_KEYS:
+    if await _role_system_key(db, tenant_id, role_id) in ROLE_PAGE_HIDDEN_KEYS:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="role_not_editable_here")
+    _reject_shared_role(old)
 
-    my_max = await _max_priority_for_user(db, current_user.id)
+    my_max = await _max_priority_for_user(db, tenant_id, current_user.id)
     if old["priority"] >= my_max:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -335,18 +339,21 @@ async def update_role(
             detail="priorityを自分の最大priority以上に設定できません",
         )
 
+    if "name" in update_data and await role_store.shared_role_name_exists(db, update_data["name"]):
+        raise _same_name_conflict()
+
     set_clauses = ", ".join(f"{k} = :{k}" for k in update_data)
     update_data["id"] = role_id
 
     try:
         result = await db.execute(
             text(f"""
-                UPDATE roles SET {set_clauses}, updated_at = NOW()
-                WHERE id = :id
+                UPDATE public.roles SET {set_clauses}, updated_at = NOW()
+                WHERE id = :id AND tenant_id = :tid
                 RETURNING id, tenant_id, name, color, priority, is_system, description,
                           created_at, updated_at
             """),
-            update_data,
+            {**update_data, "tid": tenant_id},
         )
         row = result.mappings().first()
     except IntegrityError:
@@ -382,16 +389,17 @@ async def delete_role(
     tenant_id: int = Depends(get_current_tenant),
     current_user: User = Depends(get_current_user),
 ):
-    """ロールを削除する（システムロール不可、priority制限あり）"""
-    old = await _get_role(db, role_id, current_user)
+    """ロールを削除する（システムロール・全社共通のロールは不可、priority制限あり）"""
+    old = await _get_role(db, tenant_id, role_id, current_user)
     if not old:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:role")
     if old["is_system"]:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="システムロールは削除できません")
-    if await _role_system_key(db, role_id) is not None:
+    if await _role_system_key(db, tenant_id, role_id) is not None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="role_not_deletable")
+    _reject_shared_role(old)
 
-    my_max = await _max_priority_for_user(db, current_user.id)
+    my_max = await _max_priority_for_user(db, tenant_id, current_user.id)
     if old["priority"] >= my_max:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -399,15 +407,11 @@ async def delete_role(
         )
 
     # 第2段 2a-2: つないでいた Discord のロールの番号を「消した番号の表」へ移す（点検がその番号のロールを登録した人から外す・設計 S2-3 D2-3）
+    await role_store.retire_discord_link(db, tenant_id, role_id)
     await db.execute(
-        text(
-            "INSERT INTO discord_retired_roles (discord_role_id)"
-            " SELECT discord_role_id FROM roles WHERE id = :id AND discord_role_id IS NOT NULL"
-            " ON CONFLICT (discord_role_id) DO NOTHING"
-        ),
-        {"id": role_id},
+        text("DELETE FROM public.roles WHERE id = :id AND tenant_id = :tid"),
+        {"id": role_id, "tid": tenant_id},
     )
-    await db.execute(text("DELETE FROM roles WHERE id = :id"), {"id": role_id})
     await record_audit_log(
         db=db, tenant_id=tenant_id, user_id=current_user.id,
         action="delete", table_name="roles", record_id=role_id,
@@ -436,21 +440,11 @@ async def get_role_permissions(
     current_user: User = Depends(get_current_user),
 ):
     """ロールに割り当てられている権限一覧を取得する"""
-    role = await _get_role(db, role_id, current_user)
-    if not role or await _role_system_key(db, role_id) in ROLE_PAGE_HIDDEN_KEYS:
+    role = await _get_role(db, tenant_id, role_id, current_user)
+    if not role or await _role_system_key(db, tenant_id, role_id) in ROLE_PAGE_HIDDEN_KEYS:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:role")
 
-    result = await db.execute(
-        text("""
-            SELECT p.id, p.key, p.resource, p.action, p.description, p.category
-            FROM role_permissions rp
-            JOIN public.permissions p ON p.id = rp.permission_id
-            WHERE rp.role_id = :rid
-            ORDER BY p.category, p.key
-        """),
-        {"rid": role_id},
-    )
-    rows = result.mappings().all()
+    rows = await role_store.role_permission_rows(db, tenant_id, role_id)
     return [PermissionResponse(**row) for row in rows]
 
 
@@ -466,14 +460,14 @@ async def set_role_permissions(
     current_user: User = Depends(get_current_user),
 ):
     """ロールに割り当てる権限を一括更新する（既存の割り当てを置き換える）"""
-    role = await _get_role(db, role_id, current_user)
+    role = await _get_role(db, tenant_id, role_id, current_user)
     if not role:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:role")
     # ロール画面の編集の決まり（ADR-147 追補 2026-11-09）。priority の比べ方ではなく system_key で決める
-    my_system_keys = await get_user_system_keys(db, current_user.id)
+    my_system_keys = await get_user_system_keys(db, tenant_id, current_user.id)
     if not (my_system_keys & ROLE_EDITOR_KEYS):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="role_permissions_edit_forbidden")
-    if await _role_system_key(db, role_id) in ROLE_PAGE_HIDDEN_KEYS:
+    if await _role_system_key(db, tenant_id, role_id) in ROLE_PAGE_HIDDEN_KEYS:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="role_permissions_not_editable_here",
@@ -504,14 +498,7 @@ async def set_role_permissions(
                 detail="role_page_keys_not_savable",
             )
         my_perms = await load_user_permissions(db, tenant_id, current_user.id)
-        current_res = await db.execute(
-            text(
-                "SELECT p.key FROM role_permissions rp "
-                "JOIN public.permissions p ON p.id = rp.permission_id WHERE rp.role_id = :rid"
-            ),
-            {"rid": role_id},
-        )
-        current_keys = {row.key for row in current_res.fetchall()}
+        current_keys = set((await role_store.role_permission_ids_and_keys(db, tenant_id, role_id)).values())
         not_granted = _keys_not_grantable(requested_keys, current_keys, my_perms)
         if not_granted:
             raise HTTPException(
@@ -519,16 +506,8 @@ async def set_role_permissions(
                 detail=f"自分が持たない権限は付与できません: {sorted(not_granted)}",
             )
 
-    # 既存割り当てを全削除してから挿入
-    await db.execute(
-        text("DELETE FROM role_permissions WHERE role_id = :rid"),
-        {"rid": role_id},
-    )
-    for pid in data.permission_ids:
-        await db.execute(
-            text("INSERT INTO role_permissions (role_id, permission_id) VALUES (:rid, :pid)"),
-            {"rid": role_id, "pid": pid},
-        )
+    # 自社の分だけを置き換える。共通ロールは初めての時に自社化する。今と差が無ければ何も書かない
+    await role_store.replace_role_permissions(db, tenant_id, role_id, data.permission_ids, current_user.id)
 
     await record_audit_log(
         db=db, tenant_id=tenant_id, user_id=current_user.id,
@@ -571,12 +550,12 @@ async def get_user_roles(
     result = await db.execute(
         _visible_text(f"""
             SELECT ur.role_id, r.name AS role_name, r.color, r.priority, ur.assigned_at
-            FROM user_roles ur
-            JOIN roles r ON r.id = ur.role_id
-            WHERE ur.user_id = :uid AND {_visible_role_sql("r.system_key")}
+            FROM public.user_roles ur
+            JOIN public.roles r ON r.id = ur.role_id AND (r.tenant_id IS NULL OR r.tenant_id = ur.tenant_id)
+            WHERE ur.tenant_id = :tid AND ur.user_id = :uid AND {_visible_role_sql("r.system_key")}
             ORDER BY r.priority DESC
         """),
-        {"uid": user_id, **_hidden_role_params(current_user)},
+        {"tid": tenant_id, "uid": user_id, **_hidden_role_params(current_user)},
     )
     rows = result.mappings().all()
     return [UserRoleResponse(**row) for row in rows]
@@ -605,13 +584,7 @@ async def set_user_roles(
     # 指定ロールの妥当性確認＋priority制限
     hidden_params = _hidden_role_params(current_user)
     # 隠すロールは super admin 以外には「存在しない」扱い（下の missing で 400）
-    role_check = await db.execute(
-        _visible_text(
-            f"SELECT id, priority, system_key FROM roles WHERE id IN :ids AND {_visible_role_sql()}"
-        ).bindparams(bindparam("ids", expanding=True)),
-        {"ids": data.role_ids, **hidden_params},
-    )
-    role_rows = role_check.fetchall()
+    role_rows = await role_store.find_grantable_roles(db, tenant_id, data.role_ids, **hidden_params)
     found_ids = {row.id for row in role_rows}
     missing = set(data.role_ids) - found_ids
     if missing:
@@ -621,26 +594,13 @@ async def set_user_roles(
         )
     # 循環 import を避けるため関数内で import（role_assignment は本モジュールを import する）
     from app.services.role_assignment import ensure_roles_grantable, ensure_target_below_me
-    my_max = await ensure_roles_grantable(db, current_user, role_rows)
-    await ensure_target_below_me(db, current_user, user_id, my_max)
+    my_max = await ensure_roles_grantable(db, tenant_id, current_user, role_rows)
+    await ensure_target_below_me(db, tenant_id, current_user, user_id, my_max)
 
     # 既存割り当てを消してから挿入。super admin 以外の操作では、既に持つ隠すロールは外さない
-    await db.execute(
-        _visible_text(f"""
-            DELETE FROM user_roles WHERE user_id = :uid AND role_id IN (
-                SELECT id FROM roles WHERE {_visible_role_sql()}
-            )
-        """),
-        {"uid": user_id, **hidden_params},
-    )
+    await role_store.remove_visible_user_roles(db, tenant_id, user_id, **hidden_params)
     for rid in data.role_ids:
-        await db.execute(
-            text("""
-                INSERT INTO user_roles (user_id, role_id, assigned_by)
-                VALUES (:uid, :rid, :assigned_by)
-            """),
-            {"uid": user_id, "rid": rid, "assigned_by": current_user.id},
-        )
+        await role_store.add_user_role(db, tenant_id, user_id, rid, current_user.id)
 
     await record_audit_log(
         db=db, tenant_id=tenant_id, user_id=current_user.id,

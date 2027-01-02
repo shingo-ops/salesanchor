@@ -44,6 +44,7 @@ from app.schemas.staff_join import (
     StaffJoinSubmit,
     StaffJoinSubmitted,
 )
+from app.services import role_store
 from app.services.role_assignment import check_invitable_role
 from app.services.staff_create import EMAIL_UNAVAILABLE_DETAIL, create_staff_record
 from app.services.staff_join import (
@@ -125,12 +126,7 @@ async def list_join_invites(
         ),
         {"tid": tenant_id},
     )).all()
-    role_names = {
-        int(r[0]): r[1]
-        for r in (await db.execute(
-            text("SELECT id, name FROM roles WHERE tenant_id = :tid"), {"tid": tenant_id},
-        )).all()
-    }
+    role_names = await role_store.role_names(db, tenant_id)
     creator_ids = sorted({int(i.created_by) for i in rows})
     creator_names: dict[int, str | None] = {}
     for uid in creator_ids:
@@ -252,10 +248,7 @@ async def _open_invite_by_key(db: AsyncSession, key: str, ip: str, *, for_update
 
 
 async def _role_name(db: AsyncSession, tenant_id: int, role_id: int) -> str | None:
-    found = (await db.execute(
-        text("SELECT name FROM roles WHERE id = :rid AND tenant_id = :tid"), {"rid": role_id, "tid": tenant_id},
-    )).first()
-    return found[0] if found else None
+    return (await role_store.role_names(db, tenant_id)).get(role_id)
 
 
 @public_router.get("/public/staff-join/{key}", response_model=StaffJoinInfo)
