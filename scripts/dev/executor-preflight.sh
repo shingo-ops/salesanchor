@@ -124,8 +124,13 @@ else
     warn "git fetch origin main に失敗しました(終了コード ${fetch_rc})。以下に表示する遅れ・先行・未保存は取得できなかった時点の古い情報の可能性があります。"
   fi
 fi
-behind_head="$(git rev-list --count HEAD..origin/main 2>/dev/null || true)"
-ahead_head="$(git rev-list --count origin/main..HEAD 2>/dev/null || true)"
+# 独立審査(5回目)M-2対応: 短縮名 origin/main は refs/tags/origin/main を
+# refs/remotes/origin/main より先に解決するため、`git tag origin/main HEAD` を作るだけで
+# 「遅れ0・先行0」と嘘の緑を返せた(Plannerが実測。遅れ3の作業ツリーで PREFLIGHT OK / rc=0)。
+# これは4回目の審査M-3（frontend/scripts/check-pushed-docs-commits.js 側で実証された同じ攻撃）と
+# 同一の型で、そちらは完全修飾 refs/remotes/origin/* に直してある。ここも完全修飾にそろえる。
+behind_head="$(git rev-list --count HEAD..refs/remotes/origin/main 2>/dev/null || true)"
+ahead_head="$(git rev-list --count refs/remotes/origin/main..HEAD 2>/dev/null || true)"
 dirty_count="$(git status --porcelain 2>/dev/null | grep -c . || true)"
 [ -z "$dirty_count" ] && dirty_count=0
 
@@ -169,7 +174,8 @@ if [ "$MODE" = "check" ] && [ "$FOR_RECON" -ne 1 ]; then
 else
   git -C "${HONTEN}" fetch --prune --quiet 2>/dev/null || true
 fi
-BEHIND="$(git -C "${HONTEN}" rev-list --count HEAD..origin/main 2>/dev/null || echo 0)"
+# 同上（独立審査(5回目)M-2対応）。本店側も完全修飾にそろえる。
+BEHIND="$(git -C "${HONTEN}" rev-list --count HEAD..refs/remotes/origin/main 2>/dev/null || echo 0)"
 FRESH_THRESHOLD="${G22_THRESHOLD:-30}"
 if [ "${BEHIND}" -gt "${FRESH_THRESHOLD}" ]; then
   echo "[G2.2 WARN] 本店(${HONTEN})が origin/main より ${BEHIND} コミット遅れています"
