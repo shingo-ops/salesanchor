@@ -2,7 +2,7 @@
  * 報酬の画面: 一覧から詳細、設定の保存まで（作り物の返事で1本通す）。
  * 金額の計算そのものは backend の pytest で確かめている。
  */
-import { expect, test, type Route } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import { installAuthBypass } from "./utils/auth";
 import { mockApi } from "./utils/api-mock";
 import { commonMocks } from "./utils/common-mocks";
@@ -21,8 +21,8 @@ const settings = {
 };
 const month = "2026-01";
 
-test("報酬の一覧から詳細を開き、設定を保存する", async ({ page }) => {
-  const saved: unknown[] = [];
+/** 日本語・ログイン済み・作り物の返事にそろえる。保存で送った中身は saved に貯まる */
+async function setup(page: Page, saved: unknown[] = []) {
   await page.context().addCookies([{ name: "locale", value: "ja", url: "http://localhost:5173" }]);
   await installAuthBypass(page);
   await mockApi(page, {
@@ -45,6 +45,21 @@ test("報酬の一覧から詳細を開き、設定を保存する", async ({ pa
       await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(settings) });
     },
   });
+}
+
+test("古い道を開くと報酬の画面へ移る", async ({ page }) => {
+  await setup(page);
+
+  await page.goto("/commissions");
+  await expect(page).toHaveURL(/\/management-center\/compensation$/);
+
+  await page.goto("/commission-settings");
+  await expect(page).toHaveURL(/\/management-center\/compensation\?tab=settings$/);
+});
+
+test("報酬の一覧から詳細を開き、設定を保存する", async ({ page }) => {
+  const saved: unknown[] = [];
+  await setup(page, saved);
 
   await page.goto(`/management-center/compensation?month=${month}`);
   await expect(page.getByText("2026年1月")).toBeVisible();

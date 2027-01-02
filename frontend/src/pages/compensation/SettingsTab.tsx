@@ -53,7 +53,8 @@ export function SettingsTab() {
   const invalidate = useInvalidateApi();
   const settingsQ = useApiQuery<SettingsResponse>("/compensation/settings");
   const data = settingsQ.data;
-  const { form, setForm, ready } = useSeededForm("compensation-settings", data, toForm, EMPTY_FORM);
+  const [savedCount, setSavedCount] = useState(0);
+  const { form, setForm, ready } = useSeededForm(`compensation-settings/${savedCount}`, data, toForm, EMPTY_FORM);
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -87,6 +88,9 @@ export function SettingsTab() {
       );
       await api.post("/compensation/settings", { rates, include_tax_refund: form.includeTaxRefund });
       await invalidate(["compensation"]);
+      // 読み直せた時だけ、保存した後の値でフォームを作り直す（ほかの人の後の変更を古い値で上書きしない）
+      const fresh = await settingsQ.refetch();
+      if (!fresh.error) setSavedCount((n) => n + 1);
     } catch (err) {
       fail(err);
     } finally {

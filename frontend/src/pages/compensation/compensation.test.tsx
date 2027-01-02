@@ -208,6 +208,16 @@ describe("(c)(d) list", () => {
       "/compensation/orders/3/roles/sales_current", { user_id: 6 },
     ));
   });
+
+  it("clears the assign failure when the month changes", async () => {
+    vi.mocked(api.put).mockRejectedValue(new Error("Fixture write failure"));
+    show(listAt);
+    const select = await screen.findByRole("combobox", { name: "ORD-3 compensation.role.sales_current" });
+    fireEvent.change(select, { target: { value: "6" } });
+    await screen.findByText("Fixture write failure");
+    fireEvent.click(buttonOf("compensation.prevMonth"));
+    await waitFor(() => expect(screen.queryByText("Fixture write failure")).toBeNull());
+  });
 });
 
 describe("(e)(f) detail", () => {
@@ -278,6 +288,39 @@ describe("(g)(h) settings", () => {
     expect(body.rates.sales_current).toEqual({ fixed: 0, basis: "gross", rate: "0.10" });
     expect(body.rates.order).toEqual({ fixed: 0, basis: "gross", rate: "0.125" });
     expect(body.rates.ship).toEqual({ fixed: 200, basis: "gross", rate: "0.00" });
+  });
+
+  const orderPercent = () =>
+    screen.getByRole("textbox", { name: "compensation.role.order compensation.settings.percent" }) as HTMLInputElement;
+
+  const saveOrderPercent = (value: string) => {
+    fireEvent.change(orderPercent(), { target: { value } });
+    fireEvent.click(buttonOf("common.save"));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "confirmModal.defaultConfirm" }));
+  };
+
+  it("rebuilds the form from the saved values so later changes show up", async () => {
+    const withOrderRate = (rate: string) => settings({ rates: { ...rates, order: { ...rule, rate } } });
+    vi.mocked(api.post).mockImplementation(async () => {
+      responses.settings = withOrderRate("0.125");
+      return {} as never;
+    });
+    show(settingsAt);
+    await screen.findByTestId("compensation-rule-order");
+    saveOrderPercent("12.5");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    responses.settings = withOrderRate("0.30");
+    fireEvent.click(screen.getByRole("switch", { name: "Fixture Supplier compensation.settings.excludesTax" }));
+    await waitFor(() => expect(orderPercent().value).toBe("30"));
+  });
+
+  it("keeps the input when saving fails", async () => {
+    vi.mocked(api.post).mockRejectedValue(new Error("Fixture write failure"));
+    show(settingsAt);
+    await screen.findByTestId("compensation-rule-order");
+    saveOrderPercent("12.5");
+    await screen.findByText("Fixture write failure");
+    expect(orderPercent().value).toBe("12.5");
   });
 
   it("does not save values outside the range", async () => {

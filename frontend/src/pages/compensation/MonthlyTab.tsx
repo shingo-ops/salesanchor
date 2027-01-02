@@ -34,6 +34,7 @@ export function MonthlyTab({ manage, onOpenSettings }: { manage: boolean; onOpen
   const [year, monthNumber] = month.split("-").map(Number);
 
   const goTo = (next: string) => {
+    setSaveError("");
     const updated = new URLSearchParams(params);
     updated.set("month", next);
     setParams(updated);
