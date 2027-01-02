@@ -52,7 +52,7 @@ afterEach(() => {
  */
 function flushOneFrame(): void {
   const callbacks = Array.from(rafCallbacks.values());
-  rafCallbacks = new Map();
+  rafCallbacks.clear(); // 同じ Map を使い続ける（再代入すると古い参照を掴んだままのクロージャが万一あっても拾えなくなる）
   act(() => {
     callbacks.forEach((cb) => cb(0));
   });
