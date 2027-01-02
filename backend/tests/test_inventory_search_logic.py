@@ -12,6 +12,8 @@ test_inventory_search.py 側で TEST_PG_URL 環境下のみ走らせる。
 """
 from __future__ import annotations
 
+from unittest.mock import patch
+
 import pytest
 
 from app.schemas.inventory_search import (
@@ -24,6 +26,7 @@ from app.services.inventory_search import (
     _tokenize,
     build_search_sql,
 )
+from tests.conftest import _mock_load_user_permissions
 
 
 class TestTokenize:
@@ -164,6 +167,12 @@ class TestEndpointSmoke:
       - q="x" → 200 + total=0 (DB に products なし)
       - 認証/権限の wiring が壊れていないこと
     """
+
+    @pytest.fixture(autouse=True)
+    def _router_permissions(self):
+        """受け口は load_user_permissions を名前で読み込むので、受け口側の名前も差し替える。"""
+        with patch("app.routers.inventory_search.load_user_permissions", _mock_load_user_permissions):
+            yield
 
     @pytest.mark.asyncio
     async def test_empty_query_returns_zero(self, client):

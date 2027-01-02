@@ -4,7 +4,7 @@
  * ADR-027: 全UI文字列は t("key") 経由。
  * ADR-144: 金型の部品のみ使用。
  */
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useApiQuery, useInvalidateApi } from "../../lib/query/apiQuery";
 import { Badge } from "../../components/Badge";
@@ -35,9 +35,11 @@ interface Props {
   navKey: `nav.${string}`;
   canSend: boolean;
   canManage: boolean;
+  /** 一覧の下に置く中身。無ければ何も出さない */
+  belowList?: ReactNode;
 }
 
-export default function TermCardsView({ target, navKey, canSend, canManage }: Props) {
+export default function TermCardsView({ target, navKey, canSend, canManage, belowList }: Props) {
   const { t } = useTranslation();
 
   const [status, setStatus] = useState("");
@@ -186,6 +188,8 @@ export default function TermCardsView({ target, navKey, canSend, canManage }: Pr
           onPageChange={setPage}
         />
       )}
+
+      {belowList}
 
       {selected && (
         <TermDetailModal

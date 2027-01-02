@@ -6,9 +6,12 @@ ADR-110: 翻訳サブシステム API ルーター。
 エンドポイント:
   POST   /translation/outbound-preview           送信下訳生成（送信しない）
   POST   /translation/outbound-confirm/{draft_id} 送信下訳を「確認済み」にマーク
+  GET    /translation/outbound-stats              送った訳の手直しを月ごとに返す（ADR-1101）
 """
 
+import asyncio
 import logging
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -23,7 +26,9 @@ from app.auth.dependencies import (
 )
 from app.database import get_db
 from app.models import User
+from app.schemas.translation_terms import OutboundMonthOut, OutboundStatsOut
 from app.services import translation_errors
+from app.services import translation_outbound_stats as outbound_stats_service
 from app.services.ai_assignment import AiAssignmentMissing
 from app.services.llm_budget import BudgetStatus
 from app.services.llm_errors import LLMConfigError, LLMParseError
@@ -175,3 +180,27 @@ async def outbound_confirm(
     await db.commit()
     await reset_tenant_context(db, tenant_id)
     return {"confirmed": True, "final_text": body.final_text}
+
+
+@router.get(
+    "/outbound-stats",
+    response_model=OutboundStatsOut,
+    dependencies=[Depends(require_permission("messaging.view"))],
+)
+async def outbound_stats(
+    db: AsyncSession = Depends(get_db),
+    tenant_id: int = Depends(get_current_tenant),
+) -> OutboundStatsOut:
+    """送った訳の数と手直しを月ごとに返す。文・お客様の名前・下書きの番号は返さない。"""
+    rows = await outbound_stats_service.fetch_sent_rows(
+        db,
+        tenant_id=tenant_id,
+        drafts_table_ref=tenant_table_ref(db, tenant_id, "outbound_translation_drafts"),
+        now=datetime.now(timezone.utc),
+    )
+    # 長い文の比べが、ほかの人の操作を待たせないように別のスレッドで計算する
+    months = await asyncio.to_thread(outbound_stats_service.summarize_months, rows)
+    return OutboundStatsOut(
+        min_count=outbound_stats_service.MIN_COUNT,
+        months=[OutboundMonthOut(**month._asdict()) for month in months],
+    )
