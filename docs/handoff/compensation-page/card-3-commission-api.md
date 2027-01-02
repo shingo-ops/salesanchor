@@ -30,6 +30,8 @@ frontend:
 9. `src/lib/apiErrorReason.ts`・`src/locales/ja.json`・`src/locales/en.json`（新しい失敗の文だけ）
 10. `api-contract/openapi.json` と `src/api/generated/schema.d.ts`（道具で作り直す）
 
+実装で広がった分（カードに入れ忘れた物。中身は上の変更に合わせた追従だけ）: `routers/order_costs.py`・`routers/order_purchase_details.py`・`routers/order_shipping_details.py`（費用を空に戻させない守り）、`routers/staff.py`（記録がある人の削除を断る）、`services/carrier_adapter.py`、`scripts/qa/cleanup-smoke-data.sh`、`frontend/scripts/uncalled-api-baseline.json`。
+
 見本の数字が落ちた時は、計算の変更が理由の期待だけを直し、直した行と理由を報告に書く。
 
 ## 2. 設定と1行の計算（`compensation_rules.py`。DB を読まない純粋な計算）

@@ -103,20 +103,20 @@
 - キャンセルした注文は `counted_order_condition` で除かれる。キャンセルした月の報酬は、別の読み方で数える。
 - 率に人ごとの上書きは無い。後で足すときは、`rates` の横に人の表を置き「ロール＜人」で重ねる。
 
-担当の自動記録（`order_commissions` の行。すでに人が入っていれば上書きしない。例外は trouble だけで、解決のたびに書き直す。ただし支払い済みの明細にある trouble は書き直さない）:
+担当の自動記録（`order_commissions` の行。すでに人が入っていれば上書きしない。例外は trouble だけで、解決のたびに書き直す。ただし、人が直した trouble と、支払い済みの明細にある trouble は書き直さない）:
 
 | 役 | いつ | 誰 |
 |---|---|---|
 | order | 請求書から注文ができた時 | 請求書を発行した人 |
 | purchase | 仕入れを確定した時 | 押した人。確定を取り消したら空に戻す |
 | ship | 発送を記録した時 | 押した人 |
-| trouble | トラブルを解決した時 | 押した人（毎回、最後に解決した人） |
+| trouble | トラブルを解決した時 | 押した人（毎回、最後に解決した人。人が直した後は替えない） |
 | sales_acquired | 発送を記録した時 | `leads.acquired_by_user_id` |
 | sales_current | 発送を記録した時 | `COALESCE(companies.sales_rep_id, leads.assigned_to)` |
 
 - `leads.acquired_by_user_id` は `promote_lead_if_customer` の1か所で書く。値は切り替えの時の `COALESCE(companies.sales_rep_id, leads.assigned_to)`。空の時だけ書く。
 - 営業が未定のときは行を空の人で作り、報酬ページの「営業の担当者が未定」に出す。人が選ぶと注文に書く。獲得はリードの獲得者が空ならそこにも書く。今の担当は、会社の担当が空ならそこにも書く。
-- 直しは `PUT /compensation/orders/{id}/roles/{role}`。直した人と時刻を残す。次のどちらかなら409で断り、先に未払いへ戻すよう知らせる。①その注文×役が支払い済みの明細にある。②直した先の人の、その報酬が入る月が支払い済み。「未定」から人を選ぶ時も②で断る。②が無いと、直した先の人に払われないまま気づけない。
+- 直しは `PUT /compensation/orders/{id}/roles/{role}`。直した人と時刻を残す。次のどちらかなら409で断り、先に未払いへ戻すよう知らせる。①その注文のどれかの役が支払い済みの明細にある（粗利は注文の全部の役で決まるため、注文まるごと止める）。②直した先の人の、その報酬が入る月が支払い済み。「未定」から人を選ぶ時も②で断る。②が無いと、直した先の人に払われないまま気づけない。
 
 受け口（新しいルーター compensation。旧 `backend/app/routers/order_commissions.py`・`backend/app/routers/tenant_commission_settings.py` は画面を替えた後に消す）:
 
