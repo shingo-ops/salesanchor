@@ -16,7 +16,7 @@
 
 7. PO への返事は `~/kb/00-rules/chat-layout.md` に従います。
 
-8. 係のモデルは toml で固定済みです。`spawn_agent` の `model` 引数を渡しません。Luna・Haiku を使いません。
+8. 係のモデルは toml で固定済みです。`spawn_agent` の `model` 引数を渡しません。Luna・Haiku を使いません。`spawn_agent` に渡すのは `agent_type` と `message` の2つだけです。`fork_context` と `items` は渡しません（`fork_context:true` と `agent_type` を一緒に渡すと「Full-history forked agents inherit the parent agent type」で、`message` と `items` を一緒に渡すと「Provide either message or items, but not both」で断られます）。係は会話を引き継がないので、`message` に作業場所・PR 番号・HEAD の sha・やることを全部書きます。
 
 9. 審査は同じ会社の別の係によるもので、別会社の第二者の審査とは名乗りません。
 
