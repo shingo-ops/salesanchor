@@ -16,7 +16,7 @@
 |---|---|---|---|
 | 1 | 社内（`frontend/src/components/Drawer.css:45` ほか） | Drawer・Sheet・カルテパネルは**すべて** `transform: translateX(100%→0)` + `transition: transform var(--transition-slow)`。**直書きゼロ** | **これに倣う**。本便が独自の書き方をしない理由 |
 | 2 | 社内（`frontend/src/tokens.css:157`） | `--transition-slow` の用途コメントが「ドロワー・モーダル展開」 | 用途が一致するのでそのまま使う。**新しい時間・曲線を足さない** |
-| 3 | Ionic Framework（`core/src/utils/gesture/swipe-back.ts` ほか・便1の調査で原典を確認） | 起動域 50px／完走は速度 0.2 超または画面幅の半分超／**540ms**／`cubic-bezier(0.32,0.72,0,1)`／背面 -33% パララックス | **採用しない**。社内に確立した作法（#1・#2）があり、外から持ってきた数値の直書きは ADR-067 に反する。記録としてのみ残す |
+| 3 | Ionic Framework（core/src/utils/gesture/swipe-back.ts ほか・便1の調査で原典を確認） | 起動域 50px／完走は速度 0.2 超または画面幅の半分超／**540ms**／`cubic-bezier(0.32,0.72,0,1)`／背面 -33% パララックス | **採用しない**。社内に確立した作法（#1・#2）があり、外から持ってきた数値の直書きは ADR-067 に反する。記録としてのみ残す |
 | 4 | Telegram Web A / Telegram Web K（公式OSS・便1の調査で原典を確認） | 横スライドを素の CSS transform で実装。**iOS の端スワイプは検知するだけで拾わない**（`SAFARI_EDGE_BACK_GESTURE_LIMIT`・左端30pxを捨てる） | 「自前のスワイプ検出を作らない」という ADR-1105 の決定を裏づける。本便でも作らない |
 | 5 | MDN `PopStateEvent.hasUAVisualTransition` | 「returns `true` if the user agent performed a visual transition for this navigation before dispatching this event」。**Baseline 2026年3月以降** | OS が既に動かしたときだけ自前の動きを止める。未対応環境では `undefined` になり従来どおり動く |
 | 6 | 便1（ADR-1105）の外部調査 | Chrome 実測で「モバイルのページ移動の**5回に1回**が戻る/進む」 | 戻る導線の見た目を整える価値の裏づけ |
@@ -33,12 +33,12 @@
 | # | 事実 | 出典 |
 |---|---|---|
 | 1 | **動きのトークンは既に完備**。`--transition-slow`（用途コメント「ドロワー・モーダル展開」。**変更前**は `280ms cubic-bezier(0.4, 0, 0.2, 1)` の直書きだった） | `frontend/src/tokens.css:157` |
-| 2 | `--ease-standard: cubic-bezier(0.4, 0, 0.2, 1)`＝**#1 の曲線と完全に同じ文字列** | 同 `:159` |
-| 3 | 既存のスライドは全部「`position` + `transform: translateX(100%→0)` + `transition: transform var(--transition-slow)`」。**直書きゼロ** | `frontend/src/components/Drawer.css:45-47`、`Sheet.css`、`InboxPage.css` のカルテパネル |
-| 4 | スマホの一覧↔会話は **`display: none` の出し分け**。動きの仕組みは一切無い | `frontend/src/pages/inbox/InboxPage.css:1050-1059` |
+| 2 | `--ease-standard: cubic-bezier(0.4, 0, 0.2, 1)`＝**#1 の曲線と完全に同じ文字列** | `frontend/src/tokens.css:160` |
+| 3 | 既存のスライドは全部「`position` + `transform: translateX(100%→0)` + `transition: transform var(--transition-slow)`」。**直書きゼロ** | `frontend/src/components/Drawer.css:45-47`、Sheet.css、InboxPage.css のカルテパネル |
+| 4 | スマホの一覧↔会話は**変更前は `display: none` の出し分け**で、動きの仕組みは一切無かった（**行番号は変更前のもの**。本PR適用後の同じ位置は transform の規則に置き換わっている） | 変更前の frontend/src/pages/inbox/InboxPage.css |
 | 5 | **一覧と会話は常に DOM にある**（条件付きレンダリングではなく CSS で隠しているだけ） | `frontend/src/pages/inbox/InboxPage.tsx:202-210` |
 | 6 | `.inbox-columns` は PC で `flex:1; display:flex; overflow:hidden`、スマホ幅で `flex-direction: column; overflow: hidden; min-height: 0` | `frontend/src/pages/inbox/InboxPage.css:75-79` とスマホ幅ブロック |
-| 7 | `prefers-reduced-motion` は4ファイルで使用。**Drawer・Sheet・カルテパネルには無い** | `loading-animations.css` / `AppUpdateNotice.css` / `HoverCard.css` / `source-raw-pane.css` |
+| 7 | `prefers-reduced-motion` は4ファイルで使用。**Drawer・Sheet・カルテパネルには無い** | loading-animations.css / AppUpdateNotice.css / HoverCard.css / source-raw-pane.css |
 | 8 | `hasUAVisualTransition` は実装コードに**前例ゼロ** | grep 0 件 |
 | 9 | 画面検査で動きを待つ既存の型は**固定時間待ちではなく `boundingBox()` のポーリング** | `frontend/tests-e2e/visual-language/viewer-helpers.ts:151` の `waitPanelSlidIn` |
 
@@ -55,7 +55,7 @@
 
 - **値は1文字も変わらない**（`280ms cubic-bezier(0.4, 0, 0.2, 1)` に解決される）。実装後、解決値が同一であることを機械で確かめる。
 - `--duration-slow` は**便2で実際に必要**（下の 3-2 の `visibility` の遅延に、曲線なしの duration 単体が要る）。使わないトークンを足すのではない。
-- **非色トークンなので `:root` のみに足す**（ADR-067 の手順。色トークンだけが `index.css` の `:root` と `:root.force-dark` の両方）。
+- **非色トークンなので `:root` のみに足す**（ADR-067 の手順。色トークンだけが index.css の `:root` と `:root.force-dark` の両方）。
 - ADR-067 の「コンポーネントトークン」表にも追記する（手順4）。
 
 ## 3. 作り
@@ -98,7 +98,7 @@ transition: transform var(--transition-slow),
   .inbox-left-panel, .inbox-center { transition: none; }
 }
 ```
-既存の `HoverCard.css:69-73` と同じ書き方に倣う（Drawer・Sheet には前例が無いので、ここで初めて付ける）。
+既存の HoverCard.css:69-73 と同じ書き方に倣う（Drawer・Sheet には前例が無いので、ここで初めて付ける）。
 
 ### 3-4. OS の戻るで二重に動かさない（`hasUAVisualTransition`）
 
@@ -119,9 +119,9 @@ iPhone のホーム画面アプリで端から払うと、**OS 側が既に画�
 | B3: 落ち着いた後、画面外のパネルは隠れている | 便1 の既存検査（`toBeHidden()`）がそのまま通ること |
 | B4: 便1 の戻る機能が壊れていない | 便1 の画面検査3本と単体試験が緑のまま |
 | B5: PC・タブレットの見た目と挙動が変わらない | 画面検査（768px・1280px）で従来どおり。CSS の変更がスマホ幅の `@media` の中だけであること |
-| B6: 新しい直書きの数値・曲線を足していない | `frontend/src` の差分に `ms` `s` `cubic-bezier` の直書きが無いこと（`--duration-slow` の定義1行を除く） |
+| B6: 新しい直書きの**設計値**を足していない | `frontend/src` の差分の追加行を機械で走査し、**設計値の直書きが `frontend/src/tokens.css` の `--duration-slow: 280ms;` の1行だけ**であること。`cubic-bezier` の新規追加は 0 件、距離の直書きも 0 件。**例外として認める2つ**: ①`visibility 0s`（遅延の有無を表す零。時間の設計値ではない）②`linear`（`frontend/src/loading-animations.css` に前例あり）。独立審査の指摘 止3 で明文化 |
 | B7: `--transition-slow` の解決値が従来と同一 | 変更前後の値を機械で突き合わせる |
-| B8: 動きを減らす設定で動かない | 単体試験または画面検査で `prefers-reduced-motion` を模して `transition` が無効になること |
+| B8: 動きを減らす設定で動かない | 単体試験（`frontend/src/pages/inbox/InboxPage.reducedMotion.test.ts`）で、`@media (prefers-reduced-motion: reduce)` の中に両パネルの `transition: none` があることを CSS の本文から確かめる。**ブラウザでの実動作は画面検査が CI で走って初めて確認できる**（この端末では Playwright が動かない） |
 | B9: OS が既に動かしたときは我々の動きを止める | 単体試験（`popstate` に `hasUAVisualTransition: true` を載せて発火し、印が付くこと／`false` や未対応で付かないこと） |
 | B10: 追加した部品は0個 | `frontend/package.json` の差分が空 |
 
@@ -150,7 +150,10 @@ iPhone のホーム画面アプリで端から払うと、**OS 側が既に画�
 
 - KPI: 追加ライブラリ **0 件**（`frontend/package.json` の差分が空）。新設する動きのトークンは `--duration-slow` **1つだけ**で、これは `visibility` の遅延に実際に必要。
 - 技術選択: 既存トークン `--transition-slow` と `transform` のみ。理由は上の外部事例 #1〜#4。
-- 正本の置き場: 印の名前は `frontend/src/hooks/useHistoryLayer.ts` の `UA_VISUAL_TRANSITION_ATTR` 1か所（CSS 側と JS 側で同じ文字列を2か所に書かない）。
+- 正本の置き場: 印の名前は `frontend/src/hooks/useHistoryLayer.ts` の `UA_VISUAL_TRANSITION_ATTR` に置き、**JS 側はここだけ**を参照する。
+  ただし **CSS は属性セレクタに文字列を書かざるを得ない**ため、`frontend/src/pages/inbox/InboxPage.css` の
+  `html[data-ua-visual-transition]` には同じ文字列が現れる（技術上避けられない。独立審査の指摘 止6 で明文化）。
+  この2種類（JS の定数・CSS のセレクタ）以外に同じ文字列を増やさないこと。
 
 ---
 

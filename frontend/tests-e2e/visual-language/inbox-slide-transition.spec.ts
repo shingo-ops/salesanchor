@@ -1,6 +1,6 @@
 /**
  * visual-language/inbox-slide-transition.spec.ts — スマホ幅の受信箱で一覧↔会話が
- * 横に滑ることの画面検査（便2・案B・00-design-B.md）。
+ * 横に滑ることの画面検査（便2・案B・docs/handoff/mobile-slide-transition/design.md）。
  *
  * 便1（inbox-history-back.spec.ts）は「戻れるか」（toBeHidden() を含む）だけを見ている。
  * ここでは「滑っているか」（位置が時間とともに変わり、開始位置が画面の外であること）を
@@ -50,6 +50,17 @@ test.describe("visual-language: 受信箱 横スライド（便2・案B）", () 
     expect(Math.round(beforeBox!.x)).toBe(Math.round(beforeBox!.width));
 
     await openConversation(page);
+
+    // 滑っている最中に**見えている**こと。
+    // 独立審査の指摘 止1: boundingBox() は visibility: hidden の要素にも箱を返すため、
+    // 位置だけを見ていると「見えないまま滑って最後にパッと出る」不具合を捕まえられない。
+    // 入ってくる側は遅延なしで visible になる指定（transition-delay: 0s）が効いているかを
+    // ここで確かめる。
+    await expect(thread(page)).toBeVisible();
+    const midVisibility = await thread(page).evaluate(
+      (el) => getComputedStyle(el).visibility,
+    );
+    expect(midVisibility).toBe("visible");
 
     // 滑り終わって x=0（画面に収まる）まで待つ
     await waitForX(thread(page), 0);

@@ -1,5 +1,5 @@
 /**
- * useHistoryLayer.uaVisualTransition.test.tsx — 便2（00-design-B.md §3-4）の単体試験。
+ * useHistoryLayer.uaVisualTransition.test.tsx — 便2（docs/handoff/mobile-slide-transition/design.md §3-4）の単体試験。
  *
  * OS の戻るジェスチャーで `popstate` に `hasUAVisualTransition: true` が載っているときだけ、
  * `<html>` に一時的な印（UA_VISUAL_TRANSITION_ATTR）が付くことを確かめる。

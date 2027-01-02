@@ -21,7 +21,7 @@
  * - URL→state の同期（`onPop`）は `useNavigationType() === "POP"`（戻る操作そのもの）
  *   のときだけ呼ぶ。PUSH/REPLACE では呼ばない（PC の自動選択を壊さないため。
  *   審査 D3 の再発防止）。
- * - 便2（00-design-B.md §3-4）: OS の戻るジェスチャーで **ブラウザ側が既に画面を
+ * - 便2（docs/handoff/mobile-slide-transition/design.md §3-4）: OS の戻るジェスチャーで **ブラウザ側が既に画面を
  *   動かしている**とき（`popstate` の `event.hasUAVisualTransition === true`）は、
  *   `<html>` に一時的な印（`data-ua-visual-transition` 属性）を付け、次の描画
  *   フレームで外す。呼び出し側の CSS は「印が付いている間は transition: none」
@@ -35,7 +35,7 @@ import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import type { NavigateOptions, URLSearchParamsInit } from "react-router-dom";
 
 /** OS 側が既に画面を動かした1回だけ、CSS 側の transition を止めるための印。
- *  CSS からは `html[data-ua-visual-transition]` で参照する（00-design-B.md §3-4）。 */
+ *  CSS からは `html[data-ua-visual-transition]` で参照する（docs/handoff/mobile-slide-transition/design.md §3-4）。 */
 export const UA_VISUAL_TRANSITION_ATTR = "data-ua-visual-transition";
 
 /** 古い環境では hasUAVisualTransition が存在しないため optional に扱う */
@@ -125,7 +125,7 @@ export function useHistoryLayer(options: UseHistoryLayerOptions): UseHistoryLaye
   }, [enabled, navigationType, searchParams, param]);
 
   // OS の戻るジェスチャーで既に画面が動いているとき、その1回だけ自前の
-  // スライドを止める（便2・00-design-B.md §3-4）。popstate はルーター越しではなく
+  // スライドを止める（便2・docs/handoff/mobile-slide-transition/design.md §3-4）。popstate はルーター越しではなく
   // window に直接乗るブラウザイベントなので、router の navigationType とは別に
   // 監視する。enabled=false（PC・タブレット）は自前のスライド自体が無いので
   // listener を張らない。

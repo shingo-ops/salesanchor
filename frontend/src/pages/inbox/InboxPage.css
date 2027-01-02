@@ -1039,13 +1039,14 @@
      （状態だけ消すと初期値が URL から作られる経路で戻ってしまう）。
      PC・タブレットには適用しない（この @media の内側のみ）。
 
-     便2（00-design-B.md §3）: display: none の出し分けをやめ、両方を常に
+     便2（docs/handoff/mobile-slide-transition/design.md §3）: display: none の出し分けをやめ、両方を常に
      描画したまま .inbox-columns（position: relative）の上で transform で
      横にずらす（Drawer.css と同じ考え方を2枚に適用）。
-     visibility は transition の delay で「滑り終わってから隠す」
-     （visibility が hidden→visible になる側は spec 上 delay 無視で即座に反映される
-     ため、入ってくる側だけ遅延なしになる）。落ち着いた後は visibility: hidden に
-     なるので、便1の画面検査の toBeHidden() がそのまま通る。 */
+     visibility は transition の delay で「滑り終わってから隠す」。
+     ただし delay は両方向に効くので、**見える側は下で遅延を 0 に戻す**
+     （そうしないと入ってくる側が滑っている間ずっと隠れたままになる）。
+     落ち着いた後は出ていった側が visibility: hidden になるので、
+     読み上げ・タブ移動から外れ、便1の画面検査の toBeHidden() もそのまま通る。 */
   .inbox-left-panel,
   .inbox-center {
     position: absolute;
@@ -1075,6 +1076,18 @@
     visibility: visible;
   }
 
+  /* 見える側は遅延を 0 に戻す。
+     独立審査の指摘（2027-01-02・止1）: transition-delay は**両方向に効く**ため、
+     上の基本指定（visibility の遅延 = --duration-slow）のままだと、入ってくる側も
+     滑っている間ずっと visibility: hidden のままになり、着いた瞬間にパッと出る
+     ＝**滑りが見えない**。遅らせたいのは「出ていく側を消すの」だけなので、
+     見える側だけ遅延を打ち消す。
+     ここの 0s は設計上の値ではなく「遅延なし」を表す零（B6 の例外として明記）。 */
+  .inbox-wrapper:not(.thread-open) .inbox-left-panel,
+  .inbox-wrapper.thread-open .inbox-center {
+    transition-delay: 0s;
+  }
+
   /* 動きを減らす設定（HoverCard.css:69-73 と同じ書き方） */
   @media (prefers-reduced-motion: reduce) {
     .inbox-left-panel,
@@ -1085,7 +1098,7 @@
 
   /* OS の戻るジェスチャーが既に画面を動かしたとき（useHistoryLayer.ts が
      hasUAVisualTransition を見て <html> に印を付ける）は、その1回だけ
-     こちらの動きを止めて二重に動かさない（00-design-B.md §3-4）。
+     こちらの動きを止めて二重に動かさない（docs/handoff/mobile-slide-transition/design.md §3-4）。
      .thread-open の transform/visibility とはプロパティが重ならない意図的なスコープ
      限定（transition だけを上書き）のため、詳細度の前後関係は無視してよい。 */
   /* stylelint-disable-next-line no-descending-specificity -- intentional: transition のみ上書き、.thread-open とプロパティが重ならない */
