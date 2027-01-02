@@ -21,11 +21,25 @@
  * - URL→state の同期（`onPop`）は `useNavigationType() === "POP"`（戻る操作そのもの）
  *   のときだけ呼ぶ。PUSH/REPLACE では呼ばない（PC の自動選択を壊さないため。
  *   審査 D3 の再発防止）。
+ * - 便2（docs/handoff/mobile-slide-transition/design.md §3-4）: OS の戻るジェスチャーで **ブラウザ側が既に画面を
+ *   動かしている**とき（`popstate` の `event.hasUAVisualTransition === true`）は、
+ *   `<html>` に一時的な印（`data-ua-visual-transition` 属性）を付け、次の描画
+ *   フレームで外す。呼び出し側の CSS は「印が付いている間は transition: none」
+ *   にすることで、OS の動きと自前のスライドの二重動作を避ける。印の付け外しは
+ *   ここ1か所に集約し、各ページには散らさない。`hasUAVisualTransition` 未対応の
+ *   環境では値が `undefined` になり（`=== true` が false）、従来どおり何もしない。
  */
 
 import { useCallback, useEffect, useMemo } from "react";
 import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import type { NavigateOptions, URLSearchParamsInit } from "react-router-dom";
+
+/** OS 側が既に画面を動かした1回だけ、CSS 側の transition を止めるための印。
+ *  CSS からは `html[data-ua-visual-transition]` で参照する（docs/handoff/mobile-slide-transition/design.md §3-4）。 */
+export const UA_VISUAL_TRANSITION_ATTR = "data-ua-visual-transition";
+
+/** 古い環境では hasUAVisualTransition が存在しないため optional に扱う */
+type PopStateEventWithUATransition = PopStateEvent & { hasUAVisualTransition?: boolean };
 
 type SetURLSearchParams = (
   nextInit: URLSearchParamsInit,
@@ -109,6 +123,75 @@ export function useHistoryLayer(options: UseHistoryLayerOptions): UseHistoryLaye
     // POP 限定の意図が壊れる。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, navigationType, searchParams, param]);
+
+  // OS の戻るジェスチャーで既に画面が動いているとき、その1回だけ自前の
+  // スライドを止める（便2・docs/handoff/mobile-slide-transition/design.md §3-4）。popstate はルーター越しではなく
+  // window に直接乗るブラウザイベントなので、router の navigationType とは別に
+  // 監視する。enabled=false（PC・タブレット）は自前のスライド自体が無いので
+  // listener を張らない。
+  //
+  // 独立審査の指摘（2027-01-02）への対応:
+  // - rAF を1回だけだと、popstate → react-router の location 更新 → React の再描画
+  //   （`thread-open` クラスが変わる）が rAF1 回分より後のコミットに回ることがあり
+  //   （React 18 のバッチ処理）、印が「クラスが変わるより先に」外れてしまうと
+  //   止めたかった transition がそのまま走ってしまう。rAF を2回ネスト（次のコミットを
+  //   跨ぐ）させることで、クラス変更のコミットを確実に印で覆う。時間の直書き・
+  //   --duration-slow の読み取りはしない（フレーム基準で対応する指示どおり）。
+  // - タブが裏に回ると rAF は走らない（＝印が残り続け、復帰後もスライドが無効化
+  //   されたままになる）。`visibilitychange`（hidden）と `pagehide` を保険の経路にし、
+  //   その場合は即座に印を外す（非表示中は見た目に影響しないので安全に外せる）。
+  // - 効果の後片付け（受信箱から別画面へ移る＝アンマウント）でも必ず印を外す。
+  useEffect(() => {
+    if (!enabled) return;
+
+    let rafId1: number | null = null;
+    let rafId2: number | null = null;
+
+    const clearMark = () => {
+      document.documentElement.removeAttribute(UA_VISUAL_TRANSITION_ATTR);
+    };
+
+    const cancelPendingFrames = () => {
+      if (rafId1 !== null) { cancelAnimationFrame(rafId1); rafId1 = null; }
+      if (rafId2 !== null) { cancelAnimationFrame(rafId2); rafId2 = null; }
+    };
+
+    const handlePopState = (event: PopStateEvent) => {
+      if ((event as PopStateEventWithUATransition).hasUAVisualTransition !== true) return;
+      cancelPendingFrames(); // 連続した戻る操作で前回分が残らないようにする
+      document.documentElement.setAttribute(UA_VISUAL_TRANSITION_ATTR, "");
+      rafId1 = requestAnimationFrame(() => {
+        rafId1 = null;
+        rafId2 = requestAnimationFrame(() => {
+          rafId2 = null;
+          clearMark();
+        });
+      });
+    };
+
+    // 保険の経路: rAF が走らない（タブが裏に回った）ときに印が残り続けるのを防ぐ。
+    // 非表示中は transition が見えないので、ここで外しても利用者には影響しない。
+    const forceClear = () => {
+      cancelPendingFrames();
+      clearMark();
+    };
+    // visibilitychange は hidden になった瞬間だけ反応（visible に戻る側では何もしない）
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") forceClear();
+    };
+    // pagehide はページ自体が離脱する経路（bfcache 格納・遷移・閉じる）なので無条件に外す
+    const handlePageHide = () => forceClear();
+
+    window.addEventListener("popstate", handlePopState);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("pagehide", handlePageHide);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("pagehide", handlePageHide);
+      forceClear(); // 後片付けで必ず印を外す（アンマウント後に残さない）
+    };
+  }, [enabled]);
 
   // open/close を毎描画で新しいオブジェクトに包んで返すと、呼び出し側
   // （useInboxState の selectLead 等）の依存配列に historyLayer を入れたときに
