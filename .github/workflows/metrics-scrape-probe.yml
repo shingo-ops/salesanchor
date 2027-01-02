@@ -67,7 +67,7 @@ jobs:
           JST = timezone(timedelta(hours=9))
           # 生データの置き場は実行ごとに分ける（sse-lifetime-probe.yml など他の見張りと衝突させないため。設計 G-1）
           RAW_DIR = f"probe-raw-{os.environ.get('GITHUB_RUN_ID', 'local')}"
-          # 前回の生データの削除は本ステップより前の独立したステップ（rm -rf probe-raw-${{ github.run_id }}）に移した（判断6）。
+          # 前回の生データの削除は本ステップより前の独立したステップ（run_id 付きの置き場を rm -rf する）に移した（判断6）。
           # ここでは単にディレクトリの存在を保証するだけ
           os.makedirs(RAW_DIR, exist_ok=True)
 
