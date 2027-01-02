@@ -7189,6 +7189,7 @@
     "orderShippingFeeConfirmed": "This order has a confirmed shipping fee, so the outbound shipping fee cannot be changed. Save only the other costs.",
     "orderPaymentNotRecorded": "No payment is recorded yet, so the payment fee cannot be saved. Record the payment on the invoice first.",
     "orderCostsNeedInvoice": "This order has no invoice, so costs cannot be saved here. Enter them in the sales information fields.",
+    "orderCostCannotBeBlank": "A shipping fee that was entered cannot be cleared. Enter 0 if there was none, then save again.",
     "compensationMonthNotClosed": "This month has not ended yet. Mark it as paid after the month ends.",
     "compensationCostsMissing": "Some orders are still waiting for costs. Enter the costs, then mark as paid again.",
     "compensationSalesUnassigned": "Some orders have no sales person yet. Choose one, then mark as paid again.",

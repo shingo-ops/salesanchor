@@ -132,6 +132,7 @@ def test_table_rows_are_read():
         "order_shipping_fee_confirmed",
         "order_payment_not_recorded",
         "order_costs_need_invoice",
+        "order_cost_cannot_be_blank",
         "compensation_month_not_closed",
         "compensation_costs_missing",
         "compensation_sales_unassigned",

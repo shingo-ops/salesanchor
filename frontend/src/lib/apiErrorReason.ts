@@ -101,6 +101,7 @@ export const API_ERROR_REASON_KEYS: Readonly<Record<string, string>> = {
   order_shipping_fee_confirmed: "apiError.orderShippingFeeConfirmed",
   order_payment_not_recorded: "apiError.orderPaymentNotRecorded",
   order_costs_need_invoice: "apiError.orderCostsNeedInvoice",
+  order_cost_cannot_be_blank: "apiError.orderCostCannotBeBlank",
   compensation_month_not_closed: "apiError.compensationMonthNotClosed",
   compensation_costs_missing: "apiError.compensationCostsMissing",
   compensation_sales_unassigned: "apiError.compensationSalesUnassigned",
