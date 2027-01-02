@@ -333,9 +333,22 @@ PO の作業は**なし**（開発の進め方の仕組みであり、画面も�
 守り手: `frontend/scripts/test-docs-commit-scope.js`, `frontend/scripts/test-repo-guards.js`, `scripts/dev/test_executor_preflight_freshness.sh`, `scripts/dev/test_lessons_view_root.sh`
 
 いずれも新設。frontend/scripts/test-*.js は `test:scripts`→`check:all` が自動で拾う。
-件数は順に **37件・3件・23件・4件**（`frontend/scripts/test-docs-commit-scope.js` は
+**【訂正・独立審査(4回目)M-2対応】** 件数は最初「37件・3件・23件・4件」と書いたが、
+その後の各回の独立審査対応で増えており、実測（本便時点）では
+**49件・3件・34件・4件**（`frontend/scripts/test-docs-commit-scope.js` は
 判定・フックの実体・push 経由の通し試験を含む。`frontend/scripts/test-repo-guards.js` は
-下の2本のシェル試験を `check:all` から呼び、件数の行まで照合する）。
+下の2本のシェル試験を `check:all` から呼ぶ）。
+
+**【訂正・独立審査(4回目)M-2対応】** 以前「`frontend/scripts/test-repo-guards.js` が件数の行まで
+照合する」と書いたが、実際には出力の `PASS n/n` の `n`（pass）と`n`（total）どうしが
+一致するかしか見ておらず、シェル試験側の `EXPECTED_N`（試験の総数がずれていないかを見る
+判定ブロック）そのものを消されても検知できなかった（審査実測: 判定ブロックを消すと
+シェル単体はpass=3/fail=0の緑のまま・当時の`test-repo-guards.js`もそれを素通りさせていた）。
+本便で `test-repo-guards.js` がシェル試験ファイルの `EXPECTED_N=<数字>` の行を直接読み取り、
+出力の `PASS n/n` の `n` と突き合わせるように直した（正本はシェル側の `EXPECTED_N=` 1か所の
+まま。読み手が増えるだけで二重管理にはならない）。以後はこの表の**#15**が指す「試験の
+最終判定行を消してrcを0にする」だけでなく、「EXPECTED_N判定ブロックだけを消す／総数とEXPECTED_N
+がずれる」も検知するようになった。
 
 | 戻す内容 | 赤になる守り手 |
 |---|---|
@@ -354,7 +367,12 @@ PO の作業は**なし**（開発の進め方の仕組みであり、画面も�
 | 範囲が解決できないときに黙って通すようにする | **#18**（審査 H-2） |
 | `win32` 判定を1トークン改変して skip に戻す | **#19**（審査 M-2。`node:os` 側で照合） |
 | `.github/workflows/e2e.yml` の frontend フィルタから4行を消す | 機械では検知できない（審査 M-1。継続 I1.7） |
-| 試験の最終判定行を消して rc を 0 にする | **#15**（`test-repo-guards.js` が件数を照合） |
+| 試験の最終判定行を消して rc を 0 にする | **#15**（`test-repo-guards.js` が `EXPECTED_N` と突き合わせる。上の訂正参照） |
+| **（新規）** 統合枝（origin/main・origin/develop）の除外判定そのものを外す（`--not`を足さなくする） | **#20**（独立審査(4回目)M-3関連。`H-1(2回目) regression after narrowing to origin/main: …`・`Planner実測(2027-01-02): legacy A..B range does not misjudge …` の2本が赤になる） |
+| **（新規）** 旧形式(A..B範囲)の文字列spec分岐だけ統合枝の除外を外す（`{tip,notRemotes}`分岐は残したまま） | **#21**（`Planner実測(2027-01-02): legacy A..B range does not misjudge a BAD commit already merged into origin/main` が赤になる。測定: measurement.md §14-3 MUTATION-A実測） |
+| **（新規）** `MAX_SCAN` の上限判定そのものを外す、または `>` を `>=` に変える | **#22**（`H-1(3回目): scanning more than MAX_SCAN commits …`・`L-1(4回目): MAX_SCAN boundary: exactly 1000 commits … passes` が赤になる） |
+| **（新規）** `INTEGRATION_REFS` を完全修飾(`refs/remotes/...`)からバラ名(`origin/main`等)に戻す | **#23**（独立審査(4回目)M-3対応。`M-3(4回目): a local tag literally named "origin/main" …` 2本が赤になる。`origin/main`という名のタグで無力化される） |
+| **（新規）** `executor-preflight.sh` の鮮度節で `git fetch` の終了コードを見ないようにする（fail-openに戻す） | **#24**（独立審査(4回目)H-1対応。`scripts/dev/test_executor_preflight_freshness.sh` の T8・T9 が赤になる） |
 
 人手で守るもの: **誤り #2〜#6・#8 の6件**（`docs/ai-agents/lessons.d/` の記録のみ。
 **機械では守れていない**。§3 のとおり）。

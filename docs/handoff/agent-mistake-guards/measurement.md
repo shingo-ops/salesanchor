@@ -1817,3 +1817,342 @@ $ git status --short
 | 指摘 | 直す前 | 直した後 |
 |---|---|---|
 | 旧形式(A..B)で、mainを取り込むと既にmain入りの違反で誤判定する | 14-1: rc=1（`HEAD~150..HEAD`の480コミットで`82f6f579a`を理由に誤判定） | rc=0。回帰試験2本・変異2種（1件/6件が赤になることを確認） |
+
+---
+
+## §15 4回目の独立審査 CHANGES_REQUESTED（8件）への対応
+
+PR #6144系列。範囲は指示された①〜⑧のみ（増やさない）。`docs/handoff/agent-mistake-guards/recon.md`は
+Plannerが別途更新するため触っていない。`design.md`は「維持の仕組み」節の2か所の訂正と表への
+5行追加のみ（本節と同じ範囲）。
+
+### 15-1. ①【H-1・最重要】`--for-recon` の fetch失敗fail-openの実測
+
+共有`.git`で`refs/remotes/origin/main.lock`を握る（実環境と同じ型）ことでfetchを失敗させた。
+**実測で判明**: `refs/remotes/origin/main`が既に最新(更新不要)のときは`.lock`があってもgitが
+ref更新自体を試みないため、fetchはrc=0のまま通ってしまう。`make_behind`でupstreamを1件進め、
+fetchがref更新を必要とする状態にしてから`.lock`を置くことで、実際にfetchを失敗させられることを
+確認した。
+
+直す前（`git show HEAD:scripts/dev/executor-preflight.sh`で復元した版。このセッション開始時点の
+内容）を、このworktree外の使い捨てrepoに対して実行:
+
+```
+$ ( cd "$WORK" && PATH="$BIN:$PATH" HOME="$FAKE_HOME" bash <before-fix>/executor-preflight.sh --for-recon )
+== executor preflight (identity=shingo-cc, mode=fix) ==
+[1/3] network -> api.github.com
+  [OK]   GitHub API 到達
+[2/3] gh auth = shingo-cc
+  [OK]   gh は shingo-cc
+[3/3] git config user.name = shingo-cc
+  [OK]   git user.name は shingo-cc
+[4/4] long-lived branch -> origin/main
+  [OK]   origin/main は存在
+[fresh] HEAD -> origin/main
+  [INFO] HEAD は origin/main より 0 コミット遅れ
+  [INFO] HEAD は origin/main より 0 コミット先行
+  [INFO] 未保存の変更 0 件
+  [OK]   --for-recon: 作業ツリーは origin/main と同じ(遅れ0・先行0・未保存0)
+==============================================
+PREFLIGHT OK — 作業続行可
+RC=0
+```
+
+→ **赤（期待どおり再現）**: `git -C "$WORK" fetch origin main --quiet`はrc=1で失敗しているが
+(`.lock`により確認済み)、古いローカルの`origin/main`参照で`rev-list`が成功してしまい、
+**嘘の`[OK]`・`PREFLIGHT OK`・RC=0**を返す(誤り#1の再発防止そのものがfail-openしていた)。
+
+同じ手順を、直した後のスクリプトに対して実行:
+
+```
+$ ( cd "$WORK" && PATH="$BIN:$PATH" HOME="$FAKE_HOME" bash scripts/dev/executor-preflight.sh --for-recon )
+== executor preflight (identity=shingo-cc, mode=fix) ==
+...(1-3・4/4は同じ)...
+[fresh] HEAD -> origin/main
+  [warn] git fetch origin main に失敗しました(終了コード 1)。以下に表示する遅れ・先行・未保存は取得できなかった時点の古い情報の可能性があります。
+  [INFO] HEAD は origin/main より 0 コミット遅れ
+  [INFO] HEAD は origin/main より 0 コミット先行
+  [INFO] 未保存の変更 0 件
+  [FAIL] --for-recon: git fetch に失敗しました(終了コード 1)。origin/main が最新かどうか保証できないため、表示した遅れ・先行・未保存の数値を信用せず、取得をやり直してから再実行してください。
+==============================================
+PREFLIGHT FAIL — 上の対策を実施し再実行(深追いしない)
+RC=1
+
+$ ( cd "$WORK" && PATH="$BIN:$PATH" HOME="$FAKE_HOME" bash scripts/dev/executor-preflight.sh )   # 既定(引数なし)
+...
+[fresh] HEAD -> origin/main
+  [warn] git fetch origin main に失敗しました(終了コード 1)。...
+  [INFO] HEAD は origin/main より 0 コミット遅れ
+  ...
+==============================================
+PREFLIGHT OK — 作業続行可
+RC=0
+```
+
+→ **直した後**: `--for-recon`は嘘の`[OK]`を出さずRC=1で止まる。既定(引数なし)はRC=0のまま
+止めないが、fetch失敗の`[warn]`は必ず出る（要求どおりの非対称）。
+
+新設試験T8・T9（`scripts/dev/test_executor_preflight_freshness.sh`。`make_behind 1`で
+upstreamを進めてから`refs/remotes/origin/main.lock`を作る）:
+
+```
+$ bash scripts/dev/test_executor_preflight_freshness.sh | grep -E "^(PASS|FAIL) T[89]"
+PASS T8 既定: fetch失敗でも exit 0
+PASS T8 既定: fetch失敗の警告が出る
+PASS T9 --for-recon: fetch失敗でも exit 1
+PASS T9 --for-recon: fetch失敗の警告が出る
+PASS T9 --for-recon: 嘘のOK行を出さない
+PASS T9 --for-recon: PREFLIGHT FAILになる
+```
+
+### 15-2. ⑦【L-3】`--check` の副作用（G2.2本店節も無条件fetchしていた・追加発見）
+
+実装中に判明: `[fresh]`節のfetchを`MODE`で分岐しただけでは足りなかった。同じスクリプト内に
+**別の既存節（G2.2本店鮮度検査。設計: `docs/specs/ledger-guard/design-g2.md`）が、`MODE`を見ずに
+無条件で`git -C "${HONTEN}" fetch --prune --quiet`を実行**しており、worktreeが共有する本店側の
+`refs/remotes/origin/main`を`--check`実行時にも書き換えてしまっていた（`[fresh]`節の実測後、
+T10を書いて初めて気づいた。非worktreeの使い捨てrepoでは`HONTEN`が作業repo自身に解決されるため、
+このfetchが直接干渉する）。
+
+G2.2はこの便の設計doc(design.md判断2)が新設した機能ではなく、別設計(ledger-guard)の既存機能だが、
+**これを直さないと⑦の要求（`--check`でrefを書き換えない）が実際には成立しない**ため、
+同じ条件分岐を1つ追加した（設計doc上の判断は増やさず、同じ「MODEを見て判断する」形をG2.2にも
+適用しただけ）。この拡張はPlannerに報告する。
+
+直す前(T10相当の手順を手で再現。`[fresh]`節だけ直した中間状態):
+```
+$ before_ref=$(git -C "$WORK" rev-parse origin/main); bash scripts/dev/executor-preflight.sh --check >/dev/null; after_ref=$(git -C "$WORK" rev-parse origin/main)
+before_ref != after_ref   ← G2.2節が無条件fetchしてrefを書き換えていた
+```
+
+直した後（両方の節をMODEで分岐）:
+```
+$ bash scripts/dev/test_executor_preflight_freshness.sh | grep -E "^(PASS|FAIL) T1[01]"
+PASS T10 --check: refs/remotes/origin/mainを書き換えない(fetchしない)
+PASS T10 --check: 取得せず手元のref基準と明示する
+PASS T10 --check: 古い手元refのまま遅れ0を表示する(実際は2遅れているが未fetch)
+PASS T11 --check --for-recon: fetchした結果(遅れ2件)を表示する
+PASS T11 --check --for-recon: 取得せず、の文言は出ない
+```
+
+T10は「upstreamを2件進めてから`--check`を実行し、`git rev-parse origin/main`の前後比較で
+refが変わらないこと」を実測する（要求#7の実証そのもの）。T11は既定・`--for-recon`併用では
+従来どおりfetchすることの非衝突確認（T5の裏取り）。
+
+### 15-3. ②【M-3・最重要級】`origin/main`という名のタグでの無力化の実測
+
+`frontend/scripts/check-pushed-docs-commits.js`の`INTEGRATION_REFS`を
+`['origin/main', 'origin/develop']`から`['refs/remotes/origin/main', 'refs/remotes/origin/develop']`
+（完全修飾）に直した。
+
+直す前（`INTEGRATION_REFS`を一時的にバラ名へ戻す変異。確認後に復元済み・`git status --short`で
+差分なしを確認済み）で、新設した回帰試験2本を実行:
+```
+$ sed -i "s|const INTEGRATION_REFS = \['refs/remotes/origin/main', 'refs/remotes/origin/develop'\];|const INTEGRATION_REFS = ['origin/main', 'origin/develop'];|" frontend/scripts/check-pushed-docs-commits.js
+$ node --test frontend/scripts/test-docs-commit-scope.js 2>&1 | grep -E "^(not ok|# (pass|fail))"
+not ok 43 - M-3(4回目): a local tag literally named "origin/main" pointing at the violation does not neutralize the legacy A..B range
+not ok 44 - M-3(4回目): a local tag literally named "origin/main" pointing at the violation does not neutralize --tip --not-remotes
+# pass 47
+# fail 2
+```
+
+→ **赤になった（2本とも）**: `origin/main`という名のタグを違反コミット自身に向けて作ると、
+旧来の(完全修飾していない)判定では`--not origin/main`がそのタグを指してしまい、
+旧形式(A..B)・新形式(`--tip --not-remotes`)のどちらの経路も無力化されることを確認した
+（タスクの指示どおり「両経路とも」）。
+
+復元後、直した版（完全修飾）で同じ試験を実行:
+```
+$ node --test frontend/scripts/test-docs-commit-scope.js 2>&1 | grep -E "^(ok|not ok) (43|44) "
+ok 43 - M-3(4回目): a local tag literally named "origin/main" pointing at the violation does not neutralize the legacy A..B range
+ok 44 - M-3(4回目): a local tag literally named "origin/main" pointing at the violation does not neutralize --tip --not-remotes
+```
+
+→ **緑（2本とも）。両経路とも`origin/main`という名のタグがあってもrc≠0のまま**（要求の実証）。
+
+### 15-4. ③【M-1】legacy-bare分岐（文字列spec・統合枝が1本も無い）に試験が無かった件の実測
+
+`revListArgsFor()`の文字列spec分岐のうち、統合枝が1本も無いときの`return ['rev-list', spec];`
+（legacy-bare分岐）は、当時`rev-list`自体が失敗する(throwする)試験でしか通っていなかった。
+実際に違反を検出する・記録だけなら通す、という本来の動作を確かめる試験が無かったため、
+`'--max-count=0'`を足す1トークン変異でも43/43緑のままだった（審査実測）。
+
+新設試験2本（`setupNoIntegrationRefsFixture()`。originを一切作らないため
+`refs/remotes/origin/main`・`refs/remotes/origin/develop`はどちらも存在しない）。
+
+直す前（`return ['rev-list', spec];`に`'--max-count=0'`を足す変異。確認後に復元済み）:
+```
+$ sed -i "s|    return \['rev-list', spec\];|    return ['rev-list', spec, '--max-count=0'];|" frontend/scripts/check-pushed-docs-commits.js
+$ node --test frontend/scripts/test-docs-commit-scope.js 2>&1 | grep -E "^(not ok|# (pass|fail))"
+not ok 45 - M-1(4回目): legacy A..B range blocks a real violation with no integration refs at all (legacy-bare branch)
+# pass 48
+# fail 1
+```
+
+→ **1件が赤になった**（新設した「違反を検出するはず」の試験。復元後、`git status --short`の
+差分確認のうえ再実行し全緑に復帰することを確認済み）。
+
+復元後の全緑:
+```
+$ node --test frontend/scripts/test-docs-commit-scope.js 2>&1 | grep -E "^(ok|not ok) (45|46) "
+ok 45 - M-1(4回目): legacy A..B range blocks a real violation with no integration refs at all (legacy-bare branch)
+ok 46 - M-1(4回目): legacy A..B range still passes a docs-only commit with no integration refs at all (legacy-bare branch)
+```
+
+### 15-5. ④【M-2】`EXPECTED_N`の判定ブロックに守り手が無かった件の実測
+
+審査の実測どおり、当時の`assertAllPassed()`は`PASS n/n`のpassとtotalどうしが一致するかしか
+見ておらず、シェル試験側の`EXPECTED_N`判定ブロックを消しても検知できなかった。
+
+`frontend/scripts/test-repo-guards.js`に`readExpectedN()`を足し、シェル試験ファイルの
+`EXPECTED_N=<数字>`の行を読み取って、出力の`PASS n/n`の`n`と突き合わせるようにした
+（正本はシェル側の`EXPECTED_N=`1か所のまま）。
+
+審査が挙げた4パターンのうち、最も塞ぎにくい「判定ブロック＋checkを1本消す」を
+`scripts/dev/test_lessons_view_root.sh`（既存の4件側。EXPECTED_N=4）に対して再現した
+（確認後、`cp`で原本に復元済み。`git status --short`で差分なしを確認済み）:
+
+```
+$ # EXPECTED_N判定ブロックを削除 + check "T4 …" 行を1本削除(EXPECTED_N=4の行自体は変更しない)
+$ bash scripts/dev/test_lessons_view_root.sh | tail -3
+PASS T2 作業ツリーから実行すると古い教訓(old.md, mainから継承)も出る
+PASS T3 本店から実行すると古い教訓(old.md)が出る(退行なし)
+PASS 3/3
+$ echo $?
+0
+```
+
+→ シェル単体は**pass=3/fail=0の緑のまま**（審査の指摘どおり。これが壊れ方の核心）。
+
+直した後の`test-repo-guards.js`に同じ壊れた`test_lessons_view_root.sh`を当てる:
+```
+$ node --test frontend/scripts/test-repo-guards.js 2>&1 | grep -E "^(not ok|# (pass|fail))"
+not ok 2 - scripts/dev/test_lessons_view_root.sh passes entirely
+# pass 2
+# fail 1
+```
+
+→ **赤になった**（シェル試験ファイル側に残っている`EXPECTED_N=4`と、実際の出力`PASS 3/3`の
+`3`を突き合わせて不一致を検知。シェル側の判定ブロックが消されていても検知できる）。
+復元後、`node --test frontend/scripts/test-repo-guards.js`を再実行し3/3に復帰することを確認済み。
+
+### 15-6. ⑤【L-1】MAX_SCANのコメント・案内文の訂正と境界試験の実測
+
+コメント（`check-pushed-docs-commits.js` 46-48行目・136行目付近）を、実装（`spec.notRemotes`が
+真である限り毎回`shas.length`と比較する。統合枝で絞り込めた場合も含む）に合わせて訂正した。
+案内文（`ScanTooLargeError`時）を「`git fetch origin main`してから」（統合枝が既に存在する
+ケースではfetchしても解決しない）から「統合枝（main）に無いコミットが多すぎます。main を
+取り込んでから push し直してください」に直した。
+
+境界試験2本（`setupFastImportCommits()`。fast-importで`fix: bulk`型の空コミットをN件作る。
+docs型ではないので、検出されるとしたらMAX_SCAN超過判定だけが理由になる）:
+
+```
+$ node --test frontend/scripts/test-docs-commit-scope.js 2>&1 | grep -E "^(ok|not ok) (47|48) "
+ok 47 - L-1(4回目): MAX_SCAN boundary: exactly 1000 commits (no integration refs, no remotes) passes
+ok 48 - L-1(4回目): MAX_SCAN boundary: 1001 commits (no integration refs, no remotes) fails loudly
+```
+
+直す前（`shas.length > MAX_SCAN`を`shas.length >= MAX_SCAN`に変える1トークン変異。
+確認後に復元済み・`git status --short`で差分なしを確認済み）:
+```
+$ sed -i "s|shas.length > MAX_SCAN|shas.length >= MAX_SCAN|" frontend/scripts/check-pushed-docs-commits.js
+$ node --test frontend/scripts/test-docs-commit-scope.js 2>&1 | grep -E "^(not ok|# (pass|fail))"
+not ok 47 - L-1(4回目): MAX_SCAN boundary: exactly 1000 commits (no integration refs, no remotes) passes
+# pass 48
+# fail 1
+```
+
+→ **赤になった**（`>`を`>=`に変える1トークン変異を、ちょうど境界(1000件)の試験が検出する。
+既存のH-1(3回目)試験は1200件=明らかな超過なので`>`/`>=`どちらでも赤にならず、この変異を
+見逃していた）。
+
+### 15-7. ⑥【L-2】ワークフローの失敗時ログ消失の実測
+
+`bash -e {0}`（GitHub Actionsの既定シェル）を模した最小再現:
+
+```
+$ cat /tmp/fail_script.sh
+#!/usr/bin/env bash
+echo "line1"; echo "line2"; exit 1
+
+$ # 直す前(||なし)
+$ bash -e /tmp/before_step.sh   # run: bash fail_script.sh > out.txt 2>&1 \n cat out.txt
+step rc=1   ← 出力なし(catが実行されていない)
+
+$ # 直した後(|| { cat; exit 1; })
+$ bash -e /tmp/after_step.sh    # run: bash fail_script.sh > out.txt 2>&1 || { cat out.txt; exit 1; } \n cat out.txt
+line1
+line2
+step rc=1   ← ログが残る
+
+$ # 成功時も従来どおり(1回だけ出力)
+$ bash -e /tmp/ok_step.sh
+ok1
+ok2
+step rc=0
+```
+
+→ **直す前はログ0行・直した後はログが残る（失敗時）。成功時は従来どおり1回だけ出力される
+（二重出力にならない）**。`.github/workflows/executor-preflight-test.yml`の2ステップを
+`|| { cat …; exit 1; }`の形に直した。
+
+### 15-8. ⑧ design.mdの訂正・表への5行追加
+
+「維持の仕組み」節の2か所を訂正:
+- 件数: 「37件・3件・23件・4件」→実測（本便時点）の**49件・3件・34件・4件**に訂正
+- 「`test-repo-guards.js`が件数を照合」→実際は照合していなかった旨を【訂正】として明記し、
+  本便で直した後は照合するようになったことを追記
+
+表に5行追加（統合枝の除外を外す／旧形式の除外を外す／MAX_SCANを外す／完全修飾refをやめる／
+fetch失敗で緑を返すようにする。番号は既存の採番`#1`〜`#19`に続けて`#20`〜`#24`）。
+
+### 15-9. 試験4本・件数・skip 0・`env -i`・`git status --short`
+
+```
+$ node --test frontend/scripts/test-docs-commit-scope.js | tail -7
+# tests 49
+# pass 49
+# fail 0
+# skipped 0
+$ node --test frontend/scripts/test-repo-guards.js | tail -7
+# tests 3
+# pass 3
+# fail 0
+# skipped 0
+$ bash scripts/dev/test_executor_preflight_freshness.sh | tail -2
+PASS 34/34
+$ bash scripts/dev/test_lessons_view_root.sh | tail -2
+PASS 4/4
+$ EMPTY_HOME=$(mktemp -d); env -i HOME="$EMPTY_HOME" PATH="/usr/bin:/bin" node --test frontend/scripts/test-docs-commit-scope.js | tail -7
+# pass 49
+# fail 0
+$ env -i HOME="$EMPTY_HOME" PATH="/usr/bin:/bin" node --test frontend/scripts/test-repo-guards.js | tail -7
+# pass 3
+# fail 0
+$ git status --short
+ M .github/workflows/executor-preflight-test.yml
+ M docs/handoff/agent-mistake-guards/design.md
+ M frontend/scripts/check-pushed-docs-commits.js
+ M frontend/scripts/test-docs-commit-scope.js
+ M frontend/scripts/test-repo-guards.js
+ M scripts/dev/executor-preflight.sh
+ M scripts/dev/test_executor_preflight_freshness.sh
+```
+（コミット前の状態。`docs/handoff/agent-mistake-guards/recon.md`はPlannerが別途更新するため
+このセッションでは触っていない。コミット後に本節が意図したファイルだけが含まれることを確認する）
+
+---
+
+## §15 まとめ
+
+| # | 指摘 | 直す前 | 直した後 |
+|---|---|---|---|
+| ① | H-1（fetch失敗でfail-open） | 15-1: `.lock`でfetchをrc=1にしても、嘘の`[OK]`・RC=0 | `[warn]`必須表示。`--for-recon`はRC≠0・嘘の`[OK]`無し。T8・T9緑 |
+| ② | M-3（同名タグでの無力化） | 15-3: `origin/main`タグ作成後、両経路ともrc=0（無力化） | 完全修飾で両経路ともrc≠0。回帰試験2本 |
+| ③ | M-1（legacy-bare分岐に試験無し） | 15-4: `--max-count=0`変異で43/43緑のまま | 新設2本が検知。43/43→49/49 |
+| ④ | M-2（EXPECTED_N判定ブロックに守り手無し） | 15-5: ブロック+check1本消してpass=3/fail=0緑のまま | `test-repo-guards.js`がEXPECTED_Nと突き合わせて検知 |
+| ⑤ | L-1（MAX_SCANのコメント・案内・境界） | 15-6: コメント不一致・案内文が的外れ・`>`→`>=`変異で43/43緑 | コメント訂正・案内文訂正・境界試験2本が検知 |
+| ⑥ | L-2（ワークフロー失敗時ログ消失） | 15-7: `bash -e`でログ0行 | `|| { cat; exit 1; }`でログが残る |
+| ⑦ | L-3（`--check`が共有refを書き換える） | 15-2: `[fresh]`節に加えG2.2節も無条件fetch（追加発見） | 両節ともMODEで分岐。T10・T11緑 |
+| ⑧ | L-4（design.mdの表に今回の行が無い） | — | 2か所訂正＋5行追加（#20〜#24） |
