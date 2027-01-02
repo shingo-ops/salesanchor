@@ -14,6 +14,12 @@ export const SETTINGS_MONEY_ITEMS: readonly SettingsNavItem[] = [
   { key: "sa-products", labelKey: "nav.superAdminSaProducts" },
 ];
 
+/** 翻訳の組（ADR-1101）。 */
+export const SETTINGS_TRANSLATION_ITEMS: readonly SettingsNavItem[] = [
+  { key: "translation-terms", labelKey: "nav.superAdminSharedTerms" },
+  { key: "translation-term-proposals", labelKey: "nav.superAdminTermProposals" },
+];
+
 /** マスタ管理の組（LINE解析にあった11件（並びも同じ）の後ろに、ロールの標準）。 */
 export const SETTINGS_MASTER_ITEMS: readonly SettingsNavItem[] = [
   { key: "product-master", labelKey: "analysisRules.sidebar.productMaster" },

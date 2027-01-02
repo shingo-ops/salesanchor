@@ -4,8 +4,8 @@
  * 状態の札は orders.status だけを読む（画面で段階を計算しない）。
  * 状態ごとに出す操作は便2-UI のカード §2-2 の表どおりで、権限の無い操作は出さない。
  *
- * 売上 / 粗利 / 粗利率 列は売上管理ページ（/sales）へ、報酬列は報酬管理ページ
- * （/commissions）へ分離したため本テーブルからは削除済み。
+ * 売上 / 粗利 / 粗利率 列は売上管理ページ（/sales）へ、報酬列は管理センターの報酬
+ * （/management-center/compensation）へ分離したため本テーブルからは削除済み。
  */
 
 import { useTranslation } from "react-i18next";

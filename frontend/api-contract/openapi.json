@@ -82358,6 +82358,75 @@
         ]
       }
     },
+    "/api/v1/super-admin/translation-terms/master-options": {
+      "get": {
+        "operationId": "list_shared_term_master_options_api_v1_super_admin_translation_terms_master_options_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "enum": [
+                "condition",
+                "product"
+              ],
+              "title": "Type",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TermMasterOptionListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Shared Term Master Options",
+        "tags": [
+          "super-admin",
+          "super-admin"
+        ]
+      }
+    },
     "/api/v1/super-admin/translation-terms/proposals": {
       "get": {
         "operationId": "list_proposals_api_v1_super_admin_translation_terms_proposals_get",

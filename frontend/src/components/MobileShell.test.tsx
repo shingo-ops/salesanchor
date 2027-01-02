@@ -112,7 +112,6 @@ vi.mock("../constants/icons", () => {
       leads: Icon,
       orders: Icon,
       sales: Icon,
-      commissions: Icon,
       admin: Icon,
       saasAdmin: Icon,
       chevronDown: Icon,
