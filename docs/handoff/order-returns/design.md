@@ -1,6 +1,6 @@
 # design: 返品の検品と、返金・返送の記録（便4）
 
-状態: **PO 承認済み（2027-01-02。「1. この設計で作る」を選択）・実装は未着手**。画面イメージ: https://claude.ai/artifact/SMy7oyZndPuhKhiMhgcES2 。調べた事実は [recon.md](recon.md)。前の設計は `docs/handoff/invoice-order-link/design.md`（便4）。関係する決まり: ADR-1098・ADR-105・ADR-1102・ADR-1027・ADR-151・ADR-027・ADR-067・ADR-144。
+状態: **PO 承認済み（2027-01-02。「1. この設計で作る」を選択）・便4a のサーバー側は作成済み（[report-bin4a-api.md](report-bin4a-api.md)）・画面は未着手（[card-bin4a-ui.md](card-bin4a-ui.md)）**。画面イメージ: https://claude.ai/artifact/SMy7oyZndPuhKhiMhgcES2 。調べた事実は [recon.md](recon.md)。前の設計は `docs/handoff/invoice-order-link/design.md`（便4）。関係する決まり: ADR-1098・ADR-105・ADR-1102・ADR-1027・ADR-151・ADR-027・ADR-067・ADR-144。
 
 ## 1. 目的（KGI）
 お客様から戻った品を、検品した人が状態を選ぶだけで自社在庫へ戻せる。お金の数字は二重にも抜けにもならない。
