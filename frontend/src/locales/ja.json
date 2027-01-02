@@ -291,6 +291,7 @@
     "superAdminSettings": "全体設定",
     "superAdminTaxRates": "税率",
     "superAdminSaProducts": "商材とプラン",
+    "superAdminRoleStandards": "ロールの標準",
     "superAdminViewerTemplates": "閲覧者向けテンプレート",
     "superAdminTcgLineImport": "インポート",
     "superAdminTcgDistribution": "配信先管理",
@@ -2706,7 +2707,21 @@
     "priority_1000": "第1順位（最上位）",
     "priority_900": "第2順位",
     "priority_500": "第3順位",
-    "priority_300": "第4順位"
+    "priority_300": "第4順位",
+    "badgeStandard": "標準のまま",
+    "badgeCustomized": "自社用に変更中",
+    "sharedRoleNote": "名前・色・順位は全社共通のため変えられません。できることは自社用に変えられます。",
+    "resetToStandard": "標準に戻す",
+    "resetConfirm": "このロールの権限を全社共通の標準に戻します。自社で変えた内容は消えます。"
+  },
+  "roleStandards": {
+    "effect": "{{count}}社に効きます。自社用に変えている{{customized}}社には効きません。",
+    "effectTitle": "この標準が効く会社",
+    "listTitle": "ロールの標準",
+    "confirmTitle": "標準を保存しますか？",
+    "confirmAdded": "増える権限: {{count}}件",
+    "confirmRemoved": "減る権限: {{count}}件",
+    "noData": "標準を直せるロールがありません"
   },
   "shifts": {
     "title": "シフト管理",
@@ -7106,6 +7121,8 @@
     "roleSuperAdminOnly": "オーナーとシステム管理者を付けられるのは、アプリの管理者だけです。",
     "roleNotInvitable": "この役割は招待リンクでは選べません。ロールのページに出ている役割を選んでください。",
     "sharedRoleNotEditable": "全社共通のロールの名前・色・順位・説明は変えられません。権限だけを変えられます。",
+    "roleHasNoStandard": "このロールは会社だけのロールなので、戻せる標準がありません。画面を開き直してください。",
+    "roleStandardUnknownPermission": "存在しない権限が含まれていたため、保存できませんでした。画面を開き直してから、もう一度保存してください。",
     "mergeTargetArchived": "残す方の顧客は今の状態ではまとめられません。先に残す方の状態を変えてから、やり直してください。",
     "billToCountry": "請求先の国が入っていないため、請求書を作れません。取引先の画面で、既定の請求先の住所と国を入れてください。",
     "recurrenceMeetNotAllowed": "繰り返しの予定には Google Meet を付けられません。Meet を外すか、繰り返さない予定にしてから保存してください。",

@@ -20,6 +20,8 @@ export const API_ERROR_REASON_KEYS: Readonly<Record<string, string>> = {
   role_super_admin_only: "apiError.roleSuperAdminOnly",
   role_not_invitable: "apiError.roleNotInvitable",
   shared_role_not_editable: "apiError.sharedRoleNotEditable",
+  role_has_no_standard: "apiError.roleHasNoStandard",
+  "role_standard.unknown_permission": "apiError.roleStandardUnknownPermission",
   merge_target_archived: "apiError.mergeTargetArchived",
   bill_to_country: "apiError.billToCountry",
   recurrence_meet_not_allowed: "apiError.recurrenceMeetNotAllowed",

@@ -17,6 +17,7 @@ import { NoteMasterPanel } from "../components/NoteMasterPanel";
 import { QuantityUnitsMasterPanel } from "../components/QuantityUnitsMasterPanel";
 import { ConditionDefsMasterPanel } from "../components/ConditionDefsMasterPanel";
 import { WeightClassesMasterPanel } from "../components/WeightClassesMasterPanel";
+import { RoleStandardsPanel } from "../components/RoleStandardsPanel";
 import { SETTINGS_MASTER_ITEMS } from "./settingsNav";
 
 const MASTER_PANELS: Record<string, ComponentType> = {
@@ -31,6 +32,7 @@ const MASTER_PANELS: Record<string, ComponentType> = {
   "quantity-units-master": QuantityUnitsMasterPanel,
   "condition-defs-master": ConditionDefsMasterPanel,
   "weight-classes-master": WeightClassesMasterPanel,
+  "role-standards": RoleStandardsPanel,
 };
 
 export default function SettingsMasterPage() {

@@ -119,6 +119,13 @@ ROLE_COLUMNS = (
     "r.system_key, r.created_at, r.updated_at"
 )
 
+# 一覧に足す2つの欄（共通ロールか・この会社が自社用に変えているか）。引数は :tid
+ROLE_FLAG_COLUMNS = (
+    "(r.tenant_id IS NULL) AS is_shared, "
+    "EXISTS (SELECT 1 FROM public.role_permission_customizations c "
+    "WHERE c.tenant_id = :tid AND c.role_id = r.id) AS is_customized"
+)
+
 
 async def get_role(db: AsyncSession, tenant_id: int, role_id: int) -> dict | None:
     """使えるロールを1件取る（他社のロール・使えない会社のロールは None）。"""
@@ -355,6 +362,147 @@ async def reset_to_standard(db: AsyncSession, tenant_id: int, role_id: int) -> N
         text("DELETE FROM public.role_permission_customizations WHERE role_id = :rid AND tenant_id = :tid"),
         {"rid": role_id, "tid": tenant_id},
     )
+
+
+async def is_customized(db: AsyncSession, tenant_id: int, role_id: int) -> bool:
+    """この会社がこのロールの権限を自社で決めている印があるか。"""
+    result = await db.execute(
+        text(
+            "SELECT 1 FROM public.role_permission_customizations "
+            "WHERE tenant_id = :tid AND role_id = :rid"
+        ),
+        {"tid": tenant_id, "rid": role_id},
+    )
+    return result.first() is not None
+
+
+async def standard_permission_ids_and_keys(db: AsyncSession, role_id: int) -> dict[int, str]:
+    """共通ロールの標準の権限の 番号 → 鍵。"""
+    result = await db.execute(
+        text(
+            "SELECT p.id, p.key FROM public.role_permissions rp "
+            "JOIN public.permissions p ON p.id = rp.permission_id "
+            "WHERE rp.role_id = :rid AND rp.tenant_id IS NULL"
+        ),
+        {"rid": role_id},
+    )
+    return {int(row[0]): row[1] for row in result.fetchall()}
+
+
+# ─────────────────────────── 全社共通の標準（運営が直す） ───────────────────────────
+
+async def list_standard_roles(db: AsyncSession, hidden_keys: list[str]) -> list[dict]:
+    """標準を直せるロール（共通・使っている・画面に出すもの）を順位の高い順に。permission_ids は標準の番号。"""
+    result = await db.execute(
+        text(
+            "SELECT r.id, r.name, r.color, r.priority, r.description, r.system_key, rp.permission_id "
+            "FROM public.roles r "
+            "LEFT JOIN public.role_permissions rp ON rp.role_id = r.id AND rp.tenant_id IS NULL "
+            "WHERE r.tenant_id IS NULL AND r.is_active "
+            "AND (r.system_key IS NULL OR r.system_key NOT IN :hidden_keys) "
+            "ORDER BY r.priority DESC, r.name, r.id, rp.permission_id"
+        ).bindparams(bindparam("hidden_keys", expanding=True)),
+        {"hidden_keys": hidden_keys},
+    )
+    roles: dict[int, dict] = {}
+    for row in result.mappings().all():
+        role = roles.get(row["id"])
+        if role is None:
+            role = {k: row[k] for k in ("id", "name", "color", "priority", "description", "system_key")}
+            role["permission_ids"] = []
+            roles[row["id"]] = role
+        if row["permission_id"] is not None:
+            role["permission_ids"].append(int(row["permission_id"]))
+    return list(roles.values())
+
+
+async def active_tenant_ids(db: AsyncSession) -> list[int]:
+    """使っている会社の番号だけ。"""
+    result = await db.execute(text("SELECT id FROM public.tenants WHERE is_active = TRUE ORDER BY id"))
+    return [int(row[0]) for row in result.fetchall()]
+
+
+async def _customized_role_ids_by_tenant(
+    db: AsyncSession, caller_tenant_id: int, tenant_ids: list[int]
+) -> dict[int, set[int]]:
+    """会社ごとの、自社用に変えているロールの番号。
+
+    印は表の守りで他社の分が見えないため、会社ごとに会社の番号を付けて読み、
+    終わったら（失敗した時も）呼び出した人の会社へ戻す。
+    """
+    from app.auth.dependencies import set_tenant_context  # dependencies がこの部品を読み込むため
+
+    marked: dict[int, set[int]] = {}
+    try:
+        for tenant_id in tenant_ids:
+            await set_tenant_context(db, tenant_id)
+            result = await db.execute(
+                text("SELECT role_id FROM public.role_permission_customizations WHERE tenant_id = :tid"),
+                {"tid": tenant_id},
+            )
+            marked[tenant_id] = {int(row[0]) for row in result.fetchall()}
+    except Exception:
+        await db.rollback()
+        raise
+    finally:
+        await set_tenant_context(db, caller_tenant_id)
+    return marked
+
+
+async def standard_tenant_counts(
+    db: AsyncSession, caller_tenant_id: int, role_ids: list[int]
+) -> dict[int, tuple[int, int]]:
+    """ロールごとの (標準が効く会社の数, 自社用に変えている会社の数)。
+
+    どちらも、使っていてそのロールを使える会社の中だけで数える（使える決まりは usable_role_sql と同じ）。
+    """
+    tenant_ids = await active_tenant_ids(db)
+    allowed_rows = await db.execute(text("SELECT role_id, tenant_id FROM public.role_allowed_tenants"))
+    allowed: dict[int, set[int]] = {}
+    for row in allowed_rows.fetchall():
+        allowed.setdefault(int(row[0]), set()).add(int(row[1]))
+    marked = await _customized_role_ids_by_tenant(db, caller_tenant_id, tenant_ids)
+
+    counts: dict[int, tuple[int, int]] = {}
+    for role_id in role_ids:
+        usable = [t for t in tenant_ids if role_id not in allowed or t in allowed[role_id]]
+        customized = sum(1 for t in usable if role_id in marked[t])
+        counts[role_id] = (len(usable) - customized, customized)
+    return counts
+
+
+async def replace_standard_permissions(db: AsyncSession, role_id: int, permission_ids: list[int]) -> bool:
+    """共通ロールの標準を置き換える。足す分と外す分だけを書く。差が無ければ何も書かず False。
+
+    呼ぶ側が運営の印を付けた接続で使う。会社の行（tenant_id が空でない行）には触れない。
+    """
+    # 2人が同時に保存しても混ざらないよう、ロールの行を先に押さえる
+    await db.execute(
+        text("SELECT id FROM public.roles WHERE id = :rid AND tenant_id IS NULL FOR UPDATE"),
+        {"rid": role_id},
+    )
+    current = set(await standard_permission_ids_and_keys(db, role_id))
+    wanted = set(permission_ids)
+    if current == wanted:
+        return False
+    removed = sorted(current - wanted)
+    if removed:
+        await db.execute(
+            text(
+                "DELETE FROM public.role_permissions "
+                "WHERE role_id = :rid AND tenant_id IS NULL AND permission_id IN :removed"
+            ).bindparams(bindparam("removed", expanding=True)),
+            {"rid": role_id, "removed": removed},
+        )
+    for permission_id in sorted(wanted - current):
+        await db.execute(
+            text(
+                "INSERT INTO public.role_permissions (role_id, tenant_id, permission_id) "
+                "VALUES (:rid, NULL, :pid)"
+            ),
+            {"rid": role_id, "pid": permission_id},
+        )
+    return True
 
 
 # ─────────────────────────── Discord のつなぎ ───────────────────────────
