@@ -90,6 +90,7 @@ beforeEach(async () => {
   total = 1;
   permit(...ALL);
   vi.mocked(api.get).mockImplementation((async (path: string) => {
+    if (path === "/translation/outbound-stats") return { min_count: 20, months: [] };
     if (path.startsWith("/translation/terms/master-options")) {
       return { items: [{ id: 7, name_ja: "架空の商品", name_en: "Imaginary Item" }] };
     }

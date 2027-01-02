@@ -8,6 +8,7 @@ import { DataTable } from "../../components/DataTable";
 import { LoadingBlock } from "../../components/loading";
 import { SectionCard } from "../../components/SectionCard";
 import { SelectControl } from "../../components/Select";
+import { Stack } from "../../components/Stack";
 import { api } from "../../lib/api";
 import { useApiQuery, useInvalidateApi } from "../../lib/query/apiQuery";
 import { PayStatusBadge, PendingOrdersCard } from "./parts";
@@ -59,8 +60,8 @@ export function MonthlyTab({ manage, onOpenSettings }: { manage: boolean; onOpen
   const candidates = (data?.rows ?? []).map((r) => ({ value: String(r.user_id), label: r.name || "—" }));
 
   return (
-    <>
-      <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--space-3)", margin: "var(--space-4) 0" }}>
+    <Stack gap="4">
+      <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--space-3)" }}>
         <Button variant="secondary" size="sm" type="button" onClick={() => goTo(shiftMonth(month, -1))}>
           {t("compensation.prevMonth")}
         </Button>
@@ -77,7 +78,7 @@ export function MonthlyTab({ manage, onOpenSettings }: { manage: boolean; onOpen
       </div>
 
       {manage && settingsQ.data?.saved === false && (
-        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--space-3)", marginBottom: "var(--space-3)" }}>
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--space-3)" }}>
           <p className="text-muted">{t("compensation.notSaved")}</p>
           <Button variant="secondary" size="sm" type="button" onClick={onOpenSettings}>
             {t("compensation.openSettings")}
@@ -92,7 +93,7 @@ export function MonthlyTab({ manage, onOpenSettings }: { manage: boolean; onOpen
       ) : monthlyQ.error || !data ? (
         <div className="error-message">{monthlyQ.error?.message ?? t("common.fetchError")}</div>
       ) : (
-        <>
+        <Stack gap="4">
           <DataTable<Row>
             mobileCards
             data={data.rows}
@@ -123,7 +124,7 @@ export function MonthlyTab({ manage, onOpenSettings }: { manage: boolean; onOpen
                 columns={[
                   { key: "order_number", header: t("orders.orderNumber") },
                   { key: "company_name", header: t("compensation.company"), renderCell: (s) => s.company_name ?? "—" },
-                  { key: "role", header: t("compensation.duty"), renderCell: (s) => t(`compensation.role.${s.role}`) },
+                  { key: "role", header: t("compensation.roleName"), renderCell: (s) => t(`compensation.role.${s.role}`) },
                   {
                     key: "user",
                     header: t("compensation.assignee"),
@@ -144,8 +145,8 @@ export function MonthlyTab({ manage, onOpenSettings }: { manage: boolean; onOpen
               />
             </SectionCard>
           )}
-        </>
+        </Stack>
       )}
-    </>
+    </Stack>
   );
 }

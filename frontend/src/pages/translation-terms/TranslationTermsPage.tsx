@@ -5,6 +5,7 @@
  * 画面の中身は TermCardsView（運営用と共通）。ここは会社の相手先と権限を渡すだけ。
  */
 import { usePermissions } from "../../hooks/usePermissions";
+import OutboundStatsTable from "./OutboundStatsTable";
 import TermCardsView from "./TermCardsView";
 import { COMPANY_TARGET } from "./terms";
 
@@ -16,6 +17,7 @@ export default function TranslationTermsPage() {
       navKey="nav.translationTerms"
       canSend={hasPermission("messaging.send")}
       canManage={hasPermission("translation.terms.manage")}
+      belowList={<OutboundStatsTable />}
     />
   );
 }

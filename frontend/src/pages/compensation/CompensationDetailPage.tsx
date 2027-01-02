@@ -10,6 +10,7 @@ import { LoadingBlock } from "../../components/loading";
 import { PageLayout } from "../../components/PageLayout";
 import { SectionCard } from "../../components/SectionCard";
 import { SelectControl } from "../../components/Select";
+import { Stack } from "../../components/Stack";
 import { usePermissions } from "../../hooks/usePermissions";
 import { api } from "../../lib/api";
 import { apiErrorReasonMessage } from "../../lib/apiErrorReason";
@@ -87,96 +88,102 @@ export default function CompensationDetailPage() {
 
   return (
     <PageLayout titleText={name} subtitleKey="compensation.detailSubtitle" headerStart={back}>
-      {saveError && <div className="error-message">{saveError}</div>}
-      {monthlyQ.error && <div className="error-message">{monthlyQ.error.message}</div>}
+      <Stack gap="4">
+        {saveError && <div className="error-message">{saveError}</div>}
+        {monthlyQ.error && <div className="error-message">{monthlyQ.error.message}</div>}
 
-      <SectionCard title={t("compensation.monthLabel", { year, month: monthNumber })}>
-        <p>
-          {t("compensation.total")}: <strong data-testid="compensation-total">{formatYen(row.amount)}</strong>
-        </p>
-        <p>
-          {t("compensation.payStatus")}: <PayStatusBadge status={row.status} paidAt={row.paid_at} />
-        </p>
-        {row.paid_by_name && (
-          <p>
-            {t("compensation.paidBy")}: {row.paid_by_name}
-          </p>
-        )}
-        {manage && (
-          <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--space-3)" }}>
-            {row.status === "paid" ? (
-              <Button variant="secondary" type="button" loading={busy} onClick={() => setConfirming(false)}>
-                {t("compensation.markUnpaid")}
-              </Button>
-            ) : (
-              <>
-                <Button
-                  type="button" loading={busy} disabled={reasons.length > 0}
-                  onClick={() => setConfirming(true)}
-                >
-                  {t("compensation.markPaid")}
-                </Button>
-                {reasons.length > 0 && (
-                  <ul className="text-muted" data-testid="compensation-blocked">
-                    {reasons.map((reason) => (
-                      <li key={reason}>{reason}</li>
-                    ))}
-                  </ul>
-                )}
-              </>
+        <SectionCard title={t("compensation.monthLabel", { year, month: monthNumber })}>
+          <Stack gap="3">
+            <p>
+              {t("compensation.total")}: <strong data-testid="compensation-total">{formatYen(row.amount)}</strong>
+            </p>
+            <p>
+              {t("compensation.payStatus")}: <PayStatusBadge status={row.status} paidAt={row.paid_at} />
+            </p>
+            {row.paid_by_name && (
+              <p>
+                {t("compensation.paidBy")}: {row.paid_by_name}
+              </p>
             )}
-          </div>
-        )}
-      </SectionCard>
+            {manage && (row.status === "paid" ? (
+              <div>
+                <Button variant="secondary" type="button" loading={busy} onClick={() => setConfirming(false)}>
+                  {t("compensation.markUnpaid")}
+                </Button>
+              </div>
+            ) : (
+              <Stack gap="1">
+                <div>
+                  <Button
+                    type="button" loading={busy} disabled={reasons.length > 0}
+                    onClick={() => setConfirming(true)}
+                  >
+                    {t("compensation.markPaid")}
+                  </Button>
+                </div>
+                {reasons.length > 0 && (
+                  <div className="text-muted" data-testid="compensation-blocked">
+                    <Stack gap="1">
+                      {reasons.map((reason) => (
+                        <p key={reason}>{reason}</p>
+                      ))}
+                    </Stack>
+                  </div>
+                )}
+              </Stack>
+            ))}
+          </Stack>
+        </SectionCard>
 
-      <DataTable<Line>
-        mobileCards
-        data={data.lines}
-        rowKey={(l) => `${l.order_id}-${l.role}`}
-        emptyState={<span>{t("compensation.noLines")}</span>}
-        columns={[
-          { key: "order_number", header: t("orders.orderNumber") },
-          { key: "company_name", header: t("compensation.company"), renderCell: (l) => l.company_name ?? "—" },
-          { key: "role", header: t("compensation.duty"), renderCell: (l) => t(`compensation.role.${l.role}`) },
-          {
-            key: "shipped_date",
-            header: t("compensation.shippedDate"),
-            renderCell: (l) => l.shipped_date?.replace(/-/g, "/") ?? "—",
-          },
-          { key: "basis", header: t("compensation.basisColumn"), renderCell: (l) => t(`compensation.basis.${l.basis}`) },
-          {
-            key: "basis_amount",
-            header: t("compensation.basisAmount"),
-            renderCell: (l) => (l.basis_amount === null ? "—" : formatYen(l.basis_amount)),
-          },
-          { key: "rate", header: t("compensation.percent"), renderCell: (l) => `${rateToPercent(l.rate)}%` },
-          { key: "fixed_amount", header: t("compensation.fixed"), renderCell: (l) => formatYen(l.fixed_amount) },
-          { key: "amount", header: t("compensation.amount"), renderCell: (l) => formatYen(l.amount) },
-          {
-            key: "assignee",
-            header: t("compensation.assignee"),
-            renderCell: (l) =>
-              l.editable ? (
-                <SelectControl
-                  aria-label={`${l.order_number} ${t(`compensation.role.${l.role}`)}`}
-                  value={String(row.user_id)}
-                  disabled={busy}
-                  options={candidates}
-                  onChange={(e) => {
-                    const next = Number(e.target.value);
-                    if (next !== row.user_id) {
-                      void write(() => api.put(`/compensation/orders/${l.order_id}/roles/${l.role}`, { user_id: next }));
-                    }
-                  }}
-                />
-              ) : (
-                name
-              ),
-          },
-        ]}
-      />
+        <DataTable<Line>
+          mobileCards
+          data={data.lines}
+          rowKey={(l) => `${l.order_id}-${l.role}`}
+          emptyState={<span>{t("compensation.noLines")}</span>}
+          columns={[
+            { key: "order_number", header: t("orders.orderNumber") },
+            { key: "company_name", header: t("compensation.company"), renderCell: (l) => l.company_name ?? "—" },
+            { key: "role", header: t("compensation.roleName"), renderCell: (l) => t(`compensation.role.${l.role}`) },
+            {
+              key: "shipped_date",
+              header: t("compensation.shippedDate"),
+              renderCell: (l) => l.shipped_date?.replace(/-/g, "/") ?? "—",
+            },
+            { key: "basis", header: t("compensation.basisColumn"), renderCell: (l) => t(`compensation.basis.${l.basis}`) },
+            {
+              key: "basis_amount",
+              header: t("compensation.basisAmount"),
+              renderCell: (l) => (l.basis_amount === null ? "—" : formatYen(l.basis_amount)),
+            },
+            { key: "rate", header: t("compensation.percent"), renderCell: (l) => `${rateToPercent(l.rate)}%` },
+            { key: "fixed_amount", header: t("compensation.fixed"), renderCell: (l) => formatYen(l.fixed_amount) },
+            { key: "amount", header: t("compensation.amount"), renderCell: (l) => formatYen(l.amount) },
+            {
+              key: "assignee",
+              header: t("compensation.assignee"),
+              renderCell: (l) =>
+                l.editable ? (
+                  <SelectControl
+                    aria-label={`${l.order_number} ${t(`compensation.role.${l.role}`)}`}
+                    value={String(row.user_id)}
+                    disabled={busy}
+                    options={candidates}
+                    onChange={(e) => {
+                      const next = Number(e.target.value);
+                      if (next !== row.user_id) {
+                        void write(() => api.put(`/compensation/orders/${l.order_id}/roles/${l.role}`, { user_id: next }));
+                      }
+                    }}
+                  />
+                ) : (
+                  name
+                ),
+            },
+          ]}
+        />
 
-      <PendingOrdersCard orders={data.pending_orders} />
+        <PendingOrdersCard orders={data.pending_orders} />
+      </Stack>
 
       <ConfirmModal
         open={confirming !== null}

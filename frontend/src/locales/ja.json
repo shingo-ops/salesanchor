@@ -396,6 +396,22 @@
       "proposeButton": "提案する",
       "removeSharedMessage": "外した用語は、すべての会社の訳で使われなくなります。"
     },
+    "referenceOriginal": "元の文",
+    "referenceEdited": "直した訳",
+    "stats": {
+      "title": "送る訳の手直し（月ごと）",
+      "month": "月",
+      "sent": "送った訳",
+      "editedRate": "手直し率",
+      "changedRatio": "直した量",
+      "confirmTime": "確認の時間",
+      "seconds": "{{seconds}}秒",
+      "minutesSeconds": "{{minutes}}分{{seconds}}秒",
+      "minNote": "{{min}}件に満たない月は、件数だけを出します。",
+      "ratioNote": "直した量は、手直しした訳で変わった文字の割合です。",
+      "empty": "送った訳はまだありません",
+      "loadError": "数を読み込めませんでした。時間をおいて、画面を開き直してください"
+    },
     "sharedUsageNote": "この用語は、すべての会社の訳に使われます",
     "proposals": {
       "subtitle": "会社から出た用語の提案を確かめます。どの会社からの提案かは表示しません。",
@@ -2922,7 +2938,6 @@
     },
     "noRows": "この月の報酬はありません",
     "company": "会社名",
-    "duty": "役",
     "assignee": "担当者",
     "choosePerson": "人を選ぶ",
     "missing": "足りない費用",
@@ -4915,7 +4930,14 @@
       "modelLabel": "モデル",
       "confidenceLabel": "確信度",
       "editAriaLabel": "英訳を編集",
-      "confirmError": "送信に失敗しました"
+      "confirmError": "送信に失敗しました",
+      "numberMismatchTitle": "数が合っていないかもしれません",
+      "numberMissing": "元の文にあって、訳に無い数: {{numbers}}",
+      "numberExtra": "訳にあって、元の文に無い数: {{numbers}}",
+      "numberNote": "直した後の文は数え直しません。送る前に見比べてください",
+      "proposeTerm": "この言い方を用語に登録",
+      "proposedTitle": "用語の案を出しました",
+      "proposedBody": "認められると、次の訳から使われます"
     }
   },
   "designPreview": {
