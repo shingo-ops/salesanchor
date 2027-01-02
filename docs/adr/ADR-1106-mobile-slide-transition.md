@@ -102,5 +102,6 @@ iPhone のホーム画面アプリで端から払うと、ブラウザ側が既�
 
 - 守り手: `frontend/src/hooks/useHistoryLayer.ts`（OS の動きとの二重再生を避ける印の付け外しを1か所に固定する）
 - 守り手: `frontend/src/hooks/useHistoryLayer.uaVisualTransition.test.tsx`（印が残らない・早く外れない・PC では張らないことを機械で固定する）
-- 守り手: `frontend/tests-e2e/visual-language/inbox-slide-transition.spec.ts`（滑っていること・落ち着いた後に隠れていること・PC/タブレットが不変であることを実ブラウザで固定する）
+- 守り手: `frontend/tests-e2e/visual-language/inbox-slide-transition.spec.ts`（滑っていること・**滑っている最中に見えていること**・落ち着いた後に隠れていること・PC/タブレットが不変であることを実ブラウザで固定する）
+- 守り手: `frontend/src/pages/inbox/InboxPage.reducedMotion.test.ts`（動きを減らす設定で動かないこと・**見える側の遅延を打ち消す規則が両方向とも在ること**を CSS の本文から固定する）
 - 守り手: 人手で守る（理由: 「他社の実数値を直書きしない」「動きのトークンを新設しない」という**足さない約束**は機械で検出しにくいため、本ADRと設計書に明記して審査で見る）

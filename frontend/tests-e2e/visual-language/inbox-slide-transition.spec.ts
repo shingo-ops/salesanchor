@@ -63,14 +63,12 @@ test.describe("visual-language: 受信箱 横スライド（便2・案B）", () 
       .locator("button.conversation-item", { hasText: SAMPLE_CONVERSATION_NAME })
       .click();
 
-    const slidingVisibility = await thread(page).evaluate((el) => {
-      const style = getComputedStyle(el);
-      return { visibility: style.visibility, transform: style.transform };
-    });
-    expect(slidingVisibility.visibility).toBe("visible");
-    // まだ右側に残っている（＝本当に滑っている最中だった）ことも記録しておく。
-    // 既に着いていた場合は transform が none か matrix(...,0,0) になる。
-    expect(typeof slidingVisibility.transform).toBe("string");
+    // locator.evaluate() は要素が DOM に在ることだけを待ち、**可視は待たない**ので
+    // 「隠れたまま滑っている」状態をそのまま読める。
+    const slidingVisibility = await thread(page).evaluate(
+      (el) => getComputedStyle(el).visibility,
+    );
+    expect(slidingVisibility).toBe("visible");
 
     // 滑り終わって x=0（画面に収まる）まで待つ
     await waitForX(thread(page), 0);
