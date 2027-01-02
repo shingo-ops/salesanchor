@@ -1672,3 +1672,148 @@ $ git status --short
 | ③ | M-1（本番条件で未計測） | 使い捨てrepoの数字のみ | 本物のrepoで3点+上限時を計測（70〜81ms/commit。審査値との食い違いは報告） |
 | ④ | M-3（監視範囲の外） | `executor-preflight-test.yml`に一致0件 | 2ファイルを追加 |
 | ⑤ | L-1（期待件数が3箇所） | ハードコード3箇所 | シェル試験側のEXPECTED_N 1箇所に統一。実測で確認 |
+
+---
+
+## §14 Planner実測(2027-01-02): 旧形式(A..B)で「途中でmainを取り込む」と誤判定する件の回帰試験・変異試験・実行時間
+
+既存の枝を更新する push では範囲が `remote_sha..local_sha`（旧形式・A..B）になるが、途中で main を
+取り込むと「取り込んだ main のコミット」が範囲に入る。main の履歴には docs を名乗るのにコードを
+含むコミットが実在するため、押す本人には直せない理由で push が止まっていた。
+
+### 14-1. 直す前・直した後（Plannerの実測をそのまま引用）
+
+直す前（旧形式の文字列分岐には統合枝の除外が無かった時点）:
+```
+$ node frontend/scripts/check-pushed-docs-commits.js "$(git rev-parse HEAD~150)..HEAD"
+❌ pre-push: docs を名乗るのに記録以外のファイルを含むコミットがあります
+   82f6f579a docs(sse-jitter-and-guard): バッククォート内をリポジトリrootからの完全なパスに揃える
+     - frontend/src/hooks/useSSE.ts
+rc=1      ← 480コミットの範囲。82f6f579a は既に main に入っている
+```
+
+直した後（`revListArgsFor` の文字列分岐にも統合枝の除外 `--not origin/main origin/develop` を
+足した）:
+```
+HEAD~150..HEAD の rc=0（誤判定が解消）
+node --test frontend/scripts/test-docs-commit-scope.js → # pass 41 # fail 0 # skipped 0
+```
+（直した後の対象コードは `frontend/scripts/check-pushed-docs-commits.js` の `revListArgsFor()` の
+`typeof spec === 'string'` 分岐。41件は、このセッションが試験2本を足す前の件数）
+
+### 14-2. 回帰試験を2本追加（`setupStaleOriginFixture()` / `setupPushFixture()` の型を踏襲）
+
+新設（`frontend/scripts/test-docs-commit-scope.js`）:
+- `Planner実測(2027-01-02): legacy A..B range does not misjudge a BAD commit already merged into origin/main`
+  （使い捨てbareリポジトリで「既存の枝」を先に1回pushしておき、その後originからBADを別経路で
+  取り込んでmergeし、`remote_sha1..local_sha`の範囲にBADが入っても rc=0 であることを確認）
+- `Planner実測(2027-01-02): legacy A..B range still blocks a BAD commit not reachable from any integration ref`
+  （同じ`remote_sha1..local_sha`の経路で、枝自身が直接作った・統合枝には乗っていない本物の違反は
+  rc≠0で検出されることを確認）
+
+実行結果（2本とも緑）:
+```
+$ node --test frontend/scripts/test-docs-commit-scope.js
+ok 32 - Planner実測(2027-01-02): legacy A..B range does not misjudge a BAD commit already merged into origin/main
+ok 33 - Planner実測(2027-01-02): legacy A..B range still blocks a BAD commit not reachable from any integration ref
+# tests 43
+# pass 43
+# fail 0
+# skipped 0
+```
+
+### 14-3. 変異2種を実際に当てた結果
+
+**変異1（直す前に戻す。`revListArgsFor`の文字列分岐から`--not ...existingIntegrationRefs`を外す）**:
+```diff
+   if (typeof spec === 'string') {
+-    // Planner 実測(2027-01-02)対応: 旧形式(A..B)でも統合枝を除外する。
+-    (中略)
+-    const existingIntegrationRefs = INTEGRATION_REFS.filter(refExists);
+-    if (existingIntegrationRefs.length > 0) {
+-      return ['rev-list', spec, '--not', ...existingIntegrationRefs];
+-    }
+-    return ['rev-list', spec];
++    // MUTATION-A: temporarily reverted to pre-fix behavior for regression testing.
++    return ['rev-list', spec];
+   }
+```
+```
+$ node --test frontend/scripts/test-docs-commit-scope.js
+not ok 32 - Planner実測(2027-01-02): legacy A..B range does not misjudge a BAD commit already merged into origin/main
+# pass 42
+# fail 1
+```
+→ **試験1が赤になった（1件）。** 想定どおり、試験2（本物の違反を検出する方）は緑のまま
+（この変異は除外を無くすだけで、検出自体は壊れないため）。
+
+**変異2（同じ分岐に`'--max-count=0'`を足す）**:
+```diff
+     const existingIntegrationRefs = INTEGRATION_REFS.filter(refExists);
+     if (existingIntegrationRefs.length > 0) {
+-      return ['rev-list', spec, '--not', ...existingIntegrationRefs];
++      // MUTATION-B: temporarily added for regression testing.
++      return ['rev-list', spec, '--not', ...existingIntegrationRefs, '--max-count=0'];
+     }
+```
+```
+$ node --test frontend/scripts/test-docs-commit-scope.js
+not ok 28 - H-1(2回目): stale local origin/main misjudges an already-merged commit with the legacy A..B range
+not ok 33 - Planner実測(2027-01-02): legacy A..B range still blocks a BAD commit not reachable from any integration ref
+not ok 37 - E2E push: --amend to a docs(x): message with a code file is blocked at push time
+not ok 40 - E2E push: rebase -i reword to docs(x): with a code file is blocked at push time
+not ok 41 - E2E push: cherry-pick of a docs(x): commit with a code file is blocked at push time
+not ok 42 - E2E push: commit --no-verify with a docs(x): message and a code file is blocked at push time
+# pass 37
+# fail 6
+```
+→ **6件が赤になった**（今回新設した試験2のほか、統合枝が実在する環境で旧形式(A..B)を使う
+既存のE2E push試験5本も道連れで赤になった＝`--max-count=0`は「常に0件」を返すため、
+旧形式(A..B)経路全体が無検査になっていたことの裏付け）。
+
+どちらの変異も、復元後に`diff`でバイト単位の一致を確認し、`node --test`を再実行して
+43/43に復帰することを確認済み。
+
+### 14-4. 本物のrepoでの実行時間（Planner実測。そのまま転記）
+
+```
+本物の repo（20,759 コミット）
+  HEAD~10..HEAD （10 コミット・A..B 形式）:  1,063ms（106ms/コミット）
+  HEAD~30..HEAD （30 コミット・A..B 形式）:  2,617ms（ 87ms/コミット）
+  HEAD~150..HEAD（480 コミット・A..B 形式）: 35,057ms（73ms/コミット）
+  --tip HEAD --not-remotes（112 コミット・新形式）: 8,982ms
+使い捨ての小さな repo（以前の記録）: 10件=941ms / 50件=3,000ms / 150件=8,612ms（57〜94ms/コミット）
+```
+→ 1コミットあたりは使い捨てrepoと同水準だが、**本物の repo では走査件数が増えやすく、
+480コミットで35秒**かかる（§13-4の「70〜81ms/commit」はこの節とは別の計測軸＝
+`--tip --not-remotes`で統合枝2本に絞った後の走査件数そのものが小さいケースの計測であり、
+矛盾しない。どちらも実測値としてそのまま残す）。
+
+### 14-5. 試験4本・`git status --short`
+
+```
+$ node --test frontend/scripts/test-docs-commit-scope.js | tail -6
+# tests 43
+# pass 43
+# fail 0
+# skipped 0
+$ node --test frontend/scripts/test-repo-guards.js | tail -6
+# tests 3
+# pass 3
+# fail 0
+# skipped 0
+$ bash scripts/dev/test_executor_preflight_freshness.sh | tail -2
+PASS 23/23
+$ bash scripts/dev/test_lessons_view_root.sh | tail -2
+PASS 4/4
+$ git status --short
+（出力なし）
+```
+
+---
+
+## §14 まとめ
+
+| 指摘 | 直す前 | 直した後 |
+|---|---|---|
+| 旧形式(A..B)で、mainを取り込むと既にmain入りの違反で誤判定する | 14-1: rc=1（`HEAD~150..HEAD`の480コミットで`82f6f579a`を理由に誤判定） | rc=0。回帰試験2本・変異2種（1件/6件が赤になることを確認） |
