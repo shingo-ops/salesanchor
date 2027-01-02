@@ -243,6 +243,11 @@ async def update_order_shipping(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="no_fields_to_update",
         )
+    if "est_shipping_fee" in update_data and update_data["est_shipping_fee"] is None:
+        old_row = await order_flow.refuse_blanking_order_cost(
+            db, tenant_id, order_id, "est_shipping_fee",
+            lambda: _fetch_shipping_row(db, order_id, tenant_id),
+        ) or old_row
 
     set_clauses = ", ".join(f"{k} = :{k}" for k in update_data)
     params = dict(update_data)

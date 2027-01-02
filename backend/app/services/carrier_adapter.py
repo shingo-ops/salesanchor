@@ -41,8 +41,8 @@ class ShipmentResult:
 
     tracking_number: str
     label_bytes: bytes          # Base64 decode 済み PDF バイト列
-    confirmed_fee: Decimal
-    confirmed_currency: str
+    confirmed_fee: Decimal | None
+    confirmed_currency: str | None
     surcharges: list[SurchargeDetail] = field(default_factory=list)
 
 

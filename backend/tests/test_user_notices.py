@@ -52,7 +52,8 @@ async def add_user(maker, uid, tenant=1, active=True, role_id=None, discord=None
                i=uid, t=tenant, a=active, fn=(f"氏名{uid}" if uid % 2 == 0 else ""), un=f"user{uid}",
                em=f"user{uid}@example.com")
     if role_id:
-        await _run(maker, "INSERT INTO user_roles (user_id, role_id) VALUES (:u,:r)", u=uid, r=role_id)
+        await _run(maker, "INSERT INTO user_roles (tenant_id, user_id, role_id) VALUES (:t,:u,:r)",
+                   t=tenant, u=uid, r=role_id)
     if discord:
         await _run(maker, "INSERT INTO staff (tenant_id, user_id, discord_user_id) VALUES (:t,:u,:d)",
                    t=tenant, u=uid, d=discord)

@@ -3146,7 +3146,9 @@ LEAD_MERGE_TABLES: tuple[_MergeTable, ...] = (
 
 # 空欄埋めの対象外（状態と見込度ランクは統合で変えない）
 _MERGE_FILL_EXCLUDED = {"status", "prospect_rank"}
-_MERGE_FILL_COLUMNS = tuple(sorted(_UPDATABLE_COLUMNS - _MERGE_FILL_EXCLUDED))
+# 獲得者（報酬）は人が直せる列ではないが、統合では残す側が空なら引き継ぐ
+_MERGE_FILL_ONLY = {"acquired_by_user_id"}
+_MERGE_FILL_COLUMNS = tuple(sorted((_UPDATABLE_COLUMNS - _MERGE_FILL_EXCLUDED) | _MERGE_FILL_ONLY))
 
 
 def _merge_is_blank(value) -> bool:
@@ -3194,7 +3196,7 @@ async def _load_merge_pair(
     suffix = "FOR UPDATE" if lock else ""
     res = await db.execute(
         text(f"""
-            SELECT {_LEAD_COLUMNS}
+            SELECT {_LEAD_COLUMNS}, acquired_by_user_id
             FROM {leads_t}
             WHERE id IN (:id1, :id2) AND tenant_id = :tenant_id
             ORDER BY id
