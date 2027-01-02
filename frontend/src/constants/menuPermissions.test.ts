@@ -20,8 +20,6 @@ const LEGACY: Record<MenuId, (has: Has) => boolean> = {
   leads: (h) => h("leads.view") || h("customers.view"),
   orders: (h) => h("orders.view"),
   sales: (h) => h("orders.view"),
-  commissions: (h) => h("orders.view"),
-  commissionSettings: (h) => h("orders.view"),
   staff: (h) => h("staff.view"),
   roles: (h) => h("roles.view") || h("roles.create"),
   teams: (h) => h("teams.view"),

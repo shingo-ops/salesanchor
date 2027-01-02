@@ -82,7 +82,6 @@ vi.mock("../constants/icons", () => {
       leads: Icon,
       orders: Icon,
       sales: Icon,
-      commissions: Icon,
       admin: Icon,
       saasAdmin: Icon,
       chevronDown: Icon,
@@ -178,6 +177,21 @@ describe("DesktopShell", () => {
     fireEvent.click(buttons[0]);
     expect(onOpenSecretary).toHaveBeenCalledTimes(1);
     expect(container.querySelector(".sidebar-expanded")).toBeNull();
+  });
+
+  it("has no compensation management entry and shows the management center to everyone", () => {
+    renderDesktopShell();
+    const hrefs = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
+    expect(hrefs).not.toContain("/commissions");
+    expect(screen.getByRole("link", { name: "nav.managementCenter" }).getAttribute("href"))
+      .toBe("/management-center/compensation");
+  });
+
+  it("keeps the management center destination for users with a management permission", () => {
+    mockHasAny.mockReturnValue(true);
+    renderDesktopShell();
+    expect(screen.getByRole("link", { name: "nav.managementCenter" }).getAttribute("href"))
+      .toBe("/management-center");
   });
 
   it("has no sidebar footer without onOpenSecretary", () => {

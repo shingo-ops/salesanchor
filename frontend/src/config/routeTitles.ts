@@ -44,7 +44,7 @@ export const ROUTE_TITLE_KEYS: Record<string, string> = {
   "/settings":                   "nav.settings",
   "/schedule":                   "nav.schedule",
   "/schedule/settings":          "nav.scheduleSettings",
-  "/commission-settings":        "nav.commissionSettings",
+  "/management-center/compensation": "nav.compensation",
   "/admin/inventory-visibility": "nav.inventoryVisibility",
   "/admin/tenant-profile":       "nav.tenantProfile",
   "/admin/tenant-policy":        "nav.tenantPolicy",
