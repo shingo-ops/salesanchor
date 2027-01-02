@@ -42,6 +42,8 @@ TENANT_TABLES: frozenset[str] = frozenset(
     {
         "audit_logs",
         "bots",
+        "commission_payout_lines",
+        "commission_payouts",
         "companies",
         "contacts",
         "deals",
@@ -55,6 +57,9 @@ TENANT_TABLES: frozenset[str] = frozenset(
         "order_commissions",
         "order_financials",
         "order_purchase_details",
+        "order_refunds",
+        "order_return_shipment_items",
+        "order_return_shipments",
         "order_shipping_details",
         "orders",
         "products",
@@ -70,9 +75,11 @@ TENANT_TABLES: frozenset[str] = frozenset(
         "staff_ui_preferences",
         "supplier_discord_routing",
         "suppliers",
+        "tenant_commission_setting_versions",
         "tenant_commission_settings",
         "tenant_meta_config",
         "tenant_profile",
+        "tenant_supplier_tax_settings",
         "user_roles",
     }
 )
