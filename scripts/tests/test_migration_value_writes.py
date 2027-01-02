@@ -106,6 +106,23 @@ class DiffMode(unittest.TestCase):
         self.repo.write("migrations/20260101_000000_a.sql", VALUE_WRITING + "UPDATE public.products SET mark = 'M3';\n")
         self.assertEqual(self.diff("7").returncode, 1)
 
+    def test_added_insert_on_shared_role_tables_fails(self) -> None:
+        """ロールの6表へ値を書く移行は、確認7で落ちる（role-shared-master K12）。"""
+        tables = (
+            "roles", "role_permissions", "role_permission_customizations",
+            "user_roles", "role_allowed_tenants", "role_discord_links",
+        )
+        base = self.base
+        for number, table in enumerate(tables, start=1):
+            with self.subTest(table=table):
+                name = f"20260102_00000{number}_{table}.sql"
+                self.repo.write(f"migrations/{name}", f"INSERT INTO public.{table} (tenant_id) VALUES (1);\n")
+                head = self.repo.commit(table)
+                result = self.repo.run("diff", base, head, "--check", "7")
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(name, result.stdout)
+                base = head
+
     def test_added_dynamic_schema_insert_fails(self) -> None:
         """tenant ループの動的なスキーマ名（%I.）でも見逃さない（今のチェック 7 の穴）。"""
         self.repo.write(
@@ -152,7 +169,7 @@ class DiffMode(unittest.TestCase):
             "migrations/20260101_000000_a.sql",
             VALUE_WRITING
             + "INSERT INTO public.products_category_classification_backup (id) VALUES (1);\n"
-            + "SELECT 1 FROM tenant_001.role_permissions;\n",
+            + "SELECT 1 FROM tenant_001.staff_permissions;\n",
         )
         self.assertEqual(self.diff("all").returncode, 0)
 
