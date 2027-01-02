@@ -2156,3 +2156,159 @@ $ git status --short
 | ⑥ | L-2（ワークフロー失敗時ログ消失） | 15-7: `bash -e`でログ0行 | `|| { cat; exit 1; }`でログが残る |
 | ⑦ | L-3（`--check`が共有refを書き換える） | 15-2: `[fresh]`節に加えG2.2節も無条件fetch（追加発見） | 両節ともMODEで分岐。T10・T11緑 |
 | ⑧ | L-4（design.mdの表に今回の行が無い） | — | 2か所訂正＋5行追加（#20〜#24） |
+
+---
+
+## §16 5回目の独立審査 APPROVE後の残りM 3件のうち、試験の追加2件（implementer実測）
+
+コード側の直し（`scripts/dev/executor-preflight.sh` の `origin/main` 3か所を
+`refs/remotes/origin/main` に完全修飾。審査M-2）はPlannerが実施済み・本便では触っていない。
+本便は `scripts/dev/test_executor_preflight_freshness.sh` に試験を2本足すだけ。
+
+### 16-1. 【審査M-2】T12: 同名タグ `origin/main` でも無力化されないことの守り手
+
+偽のorigin・作業ツリーに加え `git tag origin/main HEAD` を作った状態(遅れ3件)で
+`--for-recon` を実行した実測(直した後＝完全修飾のまま):
+
+```
+[fresh] HEAD -> origin/main
+  [INFO] HEAD は origin/main より 3 コミット遅れ
+  [INFO] HEAD は origin/main より 0 コミット先行
+  [INFO] 未保存の変更 0 件
+  [FAIL] --for-recon: 作業ツリーが origin/main と一致していません(遅れ3件 )。調査役に『いまの姿』として読ませる前に、遅れ・先行を解消し、変更を保存してください。
+==============================================
+PREFLIGHT FAIL — 上の対策を実施し再実行(深追いしない)
+RC=1
+```
+
+変異（`refs/remotes/origin/main` を短縮名 `origin/main` に戻す＝審査M-2の直す前の状態。
+132・133・178行の3か所）を当てて同じ構成で再実行すると、審査が実測した嘘の緑を再現した:
+
+```
+[fresh] HEAD -> origin/main
+  [INFO] HEAD は origin/main より 0 コミット遅れ
+  [INFO] HEAD は origin/main より 0 コミット先行
+  [INFO] 未保存の変更 0 件
+  [OK]   --for-recon: 作業ツリーは origin/main と同じ(遅れ0・先行0・未保存0)
+==============================================
+PREFLIGHT OK — 作業続行可
+RC=0
+```
+
+この変異を当てて `test_executor_preflight_freshness.sh` を実行した結果（新設T12の4件が赤）:
+
+```
+FAIL T12 同名タグがあっても実際の遅れ3件を検出する
+FAIL T12 同名タグがあっても --for-recon は exit 1
+FAIL T12 同名タグがあってもPREFLIGHT FAILになる
+FAIL T12 同名タグがあっても嘘のOK行を出さない
+PASS 38/42
+```
+
+変異を戻す（`cp` で元ファイルに復元）と42/42緑に復帰。`diff` で無変更を確認済み。
+
+### 16-2. 【審査M-1】T13:「鮮度を判定できず」分岐（bad行）に試験が1本も無い件
+
+到達条件（審査が実在の構成で確認した通り）の再現: `git clone --single-branch --branch feature`
+で `refs/remotes/origin/main` が存在しないクローンを作る。実測:
+
+```
+$ git for-each-ref refs/remotes          # クローン直後
+7065b61713d95c1a20099eaa0b3df21a3b5b9dcb commit	refs/remotes/origin/feature
+$ git fetch origin main --quiet; echo fetch_rc=$?
+fetch_rc=0
+$ git for-each-ref refs/remotes          # fetch後もrefs/remotes/origin/mainは作られない
+7065b61713d95c1a20099eaa0b3df21a3b5b9dcb commit	refs/remotes/origin/feature
+$ git rev-list --count HEAD..refs/remotes/origin/main
+fatal: ambiguous argument 'HEAD..refs/remotes/origin/main': unknown revision or path not in the working tree.
+(rc=128)
+$ git ls-remote --heads origin main      # ls-remoteは通る（審査の指摘通り）
+c4e2deed0addd5fcc5279fede57bb4b8bf6125ee	refs/heads/main
+```
+
+この構成で `executor-preflight.sh --for-recon` を実行した実測(直す前＝現行コードのまま):
+
+```
+[fresh] HEAD -> origin/main
+  [INFO] HEAD が origin/main から何コミット遅れているか判定できず(fetch/rev-list 失敗)
+  [FAIL] --for-recon: 鮮度を判定できないため赤にします。
+==============================================
+PREFLIGHT FAIL — 上の対策を実施し再実行(深追いしない)
+RC=1
+```
+
+変異①（139行の `bad` を `warn` に変更）を当てて同じ構成で再実行すると、審査が指摘した
+「偽の緑」をそのまま再現した:
+
+```
+[fresh] HEAD -> origin/main
+  [INFO] HEAD が origin/main から何コミット遅れているか判定できず(fetch/rev-list 失敗)
+  [warn] --for-recon: 鮮度を判定できないため赤にします。
+==============================================
+PREFLIGHT OK — 作業続行可
+RC=0
+```
+
+`test_executor_preflight_freshness.sh` でも赤を確認（新設T13の4件のうち2件）:
+
+```
+FAIL T13 refs/remotes/origin/mainが無いと --for-recon は exit 1(赤)
+FAIL T13 refs/remotes/origin/mainが無いとPREFLIGHT FAILになる
+PASS 40/42
+```
+
+変異②（138行の `echo "  [INFO] … 判定できず …"` を `ok "… 判定できず …"` に変更）を当てて
+再実行すると、`bad` 行自体は残っているためPREFLIGHT自体はFAILのままだが、T13の「[INFO]のまま
+(okに変わっていない)」を確かめる項目だけが赤になった:
+
+```
+  [OK]   HEAD が origin/main から何コミット遅れているか判定できず(fetch/rev-list 失敗)
+  [FAIL] --for-recon: 鮮度を判定できないため赤にします。
+PREFLIGHT FAIL — 上の対策を実施し再実行(深追いしない)
+RC=1
+```
+
+```
+FAIL T13 refs/remotes/origin/mainが無いと[INFO]判定できずの行が出る(okに変わっていない)
+PASS 41/42
+```
+
+両変異とも戻して元ファイルと `diff` 差分無しを確認済み。
+
+### 16-3. `EXPECTED_N` の更新・試験4本・`env -i`・`git status --short`
+
+```
+$ bash scripts/dev/test_executor_preflight_freshness.sh | tail -1
+PASS 42/42
+$ node --test frontend/scripts/test-docs-commit-scope.js | tail -2
+# pass 49
+# fail 0
+$ node --test frontend/scripts/test-repo-guards.js | tail -6
+# tests 3
+# pass 3
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+$ bash scripts/dev/test_lessons_view_root.sh | tail -1
+PASS 4/4
+$ EMPTY_HOME=$(mktemp -d); env -i HOME="$EMPTY_HOME" PATH=/usr/bin:/bin:/usr/local/bin bash scripts/dev/test_executor_preflight_freshness.sh | tail -1
+PASS 42/42
+$ env -i HOME="$EMPTY_HOME" PATH=/usr/bin:/bin:/usr/local/bin node --test frontend/scripts/test-repo-guards.js | tail -6
+# pass 3
+# fail 0
+$ git status --short
+ M scripts/dev/executor-preflight.sh
+ M scripts/dev/test_executor_preflight_freshness.sh
+```
+
+（上の `git status --short` はコミット前の状態。`test-repo-guards.js` は `EXPECTED_N=42` を
+`test_executor_preflight_freshness.sh` から読んで突き合わせる実装のため、件数を変えた後も
+3/3緑であることは「読み取りが効いている」ことの裏取りも兼ねる。）
+
+## §16 まとめ
+
+| # | 指摘 | 直す前 | 直した後 |
+|---|---|---|---|
+| ① | 審査M-2（同名タグでの無力化＝コードは直済だが試験が無かった） | 試験なし。短縮名に戻す変異で嘘の緑(PREFLIGHT OK/rc=0)を実測 | T12新設(4件)。変異で4件赤・38/42、戻すと42/42 |
+| ② | 審査M-1（「判定できず」分岐に試験が1本も無い） | 試験なし。mutation bad→warnで偽の緑(PREFLIGHT OK/rc=0)を実測 | T13新設(4件)。変異①(bad→warn)で2件赤・40/42、変異②(INFO→ok)で1件赤・41/42 |
