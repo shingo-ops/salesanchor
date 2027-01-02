@@ -65,8 +65,30 @@ class RoleResponse(BaseModel):
     description: str | None
     created_at: datetime
     updated_at: datetime
+    is_shared: bool = False
+    is_customized: bool = False
 
     model_config = {"from_attributes": True}
+
+
+class RoleStandardResponse(BaseModel):
+    """全社共通の標準（運営の画面）の1件"""
+    id: int
+    name: str
+    color: str | None
+    priority: int
+    description: str | None
+    system_key: str | None
+    permission_ids: list[int]
+    effective_tenant_count: int
+    customized_tenant_count: int
+
+
+class RoleStandardPermissionAssign(BaseModel):
+    """全社共通の標準の保存リクエスト"""
+    permission_ids: list[int] = Field(description="権限IDのリスト")
+
+    model_config = {"extra": "forbid"}
 
 
 class PermissionResponse(BaseModel):

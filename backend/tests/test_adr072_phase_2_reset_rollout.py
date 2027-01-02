@@ -41,8 +41,8 @@ _EXPECTED_RESET_CALLS = {
     "staff": 6,
     # suppliers.py: create / update / delete / csv_import_commit の 4 箇所
     "suppliers": 4,
-    # roles.py: create / update / delete / set_permissions / set_user_roles の 5 箇所
-    "roles": 5,
+    # roles.py: create / update / delete / set_permissions / reset_role_permissions / set_user_roles の 6 箇所
+    "roles": 6,
     # shifts.py: create / delete の 2 箇所
     "shifts": 2,
 }

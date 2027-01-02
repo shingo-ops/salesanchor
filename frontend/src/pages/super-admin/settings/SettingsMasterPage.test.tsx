@@ -17,6 +17,7 @@ vi.mock("../components/NoteMasterPanel", () => ({ NoteMasterPanel: () => <div da
 vi.mock("../components/QuantityUnitsMasterPanel", () => ({ QuantityUnitsMasterPanel: () => <div data-testid="panel-quantity-units-master" /> }));
 vi.mock("../components/ConditionDefsMasterPanel", () => ({ ConditionDefsMasterPanel: () => <div data-testid="panel-condition-defs-master" /> }));
 vi.mock("../components/WeightClassesMasterPanel", () => ({ WeightClassesMasterPanel: () => <div data-testid="panel-weight-classes-master" /> }));
+vi.mock("../components/RoleStandardsPanel", () => ({ RoleStandardsPanel: () => <div data-testid="panel-role-standards" /> }));
 
 function renderAt(entry: string) {
   return render(
@@ -45,8 +46,8 @@ it("goes back to the settings home for an unknown key", () => {
   expect(screen.getByTestId("settings-home")).toBeTruthy();
 });
 
-it("settingsNav recognizes exactly the 11 master keys", () => {
-  expect(SETTINGS_MASTER_ITEMS).toHaveLength(11);
+it("settingsNav recognizes exactly the 12 master keys", () => {
+  expect(SETTINGS_MASTER_ITEMS).toHaveLength(12);
   expect(isSettingsMasterKey("product-master")).toBe(true);
   expect(isSettingsMasterKey("unit-master")).toBe(false);
   expect(isSettingsMasterKey("conditions-master")).toBe(false);
