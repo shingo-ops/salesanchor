@@ -63,6 +63,14 @@ jobs:
               - 'backend/app/routers/translation.py'
               - 'backend/app/routers/leads.py'
               - 'backend/app/services/translation_errors.py'
+              # 独立審査M-1対応: frontend/scripts/test-repo-guards.js（test:scripts経由でlint-runに
+              # 含まれる）が実行する2本のシェル試験と、その試験対象の本体。frontend/**に一致しないため
+              # ここに足さないと、これらを変えたPRでlint-run（必須チェック）が走らない＝M-6の直し
+              # （test-repo-guards.js新設）が必須チェック経由で効かないままになる。
+              - 'scripts/dev/executor-preflight.sh'
+              - 'scripts/dev/test_executor_preflight_freshness.sh'
+              - 'scripts/lessons-view.sh'
+              - 'scripts/dev/test_lessons_view_root.sh'
 
   # ─── ADR-067: ダークモード色規約チェック ───────────────────────────────────
   lint-run:
