@@ -1,7 +1,7 @@
 /* eslint-disable local/no-japanese-literal -- 日本語の表示文を期待値として確かめる試験 */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../i18n";
 import { LEAD_STATUS_CODES } from "../../constants/leadStatus";
 import { elapsedLabel, formatAbsolute, FOLLOWUP_EXCLUDED, relativeTime, STATUS_TABS } from "./inbox.types";
@@ -100,28 +100,34 @@ describe("受信箱の URL のキーと履歴の目印は1か所でだけ定義�
     return out;
   }
 
-  const files = () => walk(SRC_ROOT).filter((f) => f !== __filename);
+  // 走査と読み込みは1回だけ。6本の検査がそれぞれ 900 ファイルを walk＋read すると
+  // vitest の既定の 5 秒に収まらず、負荷の高い端末で時間切れになる（6回目の審査で実際に発生）。
+  let sources: { rel: string; text: string }[] = [];
+  let nonTest: { rel: string; text: string }[] = [];
+  beforeAll(() => {
+    sources = walk(SRC_ROOT)
+      .filter((f) => f !== __filename)
+      .map((f) => ({ rel: f.replace(SRC_ROOT, "frontend/src"), text: readFileSync(f, "utf8") }));
+    nonTest = sources.filter((f) => !/\.test\.tsx?$/.test(f.rel));
+  });
+
+  const definersOf = (rx: RegExp) => sources.filter((f) => rx.test(f.text)).map((f) => f.rel);
+  const SSOT = ["frontend/src/pages/inbox/inbox.types.ts"];
 
   it("LEAD_ID_PARAM の定義は inbox.types.ts だけ", () => {
-    const definers = files()
-      .filter((f) => /\bconst\s+LEAD_ID_PARAM\s*=/.test(readFileSync(f, "utf8")))
-      .map((f) => f.replace(SRC_ROOT, "frontend/src"));
-    expect(definers).toEqual(["frontend/src/pages/inbox/inbox.types.ts"]);
+    expect(definersOf(/\bconst\s+LEAD_ID_PARAM\s*=/)).toEqual(SSOT);
   });
 
   it("INBOX_HISTORY_MARKER の定義は inbox.types.ts だけ", () => {
-    const definers = files()
-      .filter((f) => /\bconst\s+INBOX_HISTORY_MARKER\s*=/.test(readFileSync(f, "utf8")))
-      .map((f) => f.replace(SRC_ROOT, "frontend/src"));
-    expect(definers).toEqual(["frontend/src/pages/inbox/inbox.types.ts"]);
+    expect(definersOf(/\bconst\s+INBOX_HISTORY_MARKER\s*=/)).toEqual(SSOT);
   });
 
   // 呼び出しの形ではなく「値そのもの」を数える。
-  // 独立審査の2回目・4回目（2027-01-02）で、形に頼った検査も引用符だけの検査も
+  // 独立審査の2回目・4回目・5回目（2027-01-02）で、形に頼った検査も引用符だけの検査も
   //   next.set("lead_id", ...) / sp.get('lead_id') / const 別名 = `lead_id`
   //   navigate(`/lead-chat?lead_id=${id}`) / state: { inboxLayer: true }
   //   location.state?.inboxLayer
-  // を素通りさせることが実地で確かめられたため、次の3つの形を全部見る。
+  // を素通りさせることが実地で確かめられたため、次の4つの形を全部見る。
   // 採用前に frontend/src 全体で誤検出 0 件であることを確認済み。
   // 試験ファイルは URL の中身を期待値として書くので対象外（正本が変われば落ちる側）。
   //
@@ -132,14 +138,7 @@ describe("受信箱の URL のキーと履歴の目印は1か所でだけ定義�
   //     引用符つきが 0 件なので緑。将来 openapi-typescript が引用符つきで出すように
   //     なったら、この検査の allow-list にその1ファイルを足して逃がすこと（生成物を
   //     手で直してはいけない）。
-  function scan(rx: RegExp): string[] {
-    return files()
-      .filter((f) => !/\.test\.tsx?$/.test(f))
-      .filter((f) => rx.test(readFileSync(f, "utf8")))
-      .map((f) => f.replace(SRC_ROOT, "frontend/src"));
-  }
-
-  const SSOT = ["frontend/src/pages/inbox/inbox.types.ts"];
+  const scan = (rx: RegExp): string[] => nonTest.filter((f) => rx.test(f.text)).map((f) => f.rel);
 
   it("URL のキー lead_id を引用符で書いてよいのは inbox.types.ts だけ", () => {
     expect(scan(/["'`]lead_id["'`]/)).toEqual(SSOT);
