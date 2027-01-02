@@ -252,7 +252,10 @@ _REVIEWED: dict[str, tuple[str, str, frozenset[str]]] = {
     "test_order_allocations_migration_pg.py": (
         "own_database",
         "試験ごとに使い捨ての DB を作り、その中の tenant_971 / 972、973（001・003 の形・空の部屋）と 974（一部だけの部屋）にも流す",
-        frozenset({"20261229_110000_add_order_item_allocations.sql"}),
+        frozenset({
+            "20261229_110000_add_order_item_allocations.sql",
+            "20270102_210000_add_order_item_returns_inspection.sql",
+        }),
     ),
     "ops/test_ai_cloud_views.py": (
         "own_database",
