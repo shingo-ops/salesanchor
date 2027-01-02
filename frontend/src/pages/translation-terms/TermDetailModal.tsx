@@ -1,6 +1,7 @@
 /**
  * TermDetailModal — 用語カード1枚の中身と操作（ADR-1101・card-5a §3-4）。
- * 認める時は、ここに見せている中身の updated_at を送る。全社共通のカードは見るだけ。
+ * 認める時は、ここに見せている中身の updated_at を送る。
+ * 操作を出すのは相手先の scope のカードだけ（会社の画面では全社共通のカードは見るだけ）。
  * 画面で隠すのは見やすさのためで、止めるのはサーバー。
  */
 import { useState, type FormEvent } from "react";
@@ -15,22 +16,21 @@ import { TextField } from "../../components/TextField";
 import {
   LANGS,
   ROLES,
+  STALE_CODES,
   STATUS_VARIANTS,
-  TERMS_PATH,
   isLinked,
   shareKey,
   termName,
   type TermCard,
   type TermLang,
   type TermRole,
+  type TermsTarget,
 } from "./terms";
-
-/** 見ている中身が古くなった印。中身を閉じて一覧を取り直す */
-const STALE_CODES = new Set(["term_changed", "term_wrong_status", "term_not_found"]);
 
 type Confirming = "reject" | "remove" | "propose";
 
 interface Props {
+  target: TermsTarget;
   card: TermCard;
   canSend: boolean;
   canManage: boolean;
@@ -42,7 +42,8 @@ interface Props {
 
 const ROW = { display: "flex", gap: "var(--space-2)", alignItems: "center", flexWrap: "wrap" } as const;
 
-export default function TermDetailModal({ card, canSend, canManage, onClose, onEdit, onChanged, onStale }: Props) {
+export default function TermDetailModal(props: Props) {
+  const { target, card, canSend, canManage, onClose, onEdit, onChanged, onStale } = props;
   const { t, i18n } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -51,15 +52,18 @@ export default function TermDetailModal({ card, canSend, canManage, onClose, onE
   const [role, setRole] = useState<TermRole>("alias");
   const [word, setWord] = useState("");
 
-  const own = card.scope === "company";
+  const own = card.scope === target.editableScope;
   const editWords = own && canSend && card.status === "candidate";
   const decide = own && canManage && card.status === "candidate";
   const manageApproved = own && canManage && card.status === "approved";
-  const canPropose = manageApproved && (card.share_status === "none" || card.share_status === "rejected");
-  const canWithdraw = manageApproved && card.share_status === "requested";
+  const canShare = target.showsSharing && manageApproved;
+  const canPropose = canShare && (card.share_status === "none" || card.share_status === "rejected");
+  const canWithdraw = canShare && card.share_status === "requested";
   const share = shareKey(card);
   const roles: TermRole[] = isLinked(card) ? ["alias"] : ROLES;
-  const base = `${TERMS_PATH}/${card.id}`;
+  const base = `${target.path}/${card.id}`;
+  const confirmMessageKey =
+    confirming === "remove" && target.editableScope === "shared" ? "removeShared" : (confirming ?? "reject");
 
   const run = async (call: () => Promise<TermCard>, done?: () => void) => {
     if (busy) return;
@@ -105,7 +109,7 @@ export default function TermDetailModal({ card, canSend, canManage, onClose, onE
     ["translationTerms.columns.ja", termName(card, "ja")],
     ["translationTerms.columns.en", termName(card, "en")],
     ["translationTerms.columns.kind", t(`translationTerms.kind.${card.kind}`)],
-    ["translationTerms.columns.share", share ? t(share) : ""],
+    ...(target.showsSharing ? [["translationTerms.columns.share", share ? t(share) : ""] as [string, string]] : []),
     ["translationTerms.note", card.note ?? ""],
     ["translationTerms.createdAt", date(card.created_at)],
     ["translationTerms.decidedAt", card.decided_at ? date(card.decided_at) : ""],
@@ -222,7 +226,7 @@ export default function TermDetailModal({ card, canSend, canManage, onClose, onE
       <ConfirmModal
         open={confirming !== null}
         title={t(`translationTerms.confirm.${confirming ?? "reject"}Title`)}
-        message={t(`translationTerms.confirm.${confirming ?? "reject"}Message`)}
+        message={t(`translationTerms.confirm.${confirmMessageKey}Message`)}
         confirmLabel={t(`translationTerms.confirm.${confirming ?? "reject"}Button`)}
         danger={confirming === "remove"}
         onConfirm={() => {
