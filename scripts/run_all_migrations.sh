@@ -1567,6 +1567,8 @@ run_sql migrations/20270102_100000_add_compensation_tables.sql
 run_sql migrations/20270102_200000_create_shared_role_tables.sql
 # ADR-1103: 使われていない仕入元別の呼び名の表と、その更新日時の関数を外す（冪等。適用には PO 本人の GO が必要）
 run_sql migrations/20270102_190000_drop_supplier_aliases.sql
+# order-returns 便4a: 返品の検品の記録に、バラの印と取り消しの印（列と守りだけ・冪等）
+run_sql migrations/20270102_210000_add_order_item_returns_inspection.sql
 
 # 実行済みの記録の集計（段5 5-3）。新しい手順は、この集計の行より上（上の run_ の並びの末尾）に足す。
 mr_report_summary

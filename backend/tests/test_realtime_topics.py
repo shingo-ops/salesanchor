@@ -153,6 +153,11 @@ def test_own_inventory_writes_signal_own_inventory_to_the_tenant():
         ("POST", "/api/v1/orders/{order_id}/purchase/unconfirm"),
         ("POST", "/api/v1/orders/{order_id}/ship"),
     }
+    # order-returns 便4a: 返品の検品の保存と取り消し
+    writes |= {
+        ("POST", "/api/v1/orders/{order_id}/returns"),
+        ("POST", "/api/v1/orders/{order_id}/returns/{return_id}/void"),
+    }
     assert TOPIC_OWN_INVENTORY == "own.inventory"
     assert {k for k, v in WRITE_ROUTE_TOPICS.items() if v[0] == TOPIC_OWN_INVENTORY} == writes
     assert {WRITE_ROUTE_TOPICS[k] for k in writes} == {(TOPIC_OWN_INVENTORY, SCOPE_TENANT)}

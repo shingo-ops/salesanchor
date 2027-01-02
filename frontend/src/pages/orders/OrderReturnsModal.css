@@ -1,0 +1,89 @@
+/**
+ * 返品の検品の窓（order-returns 便4a-UI）の並びと余白
+ * ADR-067: 色・余白・文字はすべて CSS 変数参照のみ
+ * 欄の並びは幅に合わせて列が減り、狭い時は縦1列になる（横にはみ出さない）
+ */
+
+.order-returns__section,
+.order-returns__allocation,
+.order-returns__line,
+.order-returns__history,
+.order-returns__preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.order-returns__allocation,
+.order-returns__line {
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.order-returns__heading,
+.order-returns__subheading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--font-md);
+}
+
+.order-returns__subheading {
+  font-size: var(--font-sm);
+}
+
+.order-returns__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.order-returns__facts dt,
+.order-returns__label,
+.order-returns__note {
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+}
+
+.order-returns__facts dd {
+  margin: 0;
+}
+
+.order-returns__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--space-2);
+  align-items: start;
+}
+
+.order-returns__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.order-returns__warn {
+  margin: 0;
+  color: var(--color-error);
+  font-size: var(--font-sm);
+}
+
+.order-returns__records {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.order-returns__preview p {
+  margin: 0;
+}

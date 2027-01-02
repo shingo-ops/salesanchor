@@ -32,7 +32,7 @@ const order = (status: string, patch: Partial<OrderListItem> = {}): OrderListIte
 const table = (o: OrderListItem) => render(
   <I18nextProvider i18n={instance}>
     <MemoryRouter>
-      <OrdersTable orders={[o]} actions={{ openShipping: vi.fn(), openPurchase: vi.fn(), openSourcing: vi.fn(), openAction: vi.fn() }} STATUS_LABELS={{}} handleEdit={vi.fn()} />
+      <OrdersTable orders={[o]} actions={{ openShipping: vi.fn(), openPurchase: vi.fn(), openSourcing: vi.fn(), openReturns: vi.fn(), openAction: vi.fn() }} STATUS_LABELS={{}} handleEdit={vi.fn()} />
     </MemoryRouter>
   </I18nextProvider>,
 );

@@ -106,6 +106,16 @@ def test_table_rows_are_read():
         "supplier_names_hidden",
         "order_status_changed",
         "order_status_not_allowed",
+        "order_return_stale",
+        "order_return_already_voided",
+        "order_return_empty",
+        "order_return_quantity_required",
+        "order_return_loose_required",
+        "order_return_over",
+        "order_return_condition_invalid",
+        "order_return_unit_required",
+        "order_return_product_required",
+        "order_return_void_short",
         "order_already_exists",
         "order_item_count_mismatch",
         "order_stock_short",
@@ -162,8 +172,8 @@ def test_table_codes_are_used_in_app():
 
 def test_not_found_table_rows_are_read():
     targets = _targets()
-    assert len(targets) == 68
-    assert len(set(targets)) == 68
+    assert len(targets) == 70
+    assert len(set(targets)) == 70
 
 
 def test_not_found_targets_match_app():
