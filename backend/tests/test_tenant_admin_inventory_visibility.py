@@ -119,19 +119,19 @@ async def test_is_system_role_blocks_visibility_edit(engine):
     if not tenant_review:
         pytest.skip("tenant_006 (tenant-review) が未作成")
 
-    # tenant_006 内で is_system=TRUE のロールを探す
-    async with engine.begin() as conn:
-        await conn.execute(text("SET search_path = tenant_006, public"))
+    # 全社共通の is_system=TRUE のロールを探す（ADR-1104。オーナーはどの会社でも使える）
+    async with engine.connect() as conn:
         sys_role = (await conn.execute(text(
-            "SELECT id FROM roles WHERE is_system = TRUE LIMIT 1"
+            "SELECT id FROM public.roles WHERE tenant_id IS NULL AND code = 'owner'"
         ))).scalar_one_or_none()
     if not sys_role:
-        pytest.skip("tenant_006 に is_system=TRUE のロールが存在しない")
+        pytest.skip("全社共通のロールが未作成")
 
     # set_role_visibility を直接呼ぶ
     async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     async with async_session() as session:
         await session.execute(text("SET search_path = tenant_006, public"))
+        await session.execute(text("SET app.tenant_id = '6'"))
         data = RoleVisibilityAssign(
             role_id=sys_role,
             visibility_keys=["inventory.visibility.full"],

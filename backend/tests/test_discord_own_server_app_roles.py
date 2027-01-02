@@ -256,6 +256,7 @@ async def _clean(conn) -> None:
     await conn.execute(text("DELETE FROM user_roles"))
     await conn.execute(text("DELETE FROM role_permissions"))
     await conn.execute(text("DELETE FROM discord_retired_roles"))
+    await conn.execute(text("DELETE FROM role_discord_links"))
     await conn.execute(text("DELETE FROM roles"))
 
 
@@ -386,12 +387,17 @@ async def _insert_role(factory, role_id: int, name: str, system_key: str | None 
     async with factory() as s:
         await s.execute(
             text(
-                "INSERT INTO roles (id, tenant_id, name, color, priority, is_system, system_key, discord_role_id)"
-                " VALUES (:id, :t, :n, :c, :p, :sys, :sk, :did)"
+                "INSERT INTO roles (id, tenant_id, name, color, priority, is_system, system_key)"
+                " VALUES (:id, :t, :n, :c, :p, :sys, :sk)"
             ),
             {"id": role_id, "t": _TENANT, "n": name, "c": _GRAY, "p": priority,
-             "sys": system_key is not None, "sk": system_key, "did": discord_role_id},
+             "sys": system_key is not None, "sk": system_key},
         )
+        if discord_role_id is not None:
+            await s.execute(
+                text("INSERT INTO role_discord_links (tenant_id, role_id, discord_role_id) VALUES (:t, :r, :d)"),
+                {"t": _TENANT, "r": role_id, "d": discord_role_id},
+            )
         await s.commit()
 
 
@@ -431,7 +437,10 @@ async def test_apply_writes_discord_role_id_for_create_and_link(client, factory,
     assert resp.status_code == 200, resp.text
     assert resp.json()["success_count"] == 2
 
-    rows = await _scalar_rows(factory, "SELECT name, discord_role_id FROM roles ORDER BY id")
+    rows = await _scalar_rows(
+        factory,
+        "SELECT r.name, l.discord_role_id FROM roles r JOIN role_discord_links l ON l.role_id = r.id ORDER BY r.id",
+    )
     assert rows == [("営業", "901"), ("事務", "777")]
     assert await _scalar_rows(factory, "SELECT discord_role_id FROM discord_retired_roles") == []
     assert write_mock.call_count == 1
@@ -465,7 +474,8 @@ async def test_delete_role_moves_linked_id_to_retired(client, factory, perms):
     await _insert_role(factory, 10, "上位", priority=100)
     async with factory() as s:
         await s.execute(
-            text("INSERT INTO user_roles (user_id, role_id, assigned_by) VALUES (42, 10, 42)")
+            text("INSERT INTO user_roles (tenant_id, user_id, role_id, assigned_by) VALUES (:t, 42, 10, 42)"),
+            {"t": _TENANT},
         )
         await s.commit()
     await _insert_role(factory, 11, "つないだ役割", discord_role_id="555")

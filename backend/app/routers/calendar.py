@@ -730,7 +730,7 @@ async def update_event(
     if not await cal_svc.can_see_event(db, owner_row["id"], user.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:calendar_event")
 
-    if created_by != user.id and not is_tenant_admin(await get_user_system_keys(db, user.id)):
+    if created_by != user.id and not is_tenant_admin(await get_user_system_keys(db, tenant_id, user.id)):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="編集権限がありません")
 
     if "calendar_type" in payload and payload["calendar_type"] not in cal_svc.SHARE_VALUES:
@@ -849,7 +849,7 @@ async def delete_event(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found:calendar_event")
 
     if owner_row["created_by_user_id"] != user.id and not is_tenant_admin(
-        await get_user_system_keys(db, user.id)
+        await get_user_system_keys(db, tenant_id, user.id)
     ):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="削除権限がありません")
 

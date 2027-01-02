@@ -294,8 +294,8 @@ async def test_super_admin_without_any_role_cannot_change_own_role(db_session):
 
     user = _mock_user()
     user.is_super_admin = True
-    my_max = await ensure_roles_grantable(db_session, user, [])
+    my_max = await ensure_roles_grantable(db_session, 999, user, [])
     assert my_max == -1
     with pytest.raises(HTTPException) as exc:
-        await ensure_target_below_me(db_session, user, user.id, my_max)
+        await ensure_target_below_me(db_session, 999, user, user.id, my_max)
     assert exc.value.status_code == 403

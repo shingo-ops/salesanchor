@@ -718,7 +718,7 @@ class TestChannels:
         data = res.json()
         rows_by_channel = {r["channel"]: r for r in data["rows"]}
         assert "instagram" in rows_by_channel
-        # gross_margin は 0.0 固定ではなく実計算値（200000）であること
+        # gross_margin は 0.0 固定ではなく実計算値（180000）であること
         assert rows_by_channel["instagram"]["gross_margin"] == 180000.0
 
     async def test_channels_invalid_scope(self, client):

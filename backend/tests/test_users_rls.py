@@ -486,13 +486,13 @@ async def _run_register(admin_engine, app_engine) -> None:
     from app.schemas.auth import UserRegister
 
     class _NoRolesDb:
-        """roles 表（会社スキーマの表）は土台に無いので、その SELECT だけ「該当なし」を返す。他は本物。"""
+        """public.roles は土台に無いので、その SELECT だけ「該当なし」を返す。他は本物。"""
 
         def __init__(self, inner):
             self._inner = inner
 
         async def execute(self, stmt, *a, **k):
-            if "FROM roles" in str(stmt):
+            if "FROM public.roles" in str(stmt):
                 return SimpleNamespace(first=lambda: None)
             return await self._inner.execute(stmt, *a, **k)
 

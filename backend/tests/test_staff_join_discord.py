@@ -30,6 +30,7 @@ from tests.rls_bootstrap import (
     _PUBLIC_BOOTSTRAP_LOCK_KEY,
     _PUBLIC_BOOTSTRAP_LOCK_NAMESPACE,
     _apply_migration,
+    bootstrap_shared_roles,
     bootstrap_tenant_schema,
     public_bootstrap_lock,
 )
@@ -69,7 +70,7 @@ def _dispatch(*, registered=False, roles=("4001",), invite=(11, 5001, 7001), per
 
     def _execute(stmt, params=None):
         sql = str(stmt)
-        if "FROM roles r" in sql:
+        if "public.role_discord_links" in sql:
             return _Rows([(r,) for r in roles])
         if "FOR UPDATE" in sql:
             return _Rows([invite] if invite else [])
@@ -261,9 +262,10 @@ async def test_admin_roles_query_uses_staff_create_and_permission_tables(mocked)
     factory = _factory(_dispatch(invite=None))
     with patch.object(staff_join, "get_redis", return_value=_Redis()):
         await staff_join.on_code_submit(_submit_interaction(), factory, TENANT_ID)
-    sql = next(s for s in _sqls(factory) if "FROM roles r" in s)
-    assert "role_permissions" in sql and "public.permissions" in sql and "'staff.create'" in sql
-    assert "discord_role_id IS NOT NULL" in sql
+    sql = next(s for s in _sqls(factory) if "public.role_discord_links" in s)
+    assert "public.role_permissions" in sql and "public.permissions" in sql and "'staff.create'" in sql
+    # 自社のつなぎだけを見る（つなぎの番号は NOT NULL。空文字は除く）
+    assert "l.tenant_id = :tid" in sql and "l.discord_role_id <> ''" in sql
 
 
 # ── 非 PG: 書き込みと失敗 ─────────────────────────────────────
@@ -603,6 +605,10 @@ def _cleanup_pg(cur, perm_keys, *, drop_tenant: bool) -> None:
         if drop_tenant:
             cur.execute(f"DROP SCHEMA IF EXISTS {PG_SCHEMA} CASCADE")
         cur.execute("DELETE FROM public.users WHERE id = %s", (PG_USER,))
+        cur.execute("SELECT to_regclass('public.roles') IS NOT NULL")
+        if cur.fetchone()[0]:  # この会社のロール・自社化・つなぎを消す（共通ロールの行は残す）
+            for table in ("role_discord_links", "role_permission_customizations", "role_permissions", "roles"):
+                cur.execute(f"DELETE FROM public.{table} WHERE tenant_id = %s", (PG_TENANT,))
         if not drop_tenant:
             return
         cur.execute("DELETE FROM public.tenants WHERE id = %s", (PG_TENANT,))
@@ -641,6 +647,7 @@ def _prep_pg(env, *, admin_roles=True):
         engine = create_async_engine(env.async_url, echo=False)
         try:
             await bootstrap_tenant_schema(engine, PG_TENANT)
+            await bootstrap_shared_roles(engine)
             async with public_bootstrap_lock(engine):
                 for filename in PG_MIGRATIONS:
                     await _apply_migration(engine, filename)
@@ -670,20 +677,32 @@ def _prep_pg(env, *, admin_roles=True):
     )
     staff_id = cur.fetchone()[0]
     if admin_roles:
-        # 本物が作る admin ロール（system_key='admin'）に Discord のロール 4001 をつなぐ
-        cur.execute(f"UPDATE {PG_SCHEMA}.roles SET discord_role_id = '4001' WHERE system_key = 'admin'")
+        # system_key='admin' の会社のロールに Discord のロール 4001 をつなぐ
+        # （共通のシステム管理者は使える会社が限られるので、試験の会社には会社のロールで置く）
+        cur.execute(
+            "INSERT INTO public.roles (tenant_id, name, system_key, priority) VALUES (%s, '試験の管理者', 'admin', 900)"
+            " RETURNING id",
+            (PG_TENANT,),
+        )
+        admin_id = cur.fetchone()[0]
+        cur.execute("SELECT code, id FROM public.roles WHERE tenant_id IS NULL AND code IN ('manager', 'sales')")
+        shared = dict(cur.fetchall())
+        for role_id, discord_role_id in ((admin_id, "4001"), (shared["manager"], "4002"), (shared["sales"], "4003")):
+            cur.execute(
+                "INSERT INTO public.role_discord_links (tenant_id, role_id, discord_role_id) VALUES (%s, %s, %s)",
+                (PG_TENANT, role_id, discord_role_id),
+            )
         # マネージャー（4002）は staff.create を持つ。営業（4003）は staff.view だけ＝管理者のロールではない
-        cur.execute(f"UPDATE {PG_SCHEMA}.roles SET discord_role_id = '4002' WHERE name = 'マネージャー'")
-        cur.execute(f"UPDATE {PG_SCHEMA}.roles SET discord_role_id = '4003' WHERE name = '営業'")
-        cur.execute(
-            f"DELETE FROM {PG_SCHEMA}.role_permissions WHERE role_id IN "
-            f"(SELECT id FROM {PG_SCHEMA}.roles WHERE name IN ('マネージャー', '営業'))"
-        )
-        cur.execute(
-            f"INSERT INTO {PG_SCHEMA}.role_permissions (role_id, permission_id) "
-            f"SELECT r.id, p.id FROM {PG_SCHEMA}.roles r, public.permissions p "
-            "WHERE (r.name = 'マネージャー' AND p.key = 'staff.create') OR (r.name = '営業' AND p.key = 'staff.view')"
-        )
+        for role_id, key in ((shared["manager"], "staff.create"), (shared["sales"], "staff.view")):
+            cur.execute(
+                "INSERT INTO public.role_permission_customizations (tenant_id, role_id) VALUES (%s, %s)",
+                (PG_TENANT, role_id),
+            )
+            cur.execute(
+                "INSERT INTO public.role_permissions (role_id, tenant_id, permission_id) "
+                "SELECT %s, %s, p.id FROM public.permissions p WHERE p.key = %s",
+                (role_id, PG_TENANT, key),
+            )
     cur.execute(
         "INSERT INTO public.staff_join_invites (tenant_id, role_id, created_by, token_hash, expires_at, status, "
         "user_id, staff_id, reg_code_hash, reg_code_expires_at, submitted_at) VALUES "
