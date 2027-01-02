@@ -20,7 +20,8 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services import item_sources, order_costs
+from app.auth.dependencies import tenant_table_ref
+from app.services import compensation_roles, item_sources, order_costs
 from app.services.audit import record_audit_log
 from app.services.customer_conversion import promote_lead_if_customer
 from app.services.inventory_reservation import release_reservation, reserve_available, reserve_qty, ship_qty
@@ -189,6 +190,25 @@ async def load_invoice_order_flag(db: AsyncSession, order_id: int) -> bool | Non
     return None if row is None else is_invoice_order(dict(row))
 
 
+async def refuse_blanking_order_cost(
+    db: AsyncSession, tenant_id: int, order_id: int, column: str,
+    fetch_row: Callable[[], Awaitable[dict | None]],
+) -> dict | None:
+    """費用の欄を空に戻す直しと、行の削除の前に呼ぶ。請求書から作った注文で、今の値が入っていれば409。
+
+    仕入れの確定とすれ違わないよう、注文の行の鍵を取ってから今の行を読む。返すのは鍵を取った後に読んだ行
+    （監査の直す前の値に使う）。請求書の無い注文は鍵を取らず None。
+    """
+    if not await load_invoice_order_flag(db, order_id):
+        return None
+    orders_t = tenant_table_ref(db, tenant_id, "orders")
+    await db.execute(text(f"SELECT id FROM {orders_t} WHERE id = :id FOR UPDATE"), {"id": order_id})
+    row = await fetch_row()
+    if row is not None and row[column] is not None:
+        raise HTTPException(status_code=409, detail="order_cost_cannot_be_blank")
+    return row
+
+
 async def load_reservation_timing(db: AsyncSession, tenant_id: int) -> str:
     """会社の取り置きのタイミング。行が無い会社は on_issue。"""
     value = (await db.execute(
@@ -343,6 +363,7 @@ async def create_order_from_invoice(
                 await reserve_qty(db, int(a["own_inventory_id"]), a["quantity"], tenant_id)
                 await _set_reserved(db, a["id"], a["quantity"])
 
+    await compensation_roles.record_role(db, tenant_id, order_id, "order", actor_user_id)
     await _audit(
         audit, db, tenant_id, actor_user_id, "create", {"id": order_id, "order_number": order_number},
         before=None, after=status, items=len(items),
@@ -441,7 +462,7 @@ async def cancel_order(
     if order["status"] not in _CANCELLABLE or shipped:
         raise OrderFlowError("order_status_not_allowed")
     released = await _release_all(db, tenant_id, await _lock_order_stock(db, tenant_id, order_id))
-    await _change_status(db, order_id, order["status"], CANCELLED)
+    await _change_status(db, order_id, order["status"], CANCELLED, set_sql=", cancelled_at = NOW()")
     await _audit(
         audit, db, tenant_id, actor_user_id, "cancel", order, before=order["status"], after=CANCELLED, released=released,
     )
@@ -671,6 +692,7 @@ async def confirm_purchase(
         {"user": actor_user_id, **params},
     )
     await order_costs.save_purchase_shipping(db, tenant_id, order_id, purchase_shipping)
+    await compensation_roles.record_role(db, tenant_id, order_id, "purchase", actor_user_id)
     await _change_status(db, order_id, SOURCING, AWAITING_SHIPPING)
     await _audit(
         audit, db, tenant_id, actor_user_id, "purchase_confirm", order, before=SOURCING, after=AWAITING_SHIPPING,
@@ -697,6 +719,7 @@ async def unconfirm_purchase(
         ),
         {"oid": order_id},
     )
+    await compensation_roles.clear_purchase(db, order_id)
     await _change_status(db, order_id, AWAITING_SHIPPING, SOURCING)
     await _audit(
         audit, db, tenant_id, actor_user_id, "purchase_unconfirm", order, before=AWAITING_SHIPPING, after=SOURCING,
@@ -768,6 +791,7 @@ async def ship_order(
         {"oid": order_id},
     )
     await _change_status(db, order_id, AWAITING_SHIPPING, COMPLETED, set_sql=", shipped_at = NOW()")
+    await compensation_roles.record_shipping(db, tenant_id, order_id, actor_user_id)
     await _audit(
         audit, db, tenant_id, actor_user_id, "ship", order, before=AWAITING_SHIPPING, after=COMPLETED,
         allocations=len(allocations),
@@ -806,7 +830,8 @@ async def resolve_trouble(
         target = AWAITING_SHIPPING
     else:
         target = SOURCING
-    await _change_status(db, order_id, TROUBLE, target)
+    await _change_status(db, order_id, TROUBLE, target, set_sql=", trouble_resolved_at = NOW()")
+    await compensation_roles.record_trouble(db, tenant_id, order_id, actor_user_id)
     await _audit(audit, db, tenant_id, actor_user_id, "trouble_resolve", order, before=TROUBLE, after=target)
 
 
