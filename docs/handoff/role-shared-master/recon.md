@@ -2,7 +2,7 @@
 
 - 調べた元: origin/main `0fec58691`（2027-01-02）。本番の数は同日、読み取り専用の道で数えた。
 - 先に探した設計: ADR-147（共通ロール）・ADR-1007（system_key・データ変更の道）・ADR-1008（正本は user_roles）・ADR-1068（招待）・ADR-106（会社ごとの区画）・ADR-145（共用の表の守り）・ADR-1076（全社1か所の表の先例）。
-- 草案 PR #5155（2026-11-20 から更新なし・Draft）の `docs/handoff/master-shared-tenant-rule/design.md` §13 に、ロールの作りへの PO の決定が残っている。main には入っていない。草案の番号 ADR-1061 は、main では別の決定（`docs/adr/ADR-1061-viewer-contract-stage-and-invoicing.md`）が使っている。
+- 草案 PR #5155（2026-11-20 から更新なし・Draft）にある設計書 docs/handoff/master-shared-tenant-rule/design.md の §13 に、ロールの作りへの PO の決定が残っている。main には入っていない。草案の番号 ADR-1061 は、main では別の決定（`docs/adr/ADR-1061-viewer-contract-stage-and-invoicing.md`）が使っている。
 
 ## 今の置き場所
 

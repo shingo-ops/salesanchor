@@ -1,7 +1,7 @@
 # 設計: ロールを全社1か所の表にまとめる
 
 - 状態: KGI と便1〜3の実装・合流・本番反映は PO 承認済み（2027-01-02。下の「PO の言葉」の最後）。便4（表と列を消す）は未承認。
-- 手順書: `docs/handoff/role-shared-master/card-1-tables.md`（便1・実装済み。審査は `review-opus-1.md`）。便2・便3は、前の便の結果を見てから書く。
+- 手順書: `docs/handoff/role-shared-master/card-1-tables.md`（便1・実装済み。審査は `docs/handoff/role-shared-master/review-opus-1.md`）。便2・便3は、前の便の結果を見てから書く。
 - 現在地: `docs/handoff/role-shared-master/recon.md`
 - 決まり: `docs/adr/ADR-1104-roles-single-shared-table.md`（Accepted）
 - 従う決まり: ADR-147・ADR-1007・ADR-1008・ADR-1037・ADR-1068・ADR-145・ADR-135・ADR-136・ADR-027・ADR-144
@@ -116,7 +116,7 @@
 
 ### 作る時の決まり
 
-- 権限の読み書き（印と標準の写しを含む）は共用の1か所（案 `backend/app/services/role_store.py`）に集める。`tenant_admin_inventory_visibility.py` は権限の一部だけを直すので、初めての保存の時に標準を自社の分へ写してから直す。
+- 権限の読み書き（印と標準の写しを含む）は共用の1か所（案: 便2で backend/app/services に作る role_store.py）に集める。`backend/app/routers/tenant_admin_inventory_visibility.py` は権限の一部だけを直すので、初めての保存の時に標準を自社の分へ写してから直す。
 - 読む SQL は、表の守りに頼らず会社の番号の条件も書く。
 - 共通ロールと同じ名前を会社が作る・付ける要求は409。共通ロールの名前・色・順位を会社が変える要求は403。
 - 標準の値の元は `scripts/db/seed_shared_roles.sql` の1つだけ。本番の1回の投入・自動の試験・新しい環境のどれも、このファイルを使う。共通ロールが1件でもあれば何もしない（画面で直した標準を上書きしないため）。更新の自動の流れからは呼ばない。
@@ -160,13 +160,14 @@
 
 ## 維持の仕組み
 
+- 守り手: `backend/tests/test_shared_role_tables_pg.py`（表・守り・標準の値。便1）
 - 自動の試験を1つ足す。backend/app の SQL に `public.` の付かない `roles`・`role_permissions`・`user_roles` があれば落とす。会社の区画に3表を作る文が戻っても落とす。
 - 表の守りの有無は、共用の表の今の点検に6表を足して見る。
 - 新しい権限を足す時は、運営の画面から標準に足す。プログラムの定数にも移行の文にも書かない。
 - 読み取り専用の道の窓に6表を足す（便1）。便4で古い3表が消えると、窓も自動で消える。
 - 持ち主: 標準の中身は運営（super admin）、仕組みは設計担当。
 
-## 外部の事例
+## 外部・過去事例の参照と我々への応用
 
 使わない。同じ型（共通は会社の番号が空・会社の行は番号付き・`FORCE` の守り）が、このアプリの商品と仕入元の表で本番で動いており（ADR-145）、それが一番近い根拠になるため。PostgreSQL 16 の公式資料で次の2つを確かめた（2027-01-02、Context7 経由）。
 
