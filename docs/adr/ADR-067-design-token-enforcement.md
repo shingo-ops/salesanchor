@@ -94,6 +94,7 @@ src/index.css      — カラートークン（:root ライト / :root.force-dar
 | `--ds-preview-width`     | `320px` | Storybookプレビュー幅 |
 | `--ds-panel-size`        | `120px` | デザインシステムデモパネル |
 | `--story-width-sm`       | `280px` | Storybookコンパクトプレビュー幅 |
+| `--duration-slow`        | `280ms` | `--transition-slow` の duration 単体（受信箱スマホ版のスライド `visibility` 遅延切替に使用。docs/handoff/mobile-slide-transition/design.md §2） |
 
 ---
 
