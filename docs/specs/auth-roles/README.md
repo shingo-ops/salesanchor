@@ -21,6 +21,8 @@
 - [../../handoff/permission-keys-conditions-categories/recon.md](../../handoff/permission-keys-conditions-categories/recon.md)
 - [../../handoff/permission-keys-conditions-categories/design.md](../../handoff/permission-keys-conditions-categories/design.md)
 - [../../handoff/permission-keys-conditions-categories/data-change-1/README.md](../../handoff/permission-keys-conditions-categories/data-change-1/README.md)
+- [../../handoff/role-shared-master/recon.md](../../handoff/role-shared-master/recon.md)
+- [../../handoff/role-shared-master/design.md](../../handoff/role-shared-master/design.md)（設計案・PO 未承認）
 
 ## ステータス
 - 2026-10-10 新規作成。あるべき姿は PO の発言（2026-10-07・2026-10-10）から転記。KGI は PO 承認済み（2026-10-10）。
