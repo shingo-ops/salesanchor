@@ -78,15 +78,10 @@ jobs:
             exit 1
           fi
 
-          before_count="$(curl -s -m 10 "$LOKI_URL/prometheus/api/v1/rules" | python3 -c '
-          import json, sys
-          try:
-              data = json.load(sys.stdin)
-              groups = data.get("data", {}).get("groups", [])
-              print(sum(len(g.get("rules", [])) for g in groups))
-          except Exception:
-              print("unknown")
-          ')"
+          # python へ渡す台本は1行にする。複数行にすると、この run: ブロックの字下げが
+          # そのまま python に渡り IndentationError になる。ここは基準の字下げに置いていたため
+          # たまたま通っていたが、if や while で囲むと落ちる（2027-01-02 に確認の段で実際に起きた）
+          before_count="$(curl -s -m 10 "$LOKI_URL/prometheus/api/v1/rules" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(sum(len(g.get("rules",[])) for g in d.get("data",{}).get("groups",[])))' 2>/dev/null || echo unknown)"
           echo "rules_count_before=$before_count"
 
       - name: 計画を出す（読むだけ）
@@ -159,15 +154,9 @@ jobs:
           elapsed=0
           success=0
           while [ "$elapsed" -le "$WAIT_SECONDS" ]; do
-            count="$(curl -s -m 10 "$LOKI_URL/prometheus/api/v1/rules" | python3 -c '
-            import json, sys
-            try:
-                data = json.load(sys.stdin)
-                groups = data.get("data", {}).get("groups", [])
-                print(sum(len(g.get("rules", [])) for g in groups))
-            except Exception:
-                print(0)
-            ')"
+            # python へ渡す台本は1行にする。複数行にすると、この run: ブロックの字下げが
+            # そのまま python に渡り IndentationError になる（2027-01-02 に実際に起きた）
+            count="$(curl -s -m 10 "$LOKI_URL/prometheus/api/v1/rules" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(sum(len(g.get("rules",[])) for g in d.get("data",{}).get("groups",[])))' 2>/dev/null || echo 0)"
             echo "elapsed_seconds=$elapsed rules_count=$count"
             if [ "$count" -gt 0 ]; then
               echo "読み込み成功: rules_count=$count elapsed_seconds=$elapsed"
