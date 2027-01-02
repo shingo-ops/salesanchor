@@ -1,9 +1,9 @@
 # 設計: ロールを全社1か所の表にまとめる
 
 - 状態: KGI と便1〜3の実装・合流・本番反映は PO 承認済み（2027-01-02。下の「PO の言葉」の最後）。便4（表と列を消す）は未承認。
-- 手順書: `docs/handoff/role-shared-master/card-1-tables.md`（便1）。便2・便3は、前の便の結果を見てから書く。
+- 手順書: `docs/handoff/role-shared-master/card-1-tables.md`（便1・実装済み。審査は `review-opus-1.md`）。便2・便3は、前の便の結果を見てから書く。
 - 現在地: `docs/handoff/role-shared-master/recon.md`
-- 決まりの案: `docs/adr/ADR-1104-roles-single-shared-table.md`（Proposed）
+- 決まり: `docs/adr/ADR-1104-roles-single-shared-table.md`（Accepted）
 - 従う決まり: ADR-147・ADR-1007・ADR-1008・ADR-1037・ADR-1068・ADR-145・ADR-135・ADR-136・ADR-027・ADR-144
 - 土台: 草案 PR #5155 の §13（案 B'）。この文書がロールの部分を引き継ぐ。ほかの選択肢の表は PR #5155 の側に残す。
 

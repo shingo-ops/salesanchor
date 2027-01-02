@@ -1,0 +1,160 @@
+== migration
+psql:migrations/20270102_200000_create_shared_role_tables.sql:116: NOTICE:  policy "roles_select" for relation "public.roles" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:120: NOTICE:  policy "roles_insert" for relation "public.roles" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:125: NOTICE:  policy "roles_update" for relation "public.roles" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:132: NOTICE:  policy "roles_delete" for relation "public.roles" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:141: NOTICE:  policy "role_permissions_select" for relation "public.role_permissions" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:145: NOTICE:  policy "role_permissions_insert" for relation "public.role_permissions" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:150: NOTICE:  policy "role_permissions_update" for relation "public.role_permissions" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:157: NOTICE:  policy "role_permissions_delete" for relation "public.role_permissions" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:166: NOTICE:  policy "role_permission_customizations_select" for relation "public.role_permission_customizations" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:170: NOTICE:  policy "role_permission_customizations_insert" for relation "public.role_permission_customizations" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:174: NOTICE:  policy "role_permission_customizations_update" for relation "public.role_permission_customizations" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:179: NOTICE:  policy "role_permission_customizations_delete" for relation "public.role_permission_customizations" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:187: NOTICE:  policy "user_roles_select" for relation "public.user_roles" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:191: NOTICE:  policy "user_roles_insert" for relation "public.user_roles" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:195: NOTICE:  policy "user_roles_update" for relation "public.user_roles" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:200: NOTICE:  policy "user_roles_delete" for relation "public.user_roles" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:208: NOTICE:  policy "role_discord_links_select" for relation "public.role_discord_links" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:212: NOTICE:  policy "role_discord_links_insert" for relation "public.role_discord_links" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:216: NOTICE:  policy "role_discord_links_update" for relation "public.role_discord_links" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:221: NOTICE:  policy "role_discord_links_delete" for relation "public.role_discord_links" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:229: NOTICE:  policy "role_allowed_tenants_select" for relation "public.role_allowed_tenants" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:233: NOTICE:  policy "role_allowed_tenants_insert" for relation "public.role_allowed_tenants" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:237: NOTICE:  policy "role_allowed_tenants_update" for relation "public.role_allowed_tenants" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:242: NOTICE:  policy "role_allowed_tenants_delete" for relation "public.role_allowed_tenants" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:267: NOTICE:  trigger "trg_role_usable" for relation "public.role_permissions" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:270: NOTICE:  trigger "trg_role_usable" for relation "public.role_permission_customizations" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:273: NOTICE:  trigger "trg_role_usable" for relation "public.user_roles" does not exist, skipping
+psql:migrations/20270102_200000_create_shared_role_tables.sql:276: NOTICE:  trigger "trg_role_usable" for relation "public.role_discord_links" does not exist, skipping
+ok
+== migration-2
+ok
+== precheck
+ set_config 
+------------
+ true
+(1 行)
+
+ six_tables_must_be_empty 
+--------------------------
+                        1
+(1 行)
+
+ tenants_1_and_4_must_exist 
+----------------------------
+                          1
+(1 行)
+
+ system_manage_must_exist 
+--------------------------
+                        1
+(1 行)
+
+ permissions_n | expected_role_permissions 
+---------------+---------------------------
+           139 |                       393
+(1 行)
+
+== dryrun
+BEGIN
+SET
+SET
+NOTICE:  入れた数: ロール 7 件・権限 393 件・使える会社 2 件
+DO
+ set_config 
+------------
+ true
+(1 行)
+
+ shared_roles_must_be_7 
+------------------------
+                      1
+(1 行)
+
+ role_permissions_must_be_2n_plus_115 
+--------------------------------------
+                                    1
+(1 行)
+
+ admin_only_for_tenants_1_and_4 
+--------------------------------
+                              1
+(1 行)
+
+   id   |    code    |      name      | priority | is_system | system_key | permissions_n 
+--------+------------+----------------+----------+-----------+------------+---------------
+ 100001 | owner      | オーナー       |     1000 | t         | owner      |           139
+ 100002 | admin      | システム管理者 |      900 | t         | admin      |           138
+ 100003 | manager    | マネージャー   |      500 | f         | manager    |            43
+ 100006 | purchasing | 仕入れ         |      450 | f         |            |            16
+ 100007 | shipping   | 発送           |      350 | f         |            |            11
+ 100005 | cs         | CS             |      300 | f         |            |            15
+ 100004 | sales      | 営業           |      300 | f         |            |            31
+(7 行)
+
+ROLLBACK
+== after-dryrun
+0
+== commit
+BEGIN
+SET
+SET
+NOTICE:  入れた数: ロール 7 件・権限 393 件・使える会社 2 件
+DO
+ set_config 
+------------
+ true
+(1 行)
+
+ shared_roles_must_be_7 
+------------------------
+                      1
+(1 行)
+
+ role_permissions_must_be_2n_plus_115 
+--------------------------------------
+                                    1
+(1 行)
+
+ admin_only_for_tenants_1_and_4 
+--------------------------------
+                              1
+(1 行)
+
+   id   |    code    |      name      | priority | is_system | system_key | permissions_n 
+--------+------------+----------------+----------+-----------+------------+---------------
+ 100008 | owner      | オーナー       |     1000 | t         | owner      |           139
+ 100009 | admin      | システム管理者 |      900 | t         | admin      |           138
+ 100010 | manager    | マネージャー   |      500 | f         | manager    |            43
+ 100013 | purchasing | 仕入れ         |      450 | f         |            |            16
+ 100014 | shipping   | 発送           |      350 | f         |            |            11
+ 100011 | sales      | 営業           |      300 | f         |            |            31
+ 100012 | cs         | CS             |      300 | f         |            |            15
+(7 行)
+
+COMMIT
+== verify
+
+   id   |    code    |      name      | priority | is_system | system_key | permissions_n 
+--------+------------+----------------+----------+-----------+------------+---------------
+ 100008 | owner      | オーナー       |     1000 | t         | owner      |           139
+ 100009 | admin      | システム管理者 |      900 | t         | admin      |           138
+ 100010 | manager    | マネージャー   |      500 | f         | manager    |            43
+ 100013 | purchasing | 仕入れ         |      450 | f         |            |            16
+ 100014 | shipping   | 発送           |      350 | f         |            |            11
+ 100011 | sales      | 営業           |      300 | f         |            |            31
+ 100012 | cs         | CS             |      300 | f         |            |            15
+(7 行)
+
+== precheck-again-must-fail
+psql:docs/handoff/role-shared-master/seed-run/precheck.sql:8: ERROR:  division by zero
+== rollback
+ must_be_empty 
+---------------
+             1
+(1 行)
+
+COMMIT
+== after-rollback
+0
