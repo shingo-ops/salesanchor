@@ -1428,6 +1428,32 @@ rules:
     kind: exempt
     reason: "表を先に読む、は作業の順番で PR に残らない。守るファイルの GO が要ることは必須チェック guard-files gate が機械で止める（ADR-1063 便7）"
 
+  - id: A016
+    source: AGENTS.md
+    anchor: "- 調査役に**参照用の**作業ツリーを「main のいまの姿」として読ませる前に"
+    kind: exempt
+    reason: "参照用の作業ツリーを『main のいまの姿』として調査役に渡す前に ./scripts/dev/executor-preflight.sh --for-recon を通す決まり（遅れ・先行・未保存のどれかがあれば赤）。実行は作業開始前の手元の行為で、PR に痕跡が残らない。2026-12-31 に参照用ツリーが170コミット遅れたまま調査役2名に読ませ両方が誤報した事故の再発防止（docs/handoff/agent-mistake-guards/recon.md §3）"
+  - id: A017
+    source: AGENTS.md
+    anchor: "- `docs` を名乗るコミットにコードを混ぜない"
+    kind: review
+    reason: "gate候補（R6）: docs を名乗るコミットに docs/ 配下でも *.md でもないファイルを混ぜない決まり。止めるのは frontend/.husky/commit-msg と frontend/.husky/pre-push で、どちらも手元の git フックなので必須チェックには無い。git push --no-verify と、npm install 前（frontend/package.json の prepare が core.hooksPath を設定する前）のクローンでは効かない。必須チェック経由で走るのは守り手の試験（frontend/scripts/test-docs-commit-scope.js が npm run check:all → Lint & Dark Mode Check (ADR-067)）だけで、PR のコミット自体は検査しない"
+  - id: L388
+    source: docs/ai-agents/lessons.d/20270102-agent-mistake-guards-recap.md
+    anchor: "その道具が「何を記録しないか」を確認する。"
+    kind: exempt
+    reason: "計測の道具を使う前に、その道具が何を記録しないかを確認する決まり。確認は調査時の行為で PR に痕跡が残らない。2026-12-31 に performance の記録が完了した通信しか載せないことを知らず『接続が無い』と誤読した事故の再発防止"
+  - id: L389
+    source: docs/ai-agents/lessons.d/20270102-agent-mistake-guards-recap.md
+    anchor: "わざと壊して赤になることを確認してからでないと「測った」と書いてはならない。"
+    kind: exempt
+    reason: "検査がその性質を本当に確かめているかは、わざと壊して赤になることを確認してからでないと『測った』と書いてはならない決まり。設計文の書き方と確認行為で PR に痕跡が残らない。2026-12-30 にモックが固定値を返す検査を『期限の丸めが効いている証拠』と誤記した事故の再発防止"
+  - id: L390
+    source: docs/ai-agents/lessons.d/20270102-agent-mistake-guards-recap.md
+    anchor: "必ず添える。どちらかが欠けた数字は合算しない。"
+    kind: exempt
+    reason: "数字には出どころ（実測か計算か）を必ず添え、どちらかが欠けた数字は合算しない決まり。報告の書き方で PR に痕跡が残らない。2026-12-30〜31 に内訳の足し算を2回間違え1項目を数え落とした事故の再発防止"
+
 not_rules:
   - source: frontend/AGENTS.md
     anchor: "// ❌ 禁止（ESLint エラー）"
