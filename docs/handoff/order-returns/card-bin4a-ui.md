@@ -4,7 +4,7 @@ mode: handoff
 
 # カード 便4a-UI: 返品を検品して自社在庫へ戻す窓
 
-設計: `docs/handoff/order-returns/design.md` D1〜D12・K13。サーバー側のカード: `docs/handoff/order-returns/card-bin4a-api.md`（main に入っている）。
+設計: `docs/handoff/order-returns/design.md` D1〜D12・K13。サーバー側のカード: `docs/handoff/order-returns/card-bin4a-api.md`（同じ枝 `release/order-returns-design` に入っている。画面も同じ枝に足す）。
 
 読んだ節（docs/handoff/design-partner-card-ops/guards/）: 00-common.md・04-worktree.md・10-executor.md。
 
@@ -27,9 +27,11 @@ mode: handoff
 | `frontend/src/pages/orders/OrdersPage.tsx` | 2-1 |
 | `frontend/src/pages/orders/OrderActionModals.test.tsx` | 2-1（渡す操作を1つ足すだけ） |
 | `frontend/src/locales/ja.json`・`frontend/src/locales/en.json` | 2-7 |
+| `backend/app/services/order_returns.py` | 2-8 |
+| `backend/tests/test_order_returns_pg.py` | 2-8 |
 | `docs/handoff/order-returns/report-bin4a-ui.md`（新規） | 5 |
 
-ほかのファイルは直さない。サーバー側、点検の基準表、`frontend/src/components/` の金型も直さない。金型に足りない物があれば停止して報告する。
+ほかのファイルは直さない。2-8 のほかのサーバー側、点検の基準表、`frontend/src/components/` の金型も直さない。金型に足りない物があれば停止して報告する。
 
 ## 2. 作る物
 
@@ -127,6 +129,21 @@ mode: handoff
 - `OrderReturnsModal.stories.tsx` の手本は `OrderSourcingModal.stories.tsx`。
 - 各欄に `label` を付ける。同じ窓に同じ名前の欄が並ぶため、`id` は行の目印から作り、重ねない。
 
+### 2-8. サーバー側の小さな直し（審査の任意の指摘）
+
+- 変更前: `create_returns` の中の `own_inventory_svc.ensure_variant_row` が `LookupError` を出すと、断りの返事にならない。
+- 変更後: その呼び出しの `LookupError` だけを受けて、`OrderFlowError("order_return_stale")` にする。`raise … from exc` の形にする。ほかの例外は受けない。
+- 試験を `test_order_returns_pg.py` に4つ足す。土台は同じファイルの今ある関数を使う。
+
+| 記号 | 見ること |
+|---|---|
+| s1 | `ensure_variant_row` が `LookupError` を出すように差し替えて保存すると、409 と `order_return_stale`。在庫も記録も変わらない |
+| s2 | 同じ取り消しを `run` で同時に2回送ると、200 が1つと 409（`order_return_already_voided`）が1つ。在庫は1回分だけ減る |
+| s3 | 検品の保存と、前の検品の取り消しを `run` で同時に送る。500 が無い。取り消しは 200。保存は 200 か、409 の `order_return_stale`。在庫の数は、取り消していない記録の数の合計と合う |
+| s4 | ほかの会社から、試し見と取り消しを送ると 404。在庫も記録も変わらない。`test_k10_only_shipped_trouble_orders_of_this_company` の会社の変え方に合わせる |
+
+- 実際の動きが表と違う時は、試験を動きに合わせず停止して報告する。
+
 ## 3. 試験
 
 | 記号 | 見ること | 置き場 |
@@ -161,7 +178,9 @@ mode: handoff
 | 全部の点検が exit 0 | `frontend` で `npm run check:all` |
 | 型の点検が exit 0 | `frontend` で `npm ci`、`npm run generate:api-types`、`npx tsc --noEmit` の順 |
 | 文の鍵が ja と en で同じ | `npm run check:all` の中の点検 |
-| 直したファイルが §1 の表の中だけ | `git diff --stat origin/main...HEAD` |
+| 返品のサーバー側の試験が failed 0 | 使い捨ての DB を立て、`backend` で `python -m pytest tests/test_order_returns_pg.py --no-cov` |
+| 呼ぶ画面の無い受け口が0（基準表は直さない） | `frontend` で `npm run check:uncalled-api` が exit 0 |
+| 直したファイルが §1 の表の中だけ | `git diff --stat` で、始めた時の先頭の commit と比べる |
 
 ## 5. 終わり方
 
