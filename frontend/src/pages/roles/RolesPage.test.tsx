@@ -99,6 +99,23 @@ describe("reset to standard", () => {
     expect(screen.queryByText(/roles\.unsavedChanges/)).toBeNull();
   });
 
+  it("clears the failure message when a retry succeeds", async () => {
+    mock.post.mockRejectedValueOnce(new Error("Fixture failure"));
+    await open(customized.name);
+    await waitFor(() => expect(leadsRadio("roles.stateOff").getAttribute("aria-checked")).toBe("true"));
+
+    fireEvent.click(screen.getByRole("button", { name: "roles.resetToStandard" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "roles.resetToStandard" }));
+    await waitFor(() => expect(screen.getByText("Fixture failure")).toBeTruthy());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "roles.resetToStandard" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "roles.resetToStandard" }));
+    await waitFor(() => expect(screen.getByText("roles.badgeStandard")).toBeTruthy());
+    expect(mock.post).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("Fixture failure")).toBeNull();
+  });
+
   it("cannot be pressed while there are unsaved changes", async () => {
     await open(customized.name);
     await waitFor(() => expect(leadsRadio("roles.stateView").disabled).toBe(false));

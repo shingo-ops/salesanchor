@@ -145,6 +145,7 @@ export default function RolesPage() {
   const savePermissions = async () => {
     if (selectedRoleId == null) return;
     setSavingPerms(true);
+    setError("");
     try {
       await api.put(`/roles/${selectedRoleId}/permissions`, {
         permission_ids: Array.from(editedPermIds),
@@ -163,6 +164,7 @@ export default function RolesPage() {
     if (!resetTarget) return;
     const id = resetTarget.id;
     setResetting(true);
+    setError("");
     try {
       await api.post(`/roles/${id}/permissions/reset`, {});
       await invalidate(["roles", String(id), "permissions"]);
