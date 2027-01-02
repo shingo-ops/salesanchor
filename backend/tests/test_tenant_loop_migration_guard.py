@@ -264,6 +264,11 @@ _REVIEWED: dict[str, tuple[str, str, frozenset[str]]] = {
         "試験ごとに使い捨ての DB を作り、その中の tenant_981 / 982、983（空の部屋）と 984（一部だけの部屋）にも流す",
         frozenset({"20270102_100000_add_compensation_tables.sql"}),
     ),
+    "test_order_returns_migration_pg.py": (
+        "own_database",
+        "試験ごとに使い捨ての DB を作り、その中の tenant_978 / 979、980（order_item_returns の無い部屋）にも流す",
+        frozenset({"20270102_210000_add_order_item_returns_inspection.sql"}),
+    ),
     "test_orders_trouble_reason_migration_pg.py": (
         "own_database",
         "試験ごとに使い捨ての DB を作り、その中の tenant_975 / 976、977（orders の無い部屋）にも流す",
