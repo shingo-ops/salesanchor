@@ -27,7 +27,7 @@
 - 粗利の式が2つある。`backend/app/services/order_sales.py:9`（請求−仕入れだけ）と、`backend/app/schemas/order_financial.py:72` の `compute_derived`（手入力の費用10種）。
 - 決済手数料が2か所: `invoices.payment_fee`（`backend/app/services/tenant.py:913`）と `order_financials.paypal_fee`。
 - 仕入れ送料が2か所: `order_purchase_details.purchase_shipping` と `order_financials.purchase_shipping`（`backend/app/schemas/order_financial.py:31`）。
-- 報酬設定の画面は素の fieldset を使う（`frontend/src/pages/commission-settings/CommissionSettingsPage.tsx:161`）。黒い枠は金型ではなくブラウザ標準の枠。
+- 報酬設定の画面は素の fieldset を使う（調べた時の場所: 報酬設定の画面 CommissionSettingsPage の161行目。画面の作業でこのファイルは消した）。黒い枠は金型ではなくブラウザ標準の枠。
 
 ## 4. ルールの所在
 
