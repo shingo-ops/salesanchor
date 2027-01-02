@@ -25,6 +25,7 @@ import {
   computeTotals,
   confirmProblem,
   costInvalid,
+  costValue,
   newRowQuantity,
   profitSign,
   rowsSavable,
@@ -65,6 +66,11 @@ export function OrderSourcingModal({ orderId, orderNumber, onClose }: Props) {
   const savable = items.every((item) => !sourcing.isDirty(item) || rowsSavable(sourcing.rowsOf(item)));
   const showConfirm = editable && data?.status === "sourcing";
   const confirmable = items.length > 0 && !sourcing.hasDrafts && items.every((item) => problems.get(item.order_item_id) === null);
+  // 仕入れ送料（円）。直していなければ今の値。空の間は確定できない
+  const [shippingDraft, setShippingDraft] = useState<string | null>(null);
+  const current = data?.purchase_shipping ?? null;
+  const shipping = shippingDraft ?? (current === null ? "" : String(Math.floor(Number(current))));
+  const shippingValue = costValue(shipping);
 
   const requestClose = () => {
     // 送っている間は閉じない
@@ -95,11 +101,29 @@ export function OrderSourcingModal({ orderId, orderNumber, onClose }: Props) {
         </Button>
       )}
       {showConfirm && (
+        <TextField
+          size="sm"
+          type="number"
+          min={0}
+          step={1}
+          inputMode="numeric"
+          label={t("financial.costPurchaseShipping")}
+          helperText={t("financial.costZeroHint")}
+          error={costInvalid(shipping) ? t("orders.sourcing.costInteger") : undefined}
+          value={shipping}
+          disabled={busy}
+          onChange={(e) => setShippingDraft(e.target.value)}
+          data-testid="sourcing-purchase-shipping"
+        />
+      )}
+      {showConfirm && (
         <Button
           type="button"
           variant="primary"
-          disabled={busy || !confirmable}
-          onClick={() => void sourcing.confirm()}
+          disabled={busy || !confirmable || shippingValue === null}
+          onClick={() => {
+            if (shippingValue !== null) void sourcing.confirm(shippingValue);
+          }}
           data-testid="sourcing-confirm"
         >
           {t("orders.sourcing.confirm")}

@@ -193,15 +193,16 @@ def create_shipment(
         label_bytes = base64.b64decode(encoded_label)
 
         rate_details = txn.get("shipmentRating", {}).get("shipmentRateDetails", [])
+        # 金額が無い時は、0円と分けるために確定送料と通貨を空にする
+        confirmed_fee: Optional[Decimal] = None
+        confirmed_currency: Optional[str] = None
+        surcharges = []
         if rate_details:
             rd = rate_details[0]
-            confirmed_fee = Decimal(str(rd.get("totalNetCharge", "0")))
-            confirmed_currency = rd.get("currency", "USD")
+            if rd.get("totalNetCharge") is not None:
+                confirmed_fee = Decimal(str(rd["totalNetCharge"]))
+                confirmed_currency = rd.get("currency", "USD")
             surcharges = _parse_surcharges(rd.get("surCharges", []))
-        else:
-            confirmed_fee = Decimal("0")
-            confirmed_currency = "USD"
-            surcharges = []
 
     except (KeyError, IndexError, ValueError) as e:
         raise FedExAPIError(f"Ship API レスポンスパース失敗: {e}") from e

@@ -187,8 +187,9 @@ class CreateShipmentResponse(BaseModel):
     order_id: int
     tracking_number: str
     label_drive_url: str
-    confirmed_shipping_fee: Decimal
-    confirmed_currency: str
+    # FedEx の応答に金額が無い時は両方とも空（0円とは分ける）
+    confirmed_shipping_fee: Decimal | None = None
+    confirmed_currency: str | None = None
     surcharges: list[SurchargeDetail] = []
 
 
