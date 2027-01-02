@@ -29,6 +29,9 @@ limits_config:
   retention_period: 30d
 
 ruler:
+  # directory 配下のテナントディレクトリ名は auth_enabled と揃えること。
+  # auth_enabled: false のとき Loki が探すテナント名は "fake" になるため、
+  # 規則は /loki/rules/fake/ に置く（jarvis 等の別名だと規則が1本も読み込まれない）。
   storage:
     type: local
     local:
