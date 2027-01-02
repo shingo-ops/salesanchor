@@ -228,12 +228,18 @@ services:
     # discord-gateway コンテナのログを収集し、SSH 逆トンネル経由で push。
     # discord-gateway ログクエリ: {job="containerlogs", container_name=~".*discord.*"}
     # DM 受信エラー確認:         {job="containerlogs"} |= "[dm_writer]" |= "失敗"
-    # Loki アラートルール:        monitoring/loki/rules/jarvis/alerts.yml::discord_gateway
+    # Loki アラートルール:        monitoring/loki/rules/fake/alerts.yml::discord_gateway
     image: grafana/loki:3.7.2
     command: -config.file=/etc/loki/loki-config.yaml
     volumes:
       - loki_data:/loki
       - ./monitoring/loki/loki-config.yaml:/etc/loki/loki-config.yaml:ro
+      # 置き場の直下のディレクトリ名は Loki の「テナント名」として扱われる。
+      # loki-config.yaml が auth_enabled: false なので、Loki が探すのは /loki/rules/fake/ である。
+      # 2027-01-02 まで jarvis という名前だったため、ruler は規則を1本も読み込んでいなかった
+      # （実測: /prometheus/api/v1/rules がテナント3通りとも 200 かつ 0 件）。
+      # 出典: https://grafana.com/docs/loki/latest/alert/
+      # 名前を変えるときは loki-config.yaml の auth_enabled と必ず揃えること。
       - ./monitoring/loki/rules:/loki/rules:ro
     ports:
       - "3100:3100"

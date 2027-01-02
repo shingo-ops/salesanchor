@@ -59,7 +59,7 @@ retention:
 
 # --- アラート閾値 ---
 # 対応ファイル: monitoring/prometheus/alert_rules.yml
-#              monitoring/loki/rules/jarvis/alerts.yml
+#              monitoring/loki/rules/fake/alerts.yml
 thresholds:
   # システムリソース（alert_rules.yml: system_alerts）
   cpu_warning_pct:        80    # HighCpuUsage: > 80 (5分間平均)
@@ -107,7 +107,7 @@ thresholds:
   # 定期の報告（alert_rules.yml: scheduled_report_alerts）
   passkey_weekly_report_stale_sec: 608400  # PasskeyWeeklyReportMissing: time() - salesanchor_scheduled_report_last_delivered_timestamp_seconds{report="passkey_weekly"} > 608400（7 日＋1 時間）
 
-  # ログ異常検知（loki/rules/jarvis/alerts.yml）
+  # ログ異常検知（loki/rules/fake/alerts.yml）
   brute_force_per_5m:     10    # BruteForceAttempt: > 10（ログインの入口6つの 401・429 だけを数える）
   auth_failure_per_1h:    20    # SustainedAuthFailure: > 20（同じ数え方の1時間）
   passkey_5xx_per_10m:     0    # PasskeyServerError: > 0（パスキーの道 options・verify の入口の 5xx）
@@ -116,7 +116,7 @@ thresholds:
 
 # --- アラート継続時間（for: の値）---
 # 対応ファイル: monitoring/prometheus/alert_rules.yml
-#              monitoring/loki/rules/jarvis/alerts.yml
+#              monitoring/loki/rules/fake/alerts.yml
 for_durations:
   resource_warning:  "5m"   # HighCpuUsage / HighMemoryUsage / HighDiskUsage
   service_down:      "2m"   # ServiceDown

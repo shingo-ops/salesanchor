@@ -18,7 +18,7 @@ FILES=(
   monitoring/prometheus/prometheus.yml
   monitoring/prometheus/alert_rules.yml
   monitoring/loki/loki-config.yaml
-  monitoring/loki/rules/jarvis/alerts.yml
+  monitoring/loki/rules/fake/alerts.yml
   monitoring/alertmanager/alertmanager.yml
 )
 

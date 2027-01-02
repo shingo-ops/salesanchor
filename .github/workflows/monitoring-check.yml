@@ -107,4 +107,4 @@ jobs:
           echo "572fe8adfc919a12a02a6c9f5b0509a7cd1071156d524777fe73428bc0fcbffc  /tmp/lokitool.zip" | sha256sum -c -
           unzip -o /tmp/lokitool.zip -d /tmp/lokitool
           chmod +x /tmp/lokitool/lokitool-linux-amd64
-          /tmp/lokitool/lokitool-linux-amd64 rules check monitoring/loki/rules/jarvis/alerts.yml
+          /tmp/lokitool/lokitool-linux-amd64 rules check monitoring/loki/rules/fake/alerts.yml
