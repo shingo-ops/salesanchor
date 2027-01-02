@@ -171,7 +171,7 @@ describe("本番の許可 137 件", () => {
     expect(NON_MENU_KEYS.length).toBe(118);
   });
 
-  it("menu.* を除く 117 件が、ちょうど 1 つの行に出る（漏れ 0・重なり 0）", () => {
+  it("menu.* を除く 118 件が、ちょうど 1 つの行に出る（漏れ 0・重なり 0）", () => {
     const counts = new Map<string, number>();
     for (const r of rows) for (const k of r.keys) counts.set(k, (counts.get(k) ?? 0) + 1);
     expect(NON_MENU_KEYS.filter((k) => counts.get(k) !== 1)).toEqual([]);
