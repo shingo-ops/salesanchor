@@ -322,7 +322,9 @@
     "units": "Unit",
     "noteMaster": "Note",
     "buybackPrices": "Buyback Prices",
-    "translationTerms": "Translation terms"
+    "translationTerms": "Translation terms",
+    "superAdminSharedTerms": "Shared terms",
+    "superAdminTermProposals": "Term proposals"
   },
   "translationTerms": {
     "subtitle": "Register words for translation. Only approved terms are used.",
@@ -391,7 +393,25 @@
       "removeButton": "Remove",
       "proposeTitle": "Submit for all companies?",
       "proposeMessage": "Only the kind, the product or condition, and the words are shared. Your company name, people and memo are not.",
-      "proposeButton": "Submit"
+      "proposeButton": "Submit",
+      "removeSharedMessage": "A removed term is no longer used in any company's translations."
+    },
+    "sharedUsageNote": "This term is used in the translations of every company.",
+    "proposals": {
+      "subtitle": "Review terms submitted by companies. The submitting company is not shown.",
+      "detailTitle": "Proposal details",
+      "empty": "No proposals",
+      "updatedAt": "Updated at",
+      "approve": "Approve for all companies",
+      "reject": "Decline",
+      "confirm": {
+        "approveTitle": "Approve for all companies?",
+        "approveMessage": "One new shared term is created and used in the translations of every company.",
+        "approveButton": "Approve",
+        "rejectTitle": "Decline this proposal?",
+        "rejectMessage": "A declined proposal does not become a shared term.",
+        "rejectButton": "Decline"
+      }
     }
   },
   "buybackPrices": {
@@ -3190,6 +3210,7 @@
   "superAdmin": {
     "settings": {
       "groupMoney": "Pricing",
+      "groupTranslation": "Translation",
       "comingSoon": "This page is coming soon."
     },
     "users": {

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,6 +30,7 @@ from app.schemas.translation_terms import (
     TermCardListOut,
     TermCardOut,
     TermExpectedIn,
+    TermMasterOptionListOut,
     TermProposalDecisionOut,
     TermProposalListOut,
     TermWordIn,
@@ -102,6 +103,17 @@ async def list_shared_terms(
     async with operator_context(db):
         items, total = await cards.list_cards(db, _OWNER, status=status, q=q, limit=limit, offset=offset)
     return {"items": items, "total": total}
+
+
+@router.get("/master-options", response_model=TermMasterOptionListOut, dependencies=_SUPER)
+async def list_shared_term_master_options(
+    master_type: Literal["condition", "product"] = Query(alias="type"),
+    q: str | None = Query(default=None, max_length=100),
+    db: AsyncSession = Depends(get_db),
+):
+    async with operator_context(db):
+        items = await cards.list_master_options(db, _OWNER, master_type=master_type, q=q)
+    return {"items": items}
 
 
 @router.post("", response_model=TermCardOut, status_code=201)

@@ -176,11 +176,15 @@ async def test_reason_codes(client, services, exc, status_code, code):
 
 
 @pytest.mark.asyncio
-async def test_g12_company_user_cannot_use_operator_endpoints(client, services):
+async def test_g12_company_user_cannot_use_operator_endpoints(client, services, monkeypatch):
     # require_super_admin は上書きしない: モックユーザーは is_super_admin が偽
-    for method, url, body in OPERATOR_ENDPOINTS:
+    options = AsyncMock(return_value=[])
+    monkeypatch.setattr(tc, "list_master_options", options)
+    master_options = ("get", f"{OPERATOR_URL}/master-options?type=condition", None)
+    for method, url, body in OPERATOR_ENDPOINTS + [master_options]:
         resp = await _call(client, method, url, body)
         assert resp.status_code == 403, url
+    assert options.await_count == 0
     assert _writes(services) == 0
     assert services["list_cards"].await_count == 0 and services["list_proposals"].await_count == 0
 

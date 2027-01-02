@@ -15,7 +15,6 @@ import {
   KINDS,
   LANGS,
   MAX_WORDS,
-  TERMS_PATH,
   isLinked,
   masterLabel,
   officialWord,
@@ -23,6 +22,7 @@ import {
   type TermCard,
   type TermKind,
   type TermLang,
+  type TermsTarget,
 } from "./terms";
 
 interface AliasRow {
@@ -32,6 +32,7 @@ interface AliasRow {
 }
 
 interface Props {
+  target: TermsTarget;
   /** null は新しい案。カードがあれば直す */
   card: TermCard | null;
   onClose: () => void;
@@ -50,7 +51,7 @@ function initialLink(card: TermCard | null): MasterOption | null {
   return { id, name_ja: card.master_ja ?? "", name_en: card.master_en };
 }
 
-export default function TermFormModal({ card, onClose, onSaved, onFailed }: Props) {
+export default function TermFormModal({ target, card, onClose, onSaved, onFailed }: Props) {
   const { t } = useTranslation();
   const nextKey = useRef(0);
   const productsRef = useRef(new Map<string, MasterOption>());
@@ -68,7 +69,7 @@ export default function TermFormModal({ card, onClose, onSaved, onFailed }: Prop
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
 
-  const conditionsQ = useApiQuery<{ items: MasterOption[] }>(`${TERMS_PATH}/master-options?type=condition`, {
+  const conditionsQ = useApiQuery<{ items: MasterOption[] }>(`${target.path}/master-options?type=condition`, {
     enabled: kind === "state",
   });
   const conditions = conditionsQ.data?.items ?? [];
@@ -81,7 +82,7 @@ export default function TermFormModal({ card, onClose, onSaved, onFailed }: Prop
 
   const loadProducts = async (query: string) => {
     const res = await api.get<{ items: MasterOption[] }>(
-      `${TERMS_PATH}/master-options?type=product&q=${encodeURIComponent(query)}`,
+      `${target.path}/master-options?type=product&q=${encodeURIComponent(query)}`,
     );
     return res.items.map((item) => {
       productsRef.current.set(String(item.id), item);
@@ -127,7 +128,7 @@ export default function TermFormModal({ card, onClose, onSaved, onFailed }: Prop
     setSending(true);
     setError("");
     try {
-      const path = card ? `${TERMS_PATH}/${card.id}/replace` : TERMS_PATH;
+      const path = card ? `${target.path}/${card.id}/replace` : target.path;
       onSaved(await api.post<TermCard>(path, body));
     } catch (e) {
       setError(e instanceof Error ? e.message : t("common.saveError"));
@@ -145,7 +146,7 @@ export default function TermFormModal({ card, onClose, onSaved, onFailed }: Prop
       dismissOnOverlay={false}
     >
       <form onSubmit={(e) => void submit(e)} style={FIELDS} noValidate>
-        <p>{t("translationTerms.usageNote")}</p>
+        <p>{t(target.editableScope === "shared" ? "translationTerms.sharedUsageNote" : "translationTerms.usageNote")}</p>
         {error && <div className="error-message" role="alert">{error}</div>}
 
         <div className="form-group">
