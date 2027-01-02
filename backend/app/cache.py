@@ -242,6 +242,22 @@ async def invalidate_tenant_permissions(tenant_id: int) -> None:
         logger.warning("テナント権限キャッシュ一括削除失敗")
 
 
+async def invalidate_all_permissions() -> None:
+    """
+    全社の全ユーザーの権限キャッシュを削除する
+    （全社共通の標準を直した時に呼ぶ）。
+    SCANベースで対象キーを列挙→削除。
+    """
+    r = get_redis()
+    if not r:
+        return
+    try:
+        async for key in r.scan_iter(match="perms:*", count=100):
+            await r.delete(key)
+    except Exception:
+        logger.warning("全社の権限キャッシュ一括削除失敗")
+
+
 # === アバター画像URLキャッシュ ===
 # Meta Platform Terms: プロフィール画像URLは24時間以上の保存禁止 → 23h TTL で準拠
 AVATAR_TTL_META = 82800     # 23時間 (Messenger / Instagram)

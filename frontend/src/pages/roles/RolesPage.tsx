@@ -25,17 +25,12 @@ import { RadioControl } from "../../components/RadioControl";
 import { Button } from "../../components/Button";
 import { SubMenu } from "../../components/SubMenu";
 import { usePermissions } from "../../hooks/usePermissions";
-import { SlashOutline, STATUS_ICONS } from "../../constants/icons";
+import { STATUS_ICONS } from "../../constants/icons";
 import { ICON } from "../../constants/iconSizes";
 import { TextareaControl } from "../../components/Textarea";
 import { TextFieldControl } from "../../components/TextField";
 import { Badge } from "../../components/Badge";
-import { SegmentedToggle, type SegmentedOption } from "../../components/SegmentedToggle";
-import { ROLE_ROWS, rowMenuLabelKey } from "../../constants/menuPermissions";
-import {
-  applyState, buildRows, canSetEdit, canSetView, rowState,
-  type PermRow, type RowState,
-} from "./rolePermissionRows";
+import { RolePermissionTable, type RolePermission as Permission } from "../../components/RolePermissionTable";
 import "./RolesPage.css";
 
 interface Role {
@@ -47,40 +42,11 @@ interface Role {
   description: string | null;
   created_at: string;
   updated_at: string;
+  /** 全社共通のロール（名前・色・順位は変えられない） */
+  is_shared: boolean;
+  /** この会社が権限を自社用に変えている */
+  is_customized: boolean;
 }
-
-interface Permission {
-  id: number;
-  key: string;
-  resource: string;
-  action: string;
-  description: string;
-  category: string;
-}
-
-// 「メニュー以外の許可」の区分の並び（小さい順・無い区分は後ろ）
-/* eslint-disable local/no-japanese-literal -- DB 定義のカテゴリキー（backend permission prefix と一致・変更不可） */
-const CATEGORY_ORDER: Record<string, number> = {
-  "レポート": 1,
-  "顧客": 2,
-  "リード": 3,
-  "案件": 4,
-  "注文": 5,
-  "チーム": 6,
-  "ロール": 7,
-  "システム": 99,
-};
-/* eslint-enable local/no-japanese-literal */
-
-type SectionId = PermRow["section"];
-const SECTION_ORDER: SectionId[] = ["sidebar", "team", "data", "business", "other"];
-const SECTION_TITLE_KEY: Record<SectionId, string> = {
-  sidebar: "roles.sectionSidebar",
-  team: "managementCenter.sectionTeam",
-  data: "managementCenter.sectionData",
-  business: "managementCenter.sectionBusiness",
-  other: "roles.sectionOther",
-};
 
 // ロール表示色の選択肢（12色、視覚的に明確に区別できるよう Tailwind 500系で統一）
 // 正方形スウォッチで表示、ラジオボタン選択
@@ -109,12 +75,6 @@ const NO_ROLES: Role[] = [];
 /** ロール画面の一覧。画面に出さないロールを除く（scope=role_page） */
 const ROLES_PATH = "/roles?scope=role_page";
 
-/** 固定表示の行の文（切替の代わりに出す） */
-const FIXED_LABEL_KEYS = {
-  always: "roles.fixedAlways",
-  ownerOnly: "roles.fixedOwner",
-  roleEditors: "roles.fixedRoleEditors",
-} as const;
 const NO_PERMISSIONS: Permission[] = [];
 const EMPTY_IDS: Set<number> = new Set();
 const toIds = (perms: Permission[]): Set<number> => new Set(perms.map((p) => p.id));
@@ -137,8 +97,10 @@ export default function RolesPage() {
   // そのロールの権限（元の状態は写し・編集中はフォーム。写しが無い間は全部外して押せない）
   const rolePermsQ = useApiQuery<Permission[]>(`/roles/${selectedRoleId}/permissions`, { enabled: selectedRoleId !== null });
   const originalPermIds = useMemo(() => (rolePermsQ.data ? toIds(rolePermsQ.data) : EMPTY_IDS), [rolePermsQ.data]);
+  // 標準に戻した後は、直し済みのフォームを捨てて読み直した値から作り直す
+  const [resetCount, setResetCount] = useState(0);
   const { form: editedPermIds, setForm: setEditedPermIds, ready: permsReady } = useSeededForm(
-    `roles/${selectedRoleId}/permissions`, rolePermsQ.data, toIds, EMPTY_IDS,
+    `roles/${selectedRoleId}/permissions/${resetCount}`, rolePermsQ.data, toIds, EMPTY_IDS,
   );
   const readError = rolesQ.error ?? permsQ.error ?? rolePermsQ.error;
   const shownError = error || (readError ? (readError instanceof Error ? readError.message : t("common.fetchError")) : "");
@@ -151,11 +113,8 @@ export default function RolesPage() {
   const [editingRoleId, setEditingRoleId] = useState<number | null>(null);
   const [roleForm, setRoleForm] = useState(emptyRoleForm);
   const [deleteTarget, setDeleteTarget] = useState<Role | null>(null);
-
-  // メニューごとの行（正本 constants/menuPermissions.ts）+ 残りの許可は区分ごとの行
-  const rows = useMemo(() => buildRows(permissions, ROLE_ROWS, CATEGORY_ORDER), [permissions]);
-  const permByKey = useMemo(() => new Map(permissions.map((p) => [p.key, p])), [permissions]);
-  const [openRowIds, setOpenRowIds] = useState<Set<string>>(() => new Set());
+  const [resetTarget, setResetTarget] = useState<Role | null>(null);
+  const [resetting, setResetting] = useState(false);
 
   const selectedRole = roles.find((r) => r.id === selectedRoleId) ?? null;
   const isSystemRole = selectedRole?.is_system ?? false;
@@ -179,74 +138,43 @@ export default function RolesPage() {
   const canEditPerms = hasPermission("roles.update");
   const canTogglePerms = canEditPerms && permsReady;
 
-  // 持っている許可の鍵（編集中）。行の計算は鍵で行い、保存する一覧は id のまま（menu.* もそのまま残る）
-  const heldKeys = useMemo(() => {
-    const s = new Set<string>();
-    for (const p of permissions) if (editedPermIds.has(p.id)) s.add(p.key);
-    return s;
-  }, [permissions, editedPermIds]);
-
-  // 行の3択を押したとき: その行の許可だけを変える
-  const setRowState = (row: PermRow, state: RowState) => {
-    if (!canTogglePerms) return;
-    const nextKeys = applyState(heldKeys, row.keys, state);
-    const next = new Set(editedPermIds);
-    for (const k of row.keys) {
-      const p = permByKey.get(k);
-      if (!p) continue;
-      if (nextKeys.has(k)) next.add(p.id);
-      else next.delete(p.id);
-    }
-    setEditedPermIds(next);
-  };
-
-  // 許可1つずつの切替
-  const setKeyAllowed = (key: string, allowed: boolean) => {
-    if (!canTogglePerms) return;
-    const p = permByKey.get(key);
-    if (!p) return;
-    const next = new Set(editedPermIds);
-    if (allowed) next.add(p.id);
-    else next.delete(p.id);
-    setEditedPermIds(next);
-  };
-
-  const toggleRowOpen = (rowId: string) => {
-    setOpenRowIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(rowId)) next.delete(rowId);
-      else next.add(rowId);
-      return next;
-    });
-  };
-
-  const rowName = (row: PermRow): string =>
-    row.menus ? row.menus.map((m) => t(rowMenuLabelKey(m))).join("・") : (row.category ?? "");
-
-  const stateOptions = (row: PermRow): SegmentedOption<"off" | "view" | "edit">[] => [
-    { value: "off", icon: STATUS_ICONS.error, label: t("roles.stateOff"), tone: "danger" },
-    { value: "view", icon: SlashOutline, label: t("roles.stateView"), tone: "neutral", disabled: !canSetView(row.keys) },
-    { value: "edit", icon: STATUS_ICONS.check, label: t("roles.stateEdit"), tone: "success", disabled: !canSetEdit(row.keys) },
-  ];
-
-  const keyOptions: SegmentedOption<"deny" | "allow">[] = [
-    { value: "deny", icon: STATUS_ICONS.error, label: t("roles.permDeny"), tone: "danger" },
-    { value: "allow", icon: STATUS_ICONS.check, label: t("roles.permAllow"), tone: "success" },
-  ];
+  // 一覧の読み直し（札の表示が変わる）
+  const reloadRoles = () => cache.fetch(ROLES_PATH, () => api.get<Role[]>(ROLES_PATH));
 
   // 保存
   const savePermissions = async () => {
     if (selectedRoleId == null) return;
     setSavingPerms(true);
+    setError("");
     try {
       await api.put(`/roles/${selectedRoleId}/permissions`, {
         permission_ids: Array.from(editedPermIds),
       });
       await invalidate(["roles", String(selectedRoleId), "permissions"]);
+      await reloadRoles();
     } catch (e) {
       setError(e instanceof Error ? e.message : t("common.saveError"));
     } finally {
       setSavingPerms(false);
+    }
+  };
+
+  // 標準に戻す
+  const performReset = async () => {
+    if (!resetTarget) return;
+    const id = resetTarget.id;
+    setResetting(true);
+    setError("");
+    try {
+      await api.post(`/roles/${id}/permissions/reset`, {});
+      await invalidate(["roles", String(id), "permissions"]);
+      setResetCount((n) => n + 1);
+      await reloadRoles();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t("common.saveError"));
+    } finally {
+      setResetting(false);
+      setResetTarget(null);
     }
   };
 
@@ -359,15 +287,27 @@ export default function RolesPage() {
                     </span>
                     <span style={{ fontWeight: "var(--font-weight-normal)", color: "var(--text-secondary)" }}>{t("roles.permissionSuffix")}</span>
                   </h2>
+                  {selectedRole.is_shared && (
+                    <Badge variant={selectedRole.is_customized ? "warning" : "neutral"} size="sm">
+                      {selectedRole.is_customized ? t("roles.badgeCustomized") : t("roles.badgeStandard")}
+                    </Badge>
+                  )}
                   {selectedRole.description && (
                     <p className="role-description">{selectedRole.description}</p>
                   )}
-                  {isSystemRole && (
+                  {isSystemRole ? (
                     <p className="role-note">※ {t("roles.systemRole")}{t("roles.systemRoleNote", { reason: hasPermission("roles.update") ? t("roles.cannotEdit") : t("roles.noPermission") })}</p>
+                  ) : selectedRole.is_shared && (
+                    <p className="role-note">※ {t("roles.sharedRoleNote")}</p>
                   )}
                 </div>
                 <div className="roles-main-actions">
-                  {canEditPerms && !selectedRole.is_system && (
+                  {canEditPerms && selectedRole.is_shared && selectedRole.is_customized && (
+                    <Button variant="secondary" size="sm" disabled={dirty || resetting} onClick={() => setResetTarget(selectedRole)}>
+                      {t("roles.resetToStandard")}
+                    </Button>
+                  )}
+                  {canEditPerms && !selectedRole.is_system && !selectedRole.is_shared && (
                     <>
                       <Button variant="secondary" size="sm" onClick={() => openEditRole(selectedRole)}>{t("common.edit")}</Button>
                       {hasPermission("roles.delete") && (
@@ -378,86 +318,12 @@ export default function RolesPage() {
                 </div>
               </div>
 
-              <p className="role-perm-legend">{t("roles.legend")}</p>
-              <div className="role-perm-sections">
-                {SECTION_ORDER.map((section) => {
-                  const sectionRows = rows.filter((r) => r.section === section);
-                  if (sectionRows.length === 0) return null;
-                  return (
-                    <section key={section} className="role-perm-section">
-                      <header className="role-perm-section-header">{t(SECTION_TITLE_KEY[section])}</header>
-                      {sectionRows.map((row) => {
-                        const name = rowName(row);
-                        const state = rowState(row.keys, heldKeys);
-                        const isOpen = openRowIds.has(row.id);
-                        const hasDetail = !row.fixed && row.keys.length >= 2;
-                        const menuCount = row.menus?.length ?? 0;
-                        return (
-                          <div key={row.id} className="role-perm-row">
-                            <div className="role-perm-row-main">
-                              <div className="role-perm-row-text">
-                                <span className="role-perm-row-name">{name}</span>
-                                {menuCount >= 2 && (
-                                  <span className="role-perm-row-note">{t("roles.menusTogether", { count: menuCount })}</span>
-                                )}
-                                {row.noteKey && <span className="role-perm-row-note">{t(row.noteKey)}</span>}
-                              </div>
-                              <div className="role-perm-row-controls">
-                                {hasDetail && (
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    aria-expanded={isOpen}
-                                    onClick={() => toggleRowOpen(row.id)}
-                                  >
-                                    {state === "mixed"
-                                      ? <Badge variant="warning" size="sm">{t("roles.individual")}</Badge>
-                                      : t("roles.individual")}
-                                  </Button>
-                                )}
-                                {row.fixed ? (
-                                  <span className="role-perm-row-fixed">
-                                    {t(FIXED_LABEL_KEYS[row.fixed])}
-                                  </span>
-                                ) : (
-                                  <SegmentedToggle
-                                    options={stateOptions(row)}
-                                    value={state === "mixed" ? null : state}
-                                    onChange={(v) => setRowState(row, v)}
-                                    aria-label={name}
-                                    disabled={!canTogglePerms}
-                                  />
-                                )}
-                              </div>
-                            </div>
-                            {hasDetail && isOpen && (
-                              <div className="role-perm-detail">
-                                {row.keys.map((k) => {
-                                  const p = permByKey.get(k);
-                                  if (!p) return null;
-                                  return (
-                                    <div key={k} className="role-perm-detail-row">
-                                      <span className="role-perm-detail-name">{p.description}</span>
-                                      <SegmentedToggle
-                                        options={keyOptions}
-                                        value={heldKeys.has(k) ? "allow" : "deny"}
-                                        onChange={(v) => setKeyAllowed(k, v === "allow")}
-                                        aria-label={p.description}
-                                        disabled={!canTogglePerms}
-                                      />
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </section>
-                  );
-                })}
-              </div>
+              <RolePermissionTable
+                permissions={permissions}
+                selectedIds={editedPermIds}
+                onChange={setEditedPermIds}
+                editable={canTogglePerms}
+              />
 
               <div className="role-perm-footer">
                 {dirty && (
@@ -553,6 +419,18 @@ export default function RolesPage() {
         danger
         onConfirm={performDelete}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      {/* === 標準に戻す確認 === */}
+      <ConfirmModal
+        open={!!resetTarget}
+        title={t("roles.resetToStandard")}
+        message={t("roles.resetConfirm")}
+        confirmLabel={t("roles.resetToStandard")}
+        danger
+        confirmLoading={resetting}
+        onConfirm={performReset}
+        onCancel={() => setResetTarget(null)}
       />
     </div>
   );
