@@ -233,7 +233,7 @@ AI本体は学び直さない。育つのは、会社ごとに貯まる4つの�
 - 古い用語集の受け口・画面用の関数・商品名を写す受け口は、新しい物と同じPRで外す。`backend/app/realtime/topics.py:558-561` と `frontend/api-contract/openapi.json` も合わせる。
 - 古い表 `translation_glossary` は、本番で14日使った後に別のPRで外す。表を消すPRなので**PO本人のGOが要る**。AI用の見せ物（`migrations/20261024_100300_create_ai_cloud_views.sql:310-312`）も同時に直す。
 - **先に反映後の点検を移す。** `scripts/smoke_test_post_deploy.sh` は、14-34行で古い表の見え方の決まりを数え、49-96行で会社の間の見え方と書き込みの拒否も古い表で試す。両方とも、表を消すと失敗する。新しい2表を見る形に変えるPRを、表を消すPRより前に本番へ出す。
-- 古い表を使う試験（`backend/tests/test_rls_translation_glossary.py`・`backend/tests/test_translation_glossary.py`・`backend/tests/test_rls_invariants.py` ほか、`git grep translation_glossary` の全件）は、表を消すPRで直す。流し終えた migration のファイルは書き換えない。
+- 古い表を使う試験（`backend/tests/test_rls_translation_glossary.py`・`backend/tests/test_rls_invariants.py` ほか、`git grep translation_glossary` の全件）は、表を消すPRで直す。古い用語集のサービスの試験は、受け口のPR（§8の4）でサービスと一緒に消した。流し終えた migration のファイルは書き換えない。
 
 ### 2-3. 段2: 「短く自然に」
 

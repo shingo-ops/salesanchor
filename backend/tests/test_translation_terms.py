@@ -12,7 +12,6 @@ from pathlib import Path
 import pytest
 
 from app.services.message_translator import _build_inbound_prompt, _build_outbound_prompt
-from app.services.translation_glossary import format_glossary_for_prompt
 from app.services.translation_prompts import compose
 from app.services.translation_terms import CardTerm, MasterName, build_terms_block, load_terms_block, normalize_term
 
@@ -193,7 +192,7 @@ async def test_other_language_reads_nothing():
 def test_g9_no_hit_keeps_the_prompt_as_before(case):
     no_hit = [card(1, "どこにも無い架空の語", "Nothing", kind="name")]
     masters = [MasterName("product", "架空の無い商品", "Imaginary Missing Product")]
-    old = format_glossary_for_prompt([])
+    old = ""  # 用語が無い時に AI へ渡す文字
     for terms in (block(case["source"]), block(case["source"], no_hit, masters)):
         assert terms == old == ""
         args = dict(direction="outbound", target_language="en", text=case["source"], customer_messages=[])
